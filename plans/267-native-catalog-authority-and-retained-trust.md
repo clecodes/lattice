@@ -362,6 +362,7 @@ Pure values retain 64 MiB logical bounds; 32 MiB store and 64 MiB transport byte
 Before exposing the full owner, account peak simultaneous owned JSON, merged
 history/frame serialization, parsed catalog preflight rows, proof indexes and policy views;
 a finite input cap alone is not proof of acceptable native memory/CPU cost.
+Measure encoded dense-array and wide-object pages without caller-owned incoming trees; keep logical node and policy-view maxima separate.
 Prove genuine ordinary/frozen/fallback logical maxima and +1 refusals; measure repeated proof/view costs. In one immutable
 proof-observation context, reuse only exactly matching validated raw rows; changed
 metadata and new histories must revalidate. Preserve first raw representation and

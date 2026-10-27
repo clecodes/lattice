@@ -1086,10 +1086,15 @@ fn canonical_strings(value: &Value) -> Option<Vec<String>> {
 #[path = "../../tests/support/catalog_peer.rs"]
 mod catalog_peer;
 #[cfg(test)]
+#[path = "../../tests/support/density_resource.rs"]
+mod density_resource;
+#[cfg(test)]
 mod tests {
     use super::super::histories::AuthenticatedHistories;
     use super::*;
     use serde_json::json;
+
+    pub(super) static CAPACITY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn genuine_logical_capacity_matches_both_public_owners() {
@@ -1103,7 +1108,6 @@ mod tests {
 
     fn assert_genuine_capacity(frozen: bool) {
         // Keep full-size native contexts serial without weakening their bounds.
-        static CAPACITY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _capacity = CAPACITY_LOCK
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
