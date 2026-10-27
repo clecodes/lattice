@@ -36,4 +36,4 @@ cases =
     %{"name" => row["name"], "decision" => decision}
   end
 
-Lattice.NativePeerOutput.puts(Jason.encode!(%{cases: cases}))
+Lattice.NativePeerOutput.puts(Jason.encode!(%{manifestSha256: reference["sha256"], cases: cases}))

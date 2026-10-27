@@ -80,6 +80,11 @@ fn encoded_density_resource_process_envelope() {
         .lock()
         .unwrap_or_else(|poison| poison.into_inner());
     let isolated = std::env::var_os("LATTICE_NATIVE_DENSITY_MANIFEST");
+    let selected = std::env::var("LATTICE_NATIVE_DENSITY_CASE").ok();
+    assert!(
+        selected.is_none() || isolated.is_some(),
+        "per-case measurement requires an explicit source bundle"
+    );
     let evidence = Evidence(Some(tempfile::TempDir::new().unwrap()));
     let directory = std::env::var_os("LATTICE_NATIVE_DENSITY_OUTPUT")
         .map(PathBuf::from)
@@ -107,10 +112,17 @@ fn encoded_density_resource_process_envelope() {
     let bundle: Bundle = serde_json::from_slice(&bundle_bytes).unwrap();
     let manifest: Manifest = serde_json::from_slice(&pinned(&bundle.manifest, SMALL, 0)).unwrap();
     let beam: Value = serde_json::from_slice(&pinned(&bundle.beam, SMALL, 0)).unwrap();
+    assert_eq!(beam["manifestSha256"], bundle.manifest.sha256);
     assert_eq!(manifest.version, 1);
     assert_eq!(manifest.target_bytes, MAX);
     assert_eq!(manifest.cases.len(), 4);
     assert_eq!(beam["cases"].as_array().unwrap().len(), 4);
+    assert!(
+        selected
+            .as_ref()
+            .is_none_or(|name| manifest.cases.iter().any(|row| &row.name == name)),
+        "unknown density measurement case"
+    );
     let saved = pinned(&manifest.snapshot, 32 * 1024 * 1024, 0);
     for (index, row) in manifest.cases.iter().enumerate() {
         let shape = if index < 2 { "array" } else { "object" };
@@ -126,6 +138,9 @@ fn encoded_density_resource_process_envelope() {
         assert_eq!(beam["cases"][index]["name"], row.name);
         assert_eq!(beam["cases"][index]["decision"], row.decision);
         assert_eq!(row.page.bytes, MAX);
+        if selected.as_ref().is_some_and(|name| name != &row.name) {
+            continue;
+        }
         // No incoming serde_json::Value is built by this caller. Reserve the
         // extra byte now so the boundary check does not double Vec capacity.
         let mut page = pinned(&row.page, MAX, MAX + 1);
