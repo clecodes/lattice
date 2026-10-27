@@ -83,7 +83,8 @@ async function generate(shape, frozen) {
     assert.equal(raw.length, target);
     const incoming = JSON.parse(raw.toString("utf8"));
     const decision = await evaluateTreehouseCatalogTrust({ installed, expected, incoming });
-    assert.equal(decision.kind, frozen ? "retain_blocked" : "reject");
+    write(`${name}-source-decision.json`, Buffer.from(JSON.stringify(decision)));
+    assert.equal(decision.kind, frozen ? "retain_blocked" : "reject", `${name}: ${decision.kind}/${decision.reason}`);
     assert.equal(decision.reason, frozen ? "authority_changed" : "malformed_catalog");
     if (frozen) {
         assert.equal(decision.kind, "retain_blocked");
