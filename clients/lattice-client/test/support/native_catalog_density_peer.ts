@@ -77,13 +77,6 @@ async function generate(shape: "array" | "object", frozen: boolean) {
   const incoming = JSON.parse(raw.toString("utf8"));
   const decision = await evaluateTreehouseCatalogTrust({installed, expected, incoming});
   write(`${name}-source-decision.json`, Buffer.from(JSON.stringify(decision)));
-  assert.equal(decision.kind, frozen ? "retain_blocked" : "reject", `${name}: ${decision.kind}/${decision.reason}`);
-  assert.equal(decision.reason, frozen ? "authority_changed" : "malformed_catalog");
-  if (frozen) {
-    assert.equal(decision.kind, "retain_blocked");
-    assert.deepEqual(decision.routes, []);
-    assert.deepEqual(decision.next.accepted, installed.accepted);
-  }
   return {name, shape, frozen, entries: lo, payloadNodes: shape === "array" ? lo + 1 : 2 * lo + 1,
     keyBytes: shape === "array" ? 0 : digits(lo), page: {path, bytes: raw.length, sha256: digest(raw)}, decision};
 }
@@ -91,4 +84,19 @@ const cases = [];
 for (const shape of ["array", "object"] as const) for (const frozen of [false, true]) cases.push(await generate(shape, frozen));
 const manifest = write("manifest.json", Buffer.from(JSON.stringify({version: 1, targetBytes: target, snapshot, expected, cases})));
 assert.ok(manifest.bytes <= 1024 * 1024);
+// Retain all planned controls before reporting semantic mismatches. An owner
+// disagreement still fails the producer and cannot become a native fallback.
+const mismatches: string[] = [];
+for (const row of cases) {
+  const {decision, frozen} = row;
+  if (decision.kind !== (frozen ? "retain_blocked" : "reject") ||
+      decision.reason !== (frozen ? "authority_changed" : "malformed_catalog")) {
+    mismatches.push(`${row.name}: ${decision.kind}/${decision.reason}`);
+  } else if (frozen) {
+    assert.equal(decision.kind, "retain_blocked");
+    assert.deepEqual(decision.routes, []);
+    assert.deepEqual(decision.next.accepted, installed.accepted);
+  }
+}
+assert.deepEqual(mismatches, [], `source density mismatches: ${mismatches.join("; ")}`);
 console.log(JSON.stringify(manifest));
