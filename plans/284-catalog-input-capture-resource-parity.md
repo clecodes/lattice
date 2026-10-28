@@ -7,7 +7,8 @@ array-key enumeration ceiling; ordinary all-own-key checks remain strict.
 The executable fresh full-size regression preserves the original RED; the
 corrected owner passes its focused GREEN across every planned complete decision.
 The engine-ceiling component passes local and exact-tip hosted source gates and
-independent/adversarial review. Private native adoption and measurement are underway.
+independent/adversarial review. Private adoption preserves fresh four-case native
+maximum-size parity and isolated raw-page measurements; combined gates remain open.
 Aggregate node/string/depth admission before every large clone in requirement4
 remains unproven. Keep this obligation open; iterator traversal and one fallback
 width check do not complete it or establish acceptable resource cost.
