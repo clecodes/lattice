@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { freemem, tmpdir } from "node:os";
 import { createHash } from "node:crypto";
+import { getHeapStatistics } from "node:v8";
 import { produce, check } from "./catalog_valid_capacity_fixture";
 function digest(value) {
     const hash = createHash("sha256");
@@ -43,14 +44,40 @@ async function wireBundle() {
 // All source decisions use the same wire values consumed by the other peers.
 const bundle = await wireBundle();
 const cases = [];
-const results = await check(bundle, (name, decision) => cases.push({ name, kind: decision.kind, reason: decision.reason, decisionSha256: digest(decision) })).catch(error => {
+let lastCall;
+const memory = [];
+const observe = (event) => {
+    if (event.phase === "start") {
+        lastCall = { name: event.name, input: event.input };
+        return;
+    }
+    assert.equal(lastCall?.name, event.name, "capacity result must belong to the current call");
+    lastCall.decision = event.decision;
+    memory.push({ name: event.name, kind: event.decision.kind, reason: event.decision.reason,
+        process: process.memoryUsage(), heap: getHeapStatistics(), freeSystemBytes: freemem() });
+};
+const results = await check(bundle, (name, decision) => cases.push({ name, kind: decision.kind, reason: decision.reason, decisionSha256: digest(decision) }), observe).catch(error => {
+    // Report the original error before diagnostic allocation or filesystem work.
+    console.error(JSON.stringify({ capacityFailureStage: lastCall?.name ?? null, error: String(error) }));
     // Native callers remove their temporary directory on panic. Keep failed inputs
     // outside that directory so a fresh-peer failure remains independently replayable.
-    const retained = mkdtempSync(join(tmpdir(), "treehouse-capacity-failure-"));
-    const sourcePath = join(retained, "source.json");
-    copyFileSync(join(directory, "source.json"), sourcePath);
-    writeFileSync(join(retained, "decisions.json"), JSON.stringify(cases), { flag: "wx" });
-    console.error(JSON.stringify({ capacityFailureSource: sourcePath, sourceSha256: createHash("sha256").update(readFileSync(sourcePath)).digest("hex") }));
+    try {
+        const retained = mkdtempSync(join(tmpdir(), "treehouse-capacity-failure-"));
+        const sourcePath = join(retained, "source.json");
+        copyFileSync(join(directory, "source.json"), sourcePath);
+        writeFileSync(join(retained, "decisions.json"), JSON.stringify(cases), { flag: "wx" });
+        writeFileSync(join(retained, "process.json"), JSON.stringify({ runtime: "node", samplePoint: "after_owner_result", node: process.version, v8: process.versions.v8, arch: process.arch, memory }), { flag: "wx" });
+        let call = null;
+        if (lastCall !== undefined) {
+            const path = join(retained, "owner-call.json"), bytes = Buffer.from(JSON.stringify({ version: 1, observationPoint: "after_check_failure", ...lastCall }));
+            writeFileSync(path, bytes, { flag: "wx" });
+            call = { path, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+        }
+        console.error(JSON.stringify({ capacityFailureSource: sourcePath, sourceSha256: createHash("sha256").update(readFileSync(sourcePath)).digest("hex"), ownerCall: call }));
+    }
+    catch (captureError) {
+        console.error(JSON.stringify({ capacityFailureCaptureError: String(captureError) }));
+    }
     throw error;
 });
 const path = join(directory, "capacity.json");

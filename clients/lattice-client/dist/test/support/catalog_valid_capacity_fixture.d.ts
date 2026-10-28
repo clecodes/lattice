@@ -1,3 +1,4 @@
+import { evaluateTreehouseCatalogTrust } from "../../src/treehouse_catalog_trust";
 import type { TreehouseCatalogBootstrapReview, TreehouseCatalogRawHistory, TreehouseCatalogCutoffProof, TreehouseCatalogTrustDecision } from "../../src/treehouse_catalog_trust";
 import type { CarrierOpFrame } from "../../src/carrier";
 type Bundle = {
@@ -12,7 +13,17 @@ type Bundle = {
     frameCount: number;
 };
 export declare function produce(frozen?: boolean): Promise<Bundle>;
-export declare function check(b: Bundle, onDecision?: (name: string, decision: TreehouseCatalogTrustDecision) => void): Promise<{
+type CapacityInput = Parameters<typeof evaluateTreehouseCatalogTrust>[0];
+export type CapacityCallEvent = {
+    phase: "start";
+    name: string;
+    input: CapacityInput;
+} | {
+    phase: "result";
+    name: string;
+    decision: TreehouseCatalogTrustDecision;
+};
+export declare function check(b: Bundle, onDecision?: (name: string, decision: TreehouseCatalogTrustDecision) => void, onCall?: (event: CapacityCallEvent) => void): Promise<{
     initial: {
         kind: "unchanged" | "propose" | "retain_blocked";
         expected: import("../../src").TreehouseCatalogStoreToken;
