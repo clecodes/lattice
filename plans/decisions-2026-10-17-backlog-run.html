@@ -2058,6 +2058,30 @@ passing retry alone cannot close the failure. Do not start tracing/publication
 as a way to bypass the failed ordinary gate. Larger pure-value/view budgets,
 full repository checks, installed receipts and real-relay field proof remain open.</p>
 </section>
+<section id="d188"><h2>D188 — Terminal native failure and bounded negative diagnostic</h2>
+<p>The ordinary cargo gate exits101 at its library target:49passed,1failed,
+0ignored,0filtered,1044.16seconds. Its remaining integration targets did not run.
+The complete error is now available in /tmp/lattice-native-capture-ordinary.log:
+the source producer's modelReopened assertion receives reject/trust_recovery_required,
+with empty detail ids, modeledBytes and acceptedBytes both67,108,864 and sameBlock
+true. This is a saved-state recovery refusal, not a directly returned
+invalid_verified_history. Do not conflate it with earlier observations or the
+separately fixed property-enumeration failure.</p>
+<p>The first minimal refusal-origin diagnostic exits0 after all11fresh stages.
+Its source is byte-identical to the failure corpus (the same d546ae1e977b SHA256).
+Only the expected over-cap calls emit invalid_verified_history, from output
+admission and its fallback. The successful modeled reopen supplies negative
+evidence only, not closure. Retain /tmp/lattice-capacity-minimal-flight.z5y8qdz2
+with source, stage/stack log, complete successful manifest and terminal exit.</p>
+<p>Use the newly available recovery reason to distinguish saved capture/shape
+failure, original-only replay rejection and later candidate evaluation. One
+fresh origin diagnostic is live through a private loader that records all
+refusal reasons, the previous completed stage and saved-replay/capture errors.
+Its predicates and input bounds stay unchanged; this is a new origin question,
+not an identical retry for green. Do not repeat the full native gate, start
+tracing, publish native code or credit the unrun repository check until the
+source failure has a verified explanation and correction.</p>
+</section>
 </main>
 </body>
 </html>
