@@ -9,6 +9,8 @@ corrected owner passes its focused GREEN across every planned complete decision.
 The engine-ceiling component passes local and exact-tip hosted source gates and
 independent/adversarial review. Private adoption preserves fresh four-case native
 maximum-size parity and isolated raw-page measurements; combined gates remain open.
+The [preclone admission decision](research/284-preclone-admission-design.md)
+records the separately approved out-of-budget candidate refusal order.
 Aggregate node/string/depth admission before every large clone in requirement4
 remains unproven. Keep this obligation open; iterator traversal and one fallback
 width check do not complete it or establish acceptable resource cost.
