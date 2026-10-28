@@ -2304,6 +2304,46 @@ the failed ordinary native gate remain decisive counterexamples. Keep the
 reviewed recorder and the 68-test client verification; do not weaken the native
 test, input bounds, refusal ordering, or source-gate requirement.</p>
 </section>
+<section id="d195"><h2>D195 — Trace the full producer; retain the observer comparison</h2>
+<p>Classify D193–D194 as progress: the expanded client gate is verified and
+the narrower experiments determine the next comparison. Return to fresh
+fixture construction, signing, lossless wire round trip and all actual owner
+checks, using the unchanged native source producer with Node's exception
+trace. This private diagnostic does not feed its trace-prefixed stdout into
+the native JSON channel and does not relax that channel's 16KiB limit.</p>
+<p>The fresh producer completes all eleven cases, terminal exit 0. Preserve
+/tmp/lattice-capacity-producer-v8.wmqhom8a. Its source.json is 67,179,859
+bytes, SHA-256 d546ae1e977b771d9ef9f93562dba3af83a42619ef7e4d0a1be74473d5cc50d0;
+capacity.json is 67,298,368 bytes, SHA-256
+77be7c60e59eafb40b2bfca51a77d010e0d8c2581945db5ec750614d6a749564.
+All eleven complete decision digests equal the earlier normal-run manifest.
+The 2,569,542byte stdout trace contains message entries for 39 Invalid URL
+errors, four invalid_verified_history refusals, two trust_recovery_required
+refusals, three deliberate not-JSON parse errors and six malformed_catalog
+refusals. No resource-exception message appears in this passing run; this
+does not establish the origin of D191's unexpected refusal.</p>
+<p>Run two fresh instances of that actual producer module in one process,
+with separate request/source/output files, exception tracing and GC events.
+Use fresh module URLs while retaining the dependency runtime, assert that
+each module executes and writes its own output, and verify both file hashes
+after each successful cycle. Private regular-file stdin selects each request;
+this is a reuse diagnostic, not the ordinary native pipe test. The first
+cycle completes all eleven cases in about 308 seconds with the same hashes;
+the second cycle remains live when this entry is written. Its preselected
+600second diagnostic guard is separate from any product/test deadline. A
+partial or timed-out second cycle cannot be reported as two passing cycles.
+Preserve /tmp/lattice-capacity-producer-reuse.YY0F3e and the stdout/stderr
+trace files under /tmp/lattice-capacity-producer-reuse.*.</p>
+<p>An immutable diff from f31f17ba2 to this branch has no production client
+source change. The test helpers did change: the reviewed recorder added
+start/result callbacks, a retained last request/result and memory samples.
+Those observations may change allocation or timing, as already acknowledged
+in D190. Compare the original failing helper with the recorder version before
+using further post-recorder successes as evidence about reproduction rate.
+Keep the recorder repair and passing client tests; do not silently ship a
+recorder rollback or interpret observer sensitivity as a source fix. Native
+acceptance, full gates and ordinary two-app relay use remain open.</p>
+</section>
 </main>
 </body>
 </html>
