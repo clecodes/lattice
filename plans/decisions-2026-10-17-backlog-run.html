@@ -2466,8 +2466,9 @@ production-source change follows from these experiments.</p>
 capacity. Run one explicit scheduling probe with --stress-scavenge=100 and
 --random-seed=1, retaining the unchanged caller, complete full-size data,
 all assertions, default heap limit, post-failure-only debugger and private
-600second guard. The seed makes this selected schedule reproducible; it
-does not establish determinism of the original fault. This tests whether a
+600second guard. The seed pins the runtime's generator; concurrent collection
+timing remains uncontrolled. It does not make the original fault deterministic.
+This tests whether a
 different collection schedule can expose a refusal with unchanged predicates,
 not whether a smaller heap or weaker input contract is acceptable.</p>
 <p>Preserve /tmp/lattice-capacity-gc-schedule.og0pk956. The confirmed Node
