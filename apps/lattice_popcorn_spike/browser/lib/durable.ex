@@ -53,7 +53,7 @@ defmodule LatticeBrowser.Durable do
   an op naming an atom outside the closed wire vocabulary (a legacy log): the snapshot would
   not restore, so it is refused rather than embedded.
   """
-  @spec capsule(map()) :: {:ok, map()} | {:error, :unknown_atom}
+  @spec capsule(map()) :: {:ok, map()} | {:error, :unknown_atom | :unportable_integer}
   def capsule(state) do
     with {:ok, log} <- dump_log(state.log) do
       {:ok,
@@ -138,7 +138,7 @@ defmodule LatticeBrowser.Durable do
   The log's op frames for upload, or `{:error, :unknown_atom}` when any op names an atom
   outside the closed wire vocabulary (the server would refuse the frame).
   """
-  @spec upload(map()) :: {:ok, [map()]} | {:error, :unknown_atom}
+  @spec upload(map()) :: {:ok, [map()]} | {:error, :unknown_atom | :unportable_integer}
   def upload(%{log: nil}), do: {:ok, []}
 
   def upload(%{log: log}) do
@@ -147,12 +147,12 @@ defmodule LatticeBrowser.Durable do
     |> Enum.reduce_while({:ok, []}, fn op, {:ok, acc} ->
       case Wire.encode_op_checked(op) do
         {:ok, frame} -> {:cont, {:ok, [frame | acc]}}
-        {:error, :unknown_atom} = error -> {:halt, error}
+        {:error, reason} = error when reason in [:unknown_atom, :unportable_integer] -> {:halt, error}
       end
     end)
     |> case do
       {:ok, frames} -> {:ok, Enum.reverse(frames)}
-      {:error, :unknown_atom} = error -> error
+      {:error, reason} = error when reason in [:unknown_atom, :unportable_integer] -> error
     end
   end
 

@@ -14,6 +14,11 @@ defmodule Lattice.Carrier.Wire do
   Admission is therefore a function of the frame bytes and that one list, never of which
   atoms this VM happens to hold (row 190). The op kind and report reasons stay closed sets.
   `encode_op_checked/1` and `Lattice.Op.authored/6` apply the same list on the authoring side.
+
+  An op frame carries a delegation only in the shape the TypeScript client admits:
+  `parent_id` present (null or text), `expires_epoch` absent or an integer in 0..2^53-1, and
+  canonical base64 for every key, signature and binary term (row 214). Body integers keep
+  their uint64 range.
   """
 
   alias Lattice.Authority.Delegation
@@ -89,12 +94,40 @@ defmodule Lattice.Carrier.Wire do
   it carries), before anything is emitted. A listed name encodes to the same bytes as
   `encode_op/1`, which stays the unchecked encoder for the simulator and adversarial tests.
   """
-  @spec encode_op_checked(Op.t()) :: {:ok, map()} | {:error, :unknown_atom}
+  @spec encode_op_checked(Op.t()) :: {:ok, map()} | {:error, :unknown_atom | :unportable_integer}
   def encode_op_checked(%Op{} = op) do
-    if op.kind in @op_kinds and listed_term?(op.body) and listed_term?(op.cap),
-      do: {:ok, encode_op(op)},
-      else: {:error, :unknown_atom}
+    cond do
+      not (op.kind in @op_kinds and listed_term?(op.body) and listed_term?(op.cap)) ->
+        {:error, :unknown_atom}
+
+      not (portable_leases?(op.body) and portable_leases?(op.cap)) ->
+        {:error, :unportable_integer}
+
+      true ->
+        {:ok, encode_op(op)}
+    end
   end
+
+  @doc """
+  Whether every delegation in a signable term carries an `expires_epoch` that the wire admits:
+  absent, or an integer in 0..2^53-1 (row 214).
+  """
+  @spec portable_leases?(term()) :: boolean()
+  def portable_leases?(%Delegation{expires_epoch: nil}), do: true
+
+  def portable_leases?(%Delegation{expires_epoch: epoch}),
+    do: is_integer(epoch) and epoch >= 0 and epoch <= @max_json_safe_integer
+
+  def portable_leases?(%MapSet{} = value), do: value |> MapSet.to_list() |> portable_leases?()
+  def portable_leases?(value) when is_list(value), do: Enum.all?(value, &portable_leases?/1)
+
+  def portable_leases?(value) when is_tuple(value),
+    do: value |> Tuple.to_list() |> portable_leases?()
+
+  def portable_leases?(value) when is_map(value) and not is_struct(value),
+    do: Enum.all?(value, fn {k, v} -> portable_leases?(k) and portable_leases?(v) end)
+
+  def portable_leases?(_value), do: true
 
   @doc """
   Whether every atom name in a signable term, delegation names included, is on
@@ -188,8 +221,8 @@ defmodule Lattice.Carrier.Wire do
       when is_binary(id) and is_binary(replica) and is_binary(author_b64) and is_list(deps) and
              is_binary(kind) and is_binary(sig_b64) do
     with true <- Enum.all?(deps, &is_binary/1),
-         {:ok, author} <- Base.decode64(author_b64),
-         {:ok, sig} <- Base.decode64(sig_b64),
+         {:ok, author} <- decode_base64(author_b64, :op),
+         {:ok, sig} <- decode_base64(sig_b64, :op),
          {:ok, kind} <- op_kind(kind),
          {:ok, body} <- decode_term(body, @max_decode_depth, :op),
          {:ok, cap} <- decode_term(cap, @max_decode_depth, :op),
@@ -504,6 +537,7 @@ defmodule Lattice.Carrier.Wire do
     parent_id = Map.get(frame, "parent_id")
 
     with true <- is_nil(parent_id) or is_binary(parent_id),
+         true <- op_delegation_shape?(frame, mode),
          {:ok, issuer} <- decode_base64(issuer_b64, mode),
          {:ok, audience} <- decode_base64(audience_b64, mode),
          {:ok, sig} <- decode_base64(sig_b64, mode),
@@ -543,7 +577,19 @@ defmodule Lattice.Carrier.Wire do
 
   defp observation_delegation_shape?(_frame, _issuer, _audience, _sig, _expiry, _mode), do: true
 
-  defp decode_base64(value, :observation) do
+  # Row 214: an op frame's delegation names `parent_id` (null or text) and, when it carries
+  # `expires_epoch`, a portable integer; an explicit null lease is not the absent one.
+  defp op_delegation_shape?(frame, :op) do
+    Map.has_key?(frame, "parent_id") and
+      case Map.fetch(frame, "expires_epoch") do
+        :error -> true
+        {:ok, epoch} -> is_integer(epoch) and epoch >= 0 and epoch <= @max_json_safe_integer
+      end
+  end
+
+  defp op_delegation_shape?(_frame, _mode), do: true
+
+  defp decode_base64(value, mode) when mode in [:observation, :op] do
     with {:ok, decoded} <- Base.decode64(value),
          true <- Base.encode64(decoded) == value do
       {:ok, decoded}

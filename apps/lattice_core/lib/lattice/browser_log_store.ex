@@ -10,7 +10,7 @@ defmodule Lattice.BrowserLogStore do
   or quarantined) names an atom outside the closed wire vocabulary. A snapshot restores
   through `restore_payload/1`, which refuses such a name, so it is never embedded.
   """
-  @spec dump_payload(Log.t()) :: {:ok, map()} | {:error, :unknown_atom}
+  @spec dump_payload(Log.t()) :: {:ok, map()} | {:error, :unknown_atom | :unportable_integer}
   def dump_payload(%Log{} = log) do
     with {:ok, ops} <- encode_all(Log.topo_ops(log), &Wire.encode_op_checked/1),
          {:ok, quarantine} <- encode_all(Log.quarantine(log), &encode_quarantine_entry/1) do
@@ -27,13 +27,16 @@ defmodule Lattice.BrowserLogStore do
   defp encode_all(items, encode) do
     Enum.reduce_while(items, {:ok, []}, fn item, {:ok, acc} ->
       case encode.(item) do
-        {:ok, encoded} -> {:cont, {:ok, [encoded | acc]}}
-        {:error, :unknown_atom} = error -> {:halt, error}
+        {:ok, encoded} ->
+          {:cont, {:ok, [encoded | acc]}}
+
+        {:error, reason} = error when reason in [:unknown_atom, :unportable_integer] ->
+          {:halt, error}
       end
     end)
     |> case do
       {:ok, encoded} -> {:ok, Enum.reverse(encoded)}
-      {:error, :unknown_atom} = error -> error
+      {:error, reason} = error when reason in [:unknown_atom, :unportable_integer] -> error
     end
   end
 

@@ -300,6 +300,7 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       township_beacon_witnessed_certificate_metadata(),
       township_beacon_witnessed_high_integer_metadata(),
       township_wire_malformed_atom_refusal(),
+      township_wire_delegation_shape_refusal(),
       township_beacon_witnessed_high_legacy(),
       township_beacon_witnessed_high_nonroot(),
       township_beacon_witnessed_raw_duplicate_deps(),
@@ -3940,6 +3941,82 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     )
   end
 
+  # Row 214: a delegation crosses the wire only in the shape TypeScript admits, and every
+  # base64 field of an op frame is canonical. Each defect refuses the whole batch.
+  defp township_wire_delegation_shape_refusal do
+    sim =
+      Sim.new(Matter, "replica:matter:wire-delegation-shape", ["clerk", "resident"],
+        seed: "township:wire-delegation-shape"
+      )
+
+    {sim, _} = Sim.create_replica(sim, "clerk")
+    {sim, grant} = Sim.grant(sim, "clerk", "resident", ops: [:post], expires_epoch: 3)
+    sim = Sim.sync_all(sim)
+    {sim, post} = Sim.command(sim, "resident", :post, ["on"], cap: grant.id)
+    sim = Sim.sync_all(sim)
+    log = Sim.log(sim, "clerk")
+    assert_authority_honored!(log, post.id)
+
+    grant_frame =
+      log |> Log.topo_ops() |> Enum.find(&match?({:grant, _}, &1.body)) |> carrier_frame()
+
+    good = carrier_frame(post)
+    ["tuple", [grant_tag, ["delegation", d]]] = grant_frame["body"]
+    with_d = fn d -> Map.put(grant_frame, "body", ["tuple", [grant_tag, ["delegation", d]]]) end
+    ["tuple", [post_tag, ["list", [["bin", text]]]]] = good["body"]
+    noncanonical_bin = ["tuple", [post_tag, ["list", [["bin", noncanonical_base64(text)]]]]]
+
+    refusals =
+      [
+        {"delegation expires_epoch null", with_d.(Map.put(d, "expires_epoch", nil))},
+        {"delegation expires_epoch -1", with_d.(Map.put(d, "expires_epoch", -1))},
+        {"delegation expires_epoch text", with_d.(Map.put(d, "expires_epoch", "3"))},
+        {"delegation expires_epoch 2^53",
+         with_d.(Map.put(d, "expires_epoch", 9_007_199_254_740_992))},
+        {"delegation parent_id omitted", with_d.(Map.delete(d, "parent_id"))},
+        {"delegation parent_id integer", with_d.(Map.put(d, "parent_id", 5))}
+      ] ++
+        for key <- ["issuer", "audience", "sig"] do
+          {"delegation #{key} non-canonical base64",
+           with_d.(Map.update!(d, key, &noncanonical_base64/1))}
+        end ++
+        for key <- ["author", "sig"] do
+          {"op #{key} non-canonical base64", Map.update!(good, key, &noncanonical_base64/1)}
+        end ++
+        [{"bin term non-canonical base64", Map.put(good, "body", noncanonical_bin)}]
+
+    cases =
+      for {position, frame} <- refusals do
+        wire_case(position, position, "malformed_op", nil, [frame, good])
+      end
+
+    controls = [
+      wire_case("grant as authored", "control", "admit", nil, [grant_frame, good]),
+      wire_case("delegation without a lease", "control", "admit", nil, [
+        with_d.(Map.delete(d, "expires_epoch"))
+      ])
+    ]
+
+    capability_scenario_with_canonical_ops("township_wire_delegation_shape_refusal", sim, log, %{
+      "case" => "wire_delegation_shape_refusal",
+      "honoredOperationId" => post.id,
+      "wireCases" => cases ++ controls
+    })
+  end
+
+  # The same bytes under a non-canonical spelling: flip the lowest bit of the last data
+  # character before the padding, which only touches unused bits. Every value here is padded.
+  defp noncanonical_base64(b64) do
+    trimmed = String.trim_trailing(b64, "=")
+    padding = binary_part(b64, byte_size(trimmed), byte_size(b64) - byte_size(trimmed))
+    {stem, <<last>>} = String.split_at(trimmed, -1)
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    {index, 1} = :binary.match(alphabet, <<last>>)
+    result = stem <> binary_part(alphabet, Bitwise.bxor(index, 1), 1) <> padding
+    true = padding != "" and Base.decode64!(result) == Base.decode64!(b64)
+    result
+  end
+
   defp township_beacon_witnessed_advance do
     {sim, genesis} = beacon_sim("advance")
     {sim, lease} = Sim.grant(sim, "clerk", "resident", ops: [:post], expires_epoch: 3)
@@ -5566,6 +5643,9 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     case CarrierWire.encode_op_checked(op) do
       {:ok, frame} ->
         frame
+
+      {:error, :unportable_integer} ->
+        raise ArgumentError, "carrier frame #{op.id} carries a lease above 2^53-1"
 
       {:error, _reason} ->
         frame = CarrierWire.encode_op(op)

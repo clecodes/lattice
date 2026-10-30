@@ -199,7 +199,7 @@ defmodule Lattice.Registry do
               notify(entry, {:lattice_lifecycle, key, :tombstoned})
               {:reply, :ok, put_entry(st, key, entry)}
 
-            {:error, :unknown_atom} = refused ->
+            {:error, reason} = refused when reason in [:unknown_atom, :unportable_integer] ->
               {:reply, refused, st}
           end
         else
@@ -252,7 +252,7 @@ defmodule Lattice.Registry do
           st = do_sync(st, from_key, to_key)
           {:reply, :ok, st}
 
-        {:error, :unknown_atom} = refused ->
+        {:error, reason} = refused when reason in [:unknown_atom, :unportable_integer] ->
           {:reply, refused, st}
       end
     else
@@ -279,7 +279,7 @@ defmodule Lattice.Registry do
           promise = %Promise{ref: ref, replica: replica, target: to_realm, from: from_realm}
           {:reply, {:ok, promise}, st}
 
-        {:error, :unknown_atom} = refused ->
+        {:error, reason} = refused when reason in [:unknown_atom, :unportable_integer] ->
           {:reply, refused, st}
       end
     else
@@ -449,7 +449,7 @@ defmodule Lattice.Registry do
     # the next materialization retries it.
     case ack do
       {:ok, ack} -> {Log.append!(log, ack), [{id, payload} | delivered]}
-      {:error, :unknown_atom} -> {log, delivered}
+      {:error, reason} when reason in [:unknown_atom, :unportable_integer] -> {log, delivered}
     end
   end
 
@@ -476,13 +476,13 @@ defmodule Lattice.Registry do
         {:ok, resp} ->
           {:ok, resp}
 
-        {:error, :unknown_atom} ->
+        {:error, reason} when reason in [:unknown_atom, :unportable_integer] ->
           Op.authored(entry.identity, entry.replica, Log.frontier(log), :inbox, {:response, ref})
       end
 
     case resp do
       {:ok, resp} -> {Log.append!(log, resp), delivered}
-      {:error, :unknown_atom} -> {log, delivered}
+      {:error, reason} when reason in [:unknown_atom, :unportable_integer] -> {log, delivered}
     end
   end
 

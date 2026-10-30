@@ -80,7 +80,7 @@ defmodule Lattice.Live do
   atom outside the closed wire vocabulary.
   """
   @spec revoke(Log.t(), Identity.t(), String.t(), String.t()) ::
-          {:ok, Log.t()} | {:error, :unknown_atom}
+          {:ok, Log.t()} | {:error, :unknown_atom | :unportable_integer}
   def revoke(%Log{} = log, %Identity{} = issuer, delegation_id, v1_cap_id) do
     with {:ok, op} <-
            Op.authored(
