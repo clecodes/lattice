@@ -13,7 +13,10 @@ The separately approved [early admission design](research/284-preclone-admission
 is implemented. The operator approved the
 [stable-input rule](research/284-mutating-metadata-admission-decision.md) on
 2026-11-07. This closes the compatibility decision for source publication.
-PR #219 passed its hosted gate. Private native validation follows.
+PR #219 passed its hosted gate. Private adoption matched the approved refusal
+order in focused ordinary and tracing checks after aligning the native parser.
+Four isolated density profiles passed. The full native gate on the correction
+and investigation of the intermittent maximum-size rejection remain open.
 Aggregate node/string/depth admission before every large clone in requirement4
 remains unproven. Keep this obligation open; iterator traversal and one fallback
 width check do not complete it or establish acceptable resource cost.

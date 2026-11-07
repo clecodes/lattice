@@ -2835,6 +2835,33 @@ depth limits before cloning. The previous TypeScript owner already applied the
 same limits in <code>stateValid</code>, and the BEAM owner applies them in
 <code>validate_original!</code>. Saved-state recovery retains priority.</p>
 </section>
+<section id="d214"><h2>D214 — Adopt Plan 284 privately and align native refusal order</h2>
+<p>PR 219 passed the hosted
+<a href="https://github.com/treetopdevs/lattice/actions/runs/42375346165">browser</a>
+and <a href="https://github.com/treetopdevs/lattice/actions/runs/42375346339">Flagship</a>
+gates at 115a8888. Adopt that commit at d1078433 on the private native branch.
+The unchanged native library run passed 49 of 50 tests, including both fresh
+logical-maximum tests and their 16 complete decisions. The sole failure was
+the old candidate refusal order. The earlier intermittent modeled-reopen
+rejection did not recur in this run and remains open.</p>
+<p>The updated three-owner regression first fails against unchanged Rust:
+the native owner returns <code>wrong_catalog_scope</code> for an over-depth
+candidate, while both source owners return <code>invalid_verified_history</code>.
+Commit 747e39bc aligns the native byte and value paths. Saved recovery and cheap
+headers retain priority. A proven resource overflow now precedes detailed row
+checks, with non-resource grammar failures preserving their previous order.
+Sonnet review found no confirmed blocker in the supplied diff. The ordinary
+incoming group and header/parser group passed 4 and 9 tests. The tracing
+ordering and header/parser checks passed 1 and 9 tests. Rust formatting passed.</p>
+<p>The corrected native binary passed four separate 64 MiB encoded-page
+measurements using the freshly produced, pinned TypeScript and Elixir results.
+Peak resident memory was 78.4–78.5 MiB for arrays and 443.8–443.9 MiB for
+objects. Both frozen profiles retained the authority block. All four
+one-byte-over controls refused. These profiles cover the encoded scanner.
+Full ordinary and tracing suites on the correction, whole-owner resource
+acceptance and installation remain open. The archived
+manifest is /Users/nicholas/.codex/diagnostics/treehouse-native-preclone-adoption-2026-11-07/manifest.json.</p>
+</section>
 </main>
 </body>
 </html>
