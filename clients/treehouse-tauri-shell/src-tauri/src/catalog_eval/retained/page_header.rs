@@ -112,7 +112,12 @@ fn summary(raw: &RawValue) -> Result<(usize, bool), &'static str> {
     Ok((count, strings))
 }
 
-pub(super) fn validate(bytes: &[u8]) -> Result<(), &'static str> {
+pub(super) struct Header<'de> {
+    pub(super) fields: Fields<'de>,
+    artifact_strings: bool,
+}
+
+pub(super) fn read(bytes: &[u8]) -> Result<Header<'_>, &'static str> {
     // This is the existing external transport profile. The structural pass
     // never scans or allocates against an unbounded encoded candidate.
     if bytes.len() > MAX_OBSERVATION_INPUT {
@@ -130,11 +135,18 @@ pub(super) fn validate(bytes: &[u8]) -> Result<(), &'static str> {
     if catalog_count + rotation_count > 32 {
         return Err("control_history_limit");
     }
-    if !catalog_strings || !rotation_strings {
+    Ok(Header {
+        fields: page,
+        artifact_strings: catalog_strings && rotation_strings,
+    })
+}
+
+pub(super) fn validate_rows(header: &Header<'_>) -> Result<(), &'static str> {
+    if !header.artifact_strings {
         return Err(MALFORMED);
     }
     let mut wrong_family = false;
-    each(page["histories"], |raw| {
+    each(header.fields["histories"], |raw| {
         let history = object(raw.get().as_bytes(), &["replica", "frames", "rejected"])?;
         let replica: String =
             serde_json::from_str(history["replica"].get()).map_err(|_| MALFORMED)?;
@@ -153,17 +165,16 @@ pub(super) fn validate(bytes: &[u8]) -> Result<(), &'static str> {
         wrong_family |= !histories::catalog_family(&replica);
         Ok(())
     })?;
-    // Shape of every history precedes family of any history, matching both
-    // owners. The owned observation parser and budget check still run next.
+    // Shape of every history precedes family of any history for admitted input.
     if wrong_family {
         return Err("wrong_catalog_scope");
     }
     Ok(())
 }
 
-// Mirror only the raw preflight's structural stage for already-owned values.
-// Grammar/encoded-byte admission belongs exclusively to validate(bytes).
-pub(super) fn validate_value(page: &serde_json::Value) -> Result<(), &'static str> {
+// The already-owned value uses the same shape and count checks. Grammar and
+// encoded-byte admission belong exclusively to the raw transport path.
+pub(super) fn validate_value_header(page: &serde_json::Value) -> Result<(), &'static str> {
     use super::closed_json;
     if !closed_json(
         page,
@@ -179,6 +190,13 @@ pub(super) fn validate_value(page: &serde_json::Value) -> Result<(), &'static st
     if catalogs.len() + rotations.len() > 32 {
         return Err("control_history_limit");
     }
+    Ok(())
+}
+
+pub(super) fn validate_value_rows(page: &serde_json::Value) -> Result<(), &'static str> {
+    use super::closed_json;
+    let catalogs = page["catalogs"].as_array().unwrap();
+    let rotations = page["rotations"].as_array().unwrap();
     if catalogs
         .iter()
         .chain(rotations)
@@ -206,6 +224,11 @@ pub(super) fn validate_value(page: &serde_json::Value) -> Result<(), &'static st
         return Err("wrong_catalog_scope");
     }
     Ok(())
+}
+
+#[cfg(test)]
+pub(super) fn validate(bytes: &[u8]) -> Result<(), &'static str> {
+    validate_rows(&read(bytes)?)
 }
 
 #[cfg(test)]
@@ -294,7 +317,7 @@ mod value_tests {
         }
         for page in cases {
             assert_eq!(
-                validate_value(&page),
+                validate_value_header(&page).and_then(|()| validate_value_rows(&page)),
                 validate(&serde_json::to_vec(&page).unwrap()),
                 "{page}"
             );

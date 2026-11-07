@@ -2043,7 +2043,7 @@ mod tests {
     }
 
     #[test]
-    fn incoming_shape_and_scope_precede_observation_limits() {
+    fn incoming_headers_precede_limits_and_limits_precede_row_diagnostics() {
         let table: Value = serde_json::from_slice(&catalog_peer::output(
             "ts",
             "resolver-produce",
@@ -2063,25 +2063,49 @@ mod tests {
             deep = json!([deep]);
         }
         let mut requests = Vec::new();
+        for (name, reason, over, replica) in [
+            (
+                "deep-proof-wrong-family",
+                "invalid_verified_history",
+                true,
+                "foreign",
+            ),
+            (
+                "deep-proof-malformed-history",
+                "invalid_verified_history",
+                true,
+                "",
+            ),
+            (
+                "within-wrong-family",
+                "wrong_catalog_scope",
+                false,
+                "foreign",
+            ),
+            ("within-malformed-history", "malformed_catalog", false, ""),
+        ] {
+            let mut input = input.clone();
+            if over {
+                input["incoming"]["cutoffProofs"] = json!([deep]);
+            }
+            input["incoming"]["histories"] = json!([{"replica":replica,"frames":[],"rejected":[]}]);
+            requests.push(
+                json!({"name":name,"input":input,"expectedKind":"reject","expectedReason":reason}),
+            );
+        }
         for (name, reason) in [
-            ("deep-proof-wrong-family", "wrong_catalog_scope"),
             ("deep-proof-page-limit", "control_history_limit"),
-            ("deep-proof-malformed-history", "malformed_catalog"),
+            ("deep-proof-malformed-token", "malformed_catalog"),
+            ("deep-proof-saved-corrupt", "trust_recovery_required"),
         ] {
             let mut input = input.clone();
             input["incoming"]["cutoffProofs"] = json!([deep]);
             match name {
-                "deep-proof-wrong-family" => {
-                    input["incoming"]["histories"] =
-                        json!([{"replica":"foreign","frames":[],"rejected":[]}])
-                }
                 "deep-proof-page-limit" => {
-                    input["incoming"]["catalogs"] = json!(vec!["not JSON"; 33])
+                    input["incoming"]["catalogs"] = json!(vec!["not JSON"; 33]);
                 }
-                _ => {
-                    input["incoming"]["histories"] =
-                        json!([{"replica":"","frames":[],"rejected":[]}])
-                }
+                "deep-proof-malformed-token" => input["expected"]["trustRevision"] = json!(-1),
+                _ => input["installed"]["histories"] = json!([]),
             }
             requests.push(
                 json!({"name":name,"input":input,"expectedKind":"reject","expectedReason":reason}),
@@ -2098,7 +2122,7 @@ mod tests {
             let mut input=input.clone();input["incoming"]=serde_json::from_str(&raw).unwrap();
             requests.push(json!({"name":name,"input":input,"incomingJson":raw,"expectedKind":"unchanged","expectedReason":null}));
         }
-        assert_eq!(requests.len(), 6);
+        assert_eq!(requests.len(), 10);
         assert_full_decisions(&requests, 16 * 1024 * 1024);
     }
 

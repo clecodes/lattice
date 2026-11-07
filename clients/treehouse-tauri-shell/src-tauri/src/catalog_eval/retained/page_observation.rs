@@ -12,17 +12,19 @@ fn refusal(reason: &'static str) -> &'static str {
     }
 }
 pub(super) fn parse(bytes: &[u8]) -> Result<Value, &'static str> {
-    // Preserve the existing header-before-owned-observation stage ordering.
-    page_header::validate(bytes)?;
-    // Scan every subtree before discarding anything: duplicate names, invalid
-    // Unicode/numbers, depth/node limits and trailing bytes retain precedence.
-    // Sub-parses below may restart depth only because this complete scan has
-    // already checked the original global depth, counters and grammar.
-    json::validate_observation(bytes).map_err(refusal)?;
-    let fields = page_header::object(
-        bytes,
-        &["catalogs", "rotations", "histories", "cutoffProofs"],
-    )?;
+    let header = page_header::read(bytes)?;
+    // Resource overflow outranks row diagnostics after the cheap header checks.
+    // For other scan failures, preserve the prior row diagnostic order. A
+    // successful projection still requires a complete grammar and bounds scan.
+    let observed = json::validate_observation(bytes);
+    if observed == Err("observation_limit") {
+        return Err("invalid_verified_history");
+    }
+    page_header::validate_rows(&header)?;
+    observed.map_err(refusal)?;
+    // Sub-parses may restart depth because the complete scan checked the
+    // original page's global depth, counters and grammar.
+    let fields = header.fields;
     let mut page = Map::new();
     for name in ["catalogs", "rotations", "histories"] {
         page.insert(
@@ -57,10 +59,11 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Value, &'static str> {
 // Values can be produced by a bounded internal merge whose serialized spelling
 // exceeds one transport page. This constructor supplies shape/budget checks only.
 pub(super) fn observe(page: Value) -> Result<Value, &'static str> {
-    page_header::validate_value(&page)?;
+    page_header::validate_value_header(&page)?;
     if !json::within_observation(&page, 205) {
         return Err("invalid_verified_history");
     }
+    page_header::validate_value_rows(&page)?;
     Ok(page)
 }
 
@@ -78,6 +81,12 @@ mod tests {
     }
     fn wrapper(proof: &str) -> String {
         format!("{{\"catalogs\":[],\"rotations\":[],\"histories\":[],\"cutoffProofs\":[{proof}]}}")
+    }
+    #[test]
+    fn non_resource_scan_failure_keeps_row_diagnostic_precedence() {
+        let raw = br#"{"catalogs":[],"rotations":[],"histories":[{"replica":"foreign","frames":[],"rejected":[]}],"cutoffProofs":[{"x":0,"x":1}]}"#;
+        assert_eq!(parse(raw), Err("wrong_catalog_scope"));
+        assert_eq!(parse(raw), owned(raw));
     }
     #[test]
     fn value_page_logical_edge_and_shape_precedence() {
