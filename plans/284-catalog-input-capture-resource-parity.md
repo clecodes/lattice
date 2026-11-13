@@ -15,8 +15,9 @@ is implemented. The operator approved the
 2026-11-07. This closes the compatibility decision for source publication.
 PR #219 passed its hosted gate. Private adoption matched the approved refusal
 order in focused ordinary and tracing checks after aligning the native parser.
-Four isolated density profiles passed. The full native gate on the correction
-and investigation of the intermittent maximum-size rejection remain open.
+Four isolated density profiles passed. Both full native suites passed after
+adopting the updated source commit. The prior intermittent maximum-size
+rejection did not recur, and its cause remains open.
 Aggregate node/string/depth admission before every large clone in requirement4
 remains unproven. Keep this obligation open; iterator traversal and one fallback
 width check do not complete it or establish acceptable resource cost.
