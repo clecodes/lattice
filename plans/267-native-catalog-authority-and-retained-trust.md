@@ -369,7 +369,7 @@ proof-observation context, reuse only exactly matching validated raw rows; chang
 metadata and new histories must revalidate. Preserve first raw representation and
 canonical output order; borrow comparisons and move owned output rows. Build
 candidate fields once; borrow first union fragments until merged rows need ownership;
-materialize security fallback only after refusal. Count derivations, not timing thresholds.
+materialize security fallback only after refusal. Rejected-only portability borrows raw rows through the same bounded cutoff validator; aggregate resource closure remains open. Count derivations, not timing thresholds.
 Measure saved/incoming/refusal processes, disclose buffers and avoid repeated policy/encoding.
 Validate complete JSON before projecting malformed proof/cutoff schemas without owned trees;
 retain syntax/depth precedence and deferred refusal. Internal cutoff summaries stream the
