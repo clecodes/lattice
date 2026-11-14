@@ -127,9 +127,8 @@ pub(super) fn derive_value(raw: &Value) -> Result<CutoffSummary, CutoffError> {
     })
 }
 
-// Borrow the rejected-only projection: copying its potentially maximum-size
-// raw tree would overlap the original, union and canonical observation owners.
-// Keep the same preparation and bounded hash validation as a full cutoff.
+// Borrow the rejected rows instead of copying their raw tree. This still
+// builds the canonical term and applies the full cutoff's bounded hash.
 pub(super) fn validate_rejected_value(raw: &Value) -> Result<(), CutoffError> {
     let (_, _, term) = prepare_parts(&raw["replica"], &[], &raw["rejected"])?;
     canonical::hash_observation(&term).map_err(|_| error(UNSUPPORTED))?;
@@ -449,6 +448,31 @@ mod digest_tests {
             .iter()
             .map(|case| json!({"replica":case["replica"], "rejected":case["rejected"]}))
             .collect::<Vec<_>>();
+        let mut signed = histories
+            .iter()
+            .find(|raw| {
+                raw["rejected"]
+                    .as_array()
+                    .is_some_and(|rows| rows.len() == 2)
+            })
+            .expect("two genuine rejected frames")
+            .clone();
+        assert!(validate_rejected_value(&signed).is_ok());
+        signed["rejected"].as_array_mut().unwrap().reverse();
+        assert!(validate_rejected_value(&signed).is_ok());
+        let mut duplicate = signed.clone();
+        duplicate["rejected"][1] = duplicate["rejected"][0].clone();
+        assert_eq!(
+            validate_rejected_value(&duplicate).unwrap_err().reason,
+            INVALID
+        );
+        let mut bad_signature = signed.clone();
+        bad_signature["rejected"][0]["frame"]["sig"] = json!("%");
+        assert_eq!(
+            validate_rejected_value(&bad_signature).unwrap_err().reason,
+            UNSUPPORTED
+        );
+        histories.extend([signed, duplicate, bad_signature]);
         histories.extend([
             json!({"replica":"", "rejected":[]}),
             json!({"replica":null, "rejected":[]}),
