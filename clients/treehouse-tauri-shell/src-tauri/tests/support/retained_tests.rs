@@ -4,6 +4,37 @@ use serde_json::json;
 
 pub(super) static CAPACITY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+// Run alone for RSS and CPU accounting. The pure value fits the logical node
+// budget but its serialized representation exceeds the transport byte limit.
+#[test]
+#[ignore = "isolated profile allocates 64 Mi logical JSON nodes"]
+fn pure_value_node_limit_resource_profile() {
+    use super::super::canonical::MAX_OBSERVATION_INPUT;
+    let mut page = json!({"catalogs":[],"rotations":[],"histories":[],"cutoffProofs":[]});
+    // The root, four keys, and four arrays account for nine nodes.
+    let mut proofs = Vec::with_capacity(MAX_OBSERVATION_INPUT - 8);
+    proofs.resize(MAX_OBSERVATION_INPUT - 9, Value::Null);
+    page["cutoffProofs"] = Value::Array(proofs);
+    let started = std::time::Instant::now();
+    let mut page = page_observation::observe(page).expect("exact logical maximum");
+    let at = started.elapsed();
+    page["cutoffProofs"]
+        .as_array_mut()
+        .unwrap()
+        .push(Value::Null);
+    let started = std::time::Instant::now();
+    assert_eq!(
+        page_observation::observe(page),
+        Err("invalid_verified_history")
+    );
+    println!(
+        "NODE_RESOURCE {}",
+        json!({"nodesAt":MAX_OBSERVATION_INPUT,"nodesOver":MAX_OBSERVATION_INPUT+1,
+            "bytesPerValue":std::mem::size_of::<Value>(),"atMicros":at.as_micros(),
+            "overMicros":started.elapsed().as_micros()})
+    );
+}
+
 #[test]
 fn genuine_logical_capacity_matches_both_public_owners() {
     assert_genuine_capacity(false);
