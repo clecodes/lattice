@@ -275,9 +275,7 @@ impl AuthenticatedHistories {
 }
 
 fn rejected_portability(raw: &serde_json::Value) -> Result<(), cutoff::CutoffError> {
-    let rejected =
-        serde_json::json!({"replica":raw["replica"],"frames":[],"rejected":raw["rejected"]});
-    cutoff::derive_value(&rejected).map(|_| ())
+    cutoff::validate_rejected_value(raw)
 }
 
 fn validate_rejected(rows: &[serde_json::Value]) -> Result<(), HistoryError> {

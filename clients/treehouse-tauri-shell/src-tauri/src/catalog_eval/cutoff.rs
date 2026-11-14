@@ -127,16 +127,33 @@ pub(super) fn derive_value(raw: &Value) -> Result<CutoffSummary, CutoffError> {
     })
 }
 
+// Borrow the rejected-only projection: copying its potentially maximum-size
+// raw tree would overlap the original, union and canonical observation owners.
+// Keep the same preparation and bounded hash validation as a full cutoff.
+pub(super) fn validate_rejected_value(raw: &Value) -> Result<(), CutoffError> {
+    let (_, _, term) = prepare_parts(&raw["replica"], &[], &raw["rejected"])?;
+    canonical::hash_observation(&term).map_err(|_| error(UNSUPPORTED))?;
+    Ok(())
+}
+
 fn prepare_value(raw: &Value) -> Result<(String, Vec<String>, Term), CutoffError> {
     if !closed(raw, &["replica", "frames", "rejected"]) {
         return Err(error(INVALID));
     }
-    let replica = raw["replica"]
+    let frames = raw["frames"].as_array().ok_or_else(|| error(INVALID))?;
+    prepare_parts(&raw["replica"], frames, &raw["rejected"])
+}
+
+fn prepare_parts(
+    replica: &Value,
+    frames: &[Value],
+    rejected: &Value,
+) -> Result<(String, Vec<String>, Term), CutoffError> {
+    let replica = replica
         .as_str()
         .filter(|s| !s.is_empty())
         .ok_or_else(|| error(INVALID))?;
-    let frames = raw["frames"].as_array().ok_or_else(|| error(INVALID))?;
-    let rejected = raw["rejected"].as_array().ok_or_else(|| error(INVALID))?;
+    let rejected = rejected.as_array().ok_or_else(|| error(INVALID))?;
     let mut accepted_ids = BTreeSet::new();
     let mut rejected_ids = BTreeSet::new();
     for value in frames {
@@ -420,6 +437,34 @@ fn push_fits(raw: &Value) -> bool {
 mod digest_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn borrowed_rejected_projection_preserves_cutoff_validation() {
+        let vectors: Value = serde_json::from_str(include_str!(
+            "../../../../lattice-client/test/vectors/catalog/cutoff_default_pre_member_continuity.json"
+        )).unwrap();
+        let mut histories = vectors["vectors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|case| json!({"replica":case["replica"], "rejected":case["rejected"]}))
+            .collect::<Vec<_>>();
+        histories.extend([
+            json!({"replica":"", "rejected":[]}),
+            json!({"replica":null, "rejected":[]}),
+            json!({"replica":"replica:test", "rejected":{}}),
+            json!({"replica":"replica:test", "rejected":[null]}),
+            json!({"replica":"replica:test", "rejected":[{"frame":{},"reason":"bad_signature"}]}),
+        ]);
+        for raw in histories {
+            let projected =
+                json!({"replica":raw["replica"],"frames":[],"rejected":raw["rejected"]});
+            assert_eq!(
+                validate_rejected_value(&raw),
+                derive_value(&projected).map(|_| ())
+            );
+        }
+    }
 
     #[test]
     fn internal_summary_matches_public_bytes_for_source_vectors() {
