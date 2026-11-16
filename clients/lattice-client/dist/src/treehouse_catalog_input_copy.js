@@ -66,6 +66,8 @@ function* children(value) {
     }
 }
 // JSON ownership only: this performs no signature, authority or trust validation.
+// Caller-owned values and metadata must remain stable until capture returns.
+// Reflection can execute Proxy traps; arbitrary reentrant mutation is unsupported.
 export function copyCatalogInput(input) {
     const pending = [{ values: [input].values() }];
     const active = new WeakSet(), finished = new CompletedObjects();

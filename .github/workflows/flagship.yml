@@ -372,6 +372,25 @@ jobs:
           npm run member:continuity:codec
           npm run member:continuity
           npm run continuation:profile
+      - name: Dense catalog capture and complete source parity
+        env:
+          CATALOG_DENSITY_EVIDENCE_DIR: ${{ runner.temp }}/catalog-density
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          npm --prefix clients/lattice-client run catalog:capture-density
+          MIX_ENV=test mix run --no-compile --no-start scripts/treehouse_catalog_density_gate.exs
+      - name: Retain catalog density gate receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: catalog-density-source-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/catalog-density/*.log
+            ${{ runner.temp }}/catalog-density/manifest.json
+            ${{ runner.temp }}/catalog-density/decisions.json
+            ${{ runner.temp }}/catalog-density/result.json
+            ${{ runner.temp }}/catalog-density/request.json
+          if-no-files-found: warn
       - name: Reciprocal continuity claim-shape refusals
         run: MIX_ENV=test mix run --no-compile --no-start clients/lattice-client/test/support/verify_member_continuity_claim_shape.exs clients/lattice-client/test/vectors/member_continuity_claim_shape/beam.json
       - name: TS Treehouse domain and authority review

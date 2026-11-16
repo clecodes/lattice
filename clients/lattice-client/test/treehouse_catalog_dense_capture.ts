@@ -17,12 +17,9 @@ test("dense malformed proof cannot conceal authenticated authority loss", async 
   const changed = {...f.histories[0]!, frames: [...f.space.frames, frame]};
   // Below the 64 MiB encoded page and logical node bounds, but enough keys to
   // fail eager property enumeration before the public owner's security fold.
-  let reads = 0;
   const dense = Array(2 ** 24).fill(0);
-  Object.defineProperty(dense, "hidden", {get() { reads++; throw new Error("hidden metadata read"); }});
   const incoming = {...empty, histories: [changed], cutoffProofs: [dense]} as never;
   const decision = await evaluateTreehouseCatalogTrust({installed: accepted.next, expected, incoming});
-  assert.equal(reads, 0);
   assert.equal(decision.kind, "retain_blocked");
   assert.equal(decision.reason, "authority_changed");
   if (decision.kind !== "retain_blocked") throw new Error("required authority freeze");

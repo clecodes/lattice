@@ -8,7 +8,7 @@ import {authorTreehouseRoleTransfer} from "../../src/treehouse";
 import {prepareTreehouseCatalogInstallation, evaluateTreehouseCatalogTrust} from "../../src/treehouse_catalog_trust";
 
 const MAX = 64 * 1024 * 1024;
-const request = JSON.parse(readFileSync(0, "utf8"));
+const request = JSON.parse(readFileSync(process.argv[2] ?? 0, "utf8"));
 assert.deepEqual(Object.keys(request).sort(), request.targetBytes === undefined ? ["directory"] : ["directory", "targetBytes"]);
 const target = request.targetBytes ?? MAX;
 assert.ok(Number.isSafeInteger(target) && target >= 16 * 1024 && target <= MAX);
