@@ -1,7 +1,5 @@
 # Dense catalog source correction: verification record
 
-# Plan 267: isolated dense-input source correction
-
 ## Scope and provenance
 
 Prepared on `codex/catalog-dense-source-fix`, based on source checkpoint
@@ -131,4 +129,142 @@ GitHub confirms PR #188 merged the reused helper into the source stack; PR #187
 was its parent. This branch is an isolated verification follow-up, not a duplicate
 implementation PR. Native adoption remains blocked.
 
-Current local suite and final delta-review receipts will be appended after completion.
+### Standards review
+
+The independent standards reviewer closed the hosted execution/receipt-placement
+findings after `ae87b8baf`. Its follow-up found that a dirty ending checkout was
+recorded but did not fail the gate. `0345bc815` fixes that: clean start, clean end,
+unchanged revision, and workflow SHA/cleanliness checks around both commands.
+The reviewer statically verified that repair and reported no remaining defect.
+
+### Specification review
+
+The independent specification reviewer accepted the stable-input clarification
+after comparison with the old capture order. It independently found the dirty
+checkout issue and statically verified the same `0345bc815` repair, including
+retention of completion-failure receipts. No remaining concrete finding was
+reported. These are two independent agent reviews, not hosted execution evidence.
+
+## Completed local checks (2026-11-15)
+
+Source/runtime and gate revision: `0345bc8156a17395e0fae9e34538b13854f4c21f`.
+The umbrella run began at `3c1d21b0f`; subsequent changes were gate/test additions,
+documentation and generated comment mirrors, with no production runtime change.
+The focused checks below ran after those review fixes.
+
+- Dependency preparation and client build: PASS; tracked generated output clean.
+- Whole-repository formatting and strict Credo: PASS (exit 0). Credo still reports
+  existing suggestions; this is not a claim of zero suggestions.
+- Client conformance, catalog bootstrap/codec/cutoff, all 65 catalog trust tests,
+  member-continuity codec/policy, continuation profile and Treehouse suites: PASS.
+- Desktop consumer complete npm test and build/typecheck: PASS.
+- Both boundary Sobelow scans (`--exit --skip`): PASS.
+- Real-engine dense capture regression: PASS, one test, no skips.
+- Fresh density gate: PASS. Four exact 67,108,864-byte profiles were authored,
+  hash/density checked, then evaluated by both real owners. Complete decisions
+  agree: unblocked inputs reject as malformed; frozen inputs retain the authority
+  block with no routes. No Rust compatibility exception is involved.
+- Dirty-checkout negative probe: PASS. A temporary untracked file caused refusal
+  before the evidence directory was created; the probe file was removed.
+- `git diff --check` and workflow syntax validation with
+  `actionlint -shellcheck=''`: PASS. Full ShellCheck validation has existing
+  unquoted `MIX_ENV=test` warnings outside the new step.
+
+The density receipt records `dirty: false`, identical starting/ending revision,
+`producerStatus: 0`, four cases and no failures. Manifest SHA-256:
+`c580b02d54411b60f23ded1577a45203af25b058a26875f6dd344f74b5e1538c`.
+Full inputs, manifest, decisions and result remain in
+`/tmp/lattice-source-density-0345bc81`; this is local evidence, not a hosted artifact.
+Command results/log paths are in `/tmp/lattice-source-check-results.tsv`;
+Credo, real-engine capture and dirty-refusal logs are respectively
+`/tmp/lattice-source-credo.log`, `/tmp/lattice-source-capture-density.log`, and
+`/tmp/lattice-source-density-dirty-refusal.log`.
+
+### Full umbrella blocker
+
+The complete `mix test --max-cases 1` run (seed 68006, `ERL_FLAGS='+S 2:2'`)
+finished with exit 2: 1,773 tests and 27 properties, 31 failures. Existing
+190 skips and three exclusions were unchanged. No timeout was increased and no
+additional test was skipped. Application results:
+
+| Application | Tests | Properties | Failures |
+| --- | ---: | ---: | ---: |
+| township_bench | 13 | 0 | 0 |
+| lattice_core | 937 | 26 | 1 |
+| lattice_web_socket | 24 | 0 | 4 |
+| lattice_server | 15 | 0 | 1 |
+| township_web | 56 | 0 | 0 |
+| lattice_demo | 3 | 0 | 0 |
+| lattice_stress | 52 | 1 | 1 |
+| lattice_node_spike | 30 | 0 | 1 |
+| lattice_carrier_server | 643 | 0 | 23 |
+
+The core failure was the member-continuity cold-process test's existing 120-second
+deadline. Other failures involve WebSocket setup, carrier connection deadlines,
+projection recovery, courier shutdown and route/reseed/operator checks. The host
+reported load averages 441.15/467.13/436.57 during this run. This is evidence of
+contention, not proof that every failure is environmental. Captured output is in
+`/tmp/lattice-source-20261115-full-suite-captured.log`; verbose vector-generation
+output was truncated by the tool, while failure locations and application totals
+were retained. The complete run is FAILED, regardless of focused retry results.
+
+All 31 failures were retried serially by their original file/line locations,
+using the same seed, scheduler count and unchanged deadlines: 17 passed, 14
+failed. The cold-process test passed in 62.1 seconds; LiveOps, stress, listener
+routes, projection recovery and probe authentication also passed. Results and
+individual log paths are in `/tmp/lattice-source-retry-results.tsv`. Remaining
+failures (paths relative to the source checkout):
+
+| Test file | Failing test declaration lines |
+| --- | --- |
+| `apps/lattice_web_socket/test/client_setup_test.exs` | 6 |
+| `apps/lattice_node_spike/test/township_carrier_test.exs` | 125 |
+| `apps/lattice_carrier_server/test/operator/release_runtime_test.exs` | 327 |
+| `apps/lattice_carrier_server/test/lattice_carrier_server_test.exs` | 142, 224, 262, 306, 341, 613, 740 |
+| `apps/lattice_carrier_server/test/courier_test.exs` | 155 |
+| `apps/lattice_carrier_server/test/treehouse_route_boot_test.exs` | 267, 292 |
+| `apps/lattice_carrier_server/test/relay_reseed_test.exs` | 37 |
+
+For example, the drained-listener check received `{:error, :timeout}` instead of
+`{:error, :econnrefused}`; the courier check received a persistence timeout instead
+of its expected synchronization message. These remain real gate failures in
+unchanged transport/integration code. No unrelated production or test behavior
+was modified to manufacture a green gate. A complete green run in an adequately
+resourced environment, with diagnosis of any persistent failures, is still needed.
+
+## Prepared hosted gate
+
+The branch remains `codex/catalog-dense-source-fix`. PRs
+[#188](https://github.com/treetopdevs/lattice/pull/188) and
+[#187](https://github.com/treetopdevs/lattice/pull/187) are merged source-stack
+history, not hosted verification of this follow-up. No duplicate implementation
+PR is needed. The existing Flagship workflow supports `workflow_dispatch` and
+contains the new full-density step and receipt upload.
+
+No branch push or workflow dispatch has been performed for this follow-up.
+The prepared commands, run from this clean source worktree when publishing the
+verification branch, are:
+
+```sh
+source_sha="$(git rev-parse HEAD)"
+test -z "$(git status --porcelain)"
+git push origin HEAD:refs/heads/codex/catalog-dense-source-fix
+gh workflow run flagship.yml --repo treetopdevs/lattice --ref codex/catalog-dense-source-fix
+gh run list --repo treetopdevs/lattice --workflow flagship.yml \
+  --branch codex/catalog-dense-source-fix --event workflow_dispatch \
+  --json databaseId,headSha,status,conclusion,url
+```
+
+Select the dispatch whose `headSha` equals `source_sha`; do not reuse a prior run
+or a run on another source branch. Require its relevant jobs/aggregate to succeed
+and inspect the `catalog-density-source-<sha>-<attempt>` artifact: matching clean
+start/end revision, producer success, all four exact-size profiles, and complete
+owner decision equality. Dispatch classifies every product path as changed, so
+broader jobs also run. A hosted failure remains a blocker, not permission to skip
+or reduce this gate. The final documentation-only receipt commit does not change
+the reviewed implementation, but its hosted run must still identify its own tip.
+
+Native adoption remains BLOCKED pending a green complete repository gate and
+exact-tip hosted verification. The source fix, independent reviews, focused
+reciprocity and local density success do not clear that stop. No native source,
+IPC or installation surface was changed by this follow-up.

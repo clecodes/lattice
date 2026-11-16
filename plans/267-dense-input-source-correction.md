@@ -5,6 +5,8 @@
 IN VERIFICATION. Native adoption remains blocked until the reviewed source tip
 has complete local and exact-tip hosted evidence. This is source capture work,
 not full native resource, installation, route, or freshness closure.
+Source reviews and density reciprocity are complete; the full repository gate
+remains non-green. The hosted gate is prepared but has not been dispatched.
 
 Detailed reproduction, validation receipts and review dispositions are in
 [the source verification record](../docs/evidence/267-dense-source-verification.md).
