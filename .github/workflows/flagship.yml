@@ -377,8 +377,11 @@ jobs:
           CATALOG_DENSITY_EVIDENCE_DIR: ${{ runner.temp }}/catalog-density
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
           npm --prefix clients/lattice-client run catalog:capture-density
-          MIX_ENV=test mix run --no-compile --no-start scripts/treehouse_catalog_density_gate.exs
+          MIX_ENV="test" mix run --no-compile --no-start scripts/treehouse_catalog_density_gate.exs
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
       - name: Retain catalog density gate receipts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

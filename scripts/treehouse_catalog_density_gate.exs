@@ -8,6 +8,9 @@ defmodule TreehouseCatalogDensityGate do
   @names ~w(array-unblocked array-frozen object-unblocked object-frozen)
 
   def run do
+    {revision, dirty} = source_state()
+    if dirty, do: raise("density source gate requires a clean checkout")
+
     directory =
       System.get_env("CATALOG_DENSITY_EVIDENCE_DIR") ||
         Path.join(
@@ -75,12 +78,12 @@ defmodule TreehouseCatalogDensityGate do
 
     File.write!(Path.join(directory, "decisions.json"), Jason.encode!(results))
     failures = Enum.reject(results, &(&1["ts"] == &1["beam"] and expected?(&1)))
-    {revision, 0} = System.cmd("git", ["rev-parse", "HEAD"], cd: @repo)
-    {dirty, 0} = System.cmd("git", ["status", "--porcelain"], cd: @repo)
+    {end_revision, dirty} = source_state()
 
     result = %{
-      revision: String.trim(revision),
-      dirty: dirty != "",
+      revision: revision,
+      endRevision: end_revision,
+      dirty: dirty,
       producerStatus: status,
       manifestSha256: Base.encode16(:crypto.hash(:sha256, manifest_bytes), case: :lower),
       cases: length(results),
@@ -89,10 +92,16 @@ defmodule TreehouseCatalogDensityGate do
 
     File.write!(Path.join(directory, "result.json"), Jason.encode!(result))
 
-    if status != 0 or failures != [],
+    if status != 0 or failures != [] or dirty or revision != end_revision,
       do: raise("density source gate failed: #{inspect(result)}; evidence: #{directory}")
 
     IO.puts("PASS: four exact 64 MiB source decisions agree; evidence: #{directory}")
+  end
+
+  defp source_state do
+    {revision, 0} = System.cmd("git", ["rev-parse", "HEAD"], cd: @repo)
+    {dirty, 0} = System.cmd("git", ["status", "--porcelain"], cd: @repo)
+    {String.trim(revision), dirty != ""}
   end
 
   defp expected?(row) do
