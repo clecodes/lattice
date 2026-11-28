@@ -2,6 +2,7 @@ import { parseCatalogArtifactJson } from "./treehouse_catalog_json";
 import { portableUint64Scalar } from "./uint64";
 import { verifyEd25519 } from "./signature";
 import { catalogRawObservationMaxDepth, withinCatalogRawObservationBounds, withinCatalogRawHistoriesBounds, withinCatalogRawEvidenceBounds } from "./treehouse_catalog_raw_bounds";
+import { copyCatalogInput } from "./treehouse_catalog_input_copy";
 // This module proposes decisions over an adapter-owned complete snapshot. It
 // performs no I/O, proves no CAS/freshness/readiness, and never issues a durable
 // installation receipt. The expected token is reflected for the trusted adapter
@@ -160,12 +161,16 @@ async function evaluateSnapshot(value, originalOnly) {
             frozen = { next: structuredClone(next), expected: value.expected, replacement, bootstrapIds };
         const catalogs = new Map(), rotations = new Map();
         const retainedCatalogIds = new Set(original.catalogs.map((row) => row.id));
-        for (const saved of original.catalogs)
-            addCatalog(catalogs, saved.json, bootstrap, original.review.bootstrapId, saved.id);
+        // Preflight the whole catalog collection before duplicate-signature checks.
+        // A later scope/shape fault cannot be hidden by an earlier signed-id conflict.
+        const parsedCatalogs = [
+            ...original.catalogs.map((saved) => catalogNode(saved.json, bootstrap, original.review.bootstrapId, saved.id)),
+            ...value.incoming.catalogs.map((json) => catalogNode(json, bootstrap, original.review.bootstrapId)),
+        ];
+        for (const node of parsedCatalogs)
+            addCatalog(catalogs, node);
         for (const saved of original.rotations)
             addRotation(rotations, saved.json, bootstrap, original.review.bootstrapId, saved.id);
-        for (const json of value.incoming.catalogs)
-            addCatalog(catalogs, json, bootstrap, original.review.bootstrapId);
         for (const json of value.incoming.rotations)
             addRotation(rotations, json, bootstrap, original.review.bootstrapId);
         const acceptedCatalogIds = new Set(), acceptedBindingIds = new Set();
@@ -315,7 +320,7 @@ async function evaluateSnapshot(value, originalOnly) {
             next.blocked = block("catalog_fork", heads, forks, [], [], pendingIds);
         // Pending signed nodes are retained but their unproven entries reserve no route.
         const routesUsed = new Map();
-        for (const node of catalogs.values())
+        for (const node of [...catalogs.values()].sort(byId))
             if (node.pending.length === 0)
                 for (const entry of node.envelope.catalog.entries) {
                     const previous = routesUsed.get(entry.route);
@@ -425,37 +430,7 @@ function ownValue(value, key) {
     return descriptor.value;
 }
 function copyInput(input) {
-    const pending = [{ value: input, leave: false }];
-    const active = new Set(), finished = new Set();
-    while (pending.length > 0) {
-        const { value, leave } = pending.pop();
-        if (leave && typeof value === "object" && value !== null) {
-            active.delete(value);
-            finished.add(value);
-            continue;
-        }
-        if (value === null || typeof value === "string" || typeof value === "boolean" || typeof value === "number")
-            continue;
-        if (typeof value !== "object" || active.has(value))
-            fail("malformed_catalog");
-        if (finished.has(value))
-            continue;
-        active.add(value);
-        pending.push({ value, leave: true });
-        if (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)
-            fail("malformed_catalog");
-        for (const key of Reflect.ownKeys(value)) {
-            if (Array.isArray(value) && key === "length")
-                continue;
-            if (typeof key !== "string")
-                fail("malformed_catalog");
-            const descriptor = Object.getOwnPropertyDescriptor(value, key);
-            if (!Object.hasOwn(descriptor, "value"))
-                fail("malformed_catalog");
-            pending.push({ value: descriptor.value, leave: false });
-        }
-    }
-    return structuredClone(input);
+    return copyCatalogInput(input);
 }
 const safe = (n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 const text = (v) => typeof v === "string" && v.length > 0 && new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(encoder.encode(v)) === v;
@@ -574,6 +549,8 @@ async function validateStoredBlock(state, derived, catalogs, bindings, histories
         return false;
     };
     const independentBindings = saved.bindings.length > 1 && saved.bindings.every((a, i) => saved.bindings.slice(i + 1).every((b) => !bindingAncestor(a, b) && !bindingAncestor(b, a)));
+    if (saved.bindings.length > 1 && !independentBindings)
+        fail("trust_recovery_required");
     const catalogConflict = (a, b) => {
         const ca = catalogs.get(a).envelope.catalog, cb = catalogs.get(b).envelope.catalog;
         if (ca.binding !== cb.binding)
@@ -589,7 +566,7 @@ async function validateStoredBlock(state, derived, catalogs, bindings, histories
         if (!independentBindings || saved.bindings.length <= 2 || saved.bootstrapIds.length > 0)
             fail("trust_recovery_required");
     }
-    else if (!independentBindings && saved.catalogs.length === 0 && saved.bootstrapIds.length === 0)
+    else if (saved.bindings.length > 2 || (saved.catalogs.length === 0 && saved.bootstrapIds.length === 0 && !independentBindings))
         fail("trust_recovery_required");
 }
 async function validateBootstrapWitnesses(state, histories) {
@@ -834,16 +811,20 @@ function parseCatalog(json) {
         fail("malformed_catalog");
     return value;
 }
-function addCatalog(map, json, bootstrap, bootstrapId, savedId) {
+function catalogNode(json, bootstrap, bootstrapId, savedId) {
     const envelope = parseCatalog(json), id = transportCatalogId(envelope.catalog);
     if (savedId !== undefined && savedId !== id)
         fail("trust_recovery_required");
     if (envelope.catalog.space !== bootstrap.space || envelope.catalog.bootstrap !== bootstrapId)
         fail("wrong_catalog_scope", [id]);
-    if (!map.has(id))
-        map.set(id, { id, json, envelope, authenticated: false, pending: [] });
-    else if (map.get(id).envelope.signature !== envelope.signature)
-        fail("invalid_catalog_signature", [id]);
+    return { id, json, envelope, authenticated: false, pending: [] };
+}
+function addCatalog(map, node) {
+    const previous = map.get(node.id);
+    if (previous === undefined)
+        map.set(node.id, node);
+    else if (previous.envelope.signature !== node.envelope.signature)
+        fail("invalid_catalog_signature", [node.id]);
 }
 function addRotation(map, json, bootstrap, bootstrapId, savedId) {
     const envelope = catalogRotationEnvelopeFromCarrierTerm(parseJson(json));
