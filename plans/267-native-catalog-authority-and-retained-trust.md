@@ -5,7 +5,8 @@
 **Read first (2026-11-28, D-981, plan index row 610).** The source stack this plan was built against
 (PRs #184 to #189 and #219, plans 280 to 284, corrections to `catalog_trust.ex` and
 `treehouse_catalog_trust.ts`) merged into `codex/*` stack branches and is not on `main`, and the
-retained resolver exists only on the local branch `codex/treehouse-native-preclone-adoption`. Do not
+retained resolver exists only on the branch `codex/treehouse-native-preclone-adoption` (on `origin` since
+2026-11-28, D-982). Do not
 resume native resolver work from `main`, and do not treat this plan as cleared for row 381, until
 row 610 has re-landed that source stack on `main`.
 
