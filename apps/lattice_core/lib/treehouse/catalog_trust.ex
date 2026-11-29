@@ -9,7 +9,15 @@ defmodule Treehouse.CatalogTrust do
   alias Lattice.{Authority, Canonical, Identity, Log, Op}
   alias Lattice.Authority.{Continuation, ContinuationCertificate}
   alias Lattice.Carrier.{RawObservationBounds, Uint64, Wire}
-  alias Treehouse.{CatalogBootstrap, CatalogCutoff, CatalogEntries, Space, TransportCatalog}
+
+  alias Treehouse.{
+    CatalogBootstrap,
+    CatalogCutoff,
+    CatalogEntries,
+    CatalogRawJson,
+    Space,
+    TransportCatalog
+  }
 
   @history_fields [:replica, :frames, :rejected]
   @review_fields [
@@ -892,6 +900,7 @@ defmodule Treehouse.CatalogTrust do
     _routes =
       context.catalogs
       |> Map.values()
+      |> Enum.sort_by(& &1.id)
       |> Enum.filter(&(&1.pending == []))
       |> Enum.reduce(%{}, fn node, used ->
         Enum.reduce(node.envelope.catalog.entries, used, fn entry, routes ->
@@ -1095,30 +1104,99 @@ defmodule Treehouse.CatalogTrust do
       do: refuse(:trust_recovery_required)
   end
 
-  defp validate_saved_block!(state, context, histories, bootstrap_ids) do
+  defp validate_saved_block!(state, context, histories, _bootstrap_ids) do
     block = state.blocked
-    security = security_block(state, histories, bootstrap_ids)
-    graph = graph_block(context)
     validate_block_indexes!(state, context, histories)
 
     valid =
-      case block.reason do
-        :authority_changed ->
+      cond do
+        block.reason == :authority_changed ->
           block.authority_witnesses != [] and
             (block.triggers == [] or overflow_witness?(state, block.triggers))
 
-        :catalog_fork ->
-          block.bootstrap_ids != [] or
-            (security != nil and security.reason == :catalog_fork) or
-            (graph != nil and graph.reason == :catalog_fork)
+        block.triggers != [] ->
+          overflow_witness?(state, block.triggers)
 
-        :control_history_limit ->
-          (graph != nil and graph.reason == :control_history_limit) or
-            (block.bindings == [] and block.catalogs == [] and
-               overflow_witness?(state, block.triggers))
+        true ->
+          saved_graph_witness?(block, context)
       end
 
     if not valid, do: refuse(:trust_recovery_required)
+  end
+
+  defp saved_graph_witness?(block, context) do
+    binding_count = length(block.bindings)
+
+    bindings_valid =
+      binding_count < 2 or independent_binding_witnesses?(block.bindings, context.bindings)
+
+    bindings_valid and saved_catalog_witnesses?(block.catalogs, context) and
+      if block.reason == :control_history_limit do
+        binding_count > 2 and block.bootstrap_ids == []
+      else
+        binding_count <= 2 and
+          (block.catalogs != [] or block.bootstrap_ids != [] or binding_count == 2)
+      end
+  end
+
+  defp saved_catalog_witnesses?([], _context), do: true
+
+  defp saved_catalog_witnesses?(ids, context) do
+    ancestors =
+      Map.new(ids, fn id ->
+        chain =
+          Stream.unfold(id, fn
+            nil -> nil
+            cursor -> {cursor, Map.fetch!(context.catalogs, cursor).envelope.catalog.previous}
+          end)
+          |> Stream.take(@max_artifacts + 1)
+          |> MapSet.new()
+
+        {id, chain}
+      end)
+
+    priors =
+      Enum.reduce(context.bindings, %{}, fn {_id, binding}, acc ->
+        Map.update(
+          acc,
+          binding.parent,
+          MapSet.new([binding.prior]),
+          &MapSet.put(&1, binding.prior)
+        )
+      end)
+
+    facts = %{catalogs: context.catalogs, ancestors: ancestors, priors: priors}
+
+    Enum.all?(ids, fn a ->
+      Enum.any?(ids, fn b -> a != b and catalog_conflict?(a, b, facts) end)
+    end)
+  end
+
+  defp independent_binding_witnesses?(ids, bindings) do
+    saved = MapSet.new(ids)
+
+    length(ids) > 1 and
+      Enum.all?(ids, fn id ->
+        Stream.unfold(Map.fetch!(bindings, id).parent, fn
+          nil -> nil
+          cursor -> {cursor, Map.fetch!(bindings, cursor).parent}
+        end)
+        |> Stream.take(@max_artifacts + 1)
+        |> Enum.all?(&(not MapSet.member?(saved, &1)))
+      end)
+  end
+
+  defp catalog_conflict?(a, b, facts) do
+    ca = Map.fetch!(facts.catalogs, a).envelope.catalog
+    cb = Map.fetch!(facts.catalogs, b).envelope.catalog
+    a_before_b = MapSet.member?(Map.fetch!(facts.ancestors, b), a)
+    b_before_a = MapSet.member?(Map.fetch!(facts.ancestors, a), b)
+    priors = Map.get(facts.priors, ca.binding, MapSet.new())
+
+    ca.binding == cb.binding and
+      ((not a_before_b and not b_before_a) or
+         (MapSet.member?(priors, a) and a_before_b) or
+         (MapSet.member?(priors, b) and b_before_a))
   end
 
   defp validate_block_indexes!(state, context, histories) do
@@ -1154,7 +1232,8 @@ defmodule Treehouse.CatalogTrust do
 
     present =
       MapSet.new(
-        Enum.map(state.catalogs, &{:catalog, &1.id}) ++
+        [{:rotation, state.review.bootstrap_id}] ++
+          Enum.map(state.catalogs, &{:catalog, &1.id}) ++
           Enum.map(state.rotations, &{:rotation, &1.id})
       )
 
@@ -1249,7 +1328,8 @@ defmodule Treehouse.CatalogTrust do
   defp merge_security_block(%{triggers: [_ | _]} = previous, _current), do: previous
 
   defp merge_security_block(previous, nil), do: previous
-  defp merge_security_block(_previous, current), do: current
+  defp merge_security_block(nil, current), do: current
+  defp merge_security_block(previous, _current), do: previous
 
   defp merge_graph_block(nil, current), do: current
   defp merge_graph_block(%{reason: :authority_changed} = previous, _current), do: previous
@@ -1477,7 +1557,7 @@ defmodule Treehouse.CatalogTrust do
   end
 
   defp authenticate_incoming_frame!(frame, replica) do
-    case Wire.authenticate_observation(frame) do
+    case CatalogRawJson.authenticate_frame(frame) do
       {:ok, %{replica: ^replica} = proof} ->
         if Enum.all?(proof.deps, &text?/1), do: proof, else: refuse(:invalid_verified_history)
 
@@ -1504,7 +1584,7 @@ defmodule Treehouse.CatalogTrust do
             not MapSet.member?(ids, frame["id"])
 
         result =
-          if not valid or match?({:ok, _}, Wire.authenticate_observation(frame)),
+          if not valid or match?({:ok, _}, CatalogRawJson.authenticate_frame(frame)),
             do: {:invalid, history.replica},
             else: scan_rejected(record, history.replica)
 
@@ -1547,37 +1627,43 @@ defmodule Treehouse.CatalogTrust do
   end
 
   defp scan_frame(frame, replica, mode) do
-    cond do
-      not is_map(frame) or Enum.sort(Map.keys(frame)) != Enum.sort(@frame_fields) ->
-        {:invalid, nil}
-
-      not closed_wire_term?(frame["body"], 64) or not closed_wire_term?(frame["cap"], 64) ->
-        {:unsupported, Map.get(frame, "id")}
-
-      true ->
-        with {:ok, op} <- Wire.decode_op(frame),
-             true <- canonical_b64?(frame["author"], op.author),
-             true <- canonical_b64?(frame["sig"], op.sig),
-             true <- op.replica == replica do
-          classify_scanned_op(mode, Op.valid?(op), op, frame)
-        else
-          {:error, :malformed_op} -> {:unsupported, Map.get(frame, "id")}
-          _ -> {:invalid, Map.get(frame, "id")}
-        end
+    if not is_map(frame) or Enum.sort(Map.keys(frame)) != Enum.sort(@frame_fields) do
+      {:invalid, nil}
+    else
+      case CatalogRawJson.frame_view(frame) do
+        {:ok, view} -> scan_frame_view(frame, view, replica, mode)
+        _ -> {:unsupported, Map.get(frame, "id")}
+      end
     end
   rescue
     _ -> {:invalid, nil}
   end
 
-  defp classify_scanned_op(mode, valid?, op, frame)
+  defp scan_frame_view(frame, view, replica, mode) do
+    if not closed_wire_term?(view["body"], 64) or not closed_wire_term?(view["cap"], 64) do
+      {:unsupported, Map.get(frame, "id")}
+    else
+      with {:ok, op} <- Wire.decode_op(view),
+           true <- canonical_b64?(frame["author"], op.author),
+           true <- canonical_b64?(frame["sig"], op.sig),
+           true <- op.replica == replica do
+        classify_scanned_op(mode, Op.valid?(op), op, frame, view)
+      else
+        {:error, :malformed_op} -> {:unsupported, Map.get(frame, "id")}
+        _ -> {:invalid, Map.get(frame, "id")}
+      end
+    end
+  end
+
+  defp classify_scanned_op(mode, valid?, op, frame, view)
        when (mode == :accepted and valid?) or (mode == :rejected and not valid?) do
-    if portable_frame_size?(frame) and
-         (mode == :rejected or Treehouse.CatalogProductReader.readable_frame?(frame)),
+    if portable_frame_size?(view) and
+         (mode == :rejected or Treehouse.CatalogProductReader.readable_frame?(view)),
        do: {:ok, op, frame},
        else: {:unsupported, op.id}
   end
 
-  defp classify_scanned_op(_mode, _valid?, op, _frame), do: {:invalid, op.id}
+  defp classify_scanned_op(_mode, _valid?, op, _frame, _view), do: {:invalid, op.id}
 
   defp scan_rejected(value, replica) do
     if fields?(value, [:frame, :reason]) and value.reason == :bad_signature,
@@ -1688,8 +1774,8 @@ defmodule Treehouse.CatalogTrust do
   end
 
   defp equivalent_frame?(left, right) do
-    with {:ok, left_op} <- Wire.decode_op(left),
-         {:ok, right_op} <- Wire.decode_op(right) do
+    with {:ok, left_op} <- CatalogRawJson.decode_frame(left),
+         {:ok, right_op} <- CatalogRawJson.decode_frame(right) do
       equivalent_op?(left_op, right_op)
     else
       _ -> false
@@ -1848,9 +1934,10 @@ defmodule Treehouse.CatalogTrust do
          not proper_list?(state.rotations) or not proper_list?(state.cutoff_proofs),
        do: refuse(:trust_recovery_required)
 
-    if Enum.map(state.histories, &Map.get(&1, :replica)) !=
-         state.histories |> Enum.map(&Map.get(&1, :replica)) |> sorted(),
-       do: refuse(:trust_recovery_required)
+    # Unsigned row order carries no authority. Keep each replica unique and
+    # reconstruct the deterministic index in the ordinary evidence fold.
+    history_names = Enum.map(state.histories, &Map.get(&1, :replica))
+    if history_names != Enum.uniq(history_names), do: refuse(:trust_recovery_required)
 
     validate_records!(state.catalogs)
     validate_records!(state.rotations)
@@ -1884,7 +1971,7 @@ defmodule Treehouse.CatalogTrust do
         record.id
       end)
 
-    if ids != sorted(ids), do: refuse(:trust_recovery_required)
+    if ids != Enum.uniq(ids), do: refuse(:trust_recovery_required)
   end
 
   defp validate_accepted!(nil), do: :ok
@@ -1955,8 +2042,9 @@ defmodule Treehouse.CatalogTrust do
   defp validate_witness!(witness) do
     require_fields!(witness, [:replica, :frontier, :op_ids], :trust_recovery_required)
 
-    if not text?(witness.replica) or not ids?(witness.frontier) or not ids?(witness.op_ids),
-      do: refuse(:trust_recovery_required)
+    if not text?(witness.replica) or not ids?(witness.frontier) or witness.frontier == [] or
+         not ids?(witness.op_ids) or witness.op_ids == [],
+       do: refuse(:trust_recovery_required)
   end
 
   defp validate_block_relationships!(value, witness_ids) do
@@ -2081,9 +2169,10 @@ defmodule Treehouse.CatalogTrust do
   defp validate_token!(token) do
     require_fields!(token, @token_fields, :malformed_catalog)
 
-    if safe?(token.trust_revision) and safe?(token.history_generation),
-      do: token,
-      else: refuse(:malformed_catalog)
+    if safe?(token.trust_revision) and safe?(token.history_generation) and
+         token.trust_revision < @max_safe_integer and token.history_generation < @max_safe_integer,
+       do: token,
+       else: refuse(:malformed_catalog)
   end
 
   defp validate_cutoff!(cutoff) do
@@ -2316,7 +2405,7 @@ defmodule Treehouse.CatalogTrust do
   defp ids?(value),
     do: proper_list?(value) and Enum.all?(value, &id?/1) and value == sorted(Enum.uniq(value))
 
-  defp safe?(value), do: is_integer(value) and value >= 0 and value <= @max_safe_integer
+  defp safe?(value), do: CatalogRawJson.safe_integer?(value)
   defp text?(value), do: is_binary(value) and byte_size(value) > 0 and String.valid?(value)
   defp bytes?(value, count), do: is_binary(value) and byte_size(value) == count
   defp id?(value), do: ContinuationCertificate.id?(value)
