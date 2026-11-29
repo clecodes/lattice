@@ -3,8 +3,8 @@
 ## Status
 
 **Update 2026-11-28 (D-986, plan index row 282).** The source slice of this plan is complete and on
-`main`: it was re-landed by merge in PR #253 (`105ade496`), and all 18 hosted checks passed on the exact
-tip `1130b0629`. The source PR and hosted source gate named below are therefore closed. What remains
+`main`: it was re-landed by merge in PR #253 and passed its hosted checks; the merge and gate evidence
+is recorded in D-986 and the plan index row, not here. The source PR and hosted source gate named below are therefore closed. What remains
 is native adoption and the native replay of these cases, tracked under plan 267 and plan index row 610
 step 3. The text below is the record as written on the `codex/*` stack branch.
 
