@@ -282,3 +282,16 @@ fn rejected_union_detects_same_claimed_id_with_different_signed_content() {
         &saved[0]
     );
 }
+
+#[test]
+fn union_refuses_empty_replica_on_either_side() {
+    // Public pin only, not distinguishing for the authenticate_values guard:
+    // authenticate_union refuses an empty replica in its own shape check first.
+    let empty = json!([{"replica":"","frames":[],"rejected":[]}]);
+    for (saved, incoming) in [(empty.clone(), json!([])), (json!([]), empty)] {
+        let error = AuthenticatedHistories::authenticate_union(&saved, &incoming)
+            .expect_err("empty replica must be refused");
+        assert_eq!(error.reason, "invalid_verified_history");
+        assert!(error.ids.is_empty());
+    }
+}

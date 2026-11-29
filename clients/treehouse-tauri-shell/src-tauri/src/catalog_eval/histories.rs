@@ -406,3 +406,64 @@ pub(super) fn authenticate_frames(
     }
     Ok(dependencies.difference(&ids).cloned().collect())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::AuthenticatedHistories;
+    use crate::catalog_eval::canonical::{encode, Term};
+    use base64::{
+        engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+        Engine,
+    };
+    use ed25519_dalek::{Signer, SigningKey};
+    use serde_json::{json, Value};
+    use sha2::{Digest, Sha256};
+
+    // Copied from tests/support/catalog_author.rs::signed, which imports the
+    // public crate path and so cannot be included inside the library.
+    fn signed(key: &SigningKey, replica: &str, deps: &[String]) -> Value {
+        let (kind, body, cap) = ("command", json!(["nil"]), json!(["nil"]));
+        let fields = vec![
+            Term::Binary(b"lattice-op-v2".to_vec()),
+            Term::Binary(replica.as_bytes().to_vec()),
+            Term::Binary(key.verifying_key().to_bytes().to_vec()),
+            Term::List(
+                deps.iter()
+                    .map(|id| Term::Binary(id.as_bytes().to_vec()))
+                    .collect(),
+            ),
+            Term::Atom(kind.into()),
+            Term::from_carrier(&body).unwrap(),
+            Term::from_carrier(&cap).unwrap(),
+        ];
+        let mut payload = vec![0x87];
+        for field in fields {
+            payload.extend(encode(&field).unwrap());
+        }
+        json!({"v":1,"id":URL_SAFE_NO_PAD.encode(Sha256::digest(&payload)),"replica":replica,
+            "author":STANDARD.encode(key.verifying_key().to_bytes()),"deps":deps,"kind":kind,
+            "body":body,"cap":cap,"sig":STANDARD.encode(key.sign(&payload).to_bytes())})
+    }
+
+    #[test]
+    fn empty_replica_on_shared_path_is_invalid_before_pending() {
+        // The empty-identity guard must run inside authenticate_values, which
+        // authenticate_union also reaches, before missing ids become pending.
+        let key = SigningKey::from_bytes(&[91; 32]);
+        let missing = "A".repeat(43);
+        let frame = signed(&key, "r", std::slice::from_ref(&missing));
+        let named = json!({"replica":"r","frames":[frame],"rejected":[]});
+        let empty = json!({"replica":"","frames":[],"rejected":[]});
+
+        let error = AuthenticatedHistories::authenticate_values(vec![named.clone(), empty], false)
+            .expect_err("empty replica must be refused");
+        assert_eq!(error.reason, "invalid_verified_history");
+        assert!(error.ids.is_empty());
+
+        // Control: the named partial row alone is pending on its missing id.
+        let error = AuthenticatedHistories::authenticate_values(vec![named], false)
+            .expect_err("partial history is pending");
+        assert_eq!(error.reason, "trust_pending");
+        assert_eq!(error.ids, vec![missing]);
+    }
+}
