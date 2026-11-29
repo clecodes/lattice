@@ -18,7 +18,7 @@ order in focused ordinary and tracing checks after aligning the native parser.
 Four isolated density profiles passed. Both full native suites passed after
 adopting the updated source commit. The prior intermittent maximum-size
 rejection did not recur, and its cause remains open.
-Aggregate node/string/depth admission before every large clone in requirement4
+Aggregate node/string/depth admission before every large clone in requirement 4
 remains unproven. Keep this obligation open; iterator traversal and one fallback
 width check do not complete it or establish acceptable resource cost.
 This includes over-depth invalid inputs reaching the active ancestor tracker
