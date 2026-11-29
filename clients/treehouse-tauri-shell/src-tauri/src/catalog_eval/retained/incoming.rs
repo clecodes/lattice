@@ -109,14 +109,25 @@ fn evaluate_validated(
                 );
                 let heads = frozen["blocked"]["bindings"].clone();
                 let reason = frozen["blocked"]["reason"].clone();
-                context.issue(
+                let mut decision = context.issue(
                     "retain_blocked",
                     frozen,
                     reason,
                     heads,
                     json!([]),
                     json!([]),
-                )
+                )?;
+                // Row 614: the sticky checkpoint becomes saved state, so it is
+                // issued only when it passes original-only replay; otherwise the
+                // candidate refusal stands. The checkpoint is moved, not cloned.
+                let next = decision["next"].take();
+                match OriginalEvidence::observe(next).and_then(OriginalEvidence::validate) {
+                    Ok(validated) => {
+                        decision["next"] = validated.into_raw();
+                        Ok(decision)
+                    }
+                    Err(_) => Err(error),
+                }
             } else {
                 Err(error)
             }

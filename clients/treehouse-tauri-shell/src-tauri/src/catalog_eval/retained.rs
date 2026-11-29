@@ -414,6 +414,12 @@ struct OriginalEvidence {
 struct ValidatedOriginal {
     evidence: OriginalEvidence,
 }
+impl ValidatedOriginal {
+    /// Release the replayed snapshot without copying it.
+    fn into_raw(self) -> Value {
+        self.evidence.snapshot.into_raw()
+    }
+}
 impl OriginalEvidence {
     fn read(bytes: &[u8]) -> Result<Self, ChainError> {
         let recovery = || ChainError {

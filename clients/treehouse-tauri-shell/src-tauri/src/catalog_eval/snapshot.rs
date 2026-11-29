@@ -38,6 +38,9 @@ impl UnverifiedSnapshot {
     pub fn raw(&self) -> &Value {
         &self.raw
     }
+    pub(super) fn into_raw(self) -> Value {
+        self.raw
+    }
 }
 impl std::fmt::Debug for UnverifiedSnapshot {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
