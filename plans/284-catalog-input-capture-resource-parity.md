@@ -7,10 +7,17 @@ array-key enumeration ceiling; admitted-input own-key checks remain strict.
 The executable fresh full-size regression preserves the original RED; the
 corrected owner passes its focused GREEN across every planned complete decision.
 The engine-ceiling component passes its local and hosted source gates.
+Its private native adoption preserved four fresh maximum-size density cases
+and isolated measurements. The combined frozen-capacity source refusal recurred.
 The separately approved [early admission design](research/284-preclone-admission-design.md)
 is implemented. The operator approved the
 [stable-input rule](research/284-mutating-metadata-admission-decision.md) on
 2026-11-07. This closes the compatibility decision for source publication.
+PR #219 passed its hosted gate. Private adoption matched the approved refusal
+order in focused ordinary and tracing checks after aligning the native parser.
+Four isolated density profiles passed. Both full native suites passed after
+adopting the updated source commit. The prior intermittent maximum-size
+rejection did not recur, and its cause remains open.
 Aggregate node/string/depth admission before every large clone in requirement4
 remains unproven. Keep this obligation open; iterator traversal and one fallback
 width check do not complete it or establish acceptable resource cost.

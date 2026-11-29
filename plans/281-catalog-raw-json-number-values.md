@@ -8,14 +8,12 @@ is recorded in D-986 and the plan index row, not here. The source PR and hosted 
 is native adoption and the native replay of these cases, tracked under plan 267 and plan index row 610
 step 3. The text below is the record as written on the `codex/*` stack branch.
 
-IMPLEMENTED locally. The focused regression passes90 complete decisions across
-actual TypeScript and BEAM public owners, including independently BEAM-authored
-histories. Intended frame and wrapper-metadata RED assertions precede the fixes.
-Specification, standards and actual first-party Sonnet5.5High reviews have no
-confirmed remaining findings. Full mix check and both boundary scans pass.
-The dependent source PR and its exact-tip hosted gate remain;
-SOURCE STOP before native adoption. Preserve the unfinished native retained
-replay and the independent saved-witness correction under plan282.
+Source correction implemented and independently gated. The private native
+observation-only numeric view is implemented and reviewed; scoped ordinary and
+tracing verification is complete. Combined native/repository/publication gates
+remain behind the independent saved-witness and source-ordering corrections.
+Preserve those stops and the unfinished aggregate resource, installation and
+ordinary relay work under plan267.
 
 ## Decision and scope
 
