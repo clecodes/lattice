@@ -101,6 +101,8 @@ export async function check(b, onDecision = () => { }, onCall) {
     // Synchronous observation preserves the existing await sequence. A new start
     // lets the producer release the previous call before another large evaluation.
     const start = (name, input) => { onCall?.({ phase: "start", name, input }); return input; };
+    // Row 611: an unexpected decision must report its own reason and detail.
+    const refusal = (name, d) => `${name} ${d.kind}:${d.reason}:${JSON.stringify(d.kind === "reject" ? d.detail : null)} rss=${process.memoryUsage().rss}`;
     const finish = (name, decision) => { onCall?.({ phase: "result", name, decision }); return decision; };
     const frozen = b.frozen ?? false, transfer = b.transfer ?? null;
     assert.equal(frozen, transfer !== null);
@@ -119,7 +121,7 @@ export async function check(b, onDecision = () => { }, onCall) {
     }
     const original = JSON.stringify(initial.next);
     const accepted = finish("accepted", await evaluateTreehouseCatalogTrust(start("accepted", { installed: initial.next, expected, incoming: page(at) })));
-    assert.equal(accepted.kind, frozen ? "retain_blocked" : "propose");
+    assert.equal(accepted.kind, frozen ? "retain_blocked" : "propose", refusal("accepted", accepted));
     assert.equal(accepted.reason, frozen ? "authority_changed" : null);
     assert.equal(accepted.routes.length, frozen ? 0 : 1);
     assert.equal(stringBytes(accepted.next), MAX);
@@ -128,7 +130,7 @@ export async function check(b, onDecision = () => { }, onCall) {
     assert.equal(accepted.next.cutoffProofs.length, 1);
     onDecision("accepted", accepted);
     const reopened = finish("reopened", await evaluateTreehouseCatalogTrust(start("reopened", { installed: accepted.next, expected, incoming: page() })));
-    assert.equal(reopened.kind, frozen ? "retain_blocked" : "unchanged");
+    assert.equal(reopened.kind, frozen ? "retain_blocked" : "unchanged", refusal("reopened", reopened));
     assert.equal(reopened.reason, frozen ? "authority_changed" : null);
     assert.equal(reopened.routes.length, frozen ? 0 : 1);
     onDecision("reopened", reopened);

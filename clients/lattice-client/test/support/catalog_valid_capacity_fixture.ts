@@ -72,6 +72,8 @@ export async function check(b:Bundle,onDecision:(name:string,decision:TreehouseC
  // Synchronous observation preserves the existing await sequence. A new start
  // lets the producer release the previous call before another large evaluation.
  const start=(name:string,input:CapacityInput)=>{onCall?.({phase:"start",name,input});return input;};
+ // Row 611: an unexpected decision must report its own reason and detail.
+ const refusal=(name:string,d:TreehouseCatalogTrustDecision)=>`${name} ${d.kind}:${d.reason}:${JSON.stringify(d.kind==="reject"?d.detail:null)} rss=${process.memoryUsage().rss}`;
  const finish=(name:string,decision:TreehouseCatalogTrustDecision)=>{onCall?.({phase:"result",name,decision});return decision;};
  const frozen=b.frozen??false,transfer=b.transfer??null;assert.equal(frozen,transfer!==null);
  const initial=await install(b),at=b.at,frames=at.frames,over={...at,frames:[...frames.slice(0,-1),b.overFrame]};
@@ -81,9 +83,9 @@ export async function check(b:Bundle,onDecision:(name:string,decision:TreehouseC
  assert.equal(withinCatalogRawEvidenceBounds(predicted),true);assert.equal(withinCatalogRawEvidenceBounds(predictedOver),false);
  for(const h of [at,over]){assert.equal(withinCatalogRawEvidenceBounds(page(h)),true);assert.equal(withinCatalogRawHistoriesBounds([h]),true);const cutoff=await deriveTreehouseCatalogCutoff(h);assert.equal(cutoff.ok,true,"portable genuine history is required, not unsupported padding");}
  const original=JSON.stringify(initial.next);
- const accepted=finish("accepted",await evaluateTreehouseCatalogTrust(start("accepted",{installed:initial.next,expected,incoming:page(at)})));assert.equal(accepted.kind,frozen?"retain_blocked":"propose");assert.equal(accepted.reason,frozen?"authority_changed":null);assert.equal(accepted.routes.length,frozen?0:1);assert.equal(stringBytes(accepted.next),MAX);assert.equal(accepted.next.histories[0]!.frames.length,b.frameCount);assert.deepEqual(accepted.next.accepted,initial.next.accepted);assert.equal(accepted.next.cutoffProofs.length,1);
+ const accepted=finish("accepted",await evaluateTreehouseCatalogTrust(start("accepted",{installed:initial.next,expected,incoming:page(at)})));assert.equal(accepted.kind,frozen?"retain_blocked":"propose",refusal("accepted",accepted));assert.equal(accepted.reason,frozen?"authority_changed":null);assert.equal(accepted.routes.length,frozen?0:1);assert.equal(stringBytes(accepted.next),MAX);assert.equal(accepted.next.histories[0]!.frames.length,b.frameCount);assert.deepEqual(accepted.next.accepted,initial.next.accepted);assert.equal(accepted.next.cutoffProofs.length,1);
  onDecision("accepted",accepted);
- const reopened=finish("reopened",await evaluateTreehouseCatalogTrust(start("reopened",{installed:accepted.next,expected,incoming:page()})));assert.equal(reopened.kind,frozen?"retain_blocked":"unchanged");assert.equal(reopened.reason,frozen?"authority_changed":null);assert.equal(reopened.routes.length,frozen?0:1);
+ const reopened=finish("reopened",await evaluateTreehouseCatalogTrust(start("reopened",{installed:accepted.next,expected,incoming:page()})));assert.equal(reopened.kind,frozen?"retain_blocked":"unchanged",refusal("reopened",reopened));assert.equal(reopened.reason,frozen?"authority_changed":null);assert.equal(reopened.routes.length,frozen?0:1);
  onDecision("reopened",reopened);
  const proposedOver=finish("proposedOver",await evaluateTreehouseCatalogTrust(start("proposedOver",{installed:initial.next,expected,incoming:page(over)})));assert.equal(proposedOver.kind,"reject");assert.equal(proposedOver.reason,"invalid_verified_history");assert.deepEqual(proposedOver.detail.ids,[]);
  onDecision("proposedOver",proposedOver);
