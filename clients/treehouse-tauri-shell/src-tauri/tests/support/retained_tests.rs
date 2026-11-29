@@ -740,15 +740,15 @@ fn json_number_values_equal(a: &Value, b: &Value) -> bool {
     }
 }
 
-fn assert_full_decisions(requests: &[Value], max_bytes: usize) {
-    assert_full_decisions_by(requests, max_bytes, |a, b| a == b);
+fn assert_full_decisions(requests: &[Value], max_bytes: usize) -> Vec<Value> {
+    assert_full_decisions_by(requests, max_bytes, |a, b| a == b)
 }
 
 fn assert_full_decisions_by(
     requests: &[Value],
     max_bytes: usize,
     equal: fn(&Value, &Value) -> bool,
-) {
+) -> Vec<Value> {
     let request = serde_json::json!({"cases":&requests});
     let ts: Value = serde_json::from_slice(&catalog_peer::output(
         "ts",
@@ -933,6 +933,7 @@ fn assert_full_decisions_by(
             panic!("full native decision differs: {}", request["name"]);
         }
     }
+    ts.to_vec()
 }
 
 #[test]
@@ -1631,55 +1632,12 @@ fn complete_original_replay_matches_both_actual_public_owners_before_incoming() 
         requests.push(json!({"name":name,"input":input}));
     }
     assert_eq!(requests.len(), 67);
-    let input = json!({"cases":&requests});
-    let ts: Value = serde_json::from_slice(&catalog_peer::output(
-        "ts",
-        "resolver-consume",
-        Some(&input),
-        32 * 1024 * 1024,
-    ))
-    .unwrap();
-    let beam: Value = serde_json::from_slice(&catalog_peer::output(
-        "beam",
-        "resolver-consume",
-        Some(&input),
-        32 * 1024 * 1024,
-    ))
-    .unwrap();
-    let ts_rows = ts["results"].as_array().unwrap();
-    let beam_rows = beam["results"].as_array().unwrap();
-    assert_eq!(ts_rows.len(), requests.len());
-    assert_eq!(beam_rows.len(), requests.len());
-    for ((request, ts), beam) in requests.iter().zip(ts_rows).zip(beam_rows) {
-        if ts["decision"] != beam["decision"] {
-            std::fs::write(
-                "/tmp/lattice-native-original-source-mismatch-request.json",
-                serde_json::to_vec(&json!({"cases":[request]})).unwrap(),
-            )
-            .unwrap();
-            std::fs::write(
-                "/tmp/lattice-native-original-source-mismatch-ts.json",
-                serde_json::to_vec(ts).unwrap(),
-            )
-            .unwrap();
-            std::fs::write(
-                "/tmp/lattice-native-original-source-mismatch-beam.json",
-                serde_json::to_vec(beam).unwrap(),
-            )
-            .unwrap();
-            panic!(
-                "actual owners disagree for {}: TS {}/{}; BEAM {}/{}",
-                request["name"],
-                ts["decision"]["kind"],
-                ts["decision"]["reason"],
-                beam["decision"]["kind"],
-                beam["decision"]["reason"]
-            );
-        }
-    }
+    // Exercise the integration boundaries, not only the sealed validator, so a future
+    // union shortcut cannot bypass saved-state replay on either plane.
+    let ts_rows = assert_full_decisions(&requests, 32 * 1024 * 1024);
     let mut accepted = 0;
     let mut rejected = 0;
-    for (request, row) in requests.iter().zip(ts["results"].as_array().unwrap()) {
+    for (request, row) in requests.iter().zip(&ts_rows) {
         let result =
             OriginalEvidence::read(&serde_json::to_vec(&request["input"]["installed"]).unwrap())
                 .and_then(OriginalEvidence::validate);

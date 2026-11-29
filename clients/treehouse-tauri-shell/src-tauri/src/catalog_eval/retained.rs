@@ -1,5 +1,5 @@
-//! Internal retained-fold integration. No public evaluator, IPC or installation
-//! entry point exists until original-state and historical witness replay close.
+//! Internal retained fold: original-only replay, historical witness replay and the
+//! incoming fold. No public evaluator, IPC or installation entry point exists yet.
 use super::{
     artifact::Artifact,
     chains::{self, ChainError, ChainObservation},
