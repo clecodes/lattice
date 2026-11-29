@@ -228,19 +228,12 @@ defmodule Treehouse.CatalogTrust do
       catch
         {:catalog_trust_refusal, _reason, _detail} = refusal ->
           if preliminary != nil or original.blocked != nil do
-            blocked = preliminary || original.blocked
-            next = %{next | blocked: blocked}
-
-            issue(
-              :retain_blocked,
+            sticky_fallback(
+              refusal,
+              %{next | blocked: preliminary || original.blocked},
               expected,
-              next,
-              blocked.reason,
               replacement,
-              bootstrap_ids,
-              blocked.bindings,
-              [],
-              []
+              bootstrap_ids
             )
           else
             throw(refusal)
@@ -417,6 +410,32 @@ defmodule Treehouse.CatalogTrust do
       [],
       []
     )
+  end
+
+  # Row 614: a sticky checkpoint becomes saved state, so it is issued only when
+  # it passes the same original-only replay; otherwise the candidate refusal stands.
+  defp sticky_fallback(refusal, next, expected, replacement, bootstrap_ids) do
+    decision =
+      issue(
+        :retain_blocked,
+        expected,
+        next,
+        next.blocked.reason,
+        replacement,
+        bootstrap_ids,
+        next.blocked.bindings,
+        [],
+        []
+      )
+
+    if fallback_reopens?(decision.next), do: decision, else: throw(refusal)
+  end
+
+  defp fallback_reopens?(state) do
+    _ = validate_original!(state)
+    true
+  catch
+    {:catalog_trust_refusal, _reason, _detail} -> false
   end
 
   defp validate_original!(state) do

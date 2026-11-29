@@ -1,7 +1,8 @@
-// Row 614 sticky-fallback requests. A blocked fallback that saves completing
-// union history next to the original catalogs can make the evaluator refuse its
-// own saved state on reopen. Each step request is followed by a reopen of the
-// TypeScript step decision's next state with an empty page.
+// Row 614 sticky-fallback requests. A blocked fallback that would save completing
+// union history next to the original catalogs must not issue a checkpoint that
+// the evaluator would refuse on reopen: such a step rejects with the candidate
+// refusal, and its original installed state still reopens (":original"). A
+// fallback whose checkpoint replays is issued and reopened as before (":reopen").
 import assert from "node:assert/strict";
 import { trustFixture, fixtureId, fixtureSigner, signedCatalog } from "./export_treehouse_catalog_trust";
 import { authorTreehouseRoleTransfer } from "../../src/treehouse";
@@ -13,13 +14,22 @@ const evaluate = (installed, incoming = {}) => evaluateTreehouseCatalogTrust({ i
 const sortEntries = (entries) => [...entries].sort((a, b) => Buffer.compare(Buffer.from(a.replica), Buffer.from(b.replica)));
 export async function stickyFallbackCases() {
     const cases = [];
-    const step = async (name, installed, incoming, expectedReason, reopenKind, reopenReason, completingReplica) => {
+    // Sticky: the fallback checkpoint replays, so the step is issued and its next reopens.
+    const sticky = async (name, installed, incoming, expectedReason, completingReplica) => {
         const decision = await evaluate(installed, incoming);
         assert.equal(decision.kind, "retain_blocked", `${name}: ${JSON.stringify(decision.detail)}`);
         cases.push({ name: `${name}:step`, installed: structuredClone(installed), incoming: structuredClone(incoming),
             expectedKind: "retain_blocked", expectedReason, role: "step", completingReplica });
         cases.push({ name: `${name}:reopen`, installed: structuredClone(decision.next), incoming: empty(),
-            expectedKind: reopenKind, expectedReason: reopenReason, role: "reopen" });
+            expectedKind: "retain_blocked", expectedReason, role: "reopen" });
+    };
+    // Refused: the checkpoint would not replay, so the step rejects with the
+    // candidate refusal and the unchanged original state reopens.
+    const refused = async (name, installed, incoming, expectedReason, originalReason, completingReplica) => {
+        cases.push({ name: `${name}:step`, installed: structuredClone(installed), incoming: structuredClone(incoming),
+            expectedKind: "reject", expectedReason, role: "step", completingReplica });
+        cases.push({ name: `${name}:original`, installed: structuredClone(installed), incoming: empty(),
+            expectedKind: "retain_blocked", expectedReason: originalReason, role: "original" });
     };
     // R1/R2/N1 share one fork: `right` reuses left's Space route for a Thread
     // whose history is withheld, so `right` is pending and reserves no route.
@@ -41,8 +51,8 @@ export async function stickyFallbackCases() {
     assert.equal(fork.reason, "catalog_fork");
     assert.deepEqual(fork.detail.pendingProofIds, [transportCatalogId(right)]);
     const child = f.histories.find((h) => h.replica === t1.replica);
-    await step("row614-r1-fork-route-conflict", fork.next, { ...empty(), histories: [child] }, "catalog_fork", "reject", "trust_recovery_required", t1.replica);
-    await step("row614-r2-unrelated-candidate-failure", fork.next, { ...empty(), catalogs: ["malformed"], histories: [child] }, "catalog_fork", "reject", "trust_recovery_required", t1.replica);
+    await refused("row614-r1-fork-route-conflict", fork.next, { ...empty(), histories: [child] }, "invalid_catalog_transition", "catalog_fork", t1.replica);
+    await refused("row614-r2-unrelated-candidate-failure", fork.next, { ...empty(), catalogs: ["malformed"], histories: [child] }, "malformed_catalog", "catalog_fork", t1.replica);
     // R3: a fork whose pending sibling would reuse the other sibling's route,
     // frozen further by a Thread moderator change that refuses an accepted entry.
     const g = await trustFixture(2), t0 = g.threads[0], t1b = g.threads[1];
@@ -76,7 +86,7 @@ export async function stickyFallbackCases() {
     assert.ok(authority, "a disposable moderator transfer must refuse the accepted Thread creation");
     const reopened = await evaluate(authority);
     assert.equal(reopened.kind, "retain_blocked", "the authority freeze itself reopens");
-    await step("row614-r3-authority-after-fork", authority, { ...empty(), histories: [history(t1b.replica)] }, "authority_changed", "reject", "trust_recovery_required", t1b.replica);
+    await refused("row614-r3-authority-after-fork", authority, { ...empty(), histories: [history(t1b.replica)] }, "invalid_catalog_transition", "authority_changed", t1b.replica);
     // N1: a Space admin transfer refuses an entry both siblings share, so every
     // sibling stays pending-diagnostic and no route is reserved on reopen.
     const { frame: spaceTransfer } = await authorTreehouseRoleTransfer({ replica: f.space.replica, deps: [f.space.creation.id], signer: f.root,
@@ -84,10 +94,27 @@ export async function stickyFallbackCases() {
     const shared = await evaluate(fork.next, { histories: [{ ...f.histories[0], frames: [...f.space.frames, spaceTransfer] }] });
     assert.equal(shared.kind, "retain_blocked");
     assert.equal(shared.reason, "authority_changed");
-    await step("row614-n1-shared-refusal", shared.next, { ...empty(), histories: [child] }, "authority_changed", "retain_blocked", "authority_changed", t1.replica);
+    await sticky("row614-n1-shared-refusal", shared.next, { ...empty(), histories: [child] }, "authority_changed", t1.replica);
     // Control: the same evidence without a freeze names the candidate failure.
     cases.push({ name: "row614-r1-unblocked-control", installed: structuredClone(first.next),
         incoming: { ...empty(), catalogs, histories: [child] }, expectedKind: "reject", expectedReason: "invalid_catalog_transition",
         role: "control", siblingIds: [transportCatalogId(left), transportCatalogId(right)] });
     return cases;
+}
+/** The delivery-order reversal used by native_catalog_resolver_peer.ts, on a copy. */
+export function reverseOrder(value) {
+    const input = structuredClone(value);
+    input.installed.catalogs.reverse();
+    input.installed.rotations.reverse();
+    input.installed.histories.reverse();
+    input.installed.cutoffProofs.reverse();
+    input.incoming.catalogs = [...input.incoming.catalogs].reverse();
+    input.incoming.rotations = [...input.incoming.rotations].reverse();
+    input.incoming.histories = [...input.incoming.histories].reverse();
+    input.incoming.cutoffProofs = [...input.incoming.cutoffProofs].reverse();
+    for (const h of [...input.installed.histories, ...input.incoming.histories]) {
+        h.frames = [...h.frames].reverse();
+        h.rejected = [...h.rejected].reverse();
+    }
+    return input;
 }

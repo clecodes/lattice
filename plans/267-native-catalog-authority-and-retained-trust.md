@@ -254,6 +254,8 @@ ValidatedOriginal pass: canonical history union, early security checkpoint,
 shared graph/cutoff evaluation, accepted watermark and route candidates, sticky
 freeze fallback and wholly unadmitted overflow. Reciprocal controls use fresh
 TypeScript and independent BEAM inputs plus Rust-authored frames/catalogs.
+The sticky fallback is issued only if its checkpoint replays original-only;
+otherwise the candidate refusal is returned (row 614, D-990).
 This remains private, without IPC or installation.
 Numeric source adoption is implemented; complete aggregate resource and publication
 gates remain required. No installed-app completion is claimed.

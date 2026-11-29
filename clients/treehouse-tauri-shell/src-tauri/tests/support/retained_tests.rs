@@ -1712,11 +1712,11 @@ fn complete_original_replay_matches_both_actual_public_owners_before_incoming() 
     assert!(rejected >= 16);
 }
 
-// Pins current defect; row 614 tracks the fix (validate fallback by
-// original-only replay). Flip these reopen expectations to retain_blocked or
-// reject-at-step when fixed.
+// Row 614: a blocked fallback is issued only when its checkpoint replays
+// original-only; otherwise the candidate refusal is returned and nothing is
+// persisted, so the step's own original state still reopens.
 #[test]
-fn row614_sticky_fallback_reopen_refusal_matches_all_three_owners() {
+fn row614_unreplayable_sticky_fallback_rejects_in_all_three_owners() {
     let table: Value = serde_json::from_slice(&catalog_peer::output(
         "ts",
         "sticky-fallback-produce",
@@ -1724,47 +1724,62 @@ fn row614_sticky_fallback_reopen_refusal_matches_all_three_owners() {
         32 * 1024 * 1024,
     ))
     .unwrap();
-    let requests = table["cases"].as_array().unwrap().clone();
-    assert_eq!(requests.len(), 9);
+    let requests: Vec<Value> = table["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|case| {
+            let mut case = case.clone();
+            case.as_object_mut().unwrap().remove("decision");
+            case
+        })
+        .collect();
+    assert_eq!(requests.len(), 18);
     assert_full_decisions(&requests, 32 * 1024 * 1024);
     let empty = br#"{"catalogs":[],"rotations":[],"histories":[],"cutoffProofs":[]}"#;
-    let mut steps = 0;
+    let evaluate = |installed: &Value, expected: &Value, incoming: &[u8]| {
+        incoming::evaluate(&serde_json::to_vec(installed).unwrap(), expected, incoming)
+    };
+    let (mut sticky, mut refused) = (0, 0);
     for (index, request) in requests.iter().enumerate() {
         let name = request["name"].as_str().unwrap();
         let Some(case) = name.strip_suffix(":step") else {
             continue;
         };
-        let reopen = &requests[index + 1];
-        assert_eq!(reopen["name"], format!("{case}:reopen"));
         let input = &request["input"];
-        let step = incoming::evaluate(
-            &serde_json::to_vec(&input["installed"]).unwrap(),
+        let step = evaluate(
+            &input["installed"],
             &input["expected"],
             &serde_json::to_vec(&input["incoming"]).unwrap(),
         );
-        assert_eq!(step["kind"], "retain_blocked", "{name}");
-        assert_eq!(step["next"], reopen["input"]["installed"], "{name}");
-        let own = incoming::evaluate(
-            &serde_json::to_vec(&step["next"]).unwrap(),
-            &input["expected"],
-            empty,
-        );
-        assert_eq!(own["kind"], reopen["expectedKind"], "{name} own reopen");
-        assert_eq!(own["reason"], reopen["expectedReason"], "{name} own reopen");
-        steps += 1;
+        assert_eq!(step["kind"], request["expectedKind"], "{name}");
+        assert_eq!(step["reason"], request["expectedReason"], "{name}");
+        let after = &requests[index + 1];
+        if step["kind"] == "retain_blocked" {
+            assert_eq!(after["name"], format!("{case}:reopen"));
+            assert_eq!(step["next"], after["input"]["installed"], "{name}");
+            let own = evaluate(&step["next"], &input["expected"], empty);
+            assert_eq!(own["kind"], after["expectedKind"], "{name} own reopen");
+            assert_eq!(own["reason"], after["expectedReason"], "{name} own reopen");
+            sticky += 1;
+        } else {
+            assert_eq!(step["kind"], "reject", "{name}");
+            assert_eq!(after["name"], format!("{case}:original"));
+            assert_eq!(after["input"]["installed"], input["installed"], "{name}");
+            let original = evaluate(&input["installed"], &input["expected"], empty);
+            assert_eq!(original["kind"], "retain_blocked", "{name} original");
+            assert_eq!(
+                original["reason"], after["expectedReason"],
+                "{name} original"
+            );
+            refused += 1;
+        }
     }
-    assert_eq!(steps, 4);
-    let refused: Vec<&str> = requests
+    assert_eq!((sticky, refused), (1, 3));
+    let recovery: Vec<&str> = requests
         .iter()
         .filter(|r| r["expectedReason"] == "trust_recovery_required")
         .map(|r| r["name"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        refused,
-        [
-            "row614-r1-fork-route-conflict:reopen",
-            "row614-r2-unrelated-candidate-failure:reopen",
-            "row614-r3-authority-after-fork:reopen",
-        ]
-    );
+    assert!(recovery.is_empty(), "{recovery:?}");
 }

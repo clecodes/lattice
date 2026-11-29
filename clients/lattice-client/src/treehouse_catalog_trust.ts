@@ -378,8 +378,15 @@ async function evaluateSnapshot(value: {
     const routes = next.accepted === null ? [] : catalogRoutes(catalogs.get(next.accepted.catalog)!, bindings.get(next.accepted.binding)!, bootstrap);
     return issue(equal(next, original) ? "unchanged" : "propose", value.expected, next, reason, replacement, bootstrapIds, heads, catalogHeads, routes);
   } catch (error) {
-    if (!originalOnly && frozen !== undefined) return issue("retain_blocked", frozen.expected, frozen.next, frozen.next.blocked!.reason,
-      frozen.replacement, frozen.bootstrapIds, frozen.next.blocked!.bindings, [], []);
+    if (!originalOnly && frozen !== undefined) {
+      const decision = issue("retain_blocked", frozen.expected, frozen.next, frozen.next.blocked!.reason,
+        frozen.replacement, frozen.bootstrapIds, frozen.next.blocked!.bindings, [], []);
+      // Row 614: a sticky checkpoint becomes saved state, so it must pass the
+      // same original-only replay; otherwise the candidate refusal stands.
+      const reopened = await evaluateSnapshot({installed: frozen.next, expected: {trustRevision: 0, historyGeneration: 0},
+        incoming: {catalogs: [], rotations: [], histories: [], cutoffProofs: []}}, true);
+      if (reopened.kind !== "reject") return decision;
+    }
     return rejection(error);
   }
 }
