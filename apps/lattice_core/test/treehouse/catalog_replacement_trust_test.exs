@@ -316,6 +316,40 @@ defmodule Treehouse.CatalogReplacementTrustTest do
       assert v3["accepted"] == "R1/K1"
     end
 
+    test "a numeric-alias revoke frame decides as its canonical spelling (row 610 step 1)", c do
+      %{w: w, log_r1: log, installed: d1, labels: labels, old: old} = c
+      d2 = W.evaluate(d1.next, W.page(logs: [log], proofs: [w.proof], catalogs: [w.k1]))
+      base = w.base
+
+      rv =
+        Treehouse.CatalogBindingGraphFixtures.revoke(
+          base,
+          Lattice.Log.frontier(base.log),
+          base.delegation.id
+        )
+
+      canonical = W.page(logs: [Lattice.Log.append!(log, rv)])
+
+      [history] = canonical.histories
+
+      frames =
+        Enum.map(history.frames, fn frame ->
+          if frame["id"] == rv.id, do: Map.put(frame, "v", 1.0), else: frame
+        end)
+
+      assert Enum.any?(frames, &(&1["v"] === 1.0))
+      decimal = %{canonical | histories: [%{history | frames: frames}]}
+
+      expected = W.evaluate(d2.next, canonical)
+      d3 = W.evaluate(d2.next, decimal)
+      v3 = W.view(d3, labels, old)
+
+      assert {d3.kind, Map.get(d3, :reason)} == {expected.kind, Map.get(expected, :reason)}
+      assert d3.routes == []
+      assert v3["origin"] == nil
+      assert v3["accepted"] == "R1/K1"
+    end
+
     test "a non-admin replacement is refused and the old routes are kept", c do
       %{w: w, installed: d1, labels: labels, old: old} = c
       log = W.with_ops(w.base, [w.rn.op])

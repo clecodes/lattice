@@ -64,6 +64,7 @@ defmodule Treehouse.CatalogReplacementTrust do
     CatalogBindingGraph,
     CatalogBootstrap,
     CatalogJSON,
+    CatalogRawJson,
     CatalogTrust,
     TransportCatalog
   }
@@ -169,9 +170,17 @@ defmodule Treehouse.CatalogReplacementTrust do
   # Anything else is not this module's input; CatalogTrust refuses it as it always has.
   def evaluate(input), do: CatalogTrust.evaluate(input)
 
+  # A held history CatalogTrust accepted but this module cannot rebuild is refused, never read as
+  # "no replacement op": that fallback would bypass the binding graph and rewind its watermark.
   defp settle(installed, decision, trust, extra) do
-    with {:ok, logs} <- logs(trust.histories),
-         %Log{} = space <- logs[trust.review.space],
+    case logs(trust.histories) do
+      {:ok, logs} -> settle_logs(installed, decision, trust, extra, logs)
+      :error -> malformed()
+    end
+  end
+
+  defp settle_logs(installed, decision, trust, extra, logs) do
+    with %Log{} = space <- logs[trust.review.space],
          [_ | _] = ops <- replace_ids(space) do
       try do
         composed(installed, decision, trust, extra, {logs, space, ops})
@@ -399,10 +408,13 @@ defmodule Treehouse.CatalogReplacementTrust do
     end)
   end
 
+  # CatalogTrust admits frames through the bounded numeric view (plan 281), so the rebuild reads
+  # them through the same view: a safe integral alias such as "v": 1.0 decodes as its canonical
+  # spelling, and anything that view refuses fails the rebuild.
   defp restore(%{replica: replica, frames: frames}) do
     ops =
       for frame <- frames do
-        {:ok, %Op{} = op} = Wire.decode_op(frame)
+        {:ok, %Op{} = op} = CatalogRawJson.decode_frame(frame)
         op
       end
 
