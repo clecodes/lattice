@@ -363,6 +363,16 @@ defmodule Treehouse.CatalogReplacementTrustTest do
       float = CatalogReplacementTrust.wrap(put_in(trust.accepted.revision, 0.0))
       assert float.binding.accepted.revision === 0
 
+      aliased = Map.put(trust.accepted, :generation, 0.0)
+
+      assert CatalogReplacementTrust.wrap(%{trust | accepted: aliased}).binding.accepted.generation ===
+               0
+
+      # A stored binding watermark that already holds the alias is read the same way.
+      stored = put_in(CatalogReplacementTrust.wrap(trust).binding.accepted.revision, 0.0)
+      page = W.page(logs: [log], proofs: [w.proof], catalogs: [w.k1])
+      assert W.view(W.evaluate(stored, page), labels, old)["accepted"] == "R1/K1"
+
       page = W.page(logs: [log], proofs: [w.proof], catalogs: [w.k1])
       expected = W.evaluate(CatalogReplacementTrust.wrap(trust), page)
       d2 = W.evaluate(float, page)
