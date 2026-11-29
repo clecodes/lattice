@@ -363,7 +363,7 @@ Before exposing the full owner, account peak simultaneous owned JSON, merged
 history/frame serialization, parsed catalog preflight rows, proof indexes and policy views;
 a finite input cap alone is not proof of acceptable native memory/CPU cost.
 Measure encoded dense-array and wide-object pages without caller-owned incoming trees; keep logical node and policy-view maxima separate.
-Exact transport and pure-value node profiles pass. A valid TypeScript reopen refused during the full repository check and passed in a fresh diagnostic replay. The native PR waits on source failure resolution.
+Exact transport and pure-value node profiles pass. A valid TypeScript reopen refused during the full repository check and passed in a fresh diagnostic replay. That refusal is plan index row 611; it stays open and does not gate this plan (D-991).
 Prove genuine ordinary/frozen/fallback logical maxima and +1 refusals; measure repeated proof/view costs. In one immutable
 proof-observation context, reuse only exactly matching validated raw rows; changed
 metadata and new histories must revalidate. Preserve first raw representation and
