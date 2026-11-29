@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { trustFixture, fixtureId, fixtureSigner, signedCatalog, signedRotation } from "./support/export_treehouse_catalog_trust";
+import { stickyFallbackCases } from "./support/catalog_sticky_fallback_cases";
 import { authorCarrierOpUnchecked } from "./support/unchecked_author";
 import { authorTreehouseCommand, authorTreehouseRoleTransfer, treehouseCatalogBootstrapsFromFrames, treehouseCommandDecoders, treehouseSpaceSchema, treehouseThreadSchema } from "../src/treehouse";
 import { authorCarrierDelegation, authorCarrierOp, canonicalBytesForCarrierTerm } from "../src/codec";
@@ -866,5 +867,49 @@ test("row 286: an over-depth frame that reuses a saved frame id is still invalid
     const saved = f.histories[0].frames[0];
     for (const frame of [deep, { ...deep, id: saved.id }]) {
         refused(await evaluate(state, { histories: [{ replica: f.space.replica, frames: [frame], rejected: [] }] }), "invalid_verified_history");
+    }
+});
+test("row 614 (open defect): a blocked fallback that persists completing union history saves state its own reopen refuses", async () => {
+    // Pins current defect; row 614 tracks the fix (validate fallback by original-only replay).
+    // Flip these reopen expectations to retain_blocked or reject-at-step when fixed.
+    const cases = await stickyFallbackCases();
+    assert.equal(cases.length, 9);
+    assert.deepEqual(cases.map((c) => c.role), ["step", "reopen", "step", "reopen", "step", "reopen", "step", "reopen", "control"]);
+    const pinnedReopen = {
+        "row614-r1-fork-route-conflict:reopen": ["reject", "trust_recovery_required"],
+        "row614-r2-unrelated-candidate-failure:reopen": ["reject", "trust_recovery_required"],
+        "row614-r3-authority-after-fork:reopen": ["reject", "trust_recovery_required"],
+        "row614-n1-shared-refusal:reopen": ["retain_blocked", "authority_changed"],
+    };
+    for (const [index, item] of cases.entries()) {
+        const decision = await evaluateTreehouseCatalogTrust({ installed: structuredClone(item.installed), expected, incoming: structuredClone(item.incoming) });
+        const label = `${item.name}: ${decision.kind}:${decision.reason}:${JSON.stringify(decision.detail)}`;
+        assert.equal(decision.kind, item.expectedKind, label);
+        assert.equal(decision.reason, item.expectedReason, label);
+        if (item.role === "step") {
+            assert.equal(decision.kind, "retain_blocked", label);
+            if (decision.kind !== "retain_blocked")
+                continue;
+            assert.deepEqual(decision.next.catalogs, item.installed.catalogs, label);
+            assert.deepEqual(decision.next.blocked, item.installed.blocked, label);
+            assert.equal(item.installed.histories.some((h) => h.replica === item.completingReplica), false, label);
+            assert.equal(decision.next.histories.some((h) => h.replica === item.completingReplica), true, label);
+            assert.deepEqual(decision.routes, []);
+            // Only the fallback and trigger paths emit no catalog heads. The N1
+            // control completes the candidate replay instead, so its heads are kept.
+            if (item.name.startsWith("row614-n1-"))
+                assert.notDeepEqual(decision.observed.catalogHeads, [], label);
+            else
+                assert.deepEqual(decision.observed.catalogHeads, [], label);
+            assert.deepEqual(cases[index + 1].installed, decision.next, "the reopen request is this step's own saved state");
+        }
+        else if (item.role === "reopen") {
+            assert.deepEqual([decision.kind, decision.reason], pinnedReopen[item.name], label);
+        }
+        else {
+            assert.equal(decision.kind, "reject", label);
+            assert.equal(decision.detail.ids.length, 1, label);
+            assert.ok(item.siblingIds.includes(decision.detail.ids[0]), label);
+        }
     }
 });

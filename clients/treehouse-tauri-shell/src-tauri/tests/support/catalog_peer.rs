@@ -97,6 +97,12 @@ pub fn output(runtime: &str, mode: &str, input: Option<&Value>, max_bytes: usize
                 "tsx",
                 "test/support/catalog_decision_order_peer.ts",
             ]);
+        } else if mode == "sticky-fallback-produce" {
+            command.args([
+                "--import",
+                "tsx",
+                "test/support/catalog_sticky_fallback_peer.ts",
+            ]);
         } else if mode == "incoming-produce" {
             command.args([
                 "--import",
