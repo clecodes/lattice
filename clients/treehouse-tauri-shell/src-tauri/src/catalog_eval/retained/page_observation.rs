@@ -5,7 +5,9 @@ use super::{super::json, page_header, proof_metadata};
 use serde_json::{Map, Value};
 
 fn refusal(reason: &'static str) -> &'static str {
-    if reason == "observation_limit" {
+    // An unpaired surrogate escape is readable JSON text in both source owners,
+    // which refuse it as unbounded evidence after their page row checks.
+    if reason == "observation_limit" || reason == "observation_unreadable" {
         "invalid_verified_history"
     } else {
         "malformed_catalog"
@@ -70,10 +72,24 @@ pub(super) fn observe(page: Value) -> Result<Value, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde::Deserialize;
     use serde_json::json;
     fn owned(bytes: &[u8]) -> Result<Value, &'static str> {
         page_header::validate(bytes)?;
-        let value = json::parse_observation(bytes).map_err(refusal)?;
+        let value = json::parse_observation(bytes).map_err(|reason| {
+            // Classify independently of the page scan: a complete serde parse
+            // without the depth limit reports the same unpaired escape.
+            let mut decoder = serde_json::Deserializer::from_slice(bytes);
+            decoder.disable_recursion_limit();
+            let unpaired = Value::deserialize(&mut decoder)
+                .and_then(|_| decoder.end())
+                .is_err_and(|failure| json::unpaired_surrogate(&failure));
+            refusal(if unpaired {
+                "observation_unreadable"
+            } else {
+                reason
+            })
+        })?;
         if !json::within_observation(&value, 205) {
             return Err("invalid_verified_history");
         }

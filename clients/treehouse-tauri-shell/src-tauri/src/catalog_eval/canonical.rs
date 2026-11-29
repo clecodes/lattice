@@ -18,11 +18,15 @@ struct Bounds {
     bytes: usize,
     nodes: usize,
     depth: usize,
+    // Catalog observations admit only a numeric delegation expiry, as both
+    // source raw bounds do; the typed artifact decoder keeps decimal text.
+    numeric_expiry: bool,
 }
 const ARTIFACT: Bounds = Bounds {
     bytes: MAX_BYTES,
     nodes: MAX_NODES,
     depth: MAX_DEPTH,
+    numeric_expiry: false,
 };
 // A bounded source history may emit a larger canonical observation. This is an
 // internal transient budget; artifact and persisted/transport limits do not move.
@@ -30,6 +34,7 @@ const OBSERVATION: Bounds = Bounds {
     bytes: MAX_OBSERVATION_INPUT * 2,
     nodes: MAX_OBSERVATION_INPUT,
     depth: MAX_DEPTH + 1,
+    numeric_expiry: true,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -263,6 +268,9 @@ fn delegation(value: &Value, nodes: &mut usize, bounds: Bounds) -> Result<Vec<Te
     fields.push(Term::Bool(object["live"].as_bool().ok_or(INVALID)?));
     fields.push(binary("sig", 64)?);
     if let Some(epoch) = object.get("expires_epoch").filter(|v| !v.is_null()) {
+        if bounds.numeric_expiry && !epoch.is_number() {
+            return Err(INVALID);
+        }
         fields.push(Term::Integer(integer(epoch)?));
     }
     *nodes += fields.len();
@@ -813,6 +821,7 @@ mod sink_tests {
                                 bytes,
                                 nodes,
                                 depth,
+                                ..ARTIFACT
                             },
                         );
                     }
@@ -858,6 +867,7 @@ mod sink_tests {
                             bytes,
                             nodes,
                             depth,
+                            ..ARTIFACT
                         },
                     );
                 }
@@ -896,5 +906,53 @@ mod sink_tests {
             let _ = compare(&term, OBSERVATION);
             term = Term::List(vec![term]);
         }
+    }
+}
+
+#[cfg(test)]
+mod expiry_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn delegation(expiry: Option<Value>) -> Value {
+        let mut fields = json!({
+            "id": "delegation", "replica": "replica",
+            "issuer": STANDARD.encode([1u8; 32]), "audience": STANDARD.encode([2u8; 32]),
+            "parent_id": null, "ops": [], "roles": [], "live": false,
+            "sig": STANDARD.encode([3u8; 64]),
+        });
+        if let Some(expiry) = expiry {
+            fields["expires_epoch"] = expiry;
+        }
+        json!(["delegation", fields])
+    }
+
+    // Review finding A1: both source raw bounds refuse a text expiry before
+    // authentication, so the observation plane cannot read one as an integer.
+    #[test]
+    fn observation_delegation_expiry_is_numeric_only() {
+        for text in ["1", "9007199254740992"] {
+            assert_eq!(
+                Term::from_observation(&delegation(Some(json!(text)))),
+                Err(INVALID),
+                "{text}"
+            );
+        }
+        for accepted in [Some(json!(1)), None, Some(Value::Null)] {
+            assert!(
+                Term::from_observation(&delegation(accepted.clone())).is_ok(),
+                "{accepted:?}"
+            );
+        }
+    }
+
+    // Legacy typed metadata on the ordinary carrier keeps decimal text.
+    #[test]
+    fn carrier_delegation_expiry_keeps_decimal_text() {
+        let Term::Delegation(fields) = Term::from_carrier(&delegation(Some(json!("5")))).unwrap()
+        else {
+            unreachable!()
+        };
+        assert_eq!(fields.last(), Some(&Term::Integer(5)));
     }
 }

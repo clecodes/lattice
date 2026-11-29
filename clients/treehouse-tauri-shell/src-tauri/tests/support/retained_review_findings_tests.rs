@@ -187,7 +187,6 @@ fn space_history_page(space: &str, frames: Vec<Value>, rejected: Vec<Value>) -> 
 // unchanged with routes. (vi) gave invalid_verified_history, because the text
 // frame counted as authentic and could not be relabelled bad_signature.
 #[test]
-#[ignore = "row 267: red until the native A1/A2 fix commit"]
 fn review_finding_a1_delegation_expiry_text_matches_both_source_owners() {
     let base = number_case("delegation-expiry-alias");
     let mut grant = base["incoming"]["histories"][0]["frames"][0].clone();
@@ -286,7 +285,6 @@ fn review_finding_a1_delegation_expiry_text_matches_both_source_owners() {
 // The BEAM leg receives an invalid binary injected at term level by the peer
 // script (JSON transport cannot carry one to Jason), not a JSON escape.
 #[test]
-#[ignore = "row 267: red until the native A1/A2 fix commit"]
 fn review_finding_a2_unpaired_surrogate_matches_both_source_owners() {
     // The native value plane cannot represent the case at all: serde strings
     // are UTF-8, so incoming::evaluate_observation never receives one.
@@ -409,7 +407,6 @@ fn review_finding_a2_unpaired_surrogate_matches_both_source_owners() {
 // duplicate key itself, so no BEAM leg exists. Every row is a refusal in both
 // owners; before the A2 fix native gave malformed_catalog for all of them.
 #[test]
-#[ignore = "row 267: red until the native A1/A2 fix commit"]
 fn review_finding_b4_open_mixed_byte_fault_classification_pinned() {
     let base = number_case("delegation-expiry-alias");
     let installed = serde_json::to_string(&base["installed"]).unwrap();
