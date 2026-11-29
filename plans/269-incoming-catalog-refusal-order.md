@@ -2,10 +2,10 @@
 
 ## Status and scope
 
-**Read first (2026-11-28, D-981, D-983, plan index row 610).** The source stack that the remaining
-work builds on (PRs #184 to #189 and #219) is on `origin/codex/*` branches and not on `main`. Do not
-resume the remaining items from `main` until row 610 has re-landed that stack; the native items are
-carried under plan 267.
+**Read first (updated 2026-11-29, D-981, D-983, D-987, plan index row 610).** The source stack that the
+remaining work builds on (PRs #184 to #188 and #219) was re-landed on `main` by row 610 steps 1 and 2. The
+native part (PR #189 and later commits) is row 610 step 3 and is not on `main` yet; the remaining items
+of this plan are native and are carried under plan 267, so do not resume them from `main` before step 3.
 
 IN PROGRESS. Main-history and complete-proof ordering, observation bounds and retained recovery are implemented; shared scalar validation and capacity controls are verified; final signoff remains open.
 
