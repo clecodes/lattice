@@ -2,6 +2,12 @@
 
 ## Status
 
+**Update 2026-11-28 (D-986, plan index row 283).** The source slice of this plan is complete and on
+`main`: it was re-landed by merge in PR #253 and passed its hosted checks; the merge and gate evidence
+is recorded in D-986 and the plan index row, not here. The source PR and hosted source gate named below are therefore closed. What remains
+is native adoption and the native replay of these cases, tracked under plan 267 and plan index row 610
+step 3. The text below is the record as written on the `codex/*` stack branch.
+
 The source ordering implementation is published. The current follow-up integrates
 the operator-approved independent saved-witness-list correction. Integrated
 review is complete; a new exact-tip hosted gate remains before native adoption.
