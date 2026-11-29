@@ -1783,3 +1783,6 @@ fn row614_unreplayable_sticky_fallback_rejects_in_all_three_owners() {
         .collect();
     assert!(recovery.is_empty(), "{recovery:?}");
 }
+
+#[path = "retained_review_findings_tests.rs"]
+mod review_findings;
