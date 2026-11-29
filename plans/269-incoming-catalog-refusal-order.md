@@ -2,10 +2,9 @@
 
 ## Status and scope
 
-**Read first (updated 2026-11-29, D-981, D-983, D-987, plan index row 610).** The source stack that the
-remaining work builds on (PRs #184 to #188 and #219) was re-landed on `main` by row 610 steps 1 and 2. The
-native part (PR #189 and later commits) is row 610 step 3 and is not on `main` yet; the remaining items
-of this plan are native and are carried under plan 267, so do not resume them from `main` before step 3.
+**Read first (updated 2026-11-29, D-981, D-983, D-989, plan index row 610).** The source stack (PRs #184 to
+#188 and #219) and the native stack (PR #189 and later commits) were re-landed on `main` by row 610. The
+remaining items of this plan are native and are carried under plan 267; resume them from `main`.
 
 IN PROGRESS. Main-history and complete-proof ordering, observation bounds and retained recovery are implemented; shared scalar validation and capacity controls are verified; final signoff remains open.
 

@@ -2,55 +2,44 @@
 
 ## Status and dependency
 
-**Read first (updated 2026-11-29, D-981, D-986, D-987, plan index row 610).** The source stack this plan
-was built against (PRs #184 to #188 and #219, plans 280 to 284, corrections to `catalog_trust.ex` and
-`treehouse_catalog_trust.ts`) merged into `codex/*` stack branches and was re-landed on `main` by row 610
-steps 1 and 2. The native part is not on `main` yet: PR #189 and the later native commits, including the
-retained resolver, are on `origin/codex/treehouse-native-preclone-adoption` and are row 610 step 3. Do not
-resume native resolver work from `main` until step 3 has landed. Row 381 keeps its gate as written.
+**Read first (updated 2026-11-29, D-981, D-989, plan index row 610).** The source stack this plan was built against
+(PRs #184 to #188 and #219, plans 280 to 284) and the native stack (PR #189 and the later native commits, with the
+private retained resolver) merged into `codex/*` stack branches and were re-landed on `main` by row 610. Resume this
+plan from `main`. Plan index row 614 gates wiring the resolver to any command. Row 381 keeps its gate as written.
 
-IN PROGRESS. Authenticated DAGs, portable cutoffs, static delegation analysis,
-bounded roles/continuation, command pre-policy, strict product readability and
-causal Thread application policy/projection are implemented. Space application policy/projection and member-certificate consent checks are now
-implemented as a component. Private catalog graph, retained replay and incoming decision folds are implemented;
-aggregate resource closure and native publication remain unfinished. Closed rotation records and
-dual-purpose signature/binding-id evaluation are implemented as graph inputs;
-parent/head, cutoff-completeness and transition authority remain unfinished.
-No component checkpoint completes this plan or grants installed trust/freshness.
-The signature discrepancy and shared artifact-integer profile are corrected by
-separately reviewed and hosted-verified source dependencies and adopted locally.
-The operator-approved witness completion barrier is also gated and adopted;
-it serializes cancellation consumption and final owner checks while preserving
-the existing conservative refusal policy. Its test-family cleanup preserves
-physical callback-drain behavior and successful public reuse controls.
-Full native signoff still requires aggregate resource closure and publication gates.
+IN PROGRESS. Authenticated DAGs, portable cutoffs, static delegation analysis, bounded roles/continuation, command
+pre-policy, strict product readability and causal Thread application policy/projection are implemented. Space
+application policy/projection and member-certificate consent checks are now implemented as a component. Private
+catalog graph, retained replay and incoming decision folds are implemented; aggregate resource closure and native
+publication remain unfinished. Closed rotation records and dual-purpose signature/binding-id evaluation are
+implemented as graph inputs; parent/head, cutoff-completeness and transition authority remain unfinished. No component
+checkpoint completes this plan or grants installed trust/freshness. The signature discrepancy and shared
+artifact-integer profile are corrected by separately reviewed and hosted-verified source dependencies and adopted
+locally. The operator-approved witness completion barrier is also gated and adopted; it serializes cancellation
+consumption and final owner checks while preserving the existing conservative refusal policy. Its test-family cleanup
+preserves physical callback-drain behavior and successful public reuse controls. Full native signoff still requires
+aggregate resource closure and publication gates.
 
-An explicit strict raw-artifact profile gate now precedes typed catalog/rotation
-normalization. It preserves original bytes and refuses unsafe numeric tokens,
-small-text aliases and foreign delegation metadata. Legacy typed decoding is
-unchanged. Fresh signed BEAM/TS public-owner cases cover malformed scalar forms,
-nested foreign records and exact-size controls; escaped strings and duplicate
-object names are independently pinned. This supplies no signature, authority,
-freshness or graph verdict. Entry proofs and graph transitions follow in step 5;
-no new frontier-count cap is introduced.
+An explicit strict raw-artifact profile gate now precedes typed catalog/rotation normalization. It preserves original
+bytes and refuses unsafe numeric tokens, small-text aliases and foreign delegation metadata. Legacy typed decoding is
+unchanged. Fresh signed BEAM/TS public-owner cases cover malformed scalar forms, nested foreign records and exact-size
+controls; escaped strings and duplicate object names are independently pinned. This supplies no signature, authority,
+freshness or graph verdict. Entry proofs and graph transitions follow in step 5; no new frontier-count cap is
+introduced.
 
-The entry-fact component now binds authenticated raw histories to honored bootstrap,
-root genesis, causal creation and Space reference evidence. Fresh BEAM/TS producers
-and Rust-signed child creation/reference/catalog inputs exercise actual public owners.
-Authentication precedes portability, with depth65 observation distinct from depth64
-admission. High lease metadata retains the common public raw-input refusal; the
-broader typed BEAM helper is not the raw contract. Component review is resolved;
-full ordinary/tracing native, repository, desktop and security gates pass.
-Graph, retained trust, historical views,
-whole-page budgets and incoming adapters remain unfinished.
+The entry-fact component now binds authenticated raw histories to honored bootstrap, root genesis, causal creation and
+Space reference evidence. Fresh BEAM/TS producers and Rust-signed child creation/reference/catalog inputs exercise
+actual public owners. Authentication precedes portability, with depth65 observation distinct from depth64 admission.
+High lease metadata retains the common public raw-input refusal; the broader typed BEAM helper is not the raw
+contract. Component review is resolved; full ordinary/tracing native, repository, desktop and security gates pass.
+Graph, retained trust, historical views, whole-page budgets and incoming adapters remain unfinished.
 
-Fresh Thread application-policy work exposed a source discrepancy for malformed
-edit lineage: BEAM follows raw arguments that TypeScript refused to normalize.
-Separate plan 270 corrects the source behavior and literal leading U+FEFF text.
-Its independently reviewed source is now adopted, and the original reciprocal
-regression agrees without changing its expected result. The separately reviewed lifecycle source correction is also adopted. Its final
-hosted gates are green at source tip 8342c5b7b.
-Thread policy/projection is a component, not full application/catalog or installed parity.
+Fresh Thread application-policy work exposed a source discrepancy for malformed edit lineage: BEAM follows raw
+arguments that TypeScript refused to normalize. Separate plan 270 corrects the source behavior and literal leading
+U+FEFF text. Its independently reviewed source is now adopted, and the original reciprocal regression agrees without
+changing its expected result. The separately reviewed lifecycle source correction is also adopted. Its final hosted
+gates are green at source tip 8342c5b7b. Thread policy/projection is a component, not full application/catalog or
+installed parity.
 
 ## Current chain checkpoint
 
