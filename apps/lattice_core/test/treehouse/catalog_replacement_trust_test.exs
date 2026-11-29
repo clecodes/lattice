@@ -346,8 +346,14 @@ defmodule Treehouse.CatalogReplacementTrustTest do
 
       assert {d3.kind, Map.get(d3, :reason)} == {expected.kind, Map.get(expected, :reason)}
       assert d3.routes == []
+      assert d3.next.binding == expected.next.binding
       assert v3["origin"] == nil
       assert v3["accepted"] == "R1/K1"
+
+      # The retained alias frame stays readable on the next evaluation.
+      d4 = W.evaluate(d3.next, W.page())
+      assert d4.routes == []
+      assert W.view(d4, labels, old)["accepted"] == "R1/K1"
     end
 
     test "a non-admin replacement is refused and the old routes are kept", c do
