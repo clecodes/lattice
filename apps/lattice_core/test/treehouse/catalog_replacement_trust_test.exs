@@ -356,6 +356,28 @@ defmodule Treehouse.CatalogReplacementTrustTest do
       assert W.view(d4, labels, old)["accepted"] == "R1/K1"
     end
 
+    test "a wrapped safe-float accepted revision decides as its integer (row 610 step 1)", c do
+      %{w: w, log_r1: log, installed: d1, labels: labels, old: old} = c
+      trust = d1.next.trust
+      assert trust.accepted.revision === 0
+      float = CatalogReplacementTrust.wrap(put_in(trust.accepted.revision, 0.0))
+      assert float.binding.accepted.revision === 0
+
+      page = W.page(logs: [log], proofs: [w.proof], catalogs: [w.k1])
+      expected = W.evaluate(CatalogReplacementTrust.wrap(trust), page)
+      d2 = W.evaluate(float, page)
+      v2 = W.view(d2, labels, old)
+
+      assert {v2["accepted"], v2["routes"]} == {"R1/K1", 1}
+      assert {d2.kind, Map.get(d2, :reason)} == {expected.kind, Map.get(expected, :reason)}
+      assert d2.next.binding == expected.next.binding
+      assert d2.routes == expected.routes
+
+      # The persisted result keeps serving on an empty retry.
+      d3 = W.evaluate(W.persist(float, d2), W.page())
+      assert W.view(d3, labels, old)["routes"] == 1
+    end
+
     test "a non-admin replacement is refused and the old routes are kept", c do
       %{w: w, installed: d1, labels: labels, old: old} = c
       log = W.with_ops(w.base, [w.rn.op])

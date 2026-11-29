@@ -118,10 +118,27 @@ defmodule Treehouse.CatalogReplacementTrust do
       end)
       |> elem(0)
 
-    Map.put(accepted, :routes, routes)
+    accepted
+    |> integral(:revision)
+    |> integral(:generation)
+    |> Map.put(:routes, routes)
   end
 
   defp watermark(_trust), do: nil
+
+  # CatalogTrust admits a safe integral alias such as `revision: 0.0` in its saved watermark; the
+  # graph's watermark is integer-only, so the alias is carried as its canonical integer.
+  defp integral(accepted, key) do
+    case Map.fetch(accepted, key) do
+      {:ok, value} when is_float(value) ->
+        if CatalogRawJson.safe_integer?(value),
+          do: Map.put(accepted, key, trunc(value)),
+          else: accepted
+
+      _ ->
+        accepted
+    end
+  end
 
   defp rotation_priors(binding, rotations, seen) do
     case rotations[binding] do
