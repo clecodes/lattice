@@ -16,6 +16,13 @@ pub fn root() -> PathBuf {
         .unwrap()
 }
 pub fn output(runtime: &str, mode: &str, input: Option<&Value>, max_bytes: usize) -> Vec<u8> {
+    let input = input.map(|value| serde_json::to_vec(value).unwrap());
+    output_bytes(runtime, mode, input.as_deref(), max_bytes)
+}
+
+/// Same runner with caller-owned request bytes, for spellings a `Value` cannot
+/// carry (for example an unpaired surrogate escape).
+pub fn output_bytes(runtime: &str, mode: &str, input: Option<&[u8]>, max_bytes: usize) -> Vec<u8> {
     static PEER_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = PEER_LOCK
         .lock()
@@ -169,11 +176,10 @@ pub fn output(runtime: &str, mode: &str, input: Option<&Value>, max_bytes: usize
         }
         command
     };
-    let input = input.map(|value| serde_json::to_vec(value).unwrap());
     peer_response::run(
         command,
         runtime,
-        input.as_deref(),
+        input,
         max_bytes,
         &format!("{runtime} {mode}"),
     )
