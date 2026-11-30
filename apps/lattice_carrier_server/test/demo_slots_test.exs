@@ -11,11 +11,14 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
 
   use ExUnit.Case, async: false
 
-  alias Lattice.{Authority, Identity, Log, Op, Sim, Sync}
+  alias Lattice.{Authority, Identity, Log, Op, Sync}
   alias Lattice.Authority.Delegation
   alias Lattice.Carrier.{Telemetry, WebSocket, Wire}
   alias LatticeCarrierServer.{DemoAdmission, DemoSlots, Durability, Holder, Runtime}
-  alias Treehouse.{Invitation, Space, Thread}
+  alias Treehouse.{Space, Thread}
+
+  import LatticeCarrierServer.DemoSlotFixture,
+    only: [disposable: 0, space_genesis: 1, space_join_ops: 4, thread_oracle: 3]
 
   @moduletag :tmp_dir
   @moduletag timeout: 180_000
@@ -716,86 +719,11 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
 
   # --- builders -------------------------------------------------------------------------
 
-  defp space_genesis(identity) do
-    nonce = :crypto.strong_rand_bytes(32) |> Base.url_encode64(padding: false)
-
-    {:ok, prepared} =
-      Space.prepare_bounded_creation(identity, "replica:treehouse:space:" <> nonce, "Demo")
-
-    [genesis, _name] = prepared.pending
-    Map.put(prepared, :genesis, genesis)
-  end
-
-  # The bounded Thread, built with Sim under the given fresh keys.
-  defp thread_oracle(t, j, s) do
-    nonce = :crypto.strong_rand_bytes(32) |> Base.url_encode64(padding: false)
-    name = "replica:treehouse:thread:" <> nonce <> "#authority:bounded-continuation-v1"
-    sim = Sim.new(Thread, name, ["creator", "joiner", "stranger"], seed: "slot")
-
-    sim = %{
-      sim
-      | realms: %{
-          "creator" => %{t | realm_id: "creator"},
-          "joiner" => %{j | realm_id: "joiner"},
-          "stranger" => %{s | realm_id: "stranger"}
-        }
-    }
-
-    {sim, genesis} = Sim.create_replica(sim, "creator")
-    {sim, create} = Sim.command(sim, "creator", :create_thread, ["Demo thread"])
-    {sim, delegation} = Sim.grant(sim, "creator", "joiner", ops: [:post])
-    sim = Sim.sync_all(sim)
-    grant = Enum.find(Map.values(Sim.log(sim, "creator").ops), &match?({:grant, _}, &1.body))
-    {sim, post} = Sim.command(sim, "joiner", :post, ["joined"], cap: delegation.id)
-    sim = Sim.sync_all(sim)
-    {sim, stranger_post} = Sim.command(sim, "stranger", :post, ["uninvited"], cap: :none)
-    sim = Sim.sync_all(sim)
-
-    %{
-      replica: sim.replica,
-      genesis: genesis,
-      root_ops: [genesis, create, grant],
-      post: post,
-      stranger_post: stranger_post,
-      sim_verdicts: %{
-        post.id => Sim.quarantined(sim, "creator", post.id),
-        stranger_post.id => Sim.quarantined(sim, "creator", stranger_post.id)
-      }
-    }
-  end
-
-  defp space_join_ops(a, j, prepared, thread_replica) do
-    {:genesis, delegation, _} = prepared.genesis.body
-    log = Enum.reduce(prepared.pending, Log.new(prepared.replica), &Log.append!(&2, &1))
-    member = Base.encode64(j.pub)
-
-    {log, listed} = author(log, a, {:create_thread, [thread_replica, "Demo thread"]}, delegation)
-    {log, invite} = author(log, a, {:issue_invitation, [member, [thread_replica]]}, delegation)
-    acceptance = Invitation.accept(j, prepared.replica, invite)
-
-    {_log, admit} =
-      author(log, a, {:admit_member, [invite.id, member, "member", acceptance]}, delegation)
-
-    prepared.pending ++ [listed, invite, admit]
-  end
-
-  defp author(log, who, body, delegation) do
-    op =
-      Op.new(who, log.replica, Enum.sort(Log.frontier(log)), :command, body, cap: delegation.id)
-
-    {Log.append!(log, op), op}
-  end
-
   # An op any key may relay; readers judge it, the relay only stores it.
   defp stray(who, replica, text), do: Op.new(who, replica, [], :command, {:create_space, [text]})
 
   defp post_op(fixture, who, text),
     do: Op.new(who, fixture.replica, [fixture.base.id], :command, {:post, [text]})
-
-  defp disposable do
-    {pub, priv} = :crypto.generate_key(:eddsa, :ed25519)
-    %Identity{realm_id: DemoAdmission.realm_for(pub), pub: pub, priv: priv}
-  end
 
   # --- carrier helpers -------------------------------------------------------------------
 

@@ -4,7 +4,8 @@
 #   elixir -pa <ebin dirs> scripts/demo_relay_node.exs <manifest.json> \
 #     --admit-instances <name,name> --admit-port <port>
 #   mix run --no-start scripts/demo_relay_node.exs <manifest.json> \
-#     --admit-instances <name,name> --admit-port <port>
+#     --admit-instances <name,name> --admit-port <port> \
+#     [--slots-dir <path> [--slot-base-port <0..65535>] [--slot-public-origin <https origin>]]
 #
 # This is the only path that enables `LatticeCarrierServer.DemoAdmission`. It sets the
 # application env and then runs the unchanged `pilot_node.exs` against the manifest. The
@@ -15,19 +16,37 @@
 #
 # Prints `DEMO_ADMIT_READY <port>` once the admit listener is bound, alongside the
 # `INSTANCE` and `PILOT_READY` lines `pilot_node.exs` prints; the order is not fixed.
+#
+# --slots-dir (row 623, demo scaffolding) also enables `LatticeCarrierServer.DemoSlots`: a
+# labelled pool of up to 16 demo slots, claimed through `POST /demo/slots/claim` on the same
+# loopback listener by a demo-admitted key holding a bounded Treehouse Space or Thread
+# genesis. Each claimed slot is its own loopback carrier instance (port base + slot number,
+# or an ephemeral port when the base is 0). Slot claims and logs live under the directory
+# and survive restarts. The relay operator can read every stored operation in every slot
+# and can withhold any of them. Prints `DEMO_SLOTS_READY <claimed>/<total>` once the slot
+# owner runs. `--slot-*` without `--slots-dir` is a usage error.
 
 usage = fn ->
   IO.puts(
     :stderr,
     "usage: demo_relay_node.exs <manifest.json> --admit-instances <name,name> " <>
-      "--admit-port <0..65535> (demo scaffolding; loopback admit endpoint)"
+      "--admit-port <0..65535> [--slots-dir <path> [--slot-base-port <0..65535>] " <>
+      "[--slot-public-origin <https origin>]] (demo scaffolding; loopback admit endpoint)"
   )
 
   System.halt(64)
 end
 
 {opts, rest, invalid} =
-  OptionParser.parse(System.argv(), strict: [admit_instances: :string, admit_port: :integer])
+  OptionParser.parse(System.argv(),
+    strict: [
+      admit_instances: :string,
+      admit_port: :integer,
+      slots_dir: :string,
+      slot_base_port: :integer,
+      slot_public_origin: :string
+    ]
+  )
 
 {manifest, instances, port} =
   with [] <- invalid,
@@ -41,6 +60,27 @@ end
     _invalid -> usage.()
   end
 
+slots =
+  case Keyword.fetch(opts, :slots_dir) do
+    {:ok, dir} when dir != "" ->
+      base_port = Keyword.get(opts, :slot_base_port, 0)
+      origin = Keyword.get(opts, :slot_public_origin)
+
+      unless base_port in 0..65_535 and (origin == nil or String.starts_with?(origin, "https://")),
+        do: usage.()
+
+      [dir: Path.expand(dir), base_port: base_port] ++
+        if(origin, do: [public_origin: origin], else: [])
+
+    {:ok, _empty} ->
+      usage.()
+
+    :error ->
+      if Keyword.has_key?(opts, :slot_base_port) or Keyword.has_key?(opts, :slot_public_origin),
+        do: usage.(),
+        else: nil
+  end
+
 # Intern the product schemas' command and role atoms before `Log.restore/1` (`[:safe]`)
 # and wire decoding run in this fresh VM, as `demo_ecosystem_relay.sh` does.
 Enum.each(
@@ -49,6 +89,8 @@ Enum.each(
 )
 
 Application.put_env(:lattice_carrier_server, :demo_admission, instances: instances, port: port)
+
+if slots, do: Application.put_env(:lattice_carrier_server, :demo_slots, slots)
 
 # pilot_node.exs blocks after PILOT_READY, so the admit port is reported from here.
 spawn(fn ->
@@ -64,6 +106,22 @@ spawn(fn ->
     end
   end)
 end)
+
+if slots do
+  spawn(fn ->
+    Enum.reduce_while(1..1_200, nil, fn _attempt, nil ->
+      case LatticeCarrierServer.DemoSlots.status() do
+        {claimed, total} ->
+          IO.puts("DEMO_SLOTS_READY #{claimed}/#{total}")
+          {:halt, :ok}
+
+        nil ->
+          Process.sleep(50)
+          {:cont, nil}
+      end
+    end)
+  end)
+end
 
 System.argv([manifest])
 Code.require_file(Path.expand("../apps/lattice_carrier_server/priv/pilot_node.exs", __DIR__))
