@@ -1,6 +1,7 @@
 import React from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { DEMO_KEYS_PUBLIC, DEMO_ROLE_LABEL, DEMO_ROLES, type DemoRole } from "./identities";
+import { DEMO_RELAY_OPEN } from "./copy";
+import { DEMO_CHOICE_LABEL, DEMO_CHOICES, DEMO_KEYS_PUBLIC, type DemoChoice } from "./identities";
 
 // Demo only (M1a.6): the role switcher and demo relay origin, with the public-keys notice. Rendered only
 // by the composition root when the demo is enabled. Uses the same React Native primitives as App.tsx.
@@ -18,21 +19,24 @@ export interface DemoBarColors {
 
 export interface DemoBarProps {
   colors: DemoBarColors;
-  role: DemoRole;
-  onRole(role: DemoRole): void;
+  role: DemoChoice;
+  onRole(role: DemoChoice): void;
   originDraft: string;
   onOriginDraft(text: string): void;
   onReconnect(): void;
   detail?: string | null;
+  /** Row 632: this phone's key on the demo relay, one line, when that choice is active. */
+  ownKeyStatus?: string | null;
 }
 
-export function DemoBar({ colors: c, role, onRole, originDraft, onOriginDraft, onReconnect, detail }: DemoBarProps): React.JSX.Element {
+export function DemoBar({ colors: c, role, onRole, originDraft, onOriginDraft, onReconnect, detail, ownKeyStatus }: DemoBarProps): React.JSX.Element {
   return (
     <View testID="demo-bar" style={[styles.card, { backgroundColor: c.surface, borderColor: c.warn }]}>
       <Text style={[styles.title, { color: c.text }]}>Demo</Text>
       <Text style={[styles.notice, { color: c.warn }]}>{DEMO_KEYS_PUBLIC}</Text>
+      <Text style={[styles.notice, { color: c.warn }]}>{DEMO_RELAY_OPEN}</Text>
       <View style={styles.segmentRow}>
-        {DEMO_ROLES.map((mode) => {
+        {DEMO_CHOICES.map((mode) => {
           const active = role === mode;
           return (
             <Pressable
@@ -44,7 +48,7 @@ export function DemoBar({ colors: c, role, onRole, originDraft, onOriginDraft, o
                 { backgroundColor: active ? c.accent : c.surfaceAlt, borderColor: active ? c.accent : c.border },
               ]}
             >
-              <Text style={[styles.segmentText, { color: active ? c.accentText : c.text }]}>{DEMO_ROLE_LABEL[mode]}</Text>
+              <Text style={[styles.segmentText, { color: active ? c.accentText : c.text }]}>{DEMO_CHOICE_LABEL[mode]}</Text>
             </Pressable>
           );
         })}
@@ -60,6 +64,11 @@ export function DemoBar({ colors: c, role, onRole, originDraft, onOriginDraft, o
       <Pressable accessibilityRole="button" onPress={onReconnect} style={[styles.actionBtn, { backgroundColor: c.accent }]}>
         <Text style={[styles.actionText, { color: c.accentText }]}>Reconnect</Text>
       </Pressable>
+      {ownKeyStatus ? (
+        <Text testID="demo-own-key-status" style={[styles.label, { color: c.text, marginTop: 8 }]}>
+          {ownKeyStatus}
+        </Text>
+      ) : null}
       {detail ? <Text style={[styles.label, { color: c.muted, marginTop: 8 }]}>{detail}</Text> : null}
     </View>
   );

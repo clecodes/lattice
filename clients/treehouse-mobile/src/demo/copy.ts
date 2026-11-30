@@ -1,0 +1,49 @@
+import type { DemoAdmissionState } from "./admission";
+
+// Demo only (row 632): the copy for the demo relay's open admission and this phone's own key on it. It lives
+// here, not in src/ui/strings.ts, so a release bundle without the demo never holds it. An admitted key is never
+// called a member of anything: getting onto the relay is not getting into a Group.
+
+/** Shown under the public-keys notice in every demo choice (Plan 177 D1: who can read, who can withhold). */
+export const DEMO_RELAY_OPEN =
+  "Demo relay: anyone can join this demo relay with any key and get a copy of this demo group. Its operator can read everything on it and can withhold or drop any of it. Getting onto the relay is not getting into a group: only messages from the group's members are counted. Do not use it for anything real.";
+
+export const OWN_KEY_LABEL = "This phone's key";
+
+export type DemoOwnKeyStatus =
+  | "admitting"
+  | "admitted"
+  | "reconnecting"
+  | "read_only"
+  | "no_demo_access"
+  | "full"
+  | "rate_limited"
+  | "failed"
+  | "no_key";
+
+/** One line for the demo bar. */
+export function ownKeyStatusLine(status: DemoOwnKeyStatus, state: Pick<DemoAdmissionState, "expiresAtMs">, now: number = Date.now()): string {
+  switch (status) {
+    case "admitting":
+      return "Asking the demo relay to let this phone's key connect.";
+    case "admitted": {
+      const hours = state.expiresAtMs === null ? 0 : Math.round((state.expiresAtMs - now) / 3_600_000);
+      const span = hours >= 2 ? `about ${hours} more hours` : hours === 1 ? "about 1 more hour" : "less than an hour more";
+      return `This phone's key can connect to the demo relay for ${span}. That is not the same as being in a group: you still need an invitation to post.`;
+    }
+    case "reconnecting":
+      return "The demo relay restarted and no longer knows this phone. Reconnecting.";
+    case "read_only":
+      return "The demo relay is not taking more from this phone's key: its share is used up or the relay is full. Reading still works; new posts stay on this phone.";
+    case "no_demo_access":
+      return "This relay does not offer demo access, so this phone's key cannot connect to it.";
+    case "full":
+      return "The demo relay is full right now. Try again later.";
+    case "rate_limited":
+      return "Too many phones are connecting to the demo relay right now. Try again in a minute.";
+    case "failed":
+      return "Could not reach the demo relay. Reconnect to try again.";
+    case "no_key":
+      return "This phone has no key yet. Create one to connect to the demo relay.";
+  }
+}

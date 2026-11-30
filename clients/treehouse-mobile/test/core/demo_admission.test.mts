@@ -1,0 +1,247 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+// Row 632 (demo scaffolding): the phone side of the demo relay's open admission, without a BEAM relay. The
+// references are the relay's own literals (demo_admission_test.exs's realm_for vector, the admit endpoint's
+// status codes in demo_admission.ex), a node:http stub for each reply, and a manual clock.
+
+const APP = join(dirname(fileURLToPath(import.meta.url)), "../..");
+
+const keyOf = (byte: number) => Buffer.alloc(32, byte).toString("base64");
+
+test("demoTransportRealm equals the relay's realm_for literal", async () => {
+  const { demoTransportRealm } = await import("../../src/demo/admission");
+  const { sessionRouteValidators } = await import("../../src/session/route_validators");
+  // apps/lattice_carrier_server/test/demo_admission_test.exs: realm_for(<<1::256 repeated>>).
+  assert.equal(demoTransportRealm(keyOf(0x01)), "demo-key-AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE");
+  // 0xfb bytes hit '+' and '/' in std base64: the realm is url-safe with no padding.
+  const std = keyOf(0xfb);
+  assert.match(std, /[+/=]/);
+  const realm = demoTransportRealm(std);
+  assert.equal(realm.length, 52);
+  assert.doesNotMatch(realm, /[+/=]/);
+  assert.equal(realm, `demo-key-${Buffer.alloc(32, 0xfb).toString("base64url")}`);
+  // The session's own route validators accept it as a transport realm.
+  assert.equal(sessionRouteValidators().validateLocalRealm(realm), realm);
+  assert.throws(() => demoTransportRealm("not a key"), /invalid_public_key/);
+});
+
+type Reply = (req: IncomingMessage, res: ServerResponse, body: string) => void;
+
+async function stub(reply: Reply): Promise<{ origin: string; bodies: string[]; close(): Promise<void> }> {
+  const bodies: string[] = [];
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => {
+      bodies.push(body);
+      reply(req, res, body);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const { port } = server.address() as AddressInfo;
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    bodies,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+const json = (status: number, body: unknown, headers: Record<string, string> = {}): Reply => (_req, res) => {
+  res.writeHead(status, { "content-type": "application/json", ...headers });
+  res.end(JSON.stringify(body));
+};
+
+test("requestDemoAdmission reads 200 and treats 404, 405 and non-JSON as no demo access", async (t) => {
+  const { requestDemoAdmission, demoTransportRealm, DEMO_ADMIT_PATH } = await import("../../src/demo/admission");
+  const key = keyOf(0x07);
+  const realm = demoTransportRealm(key);
+  const cases: [string, Reply, Record<string, unknown>][] = [
+    ["200 good", json(200, { realm, expires_in_s: 86_400, budget_left_bytes: 32_768, scaffolding: "demo" }), { ok: true, realm, budgetLeftBytes: 32_768, expiresInS: 86_400 }],
+    ["200 another realm", json(200, { realm: demoTransportRealm(keyOf(0x08)), expires_in_s: 1, budget_left_bytes: 1, scaffolding: "demo" }), { ok: false, reason: "realm_mismatch", status: 200 }],
+    ["404", json(404, { error: "not_found" }), { ok: false, reason: "no_demo_access", status: 404 }],
+    ["405", (_q, res) => (res.writeHead(405, { allow: "POST" }), res.end()), { ok: false, reason: "no_demo_access", status: 405 }],
+    ["200 html", (_q, res) => (res.writeHead(200, { "content-type": "text/html" }), res.end("<html>app</html>")), { ok: false, reason: "no_demo_access", status: 200 }],
+    ["503 full", json(503, { error: "full" }), { ok: false, reason: "full", status: 503 }],
+    ["502 html", (_q, res) => (res.writeHead(502, { "content-type": "text/html" }), res.end("<h1>bad gateway</h1>")), { ok: false, reason: "unreachable", status: 502 }],
+    ["429", json(429, { error: "rate_limited" }, { "retry-after": "7" }), { ok: false, reason: "rate_limited", status: 429, retryAfterS: 7 }],
+    ["409", json(409, { error: "key_in_use" }), { ok: false, reason: "refused", status: 409 }],
+  ];
+  for (const [name, reply, expected] of cases) {
+    const server = await stub((req, res, body) => {
+      if (req.method !== "POST" || req.url !== DEMO_ADMIT_PATH) return json(400, { error: "wrong request" })(req, res, body);
+      reply(req, res, body);
+    });
+    t.after(() => server.close());
+    assert.deepEqual(await requestDemoAdmission(server.origin, key), expected, name);
+    // The body is exactly the server's shape: one std base64 public key.
+    assert.deepEqual(JSON.parse(server.bodies[0]!), { pubkey: key }, name);
+    await server.close();
+  }
+  // A closed port.
+  const gone = await stub(json(200, {}));
+  await gone.close();
+  assert.deepEqual(await requestDemoAdmission(gone.origin, key), { ok: false, reason: "unreachable" });
+});
+
+function countingFetch(replies: { status: number; body: unknown; headers?: Record<string, string> }[]) {
+  const calls: string[] = [];
+  let release: (() => void) | null = null;
+  const fetchImpl = async (url: string) => {
+    calls.push(url);
+    await new Promise<void>((resolve) => {
+      release = resolve;
+      setTimeout(resolve, 5);
+    });
+    const reply = replies[Math.min(calls.length - 1, replies.length - 1)]!;
+    return {
+      status: reply.status,
+      headers: { get: (name: string) => reply.headers?.[name.toLowerCase()] ?? null },
+      text: async () => JSON.stringify(reply.body),
+    };
+  };
+  return { fetchImpl, calls, release: () => release?.() };
+}
+
+test("re-admission is single flight and at most once a minute", async () => {
+  const { createDemoAdmission, demoTransportRealm } = await import("../../src/demo/admission");
+  const key = keyOf(0x09);
+  const realm = demoTransportRealm(key);
+  const ok = { status: 200, body: { realm, expires_in_s: 86_400, budget_left_bytes: 32_768, scaffolding: "demo" } };
+  const limited = { status: 429, body: { error: "rate_limited" }, headers: { "retry-after": "120" } };
+  const counter = countingFetch([ok, ok, limited, ok]);
+  let clock = 1_000_000;
+  const admission = createDemoAdmission({ origin: "http://127.0.0.1:1", publicKey: async () => key, fetch: counter.fetchImpl, now: () => clock });
+
+  const [a, b] = await Promise.all([admission.readmit(), admission.readmit()]);
+  assert.equal(counter.calls.length, 1, "two concurrent readmits make one POST");
+  assert.ok(a.ok && b.ok);
+  assert.equal(admission.state().posts, 1);
+  assert.equal(admission.state().status, "admitted");
+
+  clock += 59_000;
+  const early = await admission.readmit();
+  assert.deepEqual(early, { ok: false, reason: "throttled", retryInMs: 1_000 });
+  assert.equal(counter.calls.length, 1);
+
+  clock += 1_000;
+  assert.ok((await admission.readmit()).ok);
+  assert.equal(counter.calls.length, 2, "a readmit at +60 s posts");
+
+  clock += 60_000;
+  const refused = await admission.readmit();
+  assert.deepEqual(refused, { ok: false, reason: "rate_limited", status: 429, retryAfterS: 120 });
+  assert.equal(admission.state().status, "rate_limited");
+  clock += 60_000;
+  const held = await admission.readmit();
+  assert.ok(!held.ok && held.reason === "throttled" && held.retryInMs === 60_000, "retry-after 120 s holds it past the minute");
+  clock += 60_000;
+  assert.ok((await admission.readmit()).ok);
+  assert.equal(counter.calls.length, 4);
+
+  // ensure() reuses a live cached admission and posts nothing.
+  assert.ok((await admission.ensure()).ok);
+  assert.equal(counter.calls.length, 4);
+  // No key: nothing is sent.
+  const keyless = createDemoAdmission({ origin: "http://127.0.0.1:1", publicKey: async () => null, fetch: counter.fetchImpl });
+  assert.deepEqual(await keyless.ensure(), { ok: false, reason: "no_key" });
+  assert.equal(keyless.state().noKey, true);
+  assert.equal(counter.calls.length, 4);
+});
+
+function link(routes: { connection: string; message: string; submitStopped?: string | null }[]) {
+  return {
+    configured: true,
+    routes: routes.map((r, i) => ({
+      replica: `replica:treehouse:${i === 0 ? "space" : "thread"}:x`,
+      connection: r.connection,
+      pending: 0,
+      acked: 0,
+      generation: null,
+      matchesRelay: null,
+      refused: [],
+      submitStopped: r.submitStopped ?? null,
+      message: r.message,
+    })),
+  } as never;
+}
+
+test("ownKeyStatus shows read_only as a plain state", async () => {
+  const { ownKeyStatus, watchReadmission } = await import("../../src/demo/own_key");
+  const { createDemoAdmission, demoTransportRealm } = await import("../../src/demo/admission");
+  const admitted = { status: "admitted" as const, realm: "demo-key-x", budgetLeftBytes: 0, expiresAtMs: 1, posts: 1, noKey: false };
+  const live = "Relay subscription is live.";
+  const readOnly = link([
+    { connection: "live", message: live },
+    { connection: "live", message: `${live} Submit stopped: read_only`, submitStopped: "read_only" },
+  ]);
+  // shell-kit's feed text for a hello the relay refused (sync/feed.ts refusal()).
+  const forgotten = link([
+    { connection: "refused", message: "Relay refused: carrier peer error: unauthenticated" },
+    { connection: "live", message: live },
+  ]);
+  assert.equal(ownKeyStatus(admitted, link([{ connection: "live", message: live }])), "admitted");
+  assert.equal(ownKeyStatus(admitted, readOnly), "read_only", "read_only on any route, the Thread included");
+  assert.equal(ownKeyStatus(admitted, forgotten), "reconnecting");
+  assert.equal(ownKeyStatus({ ...admitted, status: "readmitting" }, null), "reconnecting");
+  assert.equal(ownKeyStatus({ ...admitted, status: "idle", noKey: true }, null), "no_key");
+
+  // The watch over a read_only link never posts; over an unauthenticated refusal it posts once and syncs.
+  const key = keyOf(0x0a);
+  const counter = countingFetch([{ status: 200, body: { realm: demoTransportRealm(key), expires_in_s: 86_400, budget_left_bytes: 1, scaffolding: "demo" } }]);
+  const admission = createDemoAdmission({ origin: "http://127.0.0.1:1", publicKey: async () => key, fetch: counter.fetchImpl, minIntervalMs: 0 });
+  let current = readOnly;
+  let listener: (() => void) | null = null;
+  let syncs = 0;
+  const session = {
+    read: () => ({ link: current }),
+    subscribe: (_select: unknown, l: () => void) => ((listener = l), () => (listener = null)),
+    async syncNow() {
+      syncs++;
+      if (current === forgotten) current = readOnly;
+      listener?.();
+      return { ok: true };
+    },
+  } as never;
+  const stop = watchReadmission(session, admission, { setTimer: () => assert.fail("no timer"), clearTimer: () => undefined });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(counter.calls.length, 0, "read_only posts nothing");
+  assert.equal(syncs, 0, "read_only does not sync either");
+  current = forgotten;
+  listener!();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(counter.calls.length, 1, "one POST for the refusal");
+  assert.equal(syncs, 1);
+  stop();
+  admission.close();
+});
+
+test("demo copy: anyone can join, the operator can read and withhold, admission is not membership", async () => {
+  const { DEMO_RELAY_OPEN, ownKeyStatusLine } = await import("../../src/demo/copy");
+  assert.match(DEMO_RELAY_OPEN, /anyone can join/i);
+  assert.match(DEMO_RELAY_OPEN, /operator can read everything/i);
+  assert.match(DEMO_RELAY_OPEN, /withhold/i);
+  assert.match(DEMO_RELAY_OPEN, /not getting into a group/i);
+  const statuses = ["admitting", "admitted", "reconnecting", "read_only", "no_demo_access", "full", "rate_limited", "failed", "no_key"] as const;
+  const now = 1_000_000;
+  for (const status of statuses) {
+    const line = ownKeyStatusLine(status, { expiresAtMs: now + 20 * 3_600_000 }, now);
+    assert.ok(line.length > 0);
+    assert.doesNotMatch(line, /\b(joined|members?|invited)\b/i, `${status}: ${line}`);
+  }
+  assert.match(ownKeyStatusLine("admitted", { expiresAtMs: now + 20 * 3_600_000 }, now), /about 20 more hours/);
+  assert.match(ownKeyStatusLine("admitted", { expiresAtMs: now + 20 * 3_600_000 }, now), /not the same as being in a group/);
+  // Plan 178's prohibited phrases over src/demo are strings.test's scan (it reads every src/demo file).
+});
+
+test("the public admit smoke never relays", () => {
+  const text = readFileSync(join(APP, "test/smoke/demo_admit.mts"), "utf8");
+  for (const banned of [".relay(", "postMessage", "openAppSession"]) assert.ok(!text.includes(banned), `smoke uses ${banned}`);
+  assert.ok(text.includes(".advertise()"), "the smoke reads frontiers only");
+});

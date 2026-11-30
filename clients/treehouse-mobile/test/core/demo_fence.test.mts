@@ -88,9 +88,25 @@ test("the demo bar states that demo keys are public, so anyone can post as them"
   assert.ok(readFileSync(join(DEMO, "DemoBar.tsx"), "utf8").includes("DEMO_KEYS_PUBLIC"), "DemoBar renders the notice");
   // The Keychain mode is gone from the switcher: only the public demo identities remain.
   assert.deepEqual([...DEMO_ROLES], ["founder", "neighbor"]);
+  // Row 632: this phone's own key is a separate demo choice, never one of the public roles.
+  const { DEMO_CHOICES, demoChoice } = await import("../../src/demo/identities");
+  assert.deepEqual([...DEMO_CHOICES], ["founder", "neighbor", "own"]);
+  assert.equal(demoChoice("own"), "own");
+  assert.equal(demoChoice("unknown"), "founder");
   assert.ok(!/Keychain/.test(readFileSync(join(DEMO, "DemoBar.tsx"), "utf8")));
   for (const file of ["composition.tsx", join("app", "(tabs)", "group.tsx"), join("ui", "SessionProvider.tsx")])
     assert.ok(!/Keychain/.test(readFileSync(join(SRC, file), "utf8")), `${file} offers no Keychain demo mode`);
+});
+
+test("the demo admission literals live only in src/demo", () => {
+  // Row 632: the app session, the session and the UI stay demo-agnostic; the demo realm prefix and the admit path
+  // are reachable only through the composition root's guarded require.
+  const files = ["native", "session", "ui", "local", "app"].flatMap((dir) => sourceFiles(join(SRC, dir)));
+  const offenders = files.filter((file) => /demo-key-|\/demo\/admit/.test(readFileSync(file, "utf8"))).map((f) => relative(APP, f));
+  assert.deepEqual(offenders, []);
+  const composition = readFileSync(join(SRC, "composition.tsx"), "utf8");
+  assert.ok(!/demo-key-|\/demo\/admit/.test(composition), "the composition root names neither literal");
+  assert.match(composition, /require\("\.\/demo\/own_key"\)/);
 });
 
 test("trust card text equals the approved hosting sentence", async () => {
