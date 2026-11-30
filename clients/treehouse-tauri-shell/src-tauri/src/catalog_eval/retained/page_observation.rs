@@ -5,8 +5,9 @@ use super::{super::json, page_header, proof_metadata};
 use serde_json::{Map, Value};
 
 fn refusal(reason: &'static str) -> &'static str {
-    // An unpaired surrogate escape is readable JSON text in both source owners,
-    // which refuse it as unbounded evidence after their page row checks.
+    // Both source owners refuse an unpaired surrogate as unreadable evidence after
+    // their page row checks: TypeScript parses the escape and then refuses the
+    // string; BEAM reaches the same refusal for an invalid UTF-8 binary.
     if reason == "observation_limit" || reason == "observation_unreadable" {
         "invalid_verified_history"
     } else {

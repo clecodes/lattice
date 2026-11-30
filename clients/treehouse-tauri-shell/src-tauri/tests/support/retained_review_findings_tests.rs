@@ -613,9 +613,8 @@ fn review_finding_b2_open_proof_readability_detail_disagreement_pinned() {
 // B3 (pinned, unreachable in the full evaluator): the standalone native
 // cutoff derivation checks portability before authenticity, so a forged
 // frame with a depth-65 body or a null expiry reports unsupported_cutoff.
-// The standalone source APIs order the other way (TS
-// treehouse_catalog_cutoff.ts:219-228 reads the term before verify; Elixir
-// catalog_cutoff.ex:43-48 authenticates first). No standalone source harness
+// The standalone TypeScript API orders the same way as native (it reads the
+// term before it verifies); only the standalone Elixir API authenticates first. No standalone source harness
 // is added: the full evaluator authenticates incoming frames and refuses
 // relabelled authentic frames first, so all three agree there. The frames are
 // dependency-free so the standalone history is complete.
