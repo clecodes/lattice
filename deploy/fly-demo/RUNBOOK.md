@@ -98,6 +98,9 @@ Clients must treat 404, 405 and any non-JSON reply as "no demo admission".
 
 ## 1. Snapshot
 
+Re-run the step 0 op-count one-liner immediately before the snapshot and record its output as
+the snapshot's counts; step 8 checks a restore against them.
+
 ```sh
 fly volumes snapshots create vol_vly3o1jlg856jxp4 -a lattice-demo-wss
 fly volumes snapshots list vol_vly3o1jlg856jxp4 -a lattice-demo-wss
@@ -205,21 +208,58 @@ fly volumes create lattice_demo_data --snapshot-id <id> -r iad -s 1 -a lattice-d
 ```
 
 A Fly machine keeps the volume it was created with, so the restored volume cannot be swapped
-onto machine `85762e9f022508`. Replace the machine instead:
+onto machine `85762e9f022508`. Replace the machine instead.
 
-```sh
-fly machine stop 85762e9f022508 -a lattice-demo-wss
-fly machine clone 85762e9f022508 --attach-volume <new volume id>:/data -r iad -a lattice-demo-wss
-```
+1. Fence the old machine. `fly.toml` sets `auto_start_machines = true`, so a stopped machine
+   alone is not enough: the next public request would start it again on the old volume, and
+   anything it acknowledged would vanish with that volume. Cordon it first so Fly Proxy neither
+   routes to it nor starts it, then stop it and confirm it stays stopped:
 
-Take care: two volumes now share the name `lattice_demo_data`. Confirm the new machine runs on
-the restored volume and serves the expected op counts (steps 4 and 5) before destroying the old
-machine and then the old volume:
+   ```sh
+   fly machine cordon 85762e9f022508 -a lattice-demo-wss
+   fly machine stop 85762e9f022508 -a lattice-demo-wss
+   fly machine status 85762e9f022508 -a lattice-demo-wss
+   ```
 
-```sh
-fly machine destroy 85762e9f022508 -a lattice-demo-wss
-fly volumes destroy vol_vly3o1jlg856jxp4 -a lattice-demo-wss
-```
+2. Clone it onto the restored volume and record the new machine id:
+
+   ```sh
+   fly machine clone 85762e9f022508 --attach-volume <new volume id>:/data -r iad -a lattice-demo-wss
+   ```
+
+   The clone runs the old machine's image: the new image after step 3, the pre-admission image
+   after step 6.
+
+3. Validate the new machine from inside, naming it on every command so nothing lands on the old
+   machine. Two volumes now share the name `lattice_demo_data`; `fly volumes list` must show the
+   restored volume attached to the new machine.
+   - Re-run the step 0 op-count one-liner with `--machine <new machine id>` added after
+     `fly ssh console`. The counts must equal those recorded in step 1, not step 0 or today's.
+   - The checks that depend on the image:
+
+     | Clone runs | Check |
+     |---|---|
+     | New image (after step 3) | `fly logs -a lattice-demo-wss --machine <new machine id>` shows "Demo admission ON" or "Demo admission off." as set; `.prepared.json` exists (the entrypoint adopts the snapshot's fixture and writes it on this boot); run the step 5 in-VM smoke with `--machine <new machine id>` if admission is on. |
+     | Pre-admission image (after step 6) | No admission lines, no marker check and no step 5 smoke: that image has neither the smoke script nor the admit endpoint, and a pre-deploy snapshot has no `.prepared.json`. The op counts are the whole check. |
+
+4. Let the new machine serve. A clone may carry the cordon over; uncordoning a machine that is
+   not cordoned changes nothing:
+
+   ```sh
+   fly machine uncordon <new machine id> -a lattice-demo-wss
+   ```
+
+   Then run the step 4 public health loop (expect 200, 204, 200, 200) and the public
+   `POST /demo/admit` check. Its answer must match the image table at the top: 200 or 404 on the
+   new image, 405 on the pre-admission image. With the old machine cordoned, every public answer
+   comes from the new machine.
+
+5. Only then destroy the old machine and then the old volume:
+
+   ```sh
+   fly machine destroy 85762e9f022508 -a lattice-demo-wss
+   fly volumes destroy vol_vly3o1jlg856jxp4 -a lattice-demo-wss
+   ```
 
 The machine and volume ids in this runbook then change; record the new ones from
 `fly status` and `fly volumes list`.
