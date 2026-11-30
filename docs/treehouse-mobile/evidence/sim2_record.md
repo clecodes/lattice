@@ -35,7 +35,12 @@ this Mac; the public demo relay was not contacted.
 - **Observer**: `clients/treehouse-mobile/test/support/sim2_observe.mts`, modelled on `m2_exit_observe.mts`. It
   imports no app code and nothing from `test/support`; it signs only the carrier handshake as demo-founder (seed
   fetched from the loopback server, never printed), pulls both routes, prints every frame id in full (sorted) with
-  a sha256 of the sorted list, the pulled bytes, and what lattice-client's `observeTreehouse` honors. **The phones
+  a sha256 of the sorted list, the pulled bytes (the JSON size of the pulled frames, not what the relay meters
+  against the demo share), and what lattice-client's `observeTreehouse` honors. **Hash separator**: the committed
+  outputs were made while the script joined the ids with a literal backslash-n (`"\\n"` in the source), not a
+  newline, despite its label; recomputed from the `  id` lines, `67517c7b…` is the backslash-n hash of the Space list
+  and its newline hash is `902b456a…`. The script now joins with a newline. Identity below rests on the full id lists
+  and their diff; the hashes only repeat it. **The phones
   and the observer share lattice-client's judge**, so the observer checks the app's sync, store, sagas and screens
   against what the relay holds, not the judge. No `Lattice.Sim` comparison ran.
 
@@ -51,7 +56,7 @@ this Mac; the public demo relay was not contacted.
 | A6 | People before: You and demo-neighbor (`Key check ZDojPTuFqV`), Invite | admin | `sim2_a06_admin_people_before.png` |
 | A7 | Invite: Paste their join request | admin | `sim2_a07_admin_invite_paste_request.png` |
 | A8 | Is this them? key check `2DV7dZShsu`, name "Robin" typed, keyboard up | admin | `sim2_a08_admin_is_this_them_keyboard_up.png` |
-| A9 | **Create invitation acted on the first tap**: one coordinate press with the keyboard up (still A8); the next tree is "Putting the invitation on the relay" | admin | `sim2_a09_admin_after_one_tap_create_invitation.png` |
+| A9 | **Create invitation acted on the first tap**: the next tree is "Putting the invitation on the relay". The stills show keyboard up (A8) and the next step (A9); that it took exactly one coordinate press is the operator's account (`sim2_run_log.txt`) | admin | `sim2_a09_admin_after_one_tap_create_invitation.png` |
 | A10 | Show the offer (copied: `sim2_a_offer.txt`) | admin | `sim2_a10_admin_show_offer.png` |
 | A11 | Offer pasted: Review with group check `QAqMsotIFK`, both relay routes, the hosting sentence | joiner | `sim2_a11_joiner_review_offer.png` |
 | A12 | Confirm, Show your acceptance (copied: `sim2_a_acceptance.txt`) | joiner | `sim2_a12_joiner_show_acceptance.png` |
@@ -93,8 +98,13 @@ Who sent and who pulled: the **member phone that sent its copy is the own-key jo
 `2DV7dZShsu`); the **other simulator (0CD290A4) got a fresh install** (uninstall, keychain reset, install; not
 Re-sync) and opened as the demo-founder role, whose seed the loopback server serves, so it is the same key that
 authored the admin's post, on a phone that held nothing. The admin app on 0CD290A4 was closed (`agent-device close`)
-before the wipe, so only the joiner could have put anything back on the relay. The joiner's copy (about 10 KB)
+before the wipe (the operator's account and the run log; no still shows it), so only the joiner could have put
+anything back on the relay. The joiner's copy (about 10 KB)
 fitted the demo key's 32 KiB share; `read_only` did not occur.
+
+**Substitution**: the brief asks for "the relay comparison says the relay holds less" before Check. That was shown by
+the Relay card's Check lines (B5); Verify & audit's "Matches relay" was not opened after the wipe. The relay log's
+`RELAY_WIPED` and `RELAY_RESTARTED` lines carry a time prefix added in this branch.
 
 | # | Beat | Side | File |
 |---|---|---|---|

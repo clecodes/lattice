@@ -92,7 +92,7 @@ for (const label of ["space", "thread"]) {
   console.log(`replica: ${ep.replica}`);
   console.log(`frames pulled: ${frames.length}; judge operationCount: ${observed.operationCount}; pulled frame bytes ${rawBytes}`);
   const ids = frames.map((f) => f.id).sort();
-  console.log(`frame ids sorted (${ids.length}), sha256 of the newline-joined list: ${createHash("sha256").update(ids.join("\\n")).digest("hex")}`);
+  console.log(`frame ids sorted (${ids.length}), sha256 of the newline-joined list: ${createHash("sha256").update(ids.join("\n")).digest("hex")}`);
   for (const id of ids) console.log(`  id ${id}`);
   const honored = ops.filter((op) => !observed.quarantineReasons.has(op.id));
   const counts: Record<string, number> = {};
