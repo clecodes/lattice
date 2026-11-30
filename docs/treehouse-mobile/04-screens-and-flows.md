@@ -260,19 +260,21 @@ ops, 8 MiB), Archive (moderator), Continue in a new thread (moderator and admin 
   no recovery if this phone is lost; text only. For losing the admin's phone it uses the
   contract's wording and nothing stronger: the group does not survive that today, and handing
   admin to someone else beforehand is the only handoff. In dev builds using demo identities it
-  adds that the demo keys are public, so anyone can post as them. In dev builds it also adds the demo
+  adds that the demo keys are public, so anyone can post as them. In demo builds it also adds the demo
   relay line (row 632): anyone can join the demo relay with any key and get a copy of the demo
   group, its operator can read everything on it and can withhold or drop any of it, and getting onto
   the relay is not getting into a group.
-- **Demo bar, "This phone's key" (row 632, dev builds only).** A third demo choice beside the two
+- **Demo bar, "This phone's key" (row 632, demo builds only: a dev build, or a build made with
+  `EXPO_PUBLIC_TREEHOUSE_DEMO=1`, like the rest of the demo bar).** A third demo choice beside the two
   public demo identities. It runs the same onboarding and join ceremony as a release build; the
   device key asks the demo relay to let it connect when it is created, and the bar shows one status
-  line: asking, can connect for about N more hours (not the same as being in a group), reconnecting
+  line: not asked yet, the Group's relay is not the demo relay (nothing is asked), asking, can connect for about N more hours (not the same as being in a group), reconnecting
   after the relay restarted, not taking more from this key (reading still works, new posts stay on
   this phone), the key's time on the relay is up, no demo access on this relay (the key connects
   only if the operator listed it), the relay already lists this key, the relay turned the key away
-  (nothing more is sent until Reconnect), full, too many phones connecting, or could not reach the
-  relay. An admitted key is never called joined, invited or a member. Leaving this choice from
+  (nothing more is sent until Reconnect), full, too many phones connecting, could not reach the
+  relay, or a later answer means the key must connect another way (reading and sending stop until
+  Reconnect). An admitted key is never called joined, invited or a member. Leaving this choice from
   onboarding needs a relaunch, since onboarding has no demo bar.
 - **My key.** Key check, where it is stored, and that it cannot be moved to another phone.
 - **Verify & audit.** Per replica: op count, frontier, relay generation, matches-relay (a retained

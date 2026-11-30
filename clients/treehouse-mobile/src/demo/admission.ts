@@ -10,6 +10,10 @@ const ADMIT_TIMEOUT_MS = 10_000;
 /** A cached admission is reused only while it has more than this left by the local clock. */
 const LIVE_MARGIN_MS = 60_000;
 const STD_BASE64_KEY = /^[A-Za-z0-9+/]{43}=$/;
+/** The relay's admit answers are a few hundred bytes; a larger reply is not the demo scaffolding's. */
+const MAX_REPLY_BYTES = 16_384;
+/** A 429's retry-after is honoured up to an hour (a larger one would overflow a 32-bit timer). */
+export const MAX_RETRY_AFTER_S = 3_600;
 
 /**
  * The realm the demo relay assigns a key: `"demo-key-"` and the 32 key bytes in url-safe base64 without
@@ -33,16 +37,64 @@ export type DemoAdmitResult =
   | { ok: true; realm: string; budgetLeftBytes: number; expiresInS: number }
   | { ok: false; reason: DemoAdmitFailure; status?: number; retryAfterS?: number };
 
-type FetchLike = (input: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal; cache?: string }) => Promise<{
+interface BodyReader {
+  read(): Promise<{ done: boolean; value?: Uint8Array }>;
+  cancel(): Promise<void>;
+}
+
+interface FetchReply {
   status: number;
   headers: { get(name: string): string | null };
   text(): Promise<string>;
-}>;
+  /** A body stream where the runtime has one (Node, browsers); React Native's fetch has none. */
+  body?: { getReader(): BodyReader } | null;
+}
+
+type FetchLike = (input: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal; cache?: string }) => Promise<FetchReply>;
+
+/**
+ * The reply text, read only up to MAX_REPLY_BYTES; null when it is larger, or when its size cannot be bounded.
+ * With a body stream, reading stops past the bound. Without one (React Native), the text is read only when a
+ * content-length within the bound announces it; no length is not read at all (fail closed: decided in review
+ * round 2, so a relay or proxy that sends no length gives no demo access rather than an unbounded read).
+ */
+async function boundedText(res: FetchReply): Promise<string | null> {
+  const length = res.headers.get("content-length");
+  const announced = length !== null && /^\d+$/.test(length.trim()) ? Number(length.trim()) : null;
+  if (announced !== null && announced > MAX_REPLY_BYTES) return null;
+  const reader = typeof TextDecoder === "undefined" ? null : (res.body?.getReader?.() ?? null);
+  if (reader) {
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > MAX_REPLY_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let at = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, at);
+      at += chunk.byteLength;
+    }
+    return new TextDecoder().decode(bytes);
+  }
+  if (announced === null) return null;
+  const text = await res.text();
+  return text.length > MAX_REPLY_BYTES ? null : text;
+}
 
 const nonNegative = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 
 /**
- * One admit request. 404, 405 and a non-JSON reply below 500 mean the relay offers no demo access (the caller
+ * One admit request. The status is read first: 404, 405 and 429 never read the body, and any other body is read
+ * only up to a small bound (an unbounded or larger one counts as non-JSON). 404, 405 and a non-JSON reply below 500 mean the relay offers no demo access (the caller
  * then dials the offer's realm, so a relay whose operator listed the key still works). 429 is rate_limited with
  * its retry-after; a 5xx `full` is full; any other 5xx, a timeout or a network failure is unreachable. A 409
  * `key_in_use` is a key the relay already lists in its own manifest; any other 4xx is refused.
@@ -61,7 +113,7 @@ export async function requestDemoAdmission(origin: string, publicKeyBase64: stri
   const timer = setTimeout(() => abort.abort(), ADMIT_TIMEOUT_MS);
   let status: number;
   let retryAfter: string | null;
-  let text: string;
+  let text: string | null = null;
   try {
     const res = await fetchImpl(url, {
       method: "POST",
@@ -72,7 +124,8 @@ export async function requestDemoAdmission(origin: string, publicKeyBase64: stri
     });
     status = res.status;
     retryAfter = res.headers.get("retry-after");
-    text = await res.text();
+    if (status === 404 || status === 405 || status === 429) await res.body?.getReader?.().cancel().catch(() => undefined);
+    else text = await boundedText(res);
   } catch {
     return { ok: false, reason: "unreachable" };
   } finally {
@@ -81,7 +134,7 @@ export async function requestDemoAdmission(origin: string, publicKeyBase64: stri
   }
   let json: Record<string, unknown> | null = null;
   try {
-    const parsed: unknown = JSON.parse(text);
+    const parsed: unknown = text === null ? null : JSON.parse(text);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) json = parsed as Record<string, unknown>;
   } catch {
     json = null;
@@ -89,7 +142,7 @@ export async function requestDemoAdmission(origin: string, publicKeyBase64: stri
   if (status === 404 || status === 405) return { ok: false, reason: "no_demo_access", status };
   if (status === 429) {
     const seconds = Number.parseInt(retryAfter ?? "", 10);
-    return { ok: false, reason: "rate_limited", status, retryAfterS: Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 60 };
+    return { ok: false, reason: "rate_limited", status, retryAfterS: Number.isSafeInteger(seconds) && seconds > 0 ? Math.min(seconds, MAX_RETRY_AFTER_S) : 60 };
   }
   if (status >= 500) return { ok: false, reason: json?.error === "full" ? "full" : "unreachable", status };
   if (json === null) return { ok: false, reason: "no_demo_access", status };

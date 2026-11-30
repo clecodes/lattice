@@ -102,14 +102,149 @@ function countingFetch(replies: { status: number; body: unknown; headers?: Recor
       setTimeout(resolve, 5);
     });
     const reply = replies[Math.min(calls.length - 1, replies.length - 1)]!;
+    const text = JSON.stringify(reply.body);
+    // React Native's fetch has no body stream; the length header is what bounds the read (review round 2).
+    const headers: Record<string, string> = { "content-length": String(Buffer.byteLength(text)), ...reply.headers };
     return {
       status: reply.status,
-      headers: { get: (name: string) => reply.headers?.[name.toLowerCase()] ?? null },
-      text: async () => JSON.stringify(reply.body),
+      headers: { get: (name: string) => headers[name.toLowerCase()] ?? null },
+      text: async () => text,
     };
   };
   return { fetchImpl, calls, release: () => release?.() };
 }
+
+type FakeReply = { status: number; headers?: Record<string, string>; chunks?: number; text?: string };
+
+/** A fetch reply that records what was read: a body stream of `chunks` 8 KiB chunks, or only text(). */
+function fakeReply(reply: FakeReply) {
+  const seen = { reads: 0, cancelled: false, textCalls: 0 };
+  const headers = reply.headers ?? {};
+  const res = {
+    status: reply.status,
+    headers: { get: (name: string) => headers[name.toLowerCase()] ?? null },
+    async text() {
+      seen.textCalls++;
+      return reply.text ?? "";
+    },
+    ...(reply.chunks === undefined
+      ? {}
+      : {
+          body: {
+            getReader: () => ({
+              async read() {
+                if (seen.reads >= reply.chunks!) return { done: true, value: undefined };
+                seen.reads++;
+                return { done: false, value: new Uint8Array(8_192).fill(0x3c) };
+              },
+              async cancel() {
+                seen.cancelled = true;
+              },
+            }),
+          },
+        }),
+  };
+  return { fetchImpl: async () => res, seen };
+}
+
+test("admission replies are read only as far as a small bound, and a status that needs no body is never read", async () => {
+  const { requestDemoAdmission, demoTransportRealm } = await import("../../src/demo/admission");
+  const key = keyOf(0x10);
+  // 100 MiB of HTML with a 404: the body is never read.
+  const notFound = fakeReply({ status: 404, chunks: 12_800 });
+  assert.deepEqual(await requestDemoAdmission("http://127.0.0.1:1", key, notFound.fetchImpl as never), { ok: false, reason: "no_demo_access", status: 404 });
+  assert.equal(notFound.seen.reads, 0);
+  assert.equal(notFound.seen.textCalls, 0);
+  // 100 MiB with a 200 over a body stream: reading stops past the bound and the stream is cancelled.
+  const huge = fakeReply({ status: 200, chunks: 12_800 });
+  assert.deepEqual(await requestDemoAdmission("http://127.0.0.1:1", key, huge.fetchImpl as never), { ok: false, reason: "no_demo_access", status: 200 });
+  assert.ok(huge.seen.reads <= 3, `read ${huge.seen.reads} chunks`);
+  assert.ok(huge.seen.cancelled);
+  // No body stream (React Native): a length over the bound, or no length at all, is never read (fail closed).
+  for (const headers of [{ "content-length": String(100 * 1_048_576) }, {}] as Record<string, string>[]) {
+    const noStream = fakeReply({ status: 200, headers, text: "x" });
+    assert.deepEqual(await requestDemoAdmission("http://127.0.0.1:1", key, noStream.fetchImpl as never), { ok: false, reason: "no_demo_access", status: 200 });
+    assert.equal(noStream.seen.textCalls, 0, JSON.stringify(headers));
+  }
+  // A 5xx with no length is unreachable, not full, and is not read either.
+  const gateway = fakeReply({ status: 502, text: '{"error":"full"}' });
+  assert.deepEqual(await requestDemoAdmission("http://127.0.0.1:1", key, gateway.fetchImpl as never), { ok: false, reason: "unreachable", status: 502 });
+  assert.equal(gateway.seen.textCalls, 0);
+  // A small reply with its length is read as before.
+  const body = JSON.stringify({ realm: demoTransportRealm(key), expires_in_s: 60, budget_left_bytes: 1, scaffolding: "demo" });
+  const small = fakeReply({ status: 200, headers: { "content-length": String(body.length) }, text: body });
+  assert.ok((await requestDemoAdmission("http://127.0.0.1:1", key, small.fetchImpl as never)).ok);
+  // A 1 MiB HTML 404 from a real server is no demo access.
+  const server = await stub((_q, res) => (res.writeHead(404, { "content-type": "text/html" }), res.end("<p>".repeat(349_526))));
+  try {
+    assert.deepEqual(await requestDemoAdmission(server.origin, key), { ok: false, reason: "no_demo_access", status: 404 });
+  } finally {
+    await server.close();
+  }
+});
+
+test("a huge retry-after is capped at an hour, and the watch never hands a timer more than 2^31-1 ms", async () => {
+  const { requestDemoAdmission, MAX_RETRY_AFTER_S } = await import("../../src/demo/admission");
+  const { watchReadmission } = await import("../../src/demo/own_key");
+  const key = keyOf(0x11);
+  assert.equal(MAX_RETRY_AFTER_S, 3_600);
+  const limited = fakeReply({ status: 429, headers: { "retry-after": "2147484" } });
+  assert.deepEqual(await requestDemoAdmission("http://127.0.0.1:1", key, limited.fetchImpl as never), { ok: false, reason: "rate_limited", status: 429, retryAfterS: 3_600 });
+
+  // The watch clamps whatever it is given: a throttle window and a retry-after past the 32-bit timer range.
+  const forgotten = link([{ connection: "refused", message: "Relay refused: carrier peer error: unauthenticated" }]);
+  const answers = [
+    { ok: false, reason: "throttled", retryInMs: 2_147_484_000 },
+    { ok: false, reason: "rate_limited", status: 429, retryAfterS: 10_000_000 },
+  ];
+  for (const answer of answers) {
+    const delays: number[] = [];
+    const admission = { state: () => ({ status: "rate_limited" }), readmit: async () => answer } as never;
+    const session = { read: () => ({ link: forgotten }), subscribe: () => () => undefined, syncNow: async () => ({ ok: true }) } as never;
+    const stop = watchReadmission(session, admission, { setTimer: (_fn, ms) => (delays.push(ms), 1), clearTimer: () => undefined });
+    await new Promise((r) => setTimeout(r, 20));
+    stop();
+    assert.equal(delays.length, 1, answer.reason);
+    assert.ok(delays[0]! > 0 && delays[0]! <= 2_147_483_647, `${answer.reason}: ${delays[0]}`);
+  }
+});
+
+test("the own-key status is not 'asking' when nothing was asked, and names a link that needs Reconnect", async () => {
+  const { createDemoOwnKey, ownKeyStatus } = await import("../../src/demo/own_key");
+  const { ownKeyStatusLine } = await import("../../src/demo/copy");
+  const idle = { status: "idle" as const, realm: null, budgetLeftBytes: null, expiresAtMs: null, posts: 0, noKey: false };
+  assert.equal(ownKeyStatus(idle, null), "not_asked");
+  assert.equal(ownKeyStatus({ ...idle, noKey: true }, null), "no_key");
+  assert.equal(ownKeyStatus({ ...idle, status: "admitting" }, null), "admitting");
+  // A Group on another host: no request, and the line says why.
+  const counter = countingFetch([{ status: 500, body: {} }]);
+  const ownKey = createDemoOwnKey({ origin: "https://lattice-demo-wss.fly.dev", deps: {} as never, fetch: counter.fetchImpl });
+  ownKey.custody({ publicKey: async () => keyOf(0x12) } as never);
+  assert.equal(ownKey.status(), "not_asked");
+  await ownKey.admitFor({ routes: [{ url: "wss://other-relay.example/carrier" }] } as never);
+  assert.equal(counter.calls.length, 0);
+  assert.equal(ownKey.status(), "other_relay");
+  assert.doesNotMatch(ownKeyStatusLine(ownKey.status(), { expiresAtMs: null }), /asking/i);
+  ownKey.close();
+  // No key yet: the connect-time admitFor records it and sends nothing.
+  const keyless = createDemoOwnKey({ origin: "https://lattice-demo-wss.fly.dev", deps: {} as never, fetch: counter.fetchImpl });
+  keyless.custody({ publicKey: async () => null } as never);
+  await keyless.admitFor(null);
+  assert.equal(counter.calls.length, 0);
+  assert.equal(keyless.status(), "no_key");
+  keyless.close();
+  // A late answer that would pick the offer's realm while the link dials the derived one (a 502 at open, a 409
+  // key_in_use or a 404 at a later readmit): the line says the link is stopped and Reconnect is needed. The same
+  // answer at open (the offer's realm was dialed) keeps its own line.
+  for (const status of ["key_in_use", "no_demo_access"] as const) {
+    const state = { ...idle, status };
+    assert.equal(ownKeyStatus(state, null, { dialedDerived: true }), "reconnect_needed", status);
+    assert.equal(ownKeyStatus(state, null, { dialedDerived: false }), status, status);
+    assert.equal(ownKeyStatus(state, null), status, status);
+  }
+  assert.match(ownKeyStatusLine("reconnect_needed", { expiresAtMs: null }), /Reconnect/);
+  assert.equal(ownKeyStatus({ ...idle, status: "refused" }, null, { dialedDerived: true }), "refused");
+});
 
 test("re-admission is single flight and at most once a minute", async () => {
   const { createDemoAdmission, demoTransportRealm } = await import("../../src/demo/admission");
@@ -336,7 +471,7 @@ test("demo copy: anyone can join, the operator can read and withhold, admission 
   assert.match(DEMO_RELAY_OPEN, /operator can read everything/i);
   assert.match(DEMO_RELAY_OPEN, /withhold/i);
   assert.match(DEMO_RELAY_OPEN, /not getting into a group/i);
-  const statuses = ["admitting", "admitted", "reconnecting", "read_only", "no_demo_access", "key_in_use", "refused", "full", "rate_limited", "failed", "no_key"] as const;
+  const statuses = ["admitting", "not_asked", "other_relay", "reconnect_needed", "admitted", "reconnecting", "read_only", "no_demo_access", "key_in_use", "refused", "full", "rate_limited", "failed", "no_key"] as const;
   const now = 1_000_000;
   for (const status of statuses) {
     const line = ownKeyStatusLine(status, { expiresAtMs: now + 20 * 3_600_000 }, now);

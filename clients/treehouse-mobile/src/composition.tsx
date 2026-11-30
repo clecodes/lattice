@@ -202,10 +202,10 @@ async function connectDemoOwnKey(modules: DemoModules, origin: string): Promise<
   setOwnKey(ownKey);
   const custody = ownKey.custody(keychainCustody(keyStore));
   const connected = await connectJoiner(store, custody, (identity, group) => ownKey.openGroup(identity, group));
-  // A key that already exists asks the relay now (a new one asks on create). Not for a saved Group of another key,
-  // nor one on another host; an open that already asked is not asked again (the admission keeps its answer).
-  if (connected.stage !== "key_mismatch" && connected.stage !== "key_unavailable" && (await custody.status()) === "available")
-    void ownKey.admitFor(store.group());
+  // A key that already exists asks the relay now (a new one asks on create); with no key yet this only records
+  // that, so the bar says so and nothing is sent. Not for a saved Group of another key, nor one on another host;
+  // an open that already asked is not asked again (the admission keeps its answer).
+  if (connected.stage !== "key_mismatch" && connected.stage !== "key_unavailable") void ownKey.admitFor(store.group());
   return connected;
 }
 

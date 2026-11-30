@@ -11,6 +11,9 @@ export const DEMO_RELAY_OPEN =
 export const OWN_KEY_LABEL = "This phone's key";
 
 export type DemoOwnKeyStatus =
+  | "not_asked"
+  | "other_relay"
+  | "reconnect_needed"
   | "admitting"
   | "admitted"
   | "reconnecting"
@@ -26,6 +29,12 @@ export type DemoOwnKeyStatus =
 /** One line for the demo bar. */
 export function ownKeyStatusLine(status: DemoOwnKeyStatus, state: Pick<DemoAdmissionState, "expiresAtMs">, now: number = Date.now()): string {
   switch (status) {
+    case "not_asked":
+      return "This phone's key has not asked the demo relay yet.";
+    case "other_relay":
+      return "This group's relay is not the demo relay, so this phone's key does not ask it for demo access. The key connects there only if that relay's operator listed it.";
+    case "reconnect_needed":
+      return "The demo relay's latest answer means this phone's key must connect another way. Reading and sending are stopped until you tap Reconnect.";
     case "admitting":
       return "Asking the demo relay to let this phone's key connect.";
     case "admitted": {

@@ -107,7 +107,7 @@ test("the demo admission literals live only in src/demo", () => {
   const composition = readFileSync(join(SRC, "composition.tsx"), "utf8");
   assert.ok(!/demo-key-|\/demo\/admit/.test(composition), "the composition root names neither literal");
   // The own-key status copy (src/demo/copy.ts) appears nowhere outside src/demo, so a release bundle cannot hold it.
-  const copy = /demo access|already lists this phone's key|turned this phone's key away|time on the demo relay/i;
+  const copy = /demo access|already lists this phone's key|turned this phone's key away|time on the demo relay|has not asked the demo relay|must connect another way/i;
   const copyOffenders = [...files, join(SRC, "composition.tsx")].filter((file) => copy.test(readFileSync(file, "utf8"))).map((f) => relative(APP, f));
   assert.deepEqual(copyOffenders, []);
   assert.match(composition, /require\("\.\/demo\/own_key"\)/);

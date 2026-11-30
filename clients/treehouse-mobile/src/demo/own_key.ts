@@ -22,6 +22,9 @@ import type { DemoOwnKeyStatus } from "./copy";
 // - anything else (admitted, full, rate limited, unreachable, refused, another realm): the derived realm, so a
 //   later re-admit makes the running link valid without a reconfigure. A terminal refusal (refused, another
 //   realm) is never asked again by this admission; Reconnect makes a new one.
+// - a later answer that would have picked the offer's realm (no demo access or `key_in_use` at a re-admit, after
+//   the open dialed the derived realm): the running link is not redialed in place; the status says the link is
+//   stopped until Reconnect, which opens the Group again and picks the offer's realm (review round 2).
 
 export type { DemoOwnKeyStatus };
 
@@ -61,10 +64,19 @@ export function submitReadOnly(link: FeedState): boolean {
  * The demo bar's status for this phone's key: the admission's own state, and once admitted, what the link says.
  * `read_only` is a plain state (budget spent, cutoff or ceiling), never an error loop.
  */
-export function ownKeyStatus(state: DemoAdmissionState, link: FeedState | null): DemoOwnKeyStatus {
+export interface OwnKeyContext {
+  /** The saved Group's routes are on another host than the demo origin, so nothing is asked. */
+  otherRelay?: boolean;
+  /** The running link dials the realm derived from the key. */
+  dialedDerived?: boolean;
+}
+
+export function ownKeyStatus(state: DemoAdmissionState, link: FeedState | null, context: OwnKeyContext = {}): DemoOwnKeyStatus {
+  if (context.otherRelay) return "other_relay";
+  if (context.dialedDerived && (state.status === "key_in_use" || state.status === "no_demo_access")) return "reconnect_needed";
   switch (state.status) {
     case "idle":
-      return state.noKey ? "no_key" : "admitting";
+      return state.noKey ? "no_key" : "not_asked";
     case "admitting":
       return "admitting";
     case "readmitting":
@@ -77,6 +89,9 @@ export function ownKeyStatus(state: DemoAdmissionState, link: FeedState | null):
       return state.status;
   }
 }
+
+/** setTimeout keeps delays in a signed 32-bit int; a longer one fires at once. */
+const MAX_TIMER_MS = 2_147_483_647;
 
 export interface WatchReadmissionOptions {
   /** Called after each attempt, so a status line can follow. */
@@ -104,9 +119,10 @@ export function watchReadmission(session: TreehouseSession, admission: DemoAdmis
 
   let timerDue = 0;
   // One timer; a later deadline replaces an earlier one, so a longer retry-after is never cut short.
-  const schedule = (ms: number) => {
+  const schedule = (requested: number) => {
     if (closed) return;
-    const due = Date.now() + Math.max(ms, 0);
+    const ms = Math.min(Math.max(requested, 0), MAX_TIMER_MS);
+    const due = Date.now() + ms;
     if (timer !== null) {
       if (due <= timerDue) return;
       clearTimer(timer);
@@ -115,7 +131,7 @@ export function watchReadmission(session: TreehouseSession, admission: DemoAdmis
     timer = setTimer(() => {
       timer = null;
       void check();
-    }, Math.max(ms, 0));
+    }, ms);
   };
 
   const refused = () => refusedUnauthenticated(session.read().link);
@@ -223,6 +239,9 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
   let session: TreehouseSession | null = null;
   let detach: (() => void) | null = null;
   let dialed: string | null = null;
+  let dialedDerived = false;
+  // The last Group asked about (admitFor or openGroup) is on another host than the demo origin.
+  let otherRelay = false;
   let closed = false;
 
   const admission = createDemoAdmission({
@@ -241,7 +260,9 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
   const offAdmission = admission.subscribe(() => notify());
 
   async function transportRealm(identity: MobileIdentity, group: SavedGroup): Promise<string | undefined> {
-    if (!routesOnOrigin(opts.origin, group.routes)) return undefined;
+    otherRelay = !routesOnOrigin(opts.origin, group.routes);
+    notify();
+    if (otherRelay) return undefined;
     return dialRealm(await admission.ensure(), identity.publicKeyBase64);
   }
 
@@ -251,6 +272,7 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
     detach = null;
     session = opened.session;
     dialed = opened.routeConfig.localRealm;
+    dialedDerived = demoRealm;
     if (demoRealm && !closed) detach = watchReadmission(opened.session, admission, { onChange: notify });
     notify();
     const resync = opened.resync.bind(opened);
@@ -277,7 +299,10 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
       });
     },
     async admitFor(group) {
-      if (closed || (group !== null && !routesOnOrigin(opts.origin, group.routes))) return;
+      if (closed) return;
+      otherRelay = group !== null && !routesOnOrigin(opts.origin, group.routes);
+      notify();
+      if (otherRelay) return;
       await admission.ensure().catch(() => undefined);
     },
     async openGroup(identity, group) {
@@ -293,7 +318,7 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
       } catch {
         link = null;
       }
-      return ownKeyStatus(admission.state(), link);
+      return ownKeyStatus(admission.state(), link, { otherRelay, dialedDerived });
     },
     subscribe(listener) {
       listeners.add(listener);
