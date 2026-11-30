@@ -24,6 +24,13 @@ PUBLIC_ORIGIN="${DEMO_PUBLIC_ORIGIN:-${FLY_HOST:+https://${FLY_HOST}}}"
 mkdir -p "$DEMO_DIR"
 chmod 700 "$DEMO_DIR"
 
+# A volume prepared before the prepare script wrote its completion marker holds a whole fixture
+# and no marker. Adopt it, so a redeploy keeps the relay logs instead of refusing to boot.
+if [[ -f "$DEMO_DIR/manifest.json" && -f "$DEMO_DIR/demo-endpoints.json" && ! -f "$DEMO_DIR/.prepared.json" ]]; then
+  echo "Adopting the existing demo fixture in ${DEMO_DIR} (written before the completion marker)."
+  printf '{"base_port":4200}\n' > "$DEMO_DIR/.prepared.json"
+fi
+
 echo "Preparing demo ecosystem in ${DEMO_DIR} (public origin: ${PUBLIC_ORIGIN:-loopback})..."
 PREP_ARGS=(--dir "$DEMO_DIR" --export-demo-seeds)
 if [[ -n "$PUBLIC_ORIGIN" ]]; then

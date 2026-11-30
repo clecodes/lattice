@@ -19,6 +19,10 @@ const props = defineProps<{
   onAppendFrame: (replica: string, frame: CarrierOpFrame) => Promise<void>;
 }>();
 
+/** Set by `scripts/demo_ecosystem_up.sh` from `--liveview-port`; 4120 is its default. */
+const liveViewUrl =
+  import.meta.env.VITE_TOWNSHIP_LIVEVIEW_URL || "http://localhost:4120/township";
+
 const postText = ref("");
 const summaryText = ref("");
 const status = ref("");
@@ -193,7 +197,7 @@ async function toggleLock(unauthorized: boolean) {
       </template>
 
       <div class="notice-box">
-        Open
+        Run <code>scripts/demo_ecosystem_township_live.sh</code> and open
         <a :href="liveViewUrl" target="_blank" rel="noreferrer">
           {{ liveViewUrl }}
         </a>
