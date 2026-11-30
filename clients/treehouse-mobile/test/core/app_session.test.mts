@@ -504,3 +504,23 @@ test("audit relay comparison against the local relay: Yes after a sync, not curr
   await until(async () => (await relayIds(group.admin, threadRoute)).includes(posted.value.id), "the post on the relay");
   await until(() => audited().comparisonCurrent && audited().matchesRelay === true, "compared again");
 });
+
+test("routeConfig is the realm and routes the link was configured with", async (t) => {
+  const app = await load();
+  const group = await buildGroup({ members: 1 });
+  const member = group.members[0]!;
+  const relay = await startLocalRelay(group, [group.admin, member]);
+  t.after(() => relay.kill());
+  const root = dir(t);
+  const { deps: d } = await deps(root, null);
+  const routes = routesOf(group, relay);
+  const opened = await app.openAppSession(d, { identity: mobile(member), routes });
+  t.after(() => opened.close());
+  assert.deepEqual(opened.routeConfig, {
+    localRealm: member.realm,
+    routes: routes.map(({ replica, url, expectedPeerRealm, expectedPeerPubkey }) => ({ replica, url, expectedPeerRealm, expectedPeerPubkey })),
+  });
+  // The link dials exactly these: every configured route reaches live with this realm.
+  await until(() => opened.session.read().link.routes.length === routes.length && opened.session.read().link.routes.every((r) => r.connection === "live"), "every route live");
+  assert.deepEqual(opened.session.read().link.routes.map((r) => r.replica).sort(), opened.routeConfig.routes.map((r) => r.replica).sort());
+});

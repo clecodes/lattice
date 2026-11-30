@@ -2,7 +2,7 @@ import type { CarrierRoute } from "@treetopdevs/lattice-shell-kit";
 import type { LocalStore, SavedGroup } from "../local/local_store";
 import { carryOverLegacyProfiles } from "../session/carry_over";
 import type { CarryOverResult } from "../session/carry_over";
-import type { Clock, HeldProfile, KeyCustody, RelayLink, TreehouseProduct } from "../session/ports";
+import type { Clock, HeldProfile, KeyCustody, RelayLink, RouteConfig, TreehouseProduct } from "../session/ports";
 import { createFeedRelayLink, createTreehouseSession } from "../session/session";
 import type { FeedRelayLinkOptions, TreehouseSession } from "../session/session";
 import type { MobileIdentity } from "./custody";
@@ -58,6 +58,11 @@ export interface AppSession {
    * once. Configuration, not a protocol fact, so it is owned here, where the routes are known.
    */
   relayAddresses: string[];
+  /**
+   * The realm and routes the session's link was configured with (row 624): the admin ceremony takes an offer's
+   * routes from it, so the offer names exactly what this phone dials.
+   */
+  routeConfig: RouteConfig;
   /**
    * Re-sync from the relay into a fresh store (04, history_invalid; the caller has asked for confirmation).
    * The failed store is left as it is: nothing is deleted or rewritten. Rejects with `history_ok` otherwise.
@@ -155,7 +160,7 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     blockedHistory: blocked,
   });
   await session.open();
-  await link!.configure({
+  const routeConfig: RouteConfig = {
     localRealm: identity.realm,
     routes: config.routes.map(({ replica, url, expectedPeerRealm, expectedPeerPubkey }) => ({
       replica,
@@ -163,7 +168,8 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
       expectedPeerRealm,
       expectedPeerPubkey,
     })),
-  });
+  };
+  await link!.configure(routeConfig);
   // History that failed its check never goes online (04); nor does a key that does not match it, nor a phone
   // whose person turned sync off (the saved setting, read before goOnline would set it).
   if (session.read().history.ok && session.read().status.phase !== "identity_mismatch" && deps.local.setting("syncEnabled"))
@@ -176,6 +182,7 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     epoch,
     storeName,
     relayAddresses: relayOrigins(config.routes),
+    routeConfig,
     async resync() {
       if (session.read().history.ok) throw new Error("history_ok");
       // Open the fresh store first and save the pointer only once it opened with verified history. A fresh

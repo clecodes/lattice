@@ -143,3 +143,48 @@ test(
     assert.ok(env.slotsUsed() <= POOL_SIZE, "the joiner pool was not exhausted");
   },
 );
+
+test("admin: crash after the revoke is appended and before the record is deleted; resume refuses offer() with revoked and Cancel clears it", { timeout: 180_000 }, async () => {
+  const slot = env.takeSlot();
+  const adminDisks = new PhoneDisks();
+  const joiner = await launchJoiner(new PhoneDisks(), slotSeed(slot));
+  // The record deletion is the only write tagged "deleted"; the revoke frame is appended before it.
+  const admin = await launchAdmin(env, adminDisks, new FaultPlan({ tag: "deleted", mode: "before" }));
+  let recipient = "";
+  try {
+    await joiner.ceremony.createKey();
+    const request = await joiner.ceremony.joinRequest();
+    assert.ok(request.ok);
+    const scanned = await admin.ceremony.scanRequest(request.value, { joinerRealm: `j-${String(slot).padStart(2, "0")}` });
+    assert.ok(scanned.ok);
+    recipient = scanned.value.recipient;
+    assert.ok((await admin.ceremony.createInvitation(recipient)).ok);
+    let on = false;
+    for (let i = 0; i < 300 && !on; i++) {
+      const w = await admin.ceremony.waitOnRelay(recipient);
+      on = w.ok && w.value;
+      if (!on) await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok((await admin.ceremony.offer(recipient)).ok);
+    const revoked = await admin.ceremony.revoke(recipient);
+    assert.deepEqual(revoked, { ok: false, reason: "storage_failed" });
+    assert.equal(admin.fault.tripped, true);
+  } finally {
+    await joiner.close();
+    await admin.close();
+  }
+  const resumed = await launchAdmin(env, adminDisks);
+  try {
+    const view = resumed.ceremony.state().find((c) => c.recipient === recipient);
+    assert.equal(view?.step, "offer_shown", "the record survived the crash");
+    assert.equal(view?.invitationRevoked, true, "its invitation is revoked in the held Space");
+    assert.deepEqual(await resumed.ceremony.offer(recipient), { ok: false, reason: "revoked" });
+    assert.deepEqual(await resumed.ceremony.waitOnRelay(recipient), { ok: false, reason: "revoked" });
+    assert.ok((await resumed.ceremony.cancel(recipient)).ok);
+    assert.equal(resumed.ceremony.state().find((c) => c.recipient === recipient), undefined, "Cancel clears it");
+    const seen = await observeRelay(env, recipient);
+    assert.ok(seen.revokes <= 1);
+  } finally {
+    await resumed.close();
+  }
+});

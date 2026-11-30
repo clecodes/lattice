@@ -20,7 +20,14 @@ import type { AdminStep, CeremonyRefusal } from "./types";
 //   admission_on_relay   the relay acknowledged the admit and every grant
 // Resume relies on durable facts only: at request_scanned createInvitation reuses an invitation already held
 // (a crash after appendAuthored never mints a second); at acceptance_scanned admit re-runs and lattice-client
-// skips the parts already held. No admin screens exist yet (M2.4); the Node CLI drives this saga.
+// skips the parts already held.
+//
+// Row 624 (M2.4, the Invite screens): steps run one at a time (a 2 s poll and a tap never interleave, so a wait
+// that finishes after Revoke or Cancel cannot write a deleted record back); a save only ever updates a record
+// that still exists. `revoke` signs revoke_invitation first (durable in the outbox) and only then deletes the
+// record, so a crash between the two leaves a record whose invitation is revoked: offer and waitOnRelay then
+// refuse `revoked`, and Cancel clears it. The view is cached and replaced only when it changes, so a screen can
+// read it with useSyncExternalStore; it is republished when the held Space's invitations change.
 
 export interface AdminPorts {
   session: TreehouseSession;
@@ -36,14 +43,20 @@ export interface AdminCeremonyView {
   joinerRealm: string;
   invitationId: string | null;
   refusal: CeremonyRefusal | null;
+  /** A step of this saga is running (any recipient: steps run one at a time). */
+  busy: boolean;
+  /** The held Space counts a revoke of this record's invitation. */
+  invitationRevoked: boolean;
 }
 
 export interface AdminCeremony {
-  /** Every open ceremony on this phone, by recipient. */
+  /** Every open ceremony on this phone, by recipient. The same array until something changes. */
   state(): AdminCeremonyView[];
   subscribe(listener: (views: AdminCeremonyView[]) => void): () => void;
   resume(): Promise<void>;
   scanRequest(text: string, opts?: { petname?: string; joinerRealm?: string }): Promise<Outcome<{ recipient: string; joinerRealm: string }, CeremonyRefusal>>;
+  /** The name this phone gives the recipient (row 624): saved on the record at any step and as the petname. Empty clears it. */
+  name(recipient: string, petname: string): Promise<Outcome<null, CeremonyRefusal>>;
   createInvitation(recipient: string): Promise<Outcome<{ invitationId: string; reused: boolean }, CeremonyRefusal>>;
   /** Syncs, then reports whether the relay has acknowledged the invitation. */
   waitOnRelay(recipient: string): Promise<Outcome<boolean, CeremonyRefusal>>;
@@ -52,21 +65,36 @@ export interface AdminCeremony {
   scanAcceptance(text: string): Promise<Outcome<{ recipient: string }, CeremonyRefusal>>;
   admit(recipient: string): Promise<Outcome<{ admitId: string | null; grantIds: string[] }, CeremonyRefusal>>;
   waitAdmissionOnRelay(recipient: string): Promise<Outcome<boolean, CeremonyRefusal>>;
-  /** Ends the ceremony on this phone. A signed invitation stays; `revokeOffered` says Revoke should be offered (M2.4). */
+  /** Ends the ceremony on this phone. A signed invitation stays; `revokeOffered` says Revoke should be offered. */
   cancel(recipient: string): Promise<Outcome<{ revokeOffered: boolean }, CeremonyRefusal>>;
+  /**
+   * Revokes the ceremony's invitation, then deletes the record (row 624). With no invitation saved, the record is
+   * deleted and nothing is signed. One already revoked is not signed again. Refused `not_open` once the admit is saved.
+   */
+  revoke(recipient: string): Promise<Outcome<{ revokeId: string | null }, CeremonyRefusal>>;
+  /** Stops listening to the session. */
+  close(): void;
 }
 
 export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
   const { session, local } = ports;
   const listeners = new Set<(views: AdminCeremonyView[]) => void>();
   const refusals = new Map<string, CeremonyRefusal>();
+  let running = 0;
+  let chain: Promise<unknown> = Promise.resolve();
+  let current: AdminCeremonyView[] = [];
+  let currentKey = "";
 
   const record = (recipient: string): CeremonyRecord | null => {
     const saved = local.ceremony(adminCeremonyId(recipient));
     return saved && saved.side === "admin" ? saved : null;
   };
 
-  const views = (): AdminCeremonyView[] =>
+  /** The held Space counts a revoke of `invitationId` (InvitationDesk: honored, not admitted, revoked flag). */
+  const revokedHere = (invitationId: string | undefined): boolean =>
+    invitationId !== undefined && session.read().invitations.outstandingInvitations.some((i) => i.id === invitationId && i.revoked);
+
+  const compute = (): AdminCeremonyView[] =>
     local
       .ceremonies()
       .filter((c) => c.side === "admin")
@@ -77,15 +105,27 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         joinerRealm: c.joinerRealm ?? defaultJoinerRealm(c.recipient),
         invitationId: c.invitationId ?? null,
         refusal: refusals.get(c.recipient) ?? null,
+        busy: running > 0,
+        invitationRevoked: revokedHere(c.invitationId),
       }));
   const publish = () => {
-    const current = views();
+    const next = compute();
+    const key = JSON.stringify(next);
+    if (key === currentKey) return;
+    current = next;
+    currentKey = key;
     for (const listener of [...listeners]) listener(current);
   };
+  current = compute();
+  currentKey = JSON.stringify(current);
+  // A revoke that arrives by sync (another admin phone) or lands from this one changes invitationRevoked.
+  const unsubscribe = session.subscribe((m) => m.invitations, () => publish());
 
+  /** Updates a record that still exists; a record deleted meanwhile (Cancel, Revoke) is never written back. */
   async function save(recipient: string, next: AdminStep, extra: Partial<CeremonyRecord> = {}): Promise<CeremonyRefusal | null> {
+    const base = record(recipient);
+    if (!base) return "not_open";
     try {
-      const base: CeremonyRecord = record(recipient) ?? { side: "admin", step: next, recipient };
       await local.saveCeremony(adminCeremonyId(recipient), { ...base, ...extra, step: next });
       return null;
     } catch {
@@ -93,19 +133,35 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
     }
   }
 
-  async function run<T>(recipient: string | null, body: () => Promise<Outcome<T, CeremonyRefusal>>): Promise<Outcome<T, CeremonyRefusal>> {
-    let outcome: Outcome<T, CeremonyRefusal>;
-    try {
-      outcome = await body();
-    } catch (error) {
-      outcome = refuse(ceremonyRefusal(error));
-    }
-    if (recipient !== null) {
-      if (outcome.ok) refusals.delete(recipient);
-      else refusals.set(recipient, outcome.reason);
-    }
-    publish();
-    return outcome;
+  /**
+   * Runs one step after every earlier one, with busy set. The step names its recipient through `who` once it is
+   * known (a pasted text names it only after decoding), and its refusal is kept for that recipient's record.
+   */
+  function run<T>(recipient: string | null, body: (who: (r: string) => void) => Promise<Outcome<T, CeremonyRefusal>>): Promise<Outcome<T, CeremonyRefusal>> {
+    let named = recipient;
+    const task = async (): Promise<Outcome<T, CeremonyRefusal>> => {
+      running++;
+      publish();
+      let outcome: Outcome<T, CeremonyRefusal>;
+      try {
+        outcome = await body((r) => {
+          named = r;
+        });
+      } catch (error) {
+        outcome = refuse(ceremonyRefusal(error));
+      } finally {
+        running--;
+      }
+      if (named !== null) {
+        if (outcome.ok) refusals.delete(named);
+        else refusals.set(named, outcome.reason);
+      }
+      publish();
+      return outcome;
+    };
+    const result = chain.then(task, task);
+    chain = result.catch(() => undefined);
+    return result;
   }
 
   const synced = async (): Promise<CeremonyRefusal | null> => {
@@ -128,7 +184,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
   }
 
   return {
-    state: views,
+    state: () => current,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -137,9 +193,14 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
       refusals.clear();
       publish();
     },
+    close() {
+      unsubscribe();
+      listeners.clear();
+    },
     scanRequest: (text, opts = {}) =>
-      run(null, async () => {
+      run(null, async (who) => {
         const { publicKey: recipient } = decodeTreehouseJoinRequest(text);
+        who(recipient);
         const prior = record(recipient);
         const savedRealm = prior ? (prior.joinerRealm ?? defaultJoinerRealm(recipient)) : null;
         const joinerRealm = validateJoinerRealm(opts.joinerRealm ?? savedRealm ?? defaultJoinerRealm(recipient));
@@ -152,16 +213,31 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
           } catch {
             return refuse("storage_failed");
           }
-        } else if (joinerRealm !== savedRealm) {
+        } else if (joinerRealm !== savedRealm || (opts.petname && opts.petname !== prior.petname)) {
           // One open ceremony per recipient, and the realm goes into its offer: a different realm is saved only
           // before the invitation (and its offer text) is; after that it refuses, so the returned realm is
-          // always the one the offer carries. Cancel and scan again to change it (row 624).
-          if (prior.step !== "request_scanned") return refuse("not_open");
-          const failed = await save(recipient, "request_scanned", { joinerRealm });
+          // always the one the offer carries. Cancel and scan again to change it (row 624). A new petname is
+          // saved on the record at any step, so the desk shows the name the admin gave.
+          if (joinerRealm !== savedRealm && prior.step !== "request_scanned") return refuse("not_open");
+          const failed = await save(recipient, prior.step as AdminStep, { joinerRealm, ...(opts.petname ? { petname: opts.petname } : {}) });
           if (failed) return refuse(failed);
         }
         if (opts.petname) await session.setPetname(recipient, opts.petname);
         return ok({ recipient, joinerRealm });
+      }),
+    name: (recipient, petname) =>
+      run(recipient, async () => {
+        const rec = record(recipient);
+        if (!rec) return refuse("not_open");
+        const name = petname.trim();
+        const { petname: _old, ...rest } = rec;
+        try {
+          await local.saveCeremony(adminCeremonyId(recipient), name ? { ...rest, petname: name } : rest);
+        } catch {
+          return refuse("storage_failed");
+        }
+        const named = await session.setPetname(recipient, name || null);
+        return named.ok ? ok(null) : refuse(named.reason);
       }),
     createInvitation: (recipient) =>
       run(recipient, async () => {
@@ -185,6 +261,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
       run(recipient, async () => {
         const rec = record(recipient);
         if (!rec || !atOrAfter(ADMIN_STEPS, rec.step as AdminStep, "invitation_saved")) return refuse("not_open");
+        if (revokedHere(rec.invitationId)) return refuse("revoked");
         if (atOrAfter(ADMIN_STEPS, rec.step as AdminStep, "invitation_on_relay")) return ok(true);
         const failed = await synced();
         if (failed) return refuse(failed);
@@ -199,6 +276,8 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         const rec = record(recipient);
         // 04 step 3: the joiner can only verify an invitation the relay already holds.
         if (!rec || !atOrAfter(ADMIN_STEPS, rec.step as AdminStep, "invitation_on_relay") || !rec.offer) return refuse("not_open");
+        // A revoked invitation's offer stops working: it is never handed out again (row 624).
+        if (revokedHere(rec.invitationId)) return refuse("revoked");
         if (rec.step === "invitation_on_relay") {
           const failed = await save(recipient, "offer_shown");
           if (failed) return refuse(failed);
@@ -206,16 +285,16 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         return ok(rec.offer);
       }),
     scanAcceptance: (text) =>
-      run(null, async () => {
+      run(null, async (who) => {
         const acceptance = decodeTreehouseAcceptance(text);
         const rec = record(acceptance.recipient);
+        if (rec) who(acceptance.recipient);
         if (!rec || !atOrAfter(ADMIN_STEPS, rec.step as AdminStep, "offer_shown")) return refuse("not_open");
         if (acceptance.invitationId !== rec.invitationId) return refuse("invalid_acceptance");
         if (atOrAfter(ADMIN_STEPS, rec.step as AdminStep, "admission_saved")) return ok({ recipient: acceptance.recipient });
         // Saved before admit signs anything; a later scan of a corrected acceptance replaces it.
         const failed = await save(acceptance.recipient, "acceptance_scanned", { acceptance: text.trim() });
         if (failed) return refuse(failed);
-        refusals.delete(acceptance.recipient);
         return ok({ recipient: acceptance.recipient });
       }),
     admit: (recipient) =>
@@ -258,6 +337,27 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         }
         refusals.delete(recipient);
         return ok({ revokeOffered: rec.invitationId !== undefined && rec.step !== "admission_on_relay" });
+      }),
+    revoke: (recipient) =>
+      run(recipient, async () => {
+        const rec = record(recipient);
+        if (!rec) return ok({ revokeId: null });
+        // Once the admit is signed the invitation is spent: removing the member is M2.5's action, not a revoke.
+        if (atOrAfter(ADMIN_STEPS, rec.step as AdminStep, "admission_saved")) return refuse("not_open");
+        let revokeId: string | null = null;
+        if (rec.invitationId !== undefined) {
+          // First the revoke, durable in the outbox; only then is the record deleted.
+          const revoked = await session.revokeInvitation(rec.invitationId);
+          if (revoked.ok) revokeId = revoked.value.id;
+          else if (revoked.reason !== "already_revoked") return refuse(ceremonyRefusal(revoked.reason));
+        }
+        try {
+          await local.saveCeremony(adminCeremonyId(recipient), null);
+        } catch {
+          return refuse("storage_failed");
+        }
+        refusals.delete(recipient);
+        return ok({ revokeId });
       }),
   };
 }

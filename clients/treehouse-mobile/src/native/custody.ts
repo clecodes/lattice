@@ -1,4 +1,5 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
+import { pubkeyFingerprint } from "../ui/key_check";
 import {
   base64ToBytes,
   verifyEd25519,
@@ -117,10 +118,8 @@ export function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function pubkeyFingerprint(pubkeyBase64: string): string {
-  const clean = pubkeyBase64.replace(/[^A-Za-z0-9]/g, "");
-  return clean.slice(0, 10);
-}
+// The key check moved to a pure module (row 624) so UI helpers can use it; re-exported for existing imports.
+export { pubkeyFingerprint };
 
 export function pubkeyColor(pubkeyBase64: string): string {
   let hash = 0;

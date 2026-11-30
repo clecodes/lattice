@@ -165,6 +165,23 @@ Welcome. What remains for M1, plainly:
 
 Newest first.
 
+### 2026-11-30 · feat(treehouse-mobile): revoke an invitation and close the admin saga's gaps (row 624)
+
+Adds `TreehouseSession.revokeInvitation(id)` (`src/session/commands/revoke_invitation.ts`, refused early as
+`already_revoked` from the judged Space, `no_space` with no Space held; `RevokeRefusal` and its copy). The admin
+saga now runs its steps one at a time (a 2 s poll and a tap never interleave, and a save never writes back a
+record that Cancel or Revoke deleted), caches its view for `useSyncExternalStore`, and adds `busy`,
+`invitationRevoked` (from `ReadModels.invitations`), `name(recipient, petname)` (saved on the record at any step
+and as the petname; a rescan with a new name saves it too), `revoke(recipient)` (signs the revoke first, durable
+in the outbox, then deletes the record; refused `not_open` once the admit is saved) and `close()`. `scanRequest`
+and `scanAcceptance` keep a refusal under the recipient once the text decoded. `offer` and `waitOnRelay` refuse
+`revoked` for a revoked invitation. `AppSession.routeConfig` is the realm and routes the link was configured
+with. `pubkeyFingerprint` moved to pure `src/ui/key_check.ts` (custody re-exports it). The harness tags a record
+deletion `deleted` and counts honored revokes. Run: `tsc --noEmit` 0 errors; `revoke_invitation.test.mts` 4/4,
+`ceremony_saga.test.mts` + `ceremony_refusals.test.mts` 16/16, `app_session.test.mts` 13/13 over the local
+relay; the crash file's new revoke case is recorded with the full run (Log entry for the exit run). Red: the new
+tests fail on the base (no `revokeInvitation`, `name`, `routeConfig`). Simulator: not run. Tier: Core.
+
 ### 2026-11-30 · test(treehouse-mobile): re-enrollment after a removal reaches Open and a counted post (row 624)
 
 Extends the round 2 re-enrollment case past the invitation review: after the second admission,

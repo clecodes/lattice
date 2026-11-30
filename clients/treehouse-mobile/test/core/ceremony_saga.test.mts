@@ -5,6 +5,7 @@ import { decodeTreehouseAcceptance, decodeTreehouseJoinRequest, decodeTreehouseO
 import {
   drive,
   launchAdmin,
+  pause,
   launchJoiner,
   observeRelay,
   PhoneDisks,
@@ -128,6 +129,74 @@ test("offer is not available before the invitation is on the relay", { timeout: 
     const offer = await admin.ceremony.offer(scanned.value.recipient);
     assert.equal(offer.ok, true);
     assert.equal(admin.ceremony.state().find((c) => c.recipient === scanned.value.recipient)?.step, "offer_shown");
+  } finally {
+    await joiner.close();
+    await admin.close();
+  }
+});
+
+test("name() saves the petname on the record at every step and the desk shows it", { timeout: 300_000 }, async () => {
+  const slot = env.takeSlot();
+  const joiner = await launchJoiner(new PhoneDisks(), slotSeed(slot));
+  const disks = new PhoneDisks();
+  const admin = await launchAdmin(env, disks);
+  try {
+    await joiner.ceremony.createKey();
+    const request = await joiner.ceremony.joinRequest();
+    assert.ok(request.ok);
+    const scanned = await admin.ceremony.scanRequest(request.value, { joinerRealm: `j-${String(slot).padStart(2, "0")}` });
+    assert.ok(scanned.ok);
+    const recipient = scanned.value.recipient;
+    let n = 0;
+    const check = async (step: string) => {
+      const name = `name ${++n}`;
+      assert.deepEqual(await admin.ceremony.name(recipient, name), { ok: true, value: null }, step);
+      assert.equal(admin.local.ceremony(`admin:${recipient}`)?.petname, name, `${step}: saved on the record`);
+      assert.equal(admin.local.petname(recipient), name, `${step}: saved as the petname`);
+      assert.equal(admin.ceremony.state().find((c) => c.recipient === recipient)?.petname, name, `${step}: the saga view`);
+      const desk = admin.session.read().invitations.ceremonies.find((c) => c.recipient === recipient);
+      if (step !== "admission_on_relay") assert.equal(desk?.petname, name, `${step}: the desk shows it`);
+      assert.equal(admin.ceremony.state().find((c) => c.recipient === recipient)?.step, step, "naming never moves the step");
+    };
+    await check("request_scanned");
+    // A rescan with the same realm and a new name saves the name on the record too.
+    assert.ok((await admin.ceremony.scanRequest(request.value, { petname: "rescanned" })).ok);
+    assert.equal(admin.local.ceremony(`admin:${recipient}`)?.petname, "rescanned");
+    assert.ok((await admin.ceremony.createInvitation(recipient)).ok);
+    await check("invitation_saved");
+    for (let i = 0; i < 300; i++) {
+      const w = await admin.ceremony.waitOnRelay(recipient);
+      if (w.ok && w.value) break;
+      await pause(100);
+    }
+    await check("invitation_on_relay");
+    const offer = await admin.ceremony.offer(recipient);
+    assert.ok(offer.ok);
+    await check("offer_shown");
+    assert.ok((await joiner.ceremony.reviewOffer(offer.value)).ok);
+    assert.ok((await joiner.ceremony.confirmOffer()).ok);
+    let verified = await joiner.ceremony.verify();
+    for (let i = 0; i < 50 && !verified.ok; i++) {
+      await pause(200);
+      verified = await joiner.ceremony.verify();
+    }
+    assert.ok(verified.ok, JSON.stringify(verified));
+    const acceptance = await joiner.ceremony.acceptance();
+    assert.ok(acceptance.ok);
+    assert.ok((await admin.ceremony.scanAcceptance(acceptance.value)).ok);
+    await check("acceptance_scanned");
+    assert.ok((await admin.ceremony.admit(recipient)).ok);
+    await check("admission_saved");
+    for (let i = 0; i < 300; i++) {
+      const w = await admin.ceremony.waitAdmissionOnRelay(recipient);
+      if (w.ok && w.value) break;
+      await pause(100);
+    }
+    await check("admission_on_relay");
+    // Empty clears it.
+    assert.ok((await admin.ceremony.name(recipient, "  ")).ok);
+    assert.equal(admin.local.ceremony(`admin:${recipient}`)?.petname, undefined);
+    assert.equal(admin.local.petname(recipient), null);
   } finally {
     await joiner.close();
     await admin.close();
