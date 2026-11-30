@@ -26,7 +26,7 @@ import type { LocalStore, ProvisionRecord } from "../../src/local/local_store";
 import { openSqliteLocalStore } from "../../src/local/sqlite_local_store";
 import { MemoryKeyCustody } from "../../src/session/memory/key_custody";
 import { chooseView, launchStage } from "../../src/ui/onboarding_view";
-import { startScreen } from "../../src/ui/start_group_view";
+import { startRoute, startScreen } from "../../src/ui/start_group_view";
 import type { StartGroupView } from "../../src/ui/start_group_view";
 import { identityFromSeed } from "../support/group_fixture";
 import type { TestIdentity } from "../support/group_fixture";
@@ -443,7 +443,7 @@ test("chooseView offers Start only with a start port; launchStage maps a record 
   const release = chooseView();
   assert.deepEqual(release.actions.map((a) => a.id), ["join"]);
   assert.ok(release.start.explanation.length > 0);
-  const view = (step: StartGroupView["step"]): StartGroupView => ({ step, name: "", busy: false, refusal: null, retryInS: null, canCancel: false, done: false });
+  const view = (step: StartGroupView["step"]): StartGroupView => ({ step, name: "", busy: false, refusal: null, retryInS: null, acceptedBeforeStop: null, canCancel: false, done: false });
   const offered = chooseView(view(null));
   assert.deepEqual(offered.actions.map((a) => a.id), ["start", "join"]);
   const resuming = chooseView(view("space_claimed"));
@@ -519,4 +519,55 @@ test("review round 1: another origin, a pull of ids only, a stale start under a 
     },
   });
   assert.ok(drawn.length === 1 && drawn[0]!.every((byte) => byte === 0));
+});
+
+test("review round 2: a claim flag set by a lost reply survives a later plain refusal; read_only after accepted frames; the Start route", async () => {
+  // Lost reply (the relay committed the claim), then on Continue the relay forgot the key and the re-admit is rate
+  // limited: Cancel must stay away, because the first claim may still be held.
+  const relay = fakeRelay();
+  const inner = relay.fetch;
+  let claimCalls = 0;
+  relay.fetch = async (url, init) => {
+    if (url.endsWith(CLAIM_PATH)) {
+      claimCalls++;
+      if (claimCalls === 1) {
+        await inner(url, init);
+        return Promise.reject(new Error("reply lost"));
+      }
+      if (claimCalls === 2) return reply(403, { error: "not_admitted" });
+    }
+    if (url.endsWith("/demo/admit") && claimCalls === 2) return reply(429, { error: "rate_limited" }, { "retry-after": "30" });
+    return inner(url, init);
+  };
+  const a = await phone({ relay });
+  let view = await a.port.start("Garden");
+  assert.equal(view.refusal, "unreachable");
+  view = await a.port.resume();
+  assert.equal(view.refusal, "rate_limited");
+  assert.equal(view.canCancel, false, "the earlier attempt's claim may be held");
+  assert.equal(a.local.provision()!.spaceClaimSent, true);
+  view = await a.port.resume();
+  assert.equal(view.step, "group_saved");
+
+  // read_only after the Space log was taken: the line counts what the relay took, never "took nothing".
+  const b = await phone();
+  const real = b.slots.connect.bind(b.slots);
+  let dials = 0;
+  b.slots.connect = async (o) => {
+    const client = await real(o);
+    if (++dials === 2) b.slots.failNext = "read_only";
+    return client;
+  };
+  view = await b.port.start("Garden");
+  assert.equal(view.refusal, "read_only");
+  assert.equal(view.acceptedBeforeStop, (b.local.provision()!.spaceFrames as unknown[]).length);
+  const line = startScreen(view, START_GROUP_COPY).refusal!;
+  assert.match(line, /stopped taking more after 3 items/);
+  assert.doesNotMatch(line, /took nothing/);
+
+  // The Start route: the Group once the launch says so, a wait while the reconnect runs, home without a port.
+  assert.equal(startRoute({ stage: "group", hasPort: false, finished: true }), "group");
+  assert.equal(startRoute({ stage: "onboarding", hasPort: false, finished: true }), "wait");
+  assert.equal(startRoute({ stage: "onboarding", hasPort: false, finished: false }), "home");
+  assert.equal(startRoute({ stage: "onboarding", hasPort: true, finished: false }), "screen");
 });

@@ -482,6 +482,14 @@ The phone side of the G-2 demo shortcut. It ships in no release build: only the 
   stale start never claims or relays again. The pull after relaying counts a frame only when it is of this replica,
   its content hash is its id and its author's signature verifies. The start port's view is one object until it
   changes, as `useSyncExternalStore` needs, and T's drawn seed buffer is wiped as soon as it is copied.
+- **Review round 2.** `spaceClaimSent` is cleared only by the attempt that set it: a flag found already set (an
+  earlier attempt's lost reply) stays until a 200, whatever a later attempt's answer. A `read_only` stop carries
+  how many frames the relay took in that run, and the line says so (row 625's "stopped taking more after N items")
+  instead of "took nothing". After a finished run the Start route waits on a blank page while the reconnect runs and
+  goes to the Threads tab once the launch says group; Choose also leaves for the tabs at the group stage
+  (`startRoute`). Decision (assumed under delegation): the record's field names (`spaceSlot`, `spaceClaimSent`, …)
+  ship in the release bundle with the SQLite loader's shape check; they are not slot addresses, claim paths or
+  copy, so the release fence does not cover them.
 - **Launch.** A record past `frames_saved` binds its key, as a saved Group does: with no key in custody the launch
   is `key_mismatch`, never Create key; a record naming another key is `key_mismatch` too
   (`launchStage`'s `startBound` and `startOwnKey`, set only by the demo).

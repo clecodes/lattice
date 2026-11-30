@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { StyleSheet, Text, TextInput } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
 import { Redirect } from "expo-router";
 import { Body, Button, ErrorLine, Page } from "../../ui/OnboardingParts";
 import { useSession } from "../../ui/SessionProvider";
-import { startScreen } from "../../ui/start_group_view";
+import { startRoute, startScreen } from "../../ui/start_group_view";
 import type { StartGroupView } from "../../ui/start_group_view";
 import { usePalette } from "../../ui/theme";
 import { useStartGroupView } from "../../ui/useStartGroup";
@@ -11,7 +11,8 @@ import { useStartGroupView } from "../../ui/useStartGroup";
 // Start a group (04, row 641): only with the demo's start port. The name, the disclosure (who can read, who can hold
 // messages back, slots are never given back), Start or Continue, Cancel only before anything is claimed, one
 // progress line per saved step and the refusal line. Every word comes from the port. When the run saves the Group,
-// the demo reconnects, which opens it. Without a port (a release build) this route goes back to the start.
+// the demo reconnects, which opens it: this route waits on a blank page until the launch says group, then goes to the
+// Threads tab (startRoute). Without a port (a release build) this route goes back to the start.
 export default function Start(): React.JSX.Element {
   const { startGroup, demo, stage } = useSession();
   const view = useStartGroupView(startGroup);
@@ -23,7 +24,10 @@ export default function Start(): React.JSX.Element {
   useEffect(() => {
     if (finished) demo?.reconnect();
   }, [finished, demo]);
-  if (!startGroup || !view || stage === "group") return <Redirect href="/" />;
+  const route = startRoute({ stage, hasPort: startGroup !== null && view !== null, finished });
+  if (route === "group") return <Redirect href="/threads" />;
+  if (route === "wait") return <View testID="onboarding-start-opening" style={{ flex: 1, backgroundColor: c.bg }} />;
+  if (route === "home" || !startGroup || !view) return <Redirect href="/" />;
   const screen = startScreen(view, startGroup.copy);
   const settle = (result: StartGroupView) => {
     if (result.done) setFinished(true);

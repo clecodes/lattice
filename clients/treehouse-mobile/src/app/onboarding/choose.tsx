@@ -1,5 +1,5 @@
 import React from "react";
-import { router } from "expo-router";
+import { Redirect, router } from "expo-router";
 import { Body, Button, Page } from "../../ui/OnboardingParts";
 import { chooseView } from "../../ui/onboarding_view";
 import { useSession } from "../../ui/SessionProvider";
@@ -11,8 +11,10 @@ import { useStartGroupView } from "../../ui/useStartGroup";
 // with slots hands in a start port; then Start a group is offered with the port's disclosure, and Join is hidden
 // while a start is saved.
 export default function Choose(): React.JSX.Element {
-  const { identity, startGroup } = useSession();
+  const { identity, startGroup, stage } = useSession();
   const start = useStartGroupView(startGroup);
+  // A reconnect that opened a Group (a finished start) leaves onboarding, as join.tsx does.
+  if (stage === "group") return <Redirect href="/threads" />;
   const view = chooseView(start);
   return (
     <Page title={onboarding.chooseTitle} testID="onboarding-choose">

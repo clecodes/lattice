@@ -220,5 +220,6 @@ export const START_GROUP_COPY: StartGroupCopy = {
     other_relay: "This group was started on another demo relay. Reconnect to that relay to continue.",
     invalid_name: "Give the group a name of 1 to 60 characters.",
   },
+  readOnlyAfter: (n) => relayCopyResultLine(0, false, { reason: "read_only", acceptedBeforeStop: n }),
   rateLimited: (minutes) => `The demo relay is busy. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`,
 };

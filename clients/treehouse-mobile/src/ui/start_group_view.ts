@@ -29,6 +29,8 @@ export interface StartGroupView {
   refusal: StartRefusal | null;
   /** With `rate_limited`: seconds until asking again makes sense. */
   retryInS: number | null;
+  /** With `read_only`: what the relay took in that run before it stopped, or null. */
+  acceptedBeforeStop: number | null;
   /** Cancel is offered only before anything was claimed on a relay. */
   canCancel: boolean;
   /** The Group is saved on this phone: the app opens it on the next connect. */
@@ -49,6 +51,8 @@ export interface StartGroupCopy {
   progress: Record<StartStep, string>;
   refusal: Record<Exclude<StartRefusal, "rate_limited">, string>;
   rateLimited(minutes: number): string;
+  /** `read_only` after the relay took `n` frames in that run. */
+  readOnlyAfter(n: number): string;
 }
 
 export interface StartGroupPort {
@@ -85,8 +89,9 @@ export interface StartScreen {
   refusal: string | null;
 }
 
-export function refusalLine(view: Pick<StartGroupView, "refusal" | "retryInS">, copy: StartGroupCopy): string | null {
+export function refusalLine(view: Pick<StartGroupView, "refusal" | "retryInS" | "acceptedBeforeStop">, copy: StartGroupCopy): string | null {
   if (view.refusal === null) return null;
+  if (view.refusal === "read_only" && (view.acceptedBeforeStop ?? 0) > 0) return copy.readOnlyAfter(view.acceptedBeforeStop!);
   if (view.refusal === "rate_limited") return copy.rateLimited(Math.max(1, Math.ceil((view.retryInS ?? 60) / 60)));
   return copy.refusal[view.refusal];
 }
@@ -102,4 +107,15 @@ export function startScreen(view: StartGroupView, copy: StartGroupCopy): StartSc
     progress: view.step === null ? null : copy.progress[view.step],
     refusal: refusalLine(view, copy),
   };
+}
+
+/**
+ * Where the Start route goes (row 641): the Group once the launch says so; a waiting page while the reconnect that
+ * a finished run fired is under way (the port is gone and the stage still the old one); back to `/` without a port;
+ * else the screen.
+ */
+export function startRoute(facts: { stage: string | null; hasPort: boolean; finished: boolean }): "group" | "wait" | "home" | "screen" {
+  if (facts.stage === "group") return "group";
+  if (facts.finished) return "wait";
+  return facts.hasPort ? "screen" : "home";
 }

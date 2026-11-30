@@ -104,6 +104,8 @@ class Stop extends Error {
   constructor(
     readonly refusal: StartRefusal,
     readonly retryAfterS?: number,
+    /** With read_only: frames the relay accepted in this run before it stopped. */
+    readonly accepted?: number,
   ) {
     super(refusal);
   }
@@ -118,6 +120,7 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
   let busy = false;
   let refusal: StartRefusal | null = null;
   let retryInS: number | null = null;
+  let acceptedBeforeStop: number | null = null;
   let inflight: Promise<StartGroupView> | null = null;
   let closed = false;
 
@@ -132,6 +135,7 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
       busy,
       refusal,
       retryInS,
+      acceptedBeforeStop,
       canCancel: step !== null && at(step) < at("space_claimed") && record?.spaceClaimSent !== true && !busy,
       done: step === "group_saved",
     };
@@ -196,7 +200,7 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
   }
 
   /** Relay one log over its slot route under this key's demo realm, then pull it back and require every frame. */
-  async function relayLog(key: string, route: SavedRoute, frames: CarrierOpFrame[]): Promise<void> {
+  async function relayLog(key: string, route: SavedRoute, frames: CarrierOpFrame[], run: { accepted: number }): Promise<void> {
     const dial = () =>
       connect({
         url: route.url,
@@ -229,13 +233,15 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
           report = await client.relay(frame);
         } catch (error) {
           const reason = carrierPeerErrorReason(error);
-          if (reason === "read_only" || reason === "unavailable") throw new Stop(reason);
+          if (reason === "read_only") throw new Stop(reason, undefined, run.accepted);
+          if (reason === "unavailable") throw new Stop(reason);
           if (reason === "rate_limited") throw new Stop("rate_limited", 60);
           throw new Stop("unreachable");
         }
         // An empty report is a frame the relay already held (a resumed send): success.
         if (report.pending.includes(frame.id) || report.rejected.some(([id]) => id === frame.id) || report.quarantined.some(([id]) => id === frame.id))
           throw new Stop("refused");
+        if (report.accepted.includes(frame.id)) run.accepted++;
       }
       let pulled: unknown[];
       try {
@@ -285,7 +291,10 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
         await ensureAdmitted();
         // Saved before the POST: a claim whose answer is lost may be committed on the relay, so Cancel is gone until
         // the relay answers plainly that it claimed nothing (review round 1).
-        if (record.spaceClaimSent !== true) {
+        // A flag found already set stays until a 200: an earlier attempt's lost reply may hold the claim (review
+        // round 2), whatever this attempt's answer is.
+        const setHere = record.spaceClaimSent !== true;
+        if (setHere) {
           record = { ...record, spaceClaimSent: true };
           await save(record);
         }
@@ -295,7 +304,7 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
         } catch (error) {
           // Unreachable or unavailable may have committed the claim (the relay answers unavailable when it cannot
           // sync a committed claim); every other answer claimed nothing, so Cancel comes back.
-          if (error instanceof Stop && error.refusal !== "unreachable" && error.refusal !== "unavailable") {
+          if (setHere && error instanceof Stop && error.refusal !== "unreachable" && error.refusal !== "unavailable") {
             const { spaceClaimSent: _sent, ...rest } = record;
             await save(rest);
           }
@@ -312,8 +321,9 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
       }
       case "thread_claimed": {
         await ensureAdmitted();
-        await relayLog(key, record.spaceRoute!, framesOf(record.spaceFrames));
-        await relayLog(key, record.threadRoute!, framesOf(record.threadFrames));
+        const run = { accepted: 0 };
+        await relayLog(key, record.spaceRoute!, framesOf(record.spaceFrames), run);
+        await relayLog(key, record.threadRoute!, framesOf(record.threadFrames), run);
         return { ...record, step: "on_relay" };
       }
       case "on_relay": {
@@ -350,6 +360,7 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
     busy = true;
     refusal = null;
     retryInS = null;
+    acceptedBeforeStop = null;
     notify();
     inflight = (async () => {
       try {
@@ -358,6 +369,7 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
         if (!(error instanceof Stop)) throw error;
         refusal = error.refusal;
         retryInS = error.retryAfterS ?? null;
+        acceptedBeforeStop = error.accepted ?? null;
       } finally {
         busy = false;
         inflight = null;
