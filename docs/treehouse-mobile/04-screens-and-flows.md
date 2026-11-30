@@ -73,7 +73,7 @@ sets up new groups for now.
 
 ## Invite ceremony (admin)
 
-Entry: People → Invite. Hidden unless `Abilities.issue_invitation` is allowed.
+Entry: People → Invite. Hidden unless `abilities.replicas[<Space replica>].issue_invitation.allowed`.
 
 | Step | Screen | Actions |
 |---|---|---|

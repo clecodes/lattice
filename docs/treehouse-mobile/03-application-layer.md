@@ -333,6 +333,30 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   (`member_removed`) lets the joiner paste a replacement offer for the same Group at `acceptance_shown` or
   `admitted` (not at `ready`, which launches into the Group).
 
+### As built at M2.4 (row 624)
+
+- **Commands.** `beginInvitation(joinRequest)` above is built as `AdminCeremony.scanRequest` plus
+  `createInvitation`. `revokeInvitation(id)` is `TreehouseSession.revokeInvitation(invitationId)`
+  (`src/session/commands/revoke_invitation.ts`) through the command pipeline. `RevokeRefusal` is the signed
+  command reasons plus `already_revoked` (the judged Space already counts a revoke of that id; nothing is signed)
+  and `no_space`. An admitted invitation is not refused early; the judge decides, and the UI offers no revoke
+  for one.
+- **Admin saga additions.** Steps run one at a time, so a 2 s relay poll and a tap never interleave, and a
+  save only updates a record that still exists. The view is cached for `useSyncExternalStore` and is
+  republished when `ReadModels.invitations` changes. `AdminCeremonyView` adds `busy` and `invitationRevoked`
+  (the desk's revoked flag for the saved invitation). `name(recipient, petname)` saves the name on the record at
+  any step and as the petname (empty clears it); a rescan with a new name saves it too. `revoke(recipient)` signs
+  `revoke_invitation` first (durable in the outbox), then deletes the record; with no invitation saved it deletes
+  the record and signs nothing; an `already_revoked` answer still deletes it; refused `not_open` once the admit
+  is saved. A crash between the revoke and the deletion leaves a record whose invitation is revoked: `offer`
+  and `waitOnRelay` refuse `revoked` and Cancel clears it. `scanRequest` and `scanAcceptance` keep a refusal
+  on the recipient's record once the text decoded; text that never decodes has no record, so the screen keeps
+  that refusal. `close()` stops listening to the session.
+- **Composition.** `AppSession.routeConfig` is the realm and routes passed to `RelayLink.configure`; the offer's
+  routes are taken from it. `Connected.openAdmin(app)` builds the saga over the app session's LocalStore and
+  `routeConfig`, and the provider rebuilds `admin` (context) whenever the app session changes. The demo roles
+  share one LocalStore: the People tab lists admin ceremonies only to a key that can issue an invitation.
+
 ### Decisions recorded at M1a.7
 
 - **Composition root.** `src/composition.tsx` wires the real adapters and is the only file that
