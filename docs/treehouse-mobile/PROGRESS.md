@@ -165,6 +165,15 @@ Welcome. What remains for M1, plainly:
 
 Newest first.
 
+### 2026-11-30 · test(treehouse-mobile): re-enrollment after a removal reaches Open and a counted post (row 624)
+
+Extends the round 2 re-enrollment case past the invitation review: after the second admission,
+`checkAdmitted` (now decided by the session's phase) is true again, Open (`finish`) succeeds with phase
+`member`, and the joiner's post reaches the relay and is counted by `observeTreehouse` over an independent
+pull, with two honored admits for the key. A red run with only the admin's fresh-record branch reverted
+failed at "a new invitation, not the finished one". Run: `ceremony_refusals.test.mts` 10/10 over the local
+relay, `tsc --noEmit` 0 errors. Simulator: not run. Tier: Core.
+
 ### 2026-11-30 · fix(treehouse-mobile): exclusive key creation, ceremony session reconcile at watch start, rescan and re-enrollment (row 624)
 
 Review round 2 (row 624). Key creation is exclusive per key store, so overlapping Create key taps leave one

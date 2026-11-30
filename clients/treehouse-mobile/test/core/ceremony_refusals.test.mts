@@ -24,6 +24,7 @@ import {
   pause,
   PhoneDisks,
   poolIdentity,
+  postOnRelay,
   poolRealm,
   slotSeed,
   startCeremonyEnv,
@@ -342,6 +343,16 @@ test("a member removed after admission is enrolled again with a fresh invitation
     assert.notEqual(secondId, firstId);
     assert.equal(p.joiner.ceremony.state().step, "admitted");
     assert.equal(joinScreen(p.joiner.ceremony.state()).panel, "ready", "\"You're in\" for the new admission");
+    // Past the invitation review: current membership (the session's phase) decides checkAdmitted and Open.
+    assert.deepEqual(await p.joiner.ceremony.checkAdmitted(), { ok: true, value: true });
+    const opened = await p.joiner.ceremony.finish();
+    assert.ok(opened.ok, `Open: ${opened.ok ? "" : opened.reason}`);
+    assert.equal(opened.value.read().status.phase, "member");
+    const marker = `re-enrolled ${slot}`;
+    await postOnRelay(p.joiner, env.group.thread.replica, marker);
+    const seen = await observeRelay(env, first.recipient);
+    assert.equal(seen.admits, 2, "two honored admits, one per enrollment");
+    assert.ok(seen.posts.includes(marker), "the judge counts the re-enrolled member's post");
   } finally {
     await close(p);
   }
