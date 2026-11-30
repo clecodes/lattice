@@ -59,6 +59,9 @@ OPCOUNT_EXS='for p <- Enum.sort(Path.wildcard(~S(/data/demo_ecosystem/logs/*.log
 # logs carry the live replicas while the rehearsal fixture's endpoints name its own).
 RETARGET_EXS='dir = ~S(/data/demo_ecosystem); path = Path.join(dir, ~S(demo-endpoints.json)); summary = JSON.decode!(File.read!(path)); eps = Enum.map(summary[~S(endpoints)], fn ep -> {:lattice_log_dump_v1, l} = :erlang.binary_to_term(File.read!(Path.join([dir, ~S(logs), ep[~S(name)] <> ~S(.log)]))); Map.put(ep, ~S(replica), l.replica) end); File.write!(path, JSON.encode!(Map.put(summary, ~S(endpoints), eps)))'
 
+# Copies the fixture's endpoints to /tmp/hosted-fixture with the live testbed's wss:// routes.
+HOSTED_EXS='src = ~S(/data/demo_ecosystem/demo-endpoints.json); dst = ~S(/tmp/hosted-fixture); File.mkdir_p!(dst); summary = JSON.decode!(File.read!(src)); eps = Enum.map(summary[~S(endpoints)], fn ep -> Map.put(ep, ~S(ws_url), ~S(wss://lattice-demo-wss.fly.dev/ws/) <> ep[~S(name)]) end); File.write!(Path.join(dst, ~S(demo-endpoints.json)), JSON.encode!(Map.put(summary, ~S(endpoints), eps)))'
+
 CURRENT=""
 fail() {
   echo "REHEARSAL FAIL ${CURRENT}: $*"
@@ -84,6 +87,7 @@ cleanup() {
   else
     remove_all
   fi
+  echo "Images are kept for faster reruns; remove them with: docker image rm ${NEW_IMG} ${OLD_IMG}"
   rm -rf "$WORK"
   exit "$status"
 }
@@ -130,13 +134,13 @@ wait_boot() { # <name>: /readyz 204 through Caddy, which the entrypoint starts l
   fail "container ${name} not ready within ${BOOT_TIMEOUT}s"
 }
 
-logs_have() { # <name> <fixed string> [since]
-  local name="$1" text="$2" since="${3:-}"
-  if [[ -n "$since" ]]; then
-    docker logs --since "$since" "$name" 2>&1 | grep -qF -- "$text"
-  else
-    docker logs "$name" 2>&1 | grep -qF -- "$text"
-  fi
+# The log is captured first: `docker logs | grep -q` fails under pipefail when grep exits early.
+logs_have() { # <name> <fixed string>
+  grep -qF -- "$2" <<<"$(docker logs "$1" 2>&1)"
+}
+
+logs_count() { # <name> <fixed string>: occurrences across every boot of the container
+  grep -cF -- "$2" <<<"$(docker logs "$1" 2>&1)" || true
 }
 
 vol_sh() { # <volume> <shell command>: a throwaway root container on the volume (works offline)
@@ -158,14 +162,17 @@ op_count() { # <volume> <log name>
 as_lattice() { # <container> <command...>: run as uid 1000 in /app, as the entrypoint does
   local name="$1"
   shift
-  docker exec -u 1000 -w /app -e HOME=/home/lattice -e MIX_ENV=prod "$name" "$@"
+  # config/runtime.exs requires these in prod; the smoke starts no endpoint, so throwaways do.
+  docker exec -u 1000 -w /app -e HOME=/home/lattice -e MIX_ENV=prod \
+    -e SECRET_KEY_BASE="$(openssl rand -hex 48)" -e LIVE_VIEW_SIGNING_SALT="$(openssl rand -hex 16)" \
+    "$name" "$@"
 }
 
 smoke() { # <container> [extra smoke flags...]: the smoke through Caddy, never the admit port
   local name="$1"
   shift
   as_lattice "$name" mix run --no-compile --no-start scripts/demo_admit_smoke.exs \
-    --dir "$FIXTURE" --admit-url http://127.0.0.1:8080/demo/admit \
+    --dir "${SMOKE_DIR:-$FIXTURE}" --admit-url http://127.0.0.1:8080/demo/admit \
     --routes-origin http://127.0.0.1:8080 "$@" 2>&1
 }
 
@@ -187,7 +194,21 @@ check() { # <what> <got> <want>
 
 # --- setup ---------------------------------------------------------------------------------
 
-if ! docker info >/dev/null 2>&1; then
+docker_up() { # `docker info` can hang when Docker Desktop is broken; give it 30 s
+  docker info >/dev/null 2>&1 &
+  local pid=$! i
+  for ((i = 0; i < 30; i++)); do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      wait "$pid"
+      return $?
+    fi
+    sleep 1
+  done
+  kill "$pid" 2>/dev/null || true
+  return 1
+}
+
+if ! docker_up; then
   echo "Docker daemon not reachable (start Docker Desktop: open -a Docker)" >&2
   trap - EXIT
   rm -rf "$WORK"
@@ -225,10 +246,15 @@ adapt "$OLD_IMG" | jq -S . >"$WORK/old.json" || fail "caddy adapt failed on ${OL
 adapt "$NEW_IMG" | jq -S . >"$WORK/new.json" || fail "caddy adapt failed on ${NEW_IMG}"
 ADMIT_ROUTES="$(jq '[.. | objects | select(has("match")) | .match[] | (.path // [])[] | select(. == "/demo/admit")] | length' "$WORK/new.json")"
 check "routes matching /demo/admit in the new config" "$ADMIT_ROUTES" "1"
-jq -S 'walk(if type == "array" then map(select((type != "object") or (((.match // []) | map(.path // []) | flatten | index("/demo/admit")) == null))) else . end)' \
+# Caddy numbers its handle groups in order, so one more handle renumbers the later groups;
+# rename groups by first appearance before comparing, so only a real route change differs.
+# shellcheck disable=SC2016 # a jq program, not shell
+CANON_GROUPS='([.. | objects | select(has("group")) | .group] | reduce .[] as $g ([]; if index([$g]) then . else . + [$g] end)) as $order | ($order | to_entries | map({key: .value, value: ("g\(.key)")}) | from_entries) as $names | walk(if type == "object" and has("group") then .group = $names[.group] else . end)'
+jq -S "$CANON_GROUPS" "$WORK/old.json" >"$WORK/old-canon.json"
+jq -S "walk(if type == \"array\" then map(select((type != \"object\") or (((.match // []) | map(.path // []) | flatten | index(\"/demo/admit\")) == null))) else . end) | $CANON_GROUPS" \
   "$WORK/new.json" >"$WORK/new-without-admit.json"
-diff -q "$WORK/old.json" "$WORK/new-without-admit.json" >/dev/null ||
-  fail "the adapted configs differ beyond the /demo/admit route: $(diff "$WORK/old.json" "$WORK/new-without-admit.json" | head -20)"
+diff -q "$WORK/old-canon.json" "$WORK/new-without-admit.json" >/dev/null ||
+  fail "the adapted configs differ beyond the /demo/admit route: $(diff "$WORK/old-canon.json" "$WORK/new-without-admit.json" | head -20)"
 pass
 
 # --- R1 --------------------------------------------------------------------------------------
@@ -263,19 +289,33 @@ pass
 # --- R2 --------------------------------------------------------------------------------------
 CURRENT=restart_keeps_logs_forgets_keys
 docker stop -t 20 "$R1" >/dev/null
-SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 docker start "$R1" >/dev/null
 wait_boot "$R1"
-logs_have "$R1" "already prepared" "$SINCE" || fail "restart did not find the prepared fixture"
-logs_have "$R1" "Demo admit listener ready" "$SINCE" || fail "restart lacks 'Demo admit listener ready'"
+# The container log spans both boots: the fresh boot prepares, the restart finds the fixture.
+check "'already prepared' lines across both boots" "$(logs_count "$R1" "already prepared")" 1
+check "'Demo admit listener ready' lines across both boots" \
+  "$(logs_count "$R1" "Demo admit listener ready")" 2
 check "treehouse_thread ops after restart" "$(op_count "$VOL_A" treehouse_thread)" "$R1_THREAD"
 hashes "$VOL_A" | grep -v treehouse_thread >"$WORK/r2-hashes"
 diff -q "$WORK/r1-hashes" "$WORK/r2-hashes" >/dev/null || fail "restart changed a fixture file: $(diff "$WORK/r1-hashes" "$WORK/r2-hashes")"
 # Admission lives in memory only (demo_relay_node_test.exs proves a restarted relay makes a key
 # re-admit); here a fresh key admits after the restart and reads the persisted Thread log.
-OUT="$(smoke "$R1" --no-post)" || { indent "$OUT"; fail "smoke exited non-zero"; }
+# RUNBOOK.md step 5 runs against the live fixture, whose routes are wss:// (hosted). Rehearse
+# that exact combination on a copy of the endpoints with hosted URLs: a post is refused (64),
+# and --no-post admits, reads through the loopback proxy origin, and pulls the persisted log.
+docker exec -u 1000 -e HOSTED_EXS="$HOSTED_EXS" "$R1" sh -c 'elixir -e "$HOSTED_EXS"' ||
+  fail "could not write the hosted endpoints copy"
+set +e
+OUT="$(SMOKE_DIR=/tmp/hosted-fixture smoke "$R1")"
+STATUS=$?
+set -e
+check "smoke exit posting to a hosted fixture" "$STATUS" 64
+expect_lines "$OUT" 'a hosted fixture is smoked read-only'
+OUT="$(SMOKE_DIR=/tmp/hosted-fixture smoke "$R1" --no-post)" || { indent "$OUT"; fail "smoke exited non-zero"; }
 indent "$OUT"
-expect_lines "$OUT" '^ADMITTED demo-key-' "^THREAD pulled ${R1_THREAD} ops"
+expect_lines "$OUT" '^ADMITTED demo-key-' '^SPACE frontier [0-9]+ ops' '^THREAD frontier [0-9]+ ops' \
+  '^SPACE pulled [0-9]+ ops' "^THREAD pulled ${R1_THREAD} ops"
+grep -q '^RELAY' <<<"$OUT" && fail "the read-only smoke relayed an op"
 pass
 
 # --- R3 --------------------------------------------------------------------------------------
@@ -296,7 +336,6 @@ if [[ -n "$LIVE_LOGS" ]]; then
 fi
 hashes "$VOL_B" >"$WORK/r3-before"
 R3=lattice-rehearsal-r3
-SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 run_ctr "$R3" "$NEW_IMG" "$VOL_B" -e DEMO_ADMISSION=1
 wait_boot "$R3"
 logs_have "$R3" "Adopting the existing demo fixture" || fail "the new image did not adopt the fixture"

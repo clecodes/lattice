@@ -142,8 +142,12 @@ Expect 200, 204, 200, 200.
 This smoke is read-only. It runs in the VM over loopback, through Caddy:
 
 ```sh
-fly ssh console -a lattice-demo-wss -C "setpriv --reuid=1000 --regid=1000 --clear-groups -- sh -c 'cd /app && HOME=/home/lattice MIX_ENV=prod mix run --no-compile --no-start scripts/demo_admit_smoke.exs --dir /data/demo_ecosystem --admit-url http://127.0.0.1:8080/demo/admit --routes-origin http://127.0.0.1:8080 --no-post'"
+fly ssh console -a lattice-demo-wss -C "setpriv --reuid=1000 --regid=1000 --clear-groups -- sh -c 'cd /app && HOME=/home/lattice MIX_ENV=prod SECRET_KEY_BASE=\$(openssl rand -hex 48) LIVE_VIEW_SIGNING_SALT=\$(openssl rand -hex 16) mix run --no-compile --no-start scripts/demo_admit_smoke.exs --dir /data/demo_ecosystem --admit-url http://127.0.0.1:8080/demo/admit --routes-origin http://127.0.0.1:8080 --no-post'"
 ```
+
+`config/runtime.exs` requires `SECRET_KEY_BASE` and `LIVE_VIEW_SIGNING_SALT` under `MIX_ENV=prod`.
+The smoke starts no endpoint, so the command passes throwaway values generated in the VM (the
+`\$` keeps the laptop shell from expanding them).
 
 It must print `ADMITTED demo-key-…`, the SPACE and THREAD frontier lines, and the pulled counts.
 The live fixture's routes are `wss://` (hosted), so the smoke refuses to post (exit 64) unless
