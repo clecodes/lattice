@@ -2,16 +2,17 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type { ComponentType, ReactNode } from "react";
 import { Alert, AppState, Platform, Share } from "react-native";
 import type { AppSession } from "../native/app_session";
-import { pubkeyFingerprint } from "../native/custody";
 import type { MobileIdentity } from "../native/custody";
 import { writeExportFile } from "../native/export_file";
 import { bindLifecycle, openSessionTarget, watchCeremonySession } from "../native/lifecycle";
 import type { LifecycleBinding } from "../native/lifecycle";
 import type { TreehouseSession } from "../session/session";
+import type { AdminCeremony } from "../session/ceremony/admin_saga";
 import type { JoinerCeremony } from "../session/ceremony/joiner_saga";
 import type { KeyCustody } from "../session/ports";
 import type { LaunchStage } from "./onboarding_view";
 import { exportFile, recovery, refusalCopy, threadsTab } from "./strings";
+import { pubkeyFingerprint } from "./key_check";
 import { HISTORY_INVALID } from "./trust_card";
 import type { Palette } from "./theme";
 
@@ -32,6 +33,11 @@ export interface Connected {
   stage: LaunchStage;
   /** The join ceremony, without the demo. `app()` is the session it opened for the saved Group, if any. */
   joiner: { ceremony: JoinerCeremony; custody: KeyCustody & { identity(realm: string): MobileIdentity | null }; app(): AppSession | null } | null;
+  /**
+   * Builds the admin's Invite ceremony over an app session (M2.4): its LocalStore and its route book. Called again
+   * whenever the app session changes (a role switch, a re-sync, the joiner's Open). Null: no Invite on this build.
+   */
+  openAdmin: ((app: AppSession) => AdminCeremony) | null;
 }
 
 /** The demo bar's props, structurally (the composition root adapts src/demo's DemoBar to it). */
@@ -94,6 +100,8 @@ export interface SessionContextValue {
   stage: LaunchStage | null;
   /** The join ceremony in a build without the demo; null in the demo. */
   joiner: JoinerCeremony | null;
+  /** The admin's Invite ceremony over the current app session (M2.4); null with no session. */
+  admin: AdminCeremony | null;
   /** Rerun connect: the problem card's Retry, after the key store did not answer. */
   retry(): void;
   /** After Create key: read the new key's identity (the key check shows from now on). */
@@ -125,12 +133,23 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
   const [stage, setStage] = useState<LaunchStage | null>(boot.demo ? "group" : null);
   const joinerRef = useRef<Connected["joiner"]>(null);
   const [joiner, setJoiner] = useState<JoinerCeremony | null>(null);
+  const openAdminRef = useRef<Connected["openAdmin"]>(null);
+  const adminRef = useRef<AdminCeremony | null>(null);
+  const [admin, setAdmin] = useState<AdminCeremony | null>(null);
 
   /** Swap in a new app session and close the previous one. */
   const install = useCallback(async (next: AppSession | null) => {
     const previous = appRef.current;
     appRef.current = next;
     setApp(next);
+    // The Invite ceremony follows the app session: rebuilt over the new one, never left on a closed one.
+    if (previous !== next || adminRef.current === null) {
+      adminRef.current?.close();
+      const built = next && openAdminRef.current ? openAdminRef.current(next) : null;
+      adminRef.current = built;
+      setAdmin(built);
+      if (built) void built.resume();
+    }
     if (previous && previous !== next) await previous.close();
     if (!next) {
       setNotice(null);
@@ -178,6 +197,7 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
         joinerRef.current = connected.joiner;
         setJoiner(connected.joiner?.ceremony ?? null);
         setStage(connected.stage);
+        openAdminRef.current = connected.openAdmin;
         await install(connected.app);
         if (connected.stage === "key_unavailable" && connected.detail) setError(connected.detail);
       } catch (err) {
@@ -354,11 +374,12 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
       demo,
       stage,
       joiner,
+      admin,
       retry,
       keyCreated,
       finishJoin,
     }),
-    [app, identity, detail, loading, error, notice, displayName, exportHeld, confirmResync, demo, stage, joiner, retry, keyCreated, finishJoin],
+    [app, identity, detail, loading, error, notice, displayName, exportHeld, confirmResync, demo, stage, joiner, admin, retry, keyCreated, finishJoin],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

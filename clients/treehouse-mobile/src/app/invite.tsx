@@ -1,0 +1,161 @@
+import React, { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { AccessibilityInfo, Alert, StyleSheet, Text, TextInput } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
+import type { AdminCeremonyView } from "../session/ceremony/admin_saga";
+import type { CeremonyRefusal } from "../session/outcomes";
+import { copyText, pasteText, shareText } from "../ui/handoff";
+import { inviteScreen } from "../ui/invite_view";
+import type { InviteActionId } from "../ui/invite_view";
+import { pubkeyFingerprint } from "../ui/key_check";
+import { ArtifactBox, Body, Button, ErrorLine, Page } from "../ui/OnboardingParts";
+import { useSession } from "../ui/SessionProvider";
+import { inviteFlow, NO_GROUP_YET } from "../ui/strings";
+import { usePalette } from "../ui/theme";
+import { useReadModel } from "../ui/useReadModel";
+
+// The admin's Invite ceremony (04 Invite ceremony, M2.4), one screen that renders the saved step: Paste their join
+// request, Is this them? (key check and the name you give, Create invitation or Cancel), Putting the invitation
+// on the relay (Sync now), Show the offer (Share, Copy, Next), Paste their acceptance, Admit, Done. Once an
+// invitation exists, Revoke invitation replaces Cancel. `?recipient=` resumes a saved ceremony (People tab).
+// Text hand-offs only; QR is M2.3.
+
+const NONE: AdminCeremonyView[] = [];
+const POLL_MS = 2_000;
+
+export default function Invite(): React.JSX.Element {
+  const c = usePalette();
+  const { admin, session, displayName } = useSession();
+  const params = useLocalSearchParams<{ recipient?: string }>();
+  const [recipient, setRecipient] = useState<string | null>(typeof params.recipient === "string" ? params.recipient : null);
+  const subscribe = useCallback((cb: () => void) => admin?.subscribe(() => cb()) ?? (() => undefined), [admin]);
+  const views = useSyncExternalStore(subscribe, () => admin?.state() ?? NONE);
+  const view = recipient ? (views.find((v) => v.recipient === recipient) ?? null) : null;
+  const pill = useReadModel((m) => m.linkStatus.pill);
+  const [offer, setOffer] = useState<string | null>(null);
+  const [next, setNext] = useState(false);
+  const [pasteRefusal, setPasteRefusal] = useState<CeremonyRefusal | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState("");
+  const keyCheck = recipient ? pubkeyFingerprint(recipient) : null;
+  const screen = inviteScreen(view, { keyCheck, online: pill === "live", offer, next, pasteRefusal });
+  const step = view?.step ?? null;
+  const revoked = view?.invitationRevoked ?? false;
+
+  // The name field starts from the name already saved for this person.
+  useEffect(() => {
+    setNameDraft(view?.petname ?? "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recipient]);
+
+  // Show the offer: the saga hands it out only once the invitation is on the relay (and never once revoked).
+  useEffect(() => {
+    if (!admin || !recipient || revoked || offer || (step !== "invitation_on_relay" && step !== "offer_shown")) return;
+    void admin.offer(recipient).then((r) => r.ok && setOffer(r.value));
+  }, [admin, recipient, step, revoked, offer]);
+
+  // While a waiting step is shown, ask the relay every 2 s; a tap in progress is never interleaved.
+  useEffect(() => {
+    if (!admin || !recipient || revoked || (step !== "invitation_saved" && step !== "admission_saved")) return;
+    const timer = setInterval(() => {
+      if (admin.state().some((v) => v.busy)) return;
+      void (step === "invitation_saved" ? admin.waitOnRelay(recipient) : admin.waitAdmissionOnRelay(recipient));
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [admin, recipient, step, revoked]);
+
+  useEffect(() => {
+    if (notice) AccessibilityInfo.announceForAccessibility(notice);
+  }, [notice]);
+
+  const confirmRevoke = useCallback(() => {
+    if (!admin || !recipient) return;
+    const name = view?.petname || displayName(recipient, null);
+    Alert.alert(inviteFlow.revokeInvitation, inviteFlow.confirmRevoke(name), [
+      { text: inviteFlow.cancel, style: "cancel" },
+      {
+        text: inviteFlow.revokeConfirm,
+        style: "destructive",
+        onPress: () =>
+          void admin.revoke(recipient).then((r) => {
+            if (r.ok) router.back();
+          }),
+      },
+    ]);
+  }, [admin, recipient, view, displayName]);
+
+  const act = useCallback(
+    async (id: InviteActionId) => {
+      if (!admin) return;
+      setNotice(null);
+      setPasteRefusal(null);
+      if (id === "paste_request") {
+        const text = (await pasteText()).trim();
+        if (!text) return setNotice(inviteFlow.pasteEmpty);
+        const scanned = await admin.scanRequest(text);
+        if (!scanned.ok) return setPasteRefusal(scanned.reason);
+        setOffer(null);
+        setNext(false);
+        setRecipient(scanned.value.recipient);
+      } else if (id === "create" && recipient) {
+        if (nameDraft.trim() !== (view?.petname ?? "")) await admin.name(recipient, nameDraft);
+        // The Space must be current before an invitation is signed (its scope is the Space's threads).
+        await session?.syncNow();
+        await admin.createInvitation(recipient);
+      } else if (id === "cancel" && recipient) {
+        const cancelled = await admin.cancel(recipient);
+        if (cancelled.ok) router.back();
+      } else if (id === "sync" && recipient) await admin.waitOnRelay(recipient);
+      else if (id === "revoke") confirmRevoke();
+      else if (id === "share" && offer) await shareText(offer).catch(() => undefined);
+      else if (id === "copy" && offer) {
+        await copyText(offer);
+        setNotice(inviteFlow.copied);
+      } else if (id === "next") setNext(true);
+      else if (id === "paste_acceptance") {
+        const text = (await pasteText()).trim();
+        if (!text) return setNotice(inviteFlow.pasteEmpty);
+        const scanned = await admin.scanAcceptance(text);
+        if (!scanned.ok) return setPasteRefusal(scanned.reason);
+        // Another person's acceptance belongs to their own ceremony: this screen stays with this person.
+        if (scanned.value.recipient !== recipient) {
+          const other = admin.state().find((v) => v.recipient === scanned.value.recipient);
+          setNotice(inviteFlow.otherAcceptance(other?.petname || displayName(scanned.value.recipient, null)));
+        }
+      } else if (id === "admit" && recipient) await admin.admit(recipient);
+      else if (id === "close") router.back();
+    },
+    [admin, session, recipient, view, nameDraft, offer, confirmRevoke, displayName],
+  );
+
+  if (!admin) return <Page title={inviteFlow.screenTitle}>{<Body>{NO_GROUP_YET}</Body>}</Page>;
+  return (
+    <Page title={screen.title} testID={`invite-${screen.panel}`}>
+      <Body>{screen.body}</Body>
+      {screen.nameField ? (
+        <>
+          <Text style={[styles.label, { color: c.muted }]}>{inviteFlow.nameLabel}</Text>
+          <TextInput
+            testID="invite-name"
+            value={nameDraft}
+            onChangeText={setNameDraft}
+            placeholder={inviteFlow.namePlaceholder}
+            placeholderTextColor={c.muted}
+            autoCorrect={false}
+            style={[styles.input, { color: c.text, borderColor: c.border, backgroundColor: c.surface }]}
+          />
+        </>
+      ) : null}
+      {screen.panel === "offer" && offer ? <ArtifactBox testID="invite-artifact" text={offer} /> : null}
+      <ErrorLine text={screen.refusal} />
+      {notice ? <Body muted>{notice}</Body> : null}
+      {screen.actions.map((a, i) => (
+        <Button key={a.id} testID={`invite-${a.id}`} primary={i === 0} label={a.label} disabled={a.disabled} onPress={() => void act(a.id)} />
+      ))}
+    </Page>
+  );
+}
+
+const styles = StyleSheet.create({
+  label: { fontSize: 15 },
+  input: { borderWidth: 1, borderRadius: 10, padding: 12, fontSize: 17 },
+});

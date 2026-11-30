@@ -165,6 +165,21 @@ Welcome. What remains for M1, plainly:
 
 Newest first.
 
+### 2026-11-30 · feat(treehouse-mobile): the admin's Invite screens over the admin saga (row 624)
+
+Adds the Invite route (`src/app/invite.tsx`, optional `?recipient=` to resume) over a pure `inviteScreen()`
+(`src/ui/invite_view.ts`): Paste their join request; Is this them? (the key check to compare aloud and the name
+you give, Create invitation or Cancel; `thread_scope_exceeds_routes` shows here); Putting the invitation on the
+relay (Sync now, and a line when the link is not live); Show the offer (Share, Copy, Next, then Paste their
+acceptance); Admit (name, level Member); Done (Saved on this phone, then On relay). Once an invitation exists
+Revoke invitation replaces Cancel, with one confirmation; a revoked invitation shows only Cancel. The screen
+syncs before Create invitation and polls the relay waits every 2 s, skipping a tick while a step runs. An
+acceptance from another person says so and the screen stays. `Connected.openAdmin` builds the saga over the app
+session's LocalStore and `routeConfig`; the provider rebuilds `admin` whenever the app session changes. Run:
+`tsc --noEmit` 0 errors; `invite_screen.test.mts` 6/6; `strings`, `import_boundaries`, `demo_fence`,
+`group_tab`, `navigation`, `invitation_desk`, `onboarding` pass. Simulator: not run in this commit (see the exit
+run entry). Tier: Core.
+
 ### 2026-11-30 · feat(treehouse-mobile): revoke an invitation and close the admin saga's gaps (row 624)
 
 Adds `TreehouseSession.revokeInvitation(id)` (`src/session/commands/revoke_invitation.ts`, refused early as
