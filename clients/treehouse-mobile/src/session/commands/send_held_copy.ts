@@ -61,6 +61,18 @@ export interface SendCopyContext {
   link: RelayLink;
   /** Waits between rate-limited retries; tests pass a fake clock's. */
   sleep(ms: number): Promise<void>;
+  /**
+   * Asked before each connection and each frame: null to go on, or why to stop now (the session closed, or the
+   * person paused sync). The open connection is closed and nothing more is sent.
+   */
+  interrupted(): SendCopyRefusal | null;
+}
+
+/** Thrown inside a route's connection to leave it (closing it) when the run must stop. */
+class Interrupted extends Error {
+  constructor(readonly reason: SendCopyRefusal) {
+    super(reason);
+  }
 }
 
 /** As shell-kit's sync: one relay token refills in about 83 ms, and 40 stalls in a row give up. */
@@ -131,11 +143,14 @@ function compare(replica: string, product: TreehouseProduct, heldIds: Set<string
 
 const heldFrames = (store: ReplicaStore, replica: string) => store.profile(replica)?.frames ?? [];
 
-/** Run `use` over one route's connection, turning a refused hello into no_relay_access and anything else into link_failed. */
-async function onRoute<T>(ctx: SendCopyContext, replica: string, use: (c: RouteCopyConnection) => Promise<T>): Promise<Outcome<T, SendCopyRefusal>> {
+/** Run `run` over one route's connection, turning a refused hello into no_relay_access and anything else into link_failed. */
+async function onRoute<T>(ctx: SendCopyContext, replica: string, run: (c: RouteCopyConnection) => Promise<T>): Promise<Outcome<T, SendCopyRefusal>> {
+  const stop = ctx.interrupted();
+  if (stop !== null) return refuse(stop);
   try {
-    return ok(await ctx.link.withRoute(replica, use));
+    return ok(await ctx.link.withRoute(replica, run));
   } catch (error) {
+    if (error instanceof Interrupted) return refuse(error.reason);
     return refuse(refusedHello(error) ? "no_relay_access" : "link_failed");
   }
 }
@@ -182,14 +197,18 @@ export async function sendHeldCopy(ctx: SendCopyContext): Promise<Outcome<SendCo
     const sent = await onRoute(ctx, target.replica, async (c) => {
       const frames = heldFrames(ctx.store, target.replica);
       const heldIds = new Set(frames.map((f) => f.id));
-      // Advertised again on this connection: another phone may have sent some of them since the check.
+      // Advertised again on this connection: another phone may have sent some of them since the check. A relay
+      // that now holds an id this phone lacks is a difference: nothing (more) is sent.
       const before = new Set(await c.advertise());
+      if ([...before].some((id) => !heldIds.has(id))) throw new Interrupted("relay_differs");
       const result: SendCopyRouteResult = { replica: target.replica, offered: 0, accepted: 0, alreadyThere: 0, relayNowHolds: 0, complete: false };
       let stop: SendCopyStop | null = null;
       for (const frame of causalOrder(frames.filter((f) => !before.has(f.id)))) {
         let stalls = 0;
         let counted = false;
         for (;;) {
+          const halt = ctx.interrupted();
+          if (halt !== null) throw new Interrupted(halt);
           try {
             if (!counted) {
               result.offered++;
@@ -233,7 +252,8 @@ export async function sendHeldCopy(ctx: SendCopyContext): Promise<Outcome<SendCo
       break;
     }
   }
-  // The feed compares and refreshes its acks on its own sync; a failure there changes nothing sent here.
-  await ctx.link.syncNow().catch(() => undefined);
+  // The feed compares and refreshes its acks on its own sync (ordinary sync, which may ack this phone's own
+  // frames); a failure there changes nothing sent here. Not after the session closed or sync was paused.
+  if (ctx.interrupted() === null) await ctx.link.syncNow().catch(() => undefined);
   return ok({ routes, stopped });
 }

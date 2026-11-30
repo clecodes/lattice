@@ -30,6 +30,7 @@ interface DemoModules {
   bar: typeof import("./demo/DemoBar");
   ownKey: typeof import("./demo/own_key");
   copy: typeof import("./demo/copy");
+  relayCopy: typeof import("./demo/RelayCopyCard");
 }
 const demo: DemoModules | null = DEMO_ENABLED
   ? {
@@ -38,6 +39,7 @@ const demo: DemoModules | null = DEMO_ENABLED
       bar: require("./demo/DemoBar"),
       ownKey: require("./demo/own_key"),
       copy: require("./demo/copy"),
+      relayCopy: require("./demo/RelayCopyCard"),
     }
   : null;
 
@@ -246,6 +248,8 @@ export const bootstrap: Bootstrap = {
           Bar: demoBarSlot(demo),
           // The demo relay is open in every demo choice, so the Safety card says so too.
           safetyNote: `${demo.identities.DEMO_KEYS_PUBLIC} ${demo.copy.DEMO_RELAY_OPEN}`,
+          // Row 625: the Relay card's relay-loss section (demo builds only).
+          RelayCopy: demo.relayCopy.RelayCopyCard,
         };
       })()
     : null,

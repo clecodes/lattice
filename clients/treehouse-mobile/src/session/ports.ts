@@ -45,10 +45,10 @@ export interface RelayLink {
   onState(listener: (state: FeedState) => void): () => void;
   /**
    * Row 625: one authenticated connection to the saved route for `replica` (the same dial, realm and relay-key
-   * pin as sync), each request bounded at 30 s, always closed when `use` settles. Only advertise and relay are
+   * pin as sync), each request bounded at 30 s, always closed when `run` settles. Only advertise and relay are
    * offered. Rejects with `routes_not_configured` or `unknown_route_replica` before dialling.
    */
-  withRoute<T>(replica: string, use: (connection: RouteCopyConnection) => Promise<T>): Promise<T>;
+  withRoute<T>(replica: string, run: (connection: RouteCopyConnection) => Promise<T>): Promise<T>;
 }
 
 /** The two relay requests a held-copy check and send may make (row 625). */

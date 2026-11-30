@@ -195,6 +195,8 @@ async function fakePhone(
     open?: boolean;
     /** Replaces withRoute's dial with this failure (a refused hello, a dropped socket). */
     dialError?: Error;
+    /** Replaces the fake clock's sleep between rate-limited retries. */
+    sleep?: (ms: number) => Promise<void>;
   } = {},
 ): Promise<FakePhone> {
   const who = opts.as ?? group.members[0]!;
@@ -231,7 +233,7 @@ async function fakePhone(
       if (error) link.withRoute = async () => Promise.reject(error);
       return link;
     },
-    sleep: feed.clock.sleep,
+    sleep: opts.sleep ?? feed.clock.sleep,
   });
   if (opts.open !== false) await session.open();
   await link.configure(loopbackRoutes([group.space.replica, group.thread.replica], who.realm));
@@ -463,4 +465,40 @@ test("a relay that refuses this key at the hello is no_relay_access; a dropped s
   assert.deepEqual(await refused.session.sendHeldCopyToRelay(), { ok: false, reason: "no_relay_access" });
   const dropped = await fakePhone(group, { dialError: new Error("carrier websocket closed") });
   assert.deepEqual(await dropped.session.sendHeldCopyToRelay(), { ok: false, reason: "link_failed" });
+});
+
+test("a relay that keeps rate-limiting stops after 40 stalls in a row, 250 ms apart", async () => {
+  const group = await buildGroup({ members: 1 });
+  const phone = await fakePhone(group);
+  phone.feed.relay(group.space.replica).errors.set("*", "rate_limited");
+  const sent = await phone.session.sendHeldCopyToRelay();
+  assert.ok(sent.ok);
+  assert.deepEqual(sent.ok && sent.value.stopped, { replica: group.space.replica, reason: "rate_limited", acceptedBeforeStop: 0 });
+  assert.equal(phone.feed.clock.ms, 39 * 250, "39 waits of 250 ms between 40 tries");
+});
+
+test("a relay that gains an id this phone lacks after the check is a difference: nothing more is sent", async () => {
+  const group = await buildGroup({ members: 2 });
+  const [extra] = await posts(group, group.members[1]!, 1);
+  const phone = await fakePhone(group, { relay: { space: group.space.frames, thread: [...group.thread.frames.slice(0, 2), extra!] } });
+  // The check's advertise does not list the new post; the send's own advertise on the route does.
+  const threadRelay = phone.feed.relay(group.thread.replica);
+  threadRelay.hideOnce = new Set([extra!.id]);
+  assert.deepEqual(await phone.session.sendHeldCopyToRelay(), { ok: false, reason: "relay_differs" });
+  assert.deepEqual(threadRelay.judged, [], "nothing sent on the route");
+});
+
+test("pausing sync during a send stops it at the next frame", async () => {
+  const group = await buildGroup({ members: 1 });
+  let phone: FakePhone | null = null;
+  let waits = 0;
+  phone = await fakePhone(group, {
+    async sleep() {
+      if (++waits === 1) await phone!.local.setSetting("syncEnabled", false);
+    },
+  });
+  phone.feed.relay(group.space.replica).errors.set("*", "rate_limited");
+  assert.deepEqual(await phone.session.sendHeldCopyToRelay(), { ok: false, reason: "sync_paused" });
+  assert.equal(waits, 1);
+  assert.equal(phone.feed.relay(group.space.replica).events.filter((e) => e.startsWith("relay:")).length, 1, "one try, then stopped");
 });

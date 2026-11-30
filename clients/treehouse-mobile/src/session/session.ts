@@ -485,6 +485,8 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     store,
     link,
     sleep: ports.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))),
+    // Closing the session or pausing sync stops a running check or send at the next frame or connection.
+    interrupted: () => (!opened ? "not_open" : !local.setting("syncEnabled") ? "sync_paused" : null),
   };
   let copyBusy = false;
   const heldCopy = async <T>(run: () => Promise<Outcome<T, SendCopyRefusal>>): Promise<Outcome<T, SendCopyRefusal>> => {
@@ -499,6 +501,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
         store.replicas().map((r) => ({ ...r, profile: store.profile(r.replica) })),
         verifier,
       );
+      if (!opened) return refuse("not_open");
       if (!now.ok) return refuse("history_invalid");
       if (mismatched()) return refuse("identity_mismatch");
       const space = store.replicas().find((r) => r.product === "Treehouse.Space");
@@ -682,7 +685,7 @@ export function createFeedRelayLink(host: SessionHost, options: FeedRelayLinkOpt
         listeners.delete(listener);
       };
     },
-    async withRoute(replica, use) {
+    async withRoute(replica, run) {
       if (config === null) throw new Error("routes_not_configured");
       const route = config.routes.find((r) => r.replica === replica);
       if (!route) throw new Error("unknown_route_replica");
@@ -694,7 +697,7 @@ export function createFeedRelayLink(host: SessionHost, options: FeedRelayLinkOpt
       });
       if (late) connection.close();
       try {
-        return await use({
+        return await run({
           advertise: () => withDeadline(connection.advertise(), ROUTE_REQUEST_MS, () => connection.close()),
           relay: (op) => withDeadline(connection.relay(op), ROUTE_REQUEST_MS, () => connection.close()),
         });

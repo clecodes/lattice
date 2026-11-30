@@ -34,7 +34,7 @@ export class MemoryRelayLink implements RelayLink {
     };
   }
   /** Never connects. */
-  async withRoute<T>(_replica: string, _use: (connection: RouteCopyConnection) => Promise<T>): Promise<T> {
+  async withRoute<T>(_replica: string, _run: (connection: RouteCopyConnection) => Promise<T>): Promise<T> {
     throw new Error("not_connected");
   }
   onState(listener: (state: FeedState) => void): () => void {

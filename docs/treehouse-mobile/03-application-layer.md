@@ -33,7 +33,7 @@ plain Node. That is what makes the Core evidence tier cheap.
 | `KeyCustody` | hold the device key and per-Thread root keys | `status()`, `publicKey()`, `create()`, `sign(bytes)`, `createThreadKey(nonce)`, `threadPublicKey(nonce)`, `signThread(nonce, bytes)` |
 | `ReplicaStore` | held frames per replica | `open()`, `appendAuthored(replica, frame)`, `mergeSync(replica, frames, ackedIds)`, `profile(replica)`, `replicas()`, `firstSeenMs(replica, id)` |
 | `LocalStore` | device-local facts | petnames, drafts, read markers, ceremonies, routes, settings |
-| `RelayLink` | sync and availability | thin wrapper over shell-kit `createFeedController`, `syncRoutes`; since row 625 also `withRoute(replica, use)`, one bounded connection offering `advertise` and `relay` only |
+| `RelayLink` | sync and availability | thin wrapper over shell-kit `createFeedController`, `syncRoutes`; since row 625 also `withRoute(replica, run)`, one bounded connection offering `advertise` and `relay` only |
 | `Clock` | local time | `now()`; used for first-seen times only |
 | `Handoff` | move artifacts between phones | `showQr(text)`, `scan()`, `share(text)`, `incomingLinks()` |
 
@@ -382,9 +382,9 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
 
 ### As built at row 625 (relay loss, demo; Core tier)
 
-- **Port.** `RelayLink.withRoute<T>(replica, use)` opens one authenticated connection to the saved route for
+- **Port.** `RelayLink.withRoute<T>(replica, run)` opens one authenticated connection to the saved route for
   `replica` with the same connector, realm and relay-key pin as sync, bounds the dial and each request at 30 s,
-  and always closes it. `use` gets `RouteCopyConnection`, which is `Pick<RelayConnection, "advertise" | "relay">`
+  and always closes it. `run` gets `RouteCopyConnection`, which is `Pick<RelayConnection, "advertise" | "relay">`
   from shell-kit. It rejects with `routes_not_configured` or `unknown_route_replica` before dialling. The memory
   link throws `not_connected`.
 - **Commands.** `TreehouseSession.checkRelayCopy()` and `sendHeldCopyToRelay()`
@@ -404,7 +404,8 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   `relay_differs` if any route differs, `nothing_to_send` if all are `same`, else `can_send`. The check only reads.
 - **Send.** The send runs the check again first. `relay_differs` and `nothing_to_send` refuse, and nothing is
   sent on any route. Otherwise, per route, the held frames the relay does not advertise (on a fresh advertise on
-  that connection) go one `relay` message per frame in `causalOrder`: Kahn's sort over deps inside the set, with
+  that connection; if that advertise now lists an id this phone lacks, the send refuses `relay_differs` and
+  sends nothing more) go one `relay` message per frame in `causalOrder`: Kahn's sort over deps inside the set, with
   ties broken by id. That includes frames the local judge quarantines, so ids stay byte-identical. The replies
   are handled like this. `accepted` is counted. An empty report counts as already there. `pending`, `rejected`
   or `quarantined` stops the send with `pending` or `rejected`. A `rate_limited` peer error sleeps 250 ms and
@@ -412,10 +413,12 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   `read_only` and `unavailable` stop the send. `malformed` stops it as `rejected`. A stop ends the run, and
   `stopped.acceptedBeforeStop` counts everything accepted in the run. At the end of each route a fresh advertise
   gives `relayNowHolds`, and `complete` means the relay's ids include every held id. Then `link.syncNow()` runs
-  and its error is ignored.
+  and its error is ignored. Closing the session or pausing sync stops a running check or send before its next
+  connection or frame (`not_open` or `sync_paused`), and the open connection is closed.
 - **What it never does.** It signs nothing but the hello, writes nothing to the store and puts nothing in the
-  outbox. The trailing `syncNow` is ordinary sync: it may ack this phone's own outbox frames that the relay now
-  holds. It cannot know whether this phone holds the whole history, so no result or copy says "restore".
+  outbox. The trailing `syncNow` is ordinary sync, not part of the send: it may ack this phone's own outbox
+  frames that the relay now holds, and pull frames as any sync does (decided under delegation: the brief asks for
+  it so Matches relay and the acks refresh). It cannot know whether this phone holds the whole history, so no result or copy says "restore".
 - **Decisions (assumed under delegation).** `SessionPorts.sleep` (optional, a real timer by default) is the wait
   between rate-limited retries, so the FakeRelay tests run on a fake clock. The read_only cases (no submit access
   and a used-up demo budget) are told apart only by whether anything was accepted in this run.

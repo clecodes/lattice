@@ -54,6 +54,13 @@ export interface DemoBarSlotProps {
   detail?: string | null;
 }
 
+/** Row 625: the Relay card's relay-loss demo section, structurally (src/demo/RelayCopyCard.tsx). */
+export interface RelayCopySlotProps {
+  session: TreehouseSession | null;
+  colors: Palette;
+  addresses: readonly string[];
+}
+
 export interface Bootstrap {
   /** Null in a release build without EXPO_PUBLIC_TREEHOUSE_DEMO=1. */
   demo: {
@@ -64,6 +71,8 @@ export interface Bootstrap {
     Bar: ComponentType<DemoBarSlotProps>;
     /** The Safety card's demo line (04: the demo keys are public), from the demo fence. */
     safetyNote: string;
+    /** Row 625: the Relay card's demo section, or absent. */
+    RelayCopy?: ComponentType<RelayCopySlotProps>;
   } | null;
   connect(origin: string, role: string): Promise<Connected>;
 }
@@ -77,6 +86,7 @@ export interface DemoControls {
   reconnect(): void;
   Bar: ComponentType<DemoBarSlotProps>;
   safetyNote: string;
+  RelayCopy?: ComponentType<RelayCopySlotProps>;
 }
 
 export interface SessionContextValue {
@@ -356,6 +366,7 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
             },
             Bar: boot.demo.Bar,
             safetyNote: boot.demo.safetyNote,
+            ...(boot.demo.RelayCopy ? { RelayCopy: boot.demo.RelayCopy } : {}),
           }
         : null,
     [boot, origin, role, originDraft],

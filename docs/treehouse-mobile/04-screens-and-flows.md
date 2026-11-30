@@ -276,6 +276,30 @@ ops, 8 MiB), Archive (moderator), Continue in a new thread (moderator and admin 
   relay, or a later answer means the key must connect another way (reading and sending stop until
   Reconnect). An admitted key is never called joined, invited or a member. Leaving this choice from
   onboarding needs a relaunch, since onboarding has no demo bar.
+- **Relay, "Demo: the relay lost its copy" (row 625, demo builds only; Core tier, never seen on a simulator).**
+  A demo-labelled section inside the Relay card, below Sync now. Its component and every word of it live in
+  `src/demo`, so a release bundle holds none of it. One button, "Check the relay's copy", gives one line per
+  route: "Group: the relay has 0 of this phone's 9", "General: the relay has 2 of this phone's 14". When the
+  relay holds something this phone does not, the line adds how many, and the section says: "The relay holds
+  items this phone does not have, so this phone does not send its copy. Sync now first. If they still differ,
+  compare in Verify & audit." When everything matches it says the relay already holds everything this phone holds. Otherwise one
+  action appears, "Send this phone's copy to the relay", behind a confirmation: "This sends what this phone
+  holds and has checked for this group (N items) back to the relay at <address>, so others can get it again.
+  Nothing new is signed. It can only send what this phone has: anything that reached the relay but never
+  reached this phone is not in it. The relay's operator can read everything this phone sends and can withhold
+  it." The last sentence is the Plan 177 D1 rule. The confirm button is "Send copy". The result is "Sent N. The
+  relay now holds everything this phone holds." or a stop line:
+  - `read_only`, nothing accepted: "This relay lets this phone read but not send. Its operator has to list this
+    phone's key for sending."
+  - `read_only` after some were accepted: "The relay stopped taking more after N items. It may be full, or this
+    key's share may be used up. What it took stays." (The phone cannot tell those two apart.)
+  - `unavailable`: "The relay could not save what was sent. Try again later."
+  - `rate_limited`: "The relay is busy. Try again in a minute."
+  - `pending` or `rejected`: the relay would not take one item, sending stopped, what it took stays.
+  A refusal before any connection is one line each (sync paused, no relay access, no group held, history
+  check failed, key mismatch, already running). A connection failure says some items may already have been
+  sent and to check again. The word "restore" is never used: the phone cannot know whether it holds the whole
+  history. No line in this section points to Re-sync, which against an emptied relay opens an empty group.
 - **My key.** Key check, where it is stored, and that it cannot be moved to another phone.
 - **Verify & audit.** Per replica: op count, frontier, relay generation, matches-relay (a retained
   match reads "changed since the last comparison" while the route is not live or ops wait), every

@@ -113,6 +113,30 @@ test("the demo admission literals live only in src/demo", () => {
   assert.match(composition, /require\("\.\/demo\/own_key"\)/);
 });
 
+test("the relay-loss demo copy lives only in src/demo", async () => {
+  // Row 625: the "relay lost its copy" section and its words are demo scaffolding. Reference: the copy module
+  // itself, then every other layer's source text, so a release bundle cannot hold the words.
+  const { RELAY_COPY, relayCopyConfirmSentence } = await import("../../src/demo/copy");
+  assert.equal(RELAY_COPY.title, "Demo: the relay lost its copy");
+  assert.equal(RELAY_COPY.send, "Send this phone's copy to the relay");
+  // Plan 177 D1: the confirmation names who can read and who can withhold.
+  assert.match(relayCopyConfirmSentence(3, "ws://relay"), /operator can read everything this phone sends and can withhold it\.$/);
+  assert.ok(!/restore/i.test(Object.values(RELAY_COPY).join(" ") + relayCopyConfirmSentence(3, "x")), "never says restore");
+  // The two read_only cases are told apart only by whether anything was accepted in this run.
+  const { relayCopyResultLine, relayCopyRefusalLine } = await import("../../src/demo/copy");
+  assert.match(relayCopyResultLine(0, false, { reason: "read_only", acceptedBeforeStop: 0 }), /read but not send/);
+  assert.match(relayCopyResultLine(4, false, { reason: "read_only", acceptedBeforeStop: 4 }), /stopped taking more after 4 items/);
+  assert.equal(relayCopyResultLine(9, true, null), "Sent 9. The relay now holds everything this phone holds.");
+  // While the relay may be empty, no line points to Re-sync (it would open an empty group).
+  for (const reason of ["relay_differs", "nothing_to_send", "sync_paused", "no_relay_access", "no_space", "history_invalid", "identity_mismatch", "busy", "link_failed"])
+    assert.ok(!/re-?sync/i.test(relayCopyRefusalLine(reason)), reason);
+  const files = ["native", "session", "ui", "local", "app"].flatMap((dir) => sourceFiles(join(SRC, dir)));
+  const words = /the relay lost its copy|Send this phone's copy|Check the relay's copy|Send copy"|stopped taking more|read but not send/i;
+  const offenders = [...files, join(SRC, "composition.tsx")].filter((file) => words.test(readFileSync(file, "utf8"))).map((f) => relative(APP, f));
+  assert.deepEqual(offenders, []);
+  assert.match(readFileSync(join(SRC, "composition.tsx"), "utf8"), /require\("\.\/demo\/RelayCopyCard"\)/);
+});
+
 test("trust card text equals the approved hosting sentence", async () => {
   const { HOSTING_SENTENCE } = await import("../../src/ui/trust_card");
   // The reference is 01's "Hosting sentence (the one approved form)" block quote, not the app's copy.
