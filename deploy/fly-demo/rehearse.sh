@@ -246,6 +246,10 @@ adapt "$OLD_IMG" | jq -S . >"$WORK/old.json" || fail "caddy adapt failed on ${OL
 adapt "$NEW_IMG" | jq -S . >"$WORK/new.json" || fail "caddy adapt failed on ${NEW_IMG}"
 ADMIT_ROUTES="$(jq '[.. | objects | select(has("match")) | .match[] | (.path // [])[] | select(. == "/demo/admit")] | length' "$WORK/new.json")"
 check "routes matching /demo/admit in the new config" "$ADMIT_ROUTES" "1"
+# The admit listener enforces its own 256-byte limit and also answers 413, so R1's 300-byte
+# POST cannot tell whether Caddy's limit is in place; assert the proxy limit on the config.
+ADMIT_MAX_SIZE="$(jq -c '[.. | objects | select(has("match")) | select([.match[] | (.path // [])[]] | index("/demo/admit")) | .. | objects | select(.handler == "request_body") | .max_size]' "$WORK/new.json")"
+check "request_body max_size on the /demo/admit route" "$ADMIT_MAX_SIZE" "[256]"
 # Caddy numbers its handle groups in order, so one more handle renumbers the later groups;
 # rename groups by first appearance before comparing, so only a real route change differs.
 # shellcheck disable=SC2016 # a jq program, not shell
@@ -271,6 +275,7 @@ check "completion marker" "$(vol_sh "$VOL_A" "cat ${FIXTURE}/.prepared.json" | t
 logs_have "$R1" "Demo admission ON" || fail "container log lacks 'Demo admission ON'"
 logs_have "$R1" "Demo admit listener ready" || fail "container log lacks 'Demo admit listener ready'"
 check "GET /demo/admit" "$(code GET /demo/admit)" 405
+# Caddy or the listener may answer this 413; C1 asserts Caddy's own 256-byte limit.
 check "300-byte POST /demo/admit" \
   "$(code POST /demo/admit -H 'content-type: application/json' --data-binary "$BIG_BODY")" 413
 check "POST /demo/admit with a bad key" \

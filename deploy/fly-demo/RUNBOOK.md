@@ -15,14 +15,17 @@ quarantine its uncapable posts as `no_capability`.
 - Every admitted key can read both Treehouse logs. These are public demo data, not private
   conversation.
 
-**Bounds.** These hold per machine boot:
+**Bounds.** These are held in memory and reset on every machine restart:
 - a 512 KiB budget per key;
 - a 1,024-row admission table;
-- 30 admits per minute;
-- a log ceiling. Every relay on the Treehouse instances, the founder and neighbor included,
-  goes `read_only` once a Treehouse log reaches 8 MiB or 2,000 entries.
+- 30 admits per minute.
 
 Admitted keys are held in memory only and reset on every machine restart.
+
+One bound persists: the log ceiling. Every relay on the Treehouse instances, the founder and
+neighbor included, goes `read_only` once a Treehouse log on `/data` reaches 8 MiB or 2,000
+entries. It is measured from the log itself, so a restart does not clear it; only a snapshot
+restore (step 8) or a wipe (step 9) does.
 
 **Evidence tier.** The rehearsal below runs the real images in local Docker containers. That
 is Simulator-tier evidence of the wiring and log compatibility, not a Fly run. It runs arm64
@@ -201,9 +204,25 @@ on, so also commit `DEMO_ADMISSION = "0"` to `fly.toml`.
 fly volumes create lattice_demo_data --snapshot-id <id> -r iad -s 1 -a lattice-demo-wss
 ```
 
-Then swap the new volume onto the machine. Take care: two volumes now share the name
-`lattice_demo_data`. Confirm the machine runs on the restored volume and serves the expected
-op counts before destroying the old volume.
+A Fly machine keeps the volume it was created with, so the restored volume cannot be swapped
+onto machine `85762e9f022508`. Replace the machine instead:
+
+```sh
+fly machine stop 85762e9f022508 -a lattice-demo-wss
+fly machine clone 85762e9f022508 --attach-volume <new volume id>:/data -r iad -a lattice-demo-wss
+```
+
+Take care: two volumes now share the name `lattice_demo_data`. Confirm the new machine runs on
+the restored volume and serves the expected op counts (steps 4 and 5) before destroying the old
+machine and then the old volume:
+
+```sh
+fly machine destroy 85762e9f022508 -a lattice-demo-wss
+fly volumes destroy vol_vly3o1jlg856jxp4 -a lattice-demo-wss
+```
+
+The machine and volume ids in this runbook then change; record the new ones from
+`fly status` and `fly volumes list`.
 
 ## 9. Wipe (operator only, not rehearsed)
 
