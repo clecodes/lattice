@@ -15,17 +15,31 @@ quarantine its uncapable posts as `no_capability`.
 - Every admitted key can read both Treehouse logs. These are public demo data, not private
   conversation.
 
-**Bounds.** These are held in memory and reset on every machine restart:
-- a 512 KiB budget per key;
+**Bounds.** None of these numbers has been measured on the Fly machine.
+
+Held in memory and reset on every machine restart (admitted keys too):
+- 32 KiB of log growth per key; one op of up to 64,000 bytes may overshoot it;
 - a 1,024-row admission table;
-- 30 admits per minute.
+- 10 new keys per minute, burst 10;
+- 24 h per key.
 
-Admitted keys are held in memory only and reset on every machine restart.
+Persistent, measured from each Treehouse log on `/data`:
+- Admitted keys go `read_only` once a log reaches 1,000 entries or 4 MiB.
+- The manifest's founder and neighbor keep relaying until 2,000 entries or 8 MiB, after which
+  every relay is `read_only`.
+- Only a snapshot restore (step 8) or a wipe (step 9) clears either bound.
 
-One bound persists: the log ceiling. Every relay on the Treehouse instances, the founder and
-neighbor included, goes `read_only` once a Treehouse log on `/data` reaches 8 MiB or 2,000
-entries. It is measured from the log itself, so a restart does not clear it; only a snapshot
-restore (step 8) or a wipe (step 9) does.
+**What abuse can and cannot do.**
+- It can exhaust admitted keys as a class: about 25 fresh keys, a few minutes at 10 per minute,
+  reach the 1,000-entry cutoff, and admitted keys then stay `read_only` until an operator
+  restore or wipe. The rate limit is a speed bump; the cutoff is the protection.
+- It can fill the admission table for 24 h.
+- Anyone holding the public founder or neighbor seed (served at `/demo-seed/*`) can spend the
+  reserve and every relay-enabled demo log, Township and Toolshed included. That is
+  pre-existing and not fixed here.
+- Admitted keys cannot lock the founder and neighbor out of the Treehouse logs, and cannot grow
+  either Treehouse log past the 2,000-entry / 8 MiB ceiling plus one op, so the volume growth
+  from admission is bounded.
 
 **Evidence tier.** The rehearsal below runs the real images in local Docker containers. That
 is Simulator-tier evidence of the wiring and log compatibility, not a Fly run. It runs arm64
