@@ -4,8 +4,8 @@ import type { AppSession, AppSessionDeps } from "../native/app_session";
 import type { MobileIdentity } from "../native/custody";
 import type { FeedState, KeyCustody } from "../session/ports";
 import type { TreehouseSession } from "../session/session";
-import { createDemoAdmission, demoTransportRealm } from "./admission";
-import type { CreateDemoAdmissionOptions, DemoAdmission, DemoAdmissionState } from "./admission";
+import { createDemoAdmission, demoTransportRealm, TERMINAL_ADMIT_FAILURES } from "./admission";
+import type { CreateDemoAdmissionOptions, DemoAdmission, DemoAdmissionState, DemoAdmitResult } from "./admission";
 import type { DemoOwnKeyStatus } from "./copy";
 
 // Demo only (row 632, G-1 option (b), phone side): this phone's own key on the demo relay. The key asks the
@@ -17,12 +17,18 @@ import type { DemoOwnKeyStatus } from "./copy";
 // - routes on another host than the demo origin: no admission call, the offer's realm;
 // - admission answered no demo access (404, 405, a non-JSON reply): the offer's realm, so a relay whose operator
 //   listed the key in its manifest still works;
-// - anything else (admitted, full, rate limited, unreachable): the derived realm, so a later re-admit makes the
-//   running link valid without a reconfigure.
+// - admission answered 409 `key_in_use`: the relay already lists this key in its manifest, under the realm the
+//   operator gave it, which for a joiner is the offer's realm; so the offer's realm (review round 1);
+// - anything else (admitted, full, rate limited, unreachable, refused, another realm): the derived realm, so a
+//   later re-admit makes the running link valid without a reconfigure. A terminal refusal (refused, another
+//   realm) is never asked again by this admission; Reconnect makes a new one.
 
 export type { DemoOwnKeyStatus };
 
-/** True when every route's host equals the origin's host. Parsed by hand: React Native's URL lacks hostname. */
+/**
+ * True when every route's host equals the origin's host. Parsed by hand: React Native's URL lacks hostname. The
+ * loopback names `localhost` and `127.0.0.1` count as one host (the dev pointer allows either), nothing else.
+ */
 export function routesOnOrigin(origin: string, routes: readonly { url: string }[]): boolean {
   const host = hostOf(origin);
   return host !== null && routes.length > 0 && routes.every((route) => hostOf(route.url) === host);
@@ -30,7 +36,15 @@ export function routesOnOrigin(origin: string, routes: readonly { url: string }[
 
 function hostOf(url: string): string | null {
   const match = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]+)/i.exec(url.trim());
-  return match ? match[1]!.toLowerCase() : null;
+  if (!match) return null;
+  const host = match[1]!.toLowerCase();
+  return host === "localhost" ? "127.0.0.1" : host;
+}
+
+/** The realm to dial after an admit answer: undefined (the offer's realm) or the realm derived from the key. */
+export function dialRealm(result: DemoAdmitResult, publicKeyBase64: string): string | undefined {
+  if (!result.ok && (result.reason === "no_demo_access" || result.reason === "key_in_use")) return undefined;
+  return demoTransportRealm(publicKeyBase64);
 }
 
 /** A route the relay refused because it does not know this key (shell-kit's refusal text). */
@@ -140,9 +154,10 @@ export function watchReadmission(session: TreehouseSession, admission: DemoAdmis
           freeRedial = true;
         } else if (result.reason === "throttled") {
           schedule(result.retryInMs);
-        } else if (result.reason === "no_demo_access" || result.reason === "no_key") {
-          // Fail closed: this relay no longer offers demo access (or there is no key), so nothing is retried. The
-          // status says so; Reconnect opens the saved Group again, under the offer's realm.
+        } else if (result.reason === "no_key" || TERMINAL_ADMIT_FAILURES.includes(result.reason)) {
+          // Fail closed: the relay gave an answer that asking again does not change (or there is no key), so nothing
+          // is retried; the admission itself returns that answer to any later check without a POST. The status says
+          // so; Reconnect opens the saved Group again with a new admission.
           return;
         } else {
           // A failed POST is not retried at once: the timer's check meets the throttle window, and waits it out.
@@ -175,6 +190,11 @@ export interface DemoOwnKey {
   admission: DemoAdmission;
   /** Wraps custody so a newly created key asks the demo relay right away, without blocking create. */
   custody<C extends KeyCustody>(custody: C): C;
+  /**
+   * Asks the demo relay for an existing key at connect: before any Group is saved, or for a saved Group whose
+   * routes are on the demo origin. A Group on another host never sends this key to the demo origin.
+   */
+  admitFor(group: SavedGroup | null): Promise<void>;
   /** Admission first, then the saved Group's session under the realm this key may dial. */
   openGroup(identity: MobileIdentity, group: SavedGroup): Promise<AppSession>;
   /** The realm the last openGroup dialed under. */
@@ -222,9 +242,7 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
 
   async function transportRealm(identity: MobileIdentity, group: SavedGroup): Promise<string | undefined> {
     if (!routesOnOrigin(opts.origin, group.routes)) return undefined;
-    const result = await admission.ensure();
-    if (!result.ok && result.reason === "no_demo_access") return undefined;
-    return demoTransportRealm(identity.publicKeyBase64);
+    return dialRealm(await admission.ensure(), identity.publicKeyBase64);
   }
 
   /** Watch this app session (and the one a re-sync replaces it with) for a relay that forgot the key. */
@@ -257,6 +275,10 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
           return Reflect.get(target, prop, receiver);
         },
       });
+    },
+    async admitFor(group) {
+      if (closed || (group !== null && !routesOnOrigin(opts.origin, group.routes))) return;
+      await admission.ensure().catch(() => undefined);
     },
     async openGroup(identity, group) {
       knownKey = identity.publicKeyBase64;

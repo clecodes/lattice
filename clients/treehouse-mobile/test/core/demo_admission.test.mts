@@ -71,7 +71,9 @@ test("requestDemoAdmission reads 200 and treats 404, 405 and non-JSON as no demo
     ["503 full", json(503, { error: "full" }), { ok: false, reason: "full", status: 503 }],
     ["502 html", (_q, res) => (res.writeHead(502, { "content-type": "text/html" }), res.end("<h1>bad gateway</h1>")), { ok: false, reason: "unreachable", status: 502 }],
     ["429", json(429, { error: "rate_limited" }, { "retry-after": "7" }), { ok: false, reason: "rate_limited", status: 429, retryAfterS: 7 }],
-    ["409", json(409, { error: "key_in_use" }), { ok: false, reason: "refused", status: 409 }],
+    ["409 key_in_use", json(409, { error: "key_in_use" }), { ok: false, reason: "key_in_use", status: 409 }],
+    ["409 other", json(409, { error: "conflict" }), { ok: false, reason: "refused", status: 409 }],
+    ["400", json(400, { error: "malformed" }), { ok: false, reason: "refused", status: 400 }],
   ];
   for (const [name, reply, expected] of cases) {
     const server = await stub((req, res, body) => {
@@ -155,6 +157,112 @@ test("re-admission is single flight and at most once a minute", async () => {
   assert.equal(counter.calls.length, 4);
 });
 
+test("a terminal refusal is sent once: ensure and readmit return it, and the watch sets no timer", async () => {
+  const { createDemoAdmission, demoTransportRealm } = await import("../../src/demo/admission");
+  const { watchReadmission } = await import("../../src/demo/own_key");
+  const key = keyOf(0x0b);
+  const replies: [string, { status: number; body: unknown }][] = [
+    ["key_in_use", { status: 409, body: { error: "key_in_use" } }],
+    ["refused", { status: 400, body: { error: "malformed" } }],
+    ["realm_mismatch", { status: 200, body: { realm: demoTransportRealm(keyOf(0x0c)), expires_in_s: 1, budget_left_bytes: 1, scaffolding: "demo" } }],
+    ["no_demo_access", { status: 404, body: { error: "not_found" } }],
+  ];
+  for (const [reason, reply] of replies) {
+    const counter = countingFetch([reply]);
+    let clock = 1_000_000;
+    const admission = createDemoAdmission({ origin: "http://127.0.0.1:1", publicKey: async () => key, fetch: counter.fetchImpl, now: () => clock });
+    const first = await admission.ensure();
+    assert.ok(!first.ok && first.reason === reason, reason);
+    clock += 10 * 60_000;
+    assert.deepEqual(await admission.ensure(), first, `${reason}: ensure returns the refusal`);
+    assert.deepEqual(await admission.readmit(), first, `${reason}: readmit returns the refusal`);
+    assert.equal(counter.calls.length, 1, `${reason}: one POST`);
+
+    // The watch over a route the relay refuses: one check meets the refusal, sets no timer, and later link changes
+    // past the minute send nothing either.
+    const forgotten = link([{ connection: "refused", message: "Relay refused: carrier peer error: unauthenticated" }]);
+    let listener: (() => void) | null = null;
+    const session = {
+      read: () => ({ link: forgotten }),
+      subscribe: (_select: unknown, l: () => void) => ((listener = l), () => (listener = null)),
+      async syncNow() {
+        return { ok: true };
+      },
+    } as never;
+    const stop = watchReadmission(session, admission, { setTimer: () => assert.fail(`${reason}: no timer`), clearTimer: () => undefined });
+    for (let i = 0; i < 3; i++) {
+      clock += 2 * 60_000;
+      listener!();
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.equal(counter.calls.length, 1, `${reason}: still one POST`);
+    stop();
+    admission.close();
+  }
+});
+
+test("ensure keeps the last failure for its retry window, then asks again", async () => {
+  const { createDemoAdmission, demoTransportRealm } = await import("../../src/demo/admission");
+  const key = keyOf(0x0d);
+  const limited = { status: 429, body: { error: "rate_limited" }, headers: { "retry-after": "120" } };
+  const gone = { status: 502, body: "bad gateway" };
+  const ok = { status: 200, body: { realm: demoTransportRealm(key), expires_in_s: 86_400, budget_left_bytes: 1, scaffolding: "demo" } };
+  const counter = countingFetch([limited, gone, ok]);
+  let clock = 1_000_000;
+  const admission = createDemoAdmission({ origin: "http://127.0.0.1:1", publicKey: async () => key, fetch: counter.fetchImpl, now: () => clock });
+  const first = await admission.ensure();
+  assert.ok(!first.ok && first.reason === "rate_limited");
+  assert.deepEqual(await admission.ensure(), first, "a second ensure at once sends nothing");
+  clock += 119_000;
+  assert.deepEqual(await admission.ensure(), first, "retry-after 120 s holds past the minute");
+  assert.equal(counter.calls.length, 1);
+  clock += 1_000;
+  const second = await admission.ensure();
+  assert.ok(!second.ok && second.reason === "unreachable");
+  assert.equal(counter.calls.length, 2);
+  clock += 59_000;
+  assert.deepEqual(await admission.ensure(), second, "an unreachable relay is asked again only after the minute");
+  clock += 1_000;
+  assert.ok((await admission.ensure()).ok);
+  assert.equal(counter.calls.length, 3);
+});
+
+test("routesOnOrigin equates the loopback names localhost and 127.0.0.1, and nothing else", async () => {
+  const { routesOnOrigin } = await import("../../src/demo/own_key");
+  assert.ok(routesOnOrigin("http://localhost:4177", [{ url: "ws://127.0.0.1:54321/carrier" }]));
+  assert.ok(routesOnOrigin("http://127.0.0.1:4177", [{ url: "ws://localhost:54321/carrier" }]));
+  assert.ok(!routesOnOrigin("http://localhost:4177", [{ url: "wss://lattice-demo-wss.fly.dev/carrier" }]));
+  assert.ok(!routesOnOrigin("https://lattice-demo-wss.fly.dev", [{ url: "ws://127.0.0.1:1/carrier" }]));
+  assert.ok(!routesOnOrigin("http://localhost:4177", [{ url: "ws://127.0.0.2:1/carrier" }]));
+});
+
+test("the realm to dial: the offer's after no demo access or a key the relay already lists, else the derived one", async () => {
+  const { dialRealm } = await import("../../src/demo/own_key");
+  const { demoTransportRealm } = await import("../../src/demo/admission");
+  const key = keyOf(0x0e);
+  const derived = demoTransportRealm(key);
+  assert.equal(dialRealm({ ok: false, reason: "no_demo_access" }, key), undefined);
+  assert.equal(dialRealm({ ok: false, reason: "key_in_use", status: 409 }, key), undefined);
+  assert.equal(dialRealm({ ok: true, realm: derived, budgetLeftBytes: 1, expiresInS: 1 }, key), derived);
+  for (const reason of ["full", "rate_limited", "unreachable", "refused", "realm_mismatch"] as const)
+    assert.equal(dialRealm({ ok: false, reason }, key), derived, reason);
+});
+
+test("admitFor asks only for a saved Group on the demo origin, or before any Group is saved", async () => {
+  const { createDemoOwnKey } = await import("../../src/demo/own_key");
+  const { demoTransportRealm } = await import("../../src/demo/admission");
+  const key = keyOf(0x0f);
+  const counter = countingFetch([{ status: 200, body: { realm: demoTransportRealm(key), expires_in_s: 86_400, budget_left_bytes: 1, scaffolding: "demo" } }]);
+  const ownKey = createDemoOwnKey({ origin: "https://lattice-demo-wss.fly.dev", deps: {} as never, fetch: counter.fetchImpl });
+  ownKey.custody({ publicKey: async () => key } as never);
+  const elsewhere = { routes: [{ url: "wss://other-relay.example/carrier" }] } as never;
+  await ownKey.admitFor(elsewhere);
+  assert.equal(counter.calls.length, 0, "a Group on another host never sends this key to the demo origin");
+  await ownKey.admitFor(null);
+  assert.equal(counter.calls.length, 1, "before a Group is saved, an existing key asks");
+  ownKey.close();
+});
+
 function link(routes: { connection: string; message: string; submitStopped?: string | null }[]) {
   return {
     configured: true,
@@ -228,7 +336,7 @@ test("demo copy: anyone can join, the operator can read and withhold, admission 
   assert.match(DEMO_RELAY_OPEN, /operator can read everything/i);
   assert.match(DEMO_RELAY_OPEN, /withhold/i);
   assert.match(DEMO_RELAY_OPEN, /not getting into a group/i);
-  const statuses = ["admitting", "admitted", "reconnecting", "read_only", "no_demo_access", "full", "rate_limited", "failed", "no_key"] as const;
+  const statuses = ["admitting", "admitted", "reconnecting", "read_only", "no_demo_access", "key_in_use", "refused", "full", "rate_limited", "failed", "no_key"] as const;
   const now = 1_000_000;
   for (const status of statuses) {
     const line = ownKeyStatusLine(status, { expiresAtMs: now + 20 * 3_600_000 }, now);
@@ -237,6 +345,12 @@ test("demo copy: anyone can join, the operator can read and withhold, admission 
   }
   assert.match(ownKeyStatusLine("admitted", { expiresAtMs: now + 20 * 3_600_000 }, now), /about 20 more hours/);
   assert.match(ownKeyStatusLine("admitted", { expiresAtMs: now + 20 * 3_600_000 }, now), /not the same as being in a group/);
+  // A lapsed admission never claims time left.
+  for (const expiresAtMs of [now, now - 1])
+    assert.doesNotMatch(ownKeyStatusLine("admitted", { expiresAtMs }, now), /can connect|more hours?|hour more/, String(expiresAtMs));
+  // A relay that answered is never called unreachable; no demo access does not claim the key cannot connect.
+  for (const status of ["key_in_use", "refused", "no_demo_access"] as const)
+    assert.doesNotMatch(ownKeyStatusLine(status, { expiresAtMs: null }, now), /could not reach|cannot connect/i, status);
   // Plan 178's prohibited phrases over src/demo are strings.test's scan (it reads every src/demo file).
 });
 

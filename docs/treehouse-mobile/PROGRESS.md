@@ -179,6 +179,27 @@ Welcome. What remains for M1, plainly:
 
 Newest first.
 
+### 2026-11-30 · fix(treehouse-mobile): demo admission review round 1, terminal refusals and backoff (row 632)
+
+Demo scaffolding, Core only. `src/demo/admission.ts`: a 409 `key_in_use` is its own reason (the relay already
+lists the key in its manifest); no demo access, `key_in_use`, any other 4xx (`refused`) and a realm the phone did
+not derive are terminal: sent once per admission, then `ensure()` and `readmit()` return that answer without a
+POST, so the re-admission watch stops for good instead of posting every minute. `ensure()` also keeps the last
+transient failure for max(60 s, retry-after), so the open's admit and the connect-time admit no longer post
+twice. `src/demo/own_key.ts`: `key_in_use` dials the offer's realm, as no demo access does (`dialRealm`);
+`localhost` and `127.0.0.1` count as one host in `routesOnOrigin`; `admitFor(group)` replaces the composition
+root's unconditional admit, so a saved Group on another host never sends this key to the demo origin. Copy: new
+lines for `key_in_use` and `refused` (no longer "Could not reach"), no demo access no longer claims the key cannot
+connect, and a lapsed admission no longer claims time left. Reconnect makes a new admission, so it may ask again
+after a terminal answer (decided: a person's retry is allowed). `key_in_use` is proven against a stub reply only,
+not a relay whose manifest lists the joiner's key. Run, one file at a time: `tsc --noEmit` 0 errors;
+`demo_admission` 11/11 (new: terminal refusals, ensure backoff, loopback alias, realm choice, `admitFor`);
+`demo_fence` 7/7 (the own-key copy appears nowhere outside `src/demo`); `strings` 3/3; `demo_own_key` 4/4 (local `scripts/demo_relay_node.exs` relay; posts counts unchanged);
+`loopback_demo` 4/4. The full Core suite was not rerun (machine load).
+`expo export` was not rerun at this tip; the earlier fence counts are not carried forward as current. Nothing in
+this slice was seen on a simulator: no simulator or device step ran.
+Tier: Core.
+
 ### 2026-11-30 · test(treehouse-mobile): the public demo relay admits a fresh key, read only (row 632)
 
 Run once, last, after the reviews: `npm run test:smoke:admit -- https://lattice-demo-wss.fly.dev` with Node

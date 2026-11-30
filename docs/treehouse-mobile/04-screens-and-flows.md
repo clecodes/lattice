@@ -269,8 +269,10 @@ ops, 8 MiB), Archive (moderator), Continue in a new thread (moderator and admin 
   device key asks the demo relay to let it connect when it is created, and the bar shows one status
   line: asking, can connect for about N more hours (not the same as being in a group), reconnecting
   after the relay restarted, not taking more from this key (reading still works, new posts stay on
-  this phone), no demo access on this relay, full, too many phones connecting, or could not reach
-  the relay. An admitted key is never called joined, invited or a member. Leaving this choice from
+  this phone), the key's time on the relay is up, no demo access on this relay (the key connects
+  only if the operator listed it), the relay already lists this key, the relay turned the key away
+  (nothing more is sent until Reconnect), full, too many phones connecting, or could not reach the
+  relay. An admitted key is never called joined, invited or a member. Leaving this choice from
   onboarding needs a relaunch, since onboarding has no demo bar.
 - **My key.** Key check, where it is stored, and that it cannot be moved to another phone.
 - **Verify & audit.** Per replica: op count, frontier, relay generation, matches-relay (a retained

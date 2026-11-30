@@ -20,7 +20,14 @@ export function demoTransportRealm(publicKeyBase64: string): string {
   return `demo-key-${publicKeyBase64.replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_")}`;
 }
 
-export type DemoAdmitFailure = "no_demo_access" | "full" | "rate_limited" | "refused" | "realm_mismatch" | "unreachable" | "no_key";
+export type DemoAdmitFailure = "no_demo_access" | "key_in_use" | "full" | "rate_limited" | "refused" | "realm_mismatch" | "unreachable" | "no_key";
+
+/**
+ * Answers that do not change by asking again: no demo access, a key the relay already lists (409 `key_in_use`),
+ * another refusal (400, 409, 413) and a realm the phone did not derive. Sent once per admission; Reconnect makes
+ * a new admission, so asking again is the person's choice.
+ */
+export const TERMINAL_ADMIT_FAILURES: readonly DemoAdmitFailure[] = ["no_demo_access", "key_in_use", "refused", "realm_mismatch"];
 
 export type DemoAdmitResult =
   | { ok: true; realm: string; budgetLeftBytes: number; expiresInS: number }
@@ -37,7 +44,8 @@ const nonNegative = (value: unknown): value is number => typeof value === "numbe
 /**
  * One admit request. 404, 405 and a non-JSON reply below 500 mean the relay offers no demo access (the caller
  * then dials the offer's realm, so a relay whose operator listed the key still works). 429 is rate_limited with
- * its retry-after; a 5xx `full` is full; any other 5xx, a timeout or a network failure is unreachable.
+ * its retry-after; a 5xx `full` is full; any other 5xx, a timeout or a network failure is unreachable. A 409
+ * `key_in_use` is a key the relay already lists in its own manifest; any other 4xx is refused.
  */
 export async function requestDemoAdmission(origin: string, publicKeyBase64: string, fetchImpl: FetchLike = fetch as unknown as FetchLike, signal?: AbortSignal): Promise<DemoAdmitResult> {
   let expected: string;
@@ -96,10 +104,21 @@ export async function requestDemoAdmission(origin: string, publicKeyBase64: stri
       expiresInS: nonNegative(json.expires_in_s) ? json.expires_in_s : 0,
     };
   }
+  if (status === 409 && json.error === "key_in_use") return { ok: false, reason: "key_in_use", status };
   return { ok: false, reason: "refused", status };
 }
 
-export type DemoAdmissionStatus = "idle" | "admitting" | "admitted" | "readmitting" | "no_demo_access" | "full" | "rate_limited" | "failed";
+export type DemoAdmissionStatus =
+  | "idle"
+  | "admitting"
+  | "admitted"
+  | "readmitting"
+  | "no_demo_access"
+  | "key_in_use"
+  | "refused"
+  | "full"
+  | "rate_limited"
+  | "failed";
 
 export interface DemoAdmissionState {
   status: DemoAdmissionStatus;
@@ -119,9 +138,16 @@ export type DemoReadmitResult = DemoAdmitResult | { ok: false; reason: "throttle
 export interface DemoAdmission {
   state(): DemoAdmissionState;
   subscribe(listener: (state: DemoAdmissionState) => void): () => void;
-  /** Admit unless a live admission (more than a minute left) is cached. Single flight with readmit. */
+  /**
+   * Admit unless a live admission (more than a minute left) is cached. Single flight with readmit. The last
+   * failure is returned without a POST while its window (max(interval, retry-after)) runs, and a terminal one
+   * (TERMINAL_ADMIT_FAILURES) always.
+   */
   ensure(): Promise<DemoAdmitResult>;
-  /** Admit again after the relay forgot this key: one POST at a time, at most one per max(interval, retry-after). */
+  /**
+   * Admit again after the relay forgot this key: one POST at a time, at most one per max(interval, retry-after).
+   * A terminal failure is returned without a POST.
+   */
   readmit(): Promise<DemoReadmitResult>;
   /** Abort a request in flight; nothing is sent after this. */
   close(): void;
@@ -144,6 +170,7 @@ export function createDemoAdmission(opts: CreateDemoAdmissionOptions): DemoAdmis
   let inflight: Promise<DemoAdmitResult> | null = null;
   let lastPostAt: number | null = null;
   let holdMs = 0;
+  let lastFailure: DemoAdmitResult | null = null;
   let closed = false;
 
   const set = (next: Partial<DemoAdmissionState>) => {
@@ -151,8 +178,15 @@ export function createDemoAdmission(opts: CreateDemoAdmissionOptions): DemoAdmis
     for (const listener of [...listeners]) listener(state);
   };
 
-  const failedStatus = (reason: DemoAdmitFailure): DemoAdmissionStatus =>
-    reason === "no_demo_access" || reason === "full" || reason === "rate_limited" ? reason : "failed";
+  const failedStatus = (reason: DemoAdmitFailure): DemoAdmissionStatus => {
+    if (reason === "realm_mismatch") return "refused";
+    if (reason === "unreachable" || reason === "no_key") return "failed";
+    return reason;
+  };
+  const terminal = (): DemoAdmitResult | null =>
+    lastFailure && !lastFailure.ok && TERMINAL_ADMIT_FAILURES.includes(lastFailure.reason) ? lastFailure : null;
+  /** Ms left in the window since the last POST, else 0. */
+  const windowLeft = (): number => (lastPostAt === null ? 0 : Math.max(0, Math.max(minIntervalMs, holdMs) - (now() - lastPostAt)));
 
   const post = (during: "admitting" | "readmitting"): Promise<DemoAdmitResult> => {
     if (inflight) return inflight;
@@ -168,6 +202,7 @@ export function createDemoAdmission(opts: CreateDemoAdmissionOptions): DemoAdmis
       holdMs = 0;
       const result = await requestDemoAdmission(opts.origin, key, opts.fetch, abort.signal);
       if (closed) return result;
+      lastFailure = result.ok ? null : result;
       if (result.ok) {
         set({ status: "admitted", realm: result.realm, budgetLeftBytes: result.budgetLeftBytes, expiresAtMs: now() + result.expiresInS * 1_000 });
       } else {
@@ -196,15 +231,16 @@ export function createDemoAdmission(opts: CreateDemoAdmissionOptions): DemoAdmis
           budgetLeftBytes: state.budgetLeftBytes ?? 0,
           expiresInS: Math.floor((state.expiresAtMs - now()) / 1_000),
         });
+      const kept = terminal() ?? (lastFailure && windowLeft() > 0 ? lastFailure : null);
+      if (kept) return Promise.resolve(kept);
       return post("admitting");
     },
     readmit() {
       if (inflight) return inflight;
-      if (lastPostAt !== null) {
-        const window = Math.max(minIntervalMs, holdMs);
-        const elapsed = now() - lastPostAt;
-        if (elapsed < window) return Promise.resolve({ ok: false, reason: "throttled", retryInMs: window - elapsed });
-      }
+      const kept = terminal();
+      if (kept) return Promise.resolve(kept);
+      const left = windowLeft();
+      if (left > 0) return Promise.resolve({ ok: false, reason: "throttled", retryInMs: left });
       return post("readmitting");
     },
     close() {
