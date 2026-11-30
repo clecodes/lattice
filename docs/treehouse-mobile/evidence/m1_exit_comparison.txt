@@ -9,11 +9,21 @@ Phone: iPhone 17 Pro simulator, iOS 26.5, dev build, Metro started with --clear 
 Browser: the branch's clients/lattice-browser-starter under Vite on http://127.0.0.1:5180/?role=neighbor,
   DEMO_ECOSYSTEM_DIR pointing at a scratch copy of the relay's own /demo-endpoints.json and
   /demo-seed/neighbor, so it dialled the public wss:// routes directly. Demo identity: demo-neighbor.
-Reference: clients/treehouse-mobile/test/support/m1_exit_observe.mts. Signs and writes nothing; pulls
-  every frame of the Space and Thread routes and materializes them with lattice-client's
-  observeTreehouse (the library the Core suite checks against Sim vectors). It never imports the app's
-  session or projections. It is not Lattice.Sim itself, and the browser starter renders with the same
-  library, so the independent part of the check is the phone against this observer.
+  No screenshot shows the browser's relay address: every browser screenshot and the .yml carry the
+  starter's banner "Assisted Local Demo — Plaintext Loopback Relay", which is fixed text and contradicts
+  the claim on its face. That the starter reached the public relay is inferred: its 10-character id
+  prefixes and generation counters (gen#4, 5, 7, 8, 10) match the observer's pulls from the public
+  origin, and its neighbor-authored posts are on the public relay.
+Reference: clients/treehouse-mobile/test/support/m1_exit_observe.mts. Authors no ops and writes nothing
+  (it signs only the connection handshake as demo-founder, with the seed fetched from the relay at run
+  time); pulls every frame of the Space and Thread routes and materializes them with lattice-client's
+  observeTreehouse (the library the Core suite checks against Sim vectors). It never imports app code.
+  It is not Lattice.Sim. The phone's own projection (src/session/projections/replica_view.ts and
+  src/session/verify_held.ts) and the browser starter both call the same observeTreehouse, so observer,
+  phone and browser share one materializer: the judge, the order and the winning text are not checked
+  independently, and a bug in that library would agree three ways. What the observer does check
+  independently is the app's sync, store, outbox and timeline wrapper: that the phone held and rendered
+  the same frame set the relay holds. No Sim comparison of these frames ran.
 
 Offline period: the phone's Pause sync switch (Group tab), not a network cut. The browser stayed online.
 
@@ -24,11 +34,17 @@ Beats
 3. browser posts m1x-2   phone showed it with no manual sync
 4. phone Pause sync on; phone posts m1x-3 ("Saved on this phone"); browser posts m1x-4
                          observer during pause: m1x-4 on the relay, m1x-3 absent; phone did not show m1x-4
-5. phone Pause sync off  phone: "Nothing waiting to send", m1x-3 "On relay", m1x-4 shown above m1x-3 with
-                         "Arrived later" under a "1 unread" divider; browser showed m1x-3 after m1x-4
+5. phone Pause sync off  phone: Live, m1x-3 "On relay", m1x-4 shown above m1x-3 with "Arrived later"
+                         under a "1 unread" divider (08); browser showed m1x-3 after m1x-4. The Group-tab
+                         state after resume has no screenshot: the file taken for it (06) was a black
+                         frame with a spinner and was removed. Observer block 04 has m1x-3 on the relay.
 6. phone edits m1x-3     phone "edited"; browser showed the edited text
 7. phone deletes m1x-1   phone "Message deleted" placeholder; browser dropped the post
    (browser-side edit not run: the starter shows no Edit button for its own posts, see below)
+Stills cannot show "no manual sync" or "no action" (beats 2 and 3); those rest on the operator's
+account. The phone's paused screenshot (05, phone clock 07:56) cannot be ordered against the browser's
+m1x-4 post (observer during-pause pull 12:56:29Z); the "Arrived later" caption in 08 corroborates that
+m1x-4 arrived after the pause.
 
 Three-way comparison after beat 7 (order, post id, author, text, state)
 -----------------------------------------------------------------------
@@ -43,9 +59,13 @@ Not counted by the judge: 0 (Space and Thread). Archived: false.
 Result: order, authors, text, the edit and the delete agree on all three. Ids: the browser shows a
 10-character prefix of each id and it matches the observer; the phone's thread screen shows no ids, so
 its posts are matched by their unique marker text. Id-level check on the phone: Verify & audit
-(m1_exit_11_phone_audit.png) shows Thread "Signed entries (ops): 10", frontier "BoUXAA9hs9uJ…" (the
-observer's author_tombstone op, the last op), "Matches relay: Yes", "Every entry counts"; Space 5 ops,
-Matches relay Yes, Every entry counts. That equals the observer's 10 and 5 ops with 0 not counted. The phone keeps the deleted post's slot as a placeholder by design (04);
+(m1_exit_11_phone_audit.png) shows Thread "Signed entries (ops): 10", frontier "BoUXAA9hs9uJ…" (the prefix
+of the observer's author_tombstone op id; the observer prints no frontier, so "the last op" is
+inferred), "Matches relay: Yes", "Every entry counts". The Space half is in
+m1_exit_12_phone_audit_space.png, taken at 13:21Z on the same app session after the run (Metro stopped,
+app still Live): Space "Signed entries (ops): 5", frontier "4-rg1h6FN07C…", Relay generation 5,
+"Matches relay: Yes", "Every entry counts". An observer re-run at 13:18:30Z matched the final block
+exactly, so the relay had not changed. That equals the observer's 10 and 5 ops with 0 not counted. The phone keeps the deleted post's slot as a placeholder by design (04);
 the observer and the browser list live posts only.
 
 Seen, not a defect of the check:

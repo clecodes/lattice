@@ -1,9 +1,12 @@
 // M1 exit check: an independent observer of the public demo relay's Treehouse Space and Thread.
 //
-// It signs nothing and writes nothing. It connects as a public demo identity, pulls every frame of the Space and
-// Thread routes, and materializes them with lattice-client's own observeTreehouse (the reference library the Core
-// suite checks against Sim vectors). It never imports the app's session, read models or projections, so a wrong
-// projection in the app cannot repeat here. Output: per live post its order, id, author realm and winning text, the
+// It authors no ops and writes nothing; it signs only the carrier connection handshake, as a public demo identity
+// whose seed it fetches from the relay at run time. It pulls every frame of the Space and Thread routes and
+// materializes them with lattice-client's own observeTreehouse (the reference library the Core suite checks against
+// Sim vectors). It never imports the app's session, store, outbox, read models or timeline wrapper, so a fault there
+// cannot repeat here. The app's own projection (replica_view.ts, verify_held.ts) calls the same observeTreehouse, so
+// the judge, order and winning text are shared with the app, not checked independently by this script; it is not
+// Lattice.Sim. Output: per live post its order, id, author realm and winning text, the
 // edits and tombstones the judge honored, and every op the judge does not count with its reason.
 //
 //   NODE_OPTIONS="--network-family-autoselection-attempt-timeout=5000 --dns-result-order=ipv4first" \
