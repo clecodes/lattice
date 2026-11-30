@@ -86,7 +86,8 @@ again does not change (no demo access, a key the relay already lists, another re
 offer's realm for a key the relay already lists, and treats `read_only` as a plain state. When such an
 answer comes only at a later re-admit, after the link already dials the derived realm, the link is not
 redialed in place: the bar says reading and sending are stopped until Reconnect (review round 2). Admit
-replies are read only up to 16 KiB, and a retry-after is honoured up to an hour. Evidence: Core against a local demo-admission relay; never seen on a simulator. Anyone
+replies are read only up to 16 KiB where the runtime has a body stream (on React Native, whose fetch
+downloads the whole body first, only the parse is skipped), and a retry-after is honoured up to an hour. Evidence: Core against a local demo-admission relay; never seen on a simulator. Anyone
 can join the demo relay, its operator can read everything on it and can withhold any of it, and an
 admitted key gains no standing in a Group. (c) is still open.
 

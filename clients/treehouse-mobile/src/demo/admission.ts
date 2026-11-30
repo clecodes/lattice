@@ -56,7 +56,9 @@ type FetchLike = (input: string, init?: { method?: string; headers?: Record<stri
  * The reply text, read only up to MAX_REPLY_BYTES; null when it is larger, or when its size cannot be bounded.
  * With a body stream, reading stops past the bound. Without one (React Native), the text is read only when a
  * content-length within the bound announces it; no length is not read at all (fail closed: decided in review
- * round 2, so a relay or proxy that sends no length gives no demo access rather than an unbounded read).
+ * round 2, so a relay or proxy that sends no length gives no demo access rather than an unbounded read). React
+ * Native's fetch (whatwg-fetch over XHR) resolves only after the whole body has downloaded, so there this skips
+ * the copy into JS and the parse, not the download; the 10 s abort is the only bound on the download itself.
  */
 async function boundedText(res: FetchReply): Promise<string | null> {
   const length = res.headers.get("content-length");

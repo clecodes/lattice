@@ -185,7 +185,9 @@ Demo scaffolding, Core only. `src/demo/admission.ts`: the status is read before 
 read it, and any other reply is read only up to 16 KiB (a body stream stops and is cancelled past the bound; with
 no stream, as in React Native's fetch, the text is read only when a content-length within the bound announces it,
 and a reply with no length is not read at all, so it counts as non-JSON: decided fail closed). The React Native
-path is proven against a fake fetch only, not on a device. A 429's retry-after is capped at an hour
+path is proven against a fake fetch only, not on a device, and there the bound is weaker: React Native's fetch
+(whatwg-fetch over XHR) resolves only after the whole body has downloaded, so skipping `text()` skips the copy
+into JS and the parse, not the download, which only the 10 s abort bounds (follow-up: a streaming fetch on device). A 429's retry-after is capped at an hour
 (`MAX_RETRY_AFTER_S`), and the re-admission watch clamps every timer to 2^31-1 ms, so a huge retry-after no longer
 overflows into a 1 ms loop. `src/demo/own_key.ts` and `src/demo/copy.ts`: an admission that has asked nothing
 reads "has not asked the demo relay yet" instead of "Asking"; a saved Group on another host says its relay is not
@@ -199,7 +201,7 @@ says "demo builds" (a dev build or one made with the flag) for the demo relay li
 "dev builds only". Run, one file at a time: `tsc --noEmit` 0 errors; `demo_admission` 14/14 (new: bounded replies,
 the retry-after cap and timer clamp, the not-asked, other-relay, no-key and Reconnect lines); `demo_fence` 7/7 (the
 new copy appears nowhere outside `src/demo`); `strings` 3/3; `import_boundaries` 2/2; `loopback_demo` 4/4;
-`custody` 6/6; `demo_own_key` 4/4 (local `scripts/demo_relay_node.exs` relay). The full Core suite was not rerun
+`custody` 6/6; `app_session` 13/13; `admin_app_ceremony` 1/1; `demo_own_key` 4/4 (local `scripts/demo_relay_node.exs` relay). The full Core suite was not rerun
 (machine load), and the public relay was not contacted. `expo export` was not rerun at this tip. Nothing in this slice was seen on a simulator: no simulator or device step ran.
 Tier: Core.
 
