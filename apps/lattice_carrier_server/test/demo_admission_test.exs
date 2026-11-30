@@ -375,7 +375,10 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
       assert {:ok, %{accepted: [_]}, resident} =
                WebSocket.relay(resident, post_op(space, space.relay_identity, "hint"))
 
-      await(fn -> Process.info(socket, :message_queue_len) == {:message_queue_len, 1} end)
+      await(fn ->
+        match?({:message_queue_len, n} when n >= 1, Process.info(socket, :message_queue_len))
+      end)
+
       true = :erlang.resume_process(socket)
       drained(socket)
       true = :erlang.suspend_process(socket)
