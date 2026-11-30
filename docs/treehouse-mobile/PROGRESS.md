@@ -164,6 +164,17 @@ Welcome. What remains for M1, plainly:
 
 Newest first.
 
+### 2026-11-30 · fix(treehouse-mobile): lifecycle stops the join ceremony's session before Open (row 624)
+
+Review round 1 (row 624). Background and foreground reached only the installed app session, so the session
+a join ceremony opens on Confirm (installed only at Open) kept its feed and sockets while the person left
+the app to share the acceptance. `openSessionTarget` (src/native/lifecycle.ts) targets the installed app
+session, else the ceremony's; the provider binds it and calls `reconcile()` when the ceremony opens a
+session, as install() does. A backgrounded session's `syncNow` dials nothing, so the 5 s admission check
+does not reopen it. Run: new lifecycle case (ceremony session backgrounded, reconciled, then the installed
+session takes over) in `lifecycle.test.mts` 8/8; full Core suite 264/264 on the same tree; `tsc --noEmit`
+0 errors. Simulator: not run. Tier: Core.
+
 ### 2026-11-30 · fix(treehouse-mobile): joiner ceremony keeps another key's Group, recovers key Retry, replacement offers and current membership (row 624)
 
 Review round 1 (row 624), joiner saga and launch. A joiner record at `routes_saved` or later (or a saved

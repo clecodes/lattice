@@ -5,7 +5,7 @@ import type { AppSession } from "../native/app_session";
 import { pubkeyFingerprint } from "../native/custody";
 import type { MobileIdentity } from "../native/custody";
 import { writeExportFile } from "../native/export_file";
-import { bindLifecycle } from "../native/lifecycle";
+import { bindLifecycle, openSessionTarget } from "../native/lifecycle";
 import type { LifecycleBinding } from "../native/lifecycle";
 import type { TreehouseSession } from "../session/session";
 import type { JoinerCeremony } from "../session/ceremony/joiner_saga";
@@ -203,16 +203,29 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
 
   // Lifecycle (03): through a ref, because a re-sync or a role switch replaces the session.
   useEffect(() => {
-    const binding = bindLifecycle(AppState, {
-      foreground: async () => appRef.current?.session.foreground(),
-      background: async () => appRef.current?.session.background(),
-    });
+    // The installed app session, else the join ceremony's session before Open installs it (M2.2).
+    const binding = bindLifecycle(
+      AppState,
+      openSessionTarget(() => [appRef.current?.session, joinerRef.current?.app()?.session]),
+    );
     lifecycleRef.current = binding;
     return () => {
       lifecycleRef.current = null;
       binding();
     };
   }, []);
+
+  // A join ceremony opens its session on Confirm (or on resume): one that opened while the app was already in
+  // the background is stopped, as install() does for the app session (03 Lifecycle).
+  useEffect(() => {
+    if (!joiner) return;
+    let seen = joinerRef.current?.app() ?? null;
+    return joiner.subscribe(() => {
+      const now = joinerRef.current?.app() ?? null;
+      if (now !== null && now !== seen && now !== appRef.current) lifecycleRef.current?.reconcile();
+      seen = now;
+    });
+  }, [joiner]);
 
   const exportHeld = useCallback(async (): Promise<string | null> => {
     const session = appRef.current?.session;

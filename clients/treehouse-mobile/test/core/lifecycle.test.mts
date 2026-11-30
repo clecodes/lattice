@@ -207,6 +207,42 @@ test("a session installed while the app is in the background is backgrounded, in
   assert.equal(appState.count, 0);
 });
 
+test("a join ceremony's session, open before Open installs it, is the lifecycle target and is reconciled", async () => {
+  // Row 624 review round 1: background reached only the installed app session, so the ceremony's own session
+  // kept its feed and sockets while the person left to share the acceptance.
+  const { bindLifecycle, openSessionTarget } = await import("../../src/native/lifecycle");
+  const appState = fakeAppState("active");
+  const calls: string[] = [];
+  const fake = (name: string) => ({
+    async foreground() {
+      calls.push(`${name}:foreground`);
+    },
+    async background() {
+      calls.push(`${name}:background`);
+    },
+  });
+  let app: ReturnType<typeof fake> | null = null;
+  let ceremony: ReturnType<typeof fake> | null = null;
+  const binding = bindLifecycle(appState, openSessionTarget(() => [app, ceremony]));
+  appState.emit("background");
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(calls, [], "nothing open: nothing to stop");
+  // Confirm opened the ceremony's session while the app was in the background: reconcile stops it.
+  ceremony = fake("ceremony");
+  binding.reconcile();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(calls, ["ceremony:background"]);
+  appState.emit("active");
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(calls, ["ceremony:background", "ceremony:foreground"]);
+  // Once Open installs a session, that one is the target.
+  app = fake("app");
+  appState.emit("background");
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(calls.slice(2), ["app:background"]);
+  binding();
+});
+
 test("a read model source keeps the identical snapshot until the selected model changes", async () => {
   const { readModelSource } = await import("../../src/ui/read_model_source");
   const { group, session } = await memberSession();

@@ -59,3 +59,16 @@ export function bindLifecycle(appState: AppStateLike, target: LifecycleTarget): 
     },
   });
 }
+
+/**
+ * The target over whichever session is open now, in order: the installed app session, else the session a join
+ * ceremony opened before Open installs it (M2.2). Leaving the app to share the acceptance must stop that
+ * session's feed and sockets too (03 Lifecycle); with neither open a transition does nothing.
+ */
+export function openSessionTarget(sessions: () => readonly (LifecycleTarget | null | undefined)[]): LifecycleTarget {
+  const current = () => sessions().find((s): s is LifecycleTarget => s !== null && s !== undefined) ?? null;
+  return {
+    foreground: async () => current()?.foreground(),
+    background: async () => current()?.background(),
+  };
+}
