@@ -17,6 +17,7 @@ const view = (step: AdminStep, extra: Partial<AdminCeremonyView> = {}): AdminCer
   invitationRevoked: false,
   invitationAdmitted: false,
   recipientRemoved: false,
+  invitationStale: false,
   ...extra,
 });
 const ctx = { keyCheck: "cmVjaXBpZW", online: true, offer: "offer-text" };
@@ -98,9 +99,9 @@ test("paste refusals reach the screen", async () => {
   assert.equal(inviteScreen(null, { ...ctx, pasteRefusal: "invalid_artifact_format" }).refusal, ceremonyRefusalCopy.invalid_artifact_format);
   // A refusal kept on the record (scanAcceptance names its recipient once decoded) shows on that step.
   assert.equal(inviteScreen(view("offer_shown", { refusal: "invalid_acceptance" }), { ...ctx, next: true }).refusal, ceremonyRefusalCopy.invalid_acceptance);
-  // A damaged acceptance refused at Admit: a corrected one can be pasted over it.
+  // A damaged acceptance refused at Admit: a corrected one can be pasted over it, or the unspent invitation revoked.
   const damaged = inviteScreen(view("acceptance_scanned", { refusal: "invalid_acceptance" }), ctx);
-  assert.deepEqual(damaged.actions.map((a) => a.id), ["admit", "paste_acceptance"]);
+  assert.deepEqual(damaged.actions.map((a) => a.id), ["admit", "paste_acceptance", "revoke"]);
   // 04: more than three threads is refused on Is this them?, with the reason.
   const scope = inviteScreen(view("request_scanned", { refusal: "thread_scope_exceeds_routes" }), ctx);
   assert.equal(scope.panel, "confirm");

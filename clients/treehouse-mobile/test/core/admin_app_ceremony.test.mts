@@ -96,10 +96,20 @@ test(
     assert.ok(acceptance.ok);
     assert.ok((await admin.scanAcceptance(acceptance.value)).ok);
     assert.ok((await admin.admit(joinerKey)).ok);
+    // Row 624 review round 2: a normal admit is neither removed nor stale over the real session, so the admission
+    // poll keeps running.
+    const fresh = (step: string) => {
+      const v = admin.state().find((x) => x.recipient === joinerKey)!;
+      assert.equal(v.step, step);
+      assert.equal(v.recipientRemoved, false, step);
+      assert.equal(v.invitationStale, false, step);
+    };
+    fresh("admission_saved");
     await poll("admission on relay", async () => {
       const w = await admin.waitAdmissionOnRelay(joinerKey);
       return w.ok && w.value ? true : null;
     });
+    fresh("admission_on_relay");
     await poll("joiner admitted", async () => {
       const c = await joiner.ceremony.checkAdmitted();
       return c.ok && c.value ? true : null;

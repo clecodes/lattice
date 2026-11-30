@@ -76,7 +76,15 @@ export function peopleScreen(
     (c): InProgressRow => ({
       recipient: c.recipient,
       name: name(c.recipient, c.petname),
-      step: c.invitationRevoked ? inviteFlow.revokedStep : spent(c) ? inviteFlow.admittedStep : adminStepLabel[c.step],
+      step: c.invitationRevoked
+        ? inviteFlow.revokedStep
+        : c.recipientRemoved
+          ? inviteFlow.removedStep
+          : c.invitationStale
+            ? inviteFlow.staleStep
+            : spent(c)
+              ? inviteFlow.admittedStep
+              : adminStepLabel[c.step],
       resume: true,
       // Revoke only where an invitation could still be used (never one the Space already admitted); before one
       // exists, Resume then Cancel ends it.

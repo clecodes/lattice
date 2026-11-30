@@ -58,8 +58,17 @@ export interface AdminCeremonyView {
   invitationRevoked: boolean;
   /** The held Space counts an honored admit of this record's invitation (here or on another admin phone). */
   invitationAdmitted: boolean;
-  /** Past the admit, the recipient is no longer in the held Space's roster (removed): they cannot finish joining. */
+  /**
+   * Past the admit (this phone's saved one, or one the held Space counts at acceptance_scanned), the recipient is no
+   * longer in the held Space's roster (removed): they cannot finish joining with this invitation.
+   */
   recipientRemoved: boolean;
+  /**
+   * Past the admit, still a member, but the invitation no longer passes the held review (a thread was added, so
+   * the joiner's review refuses stale_scope) or a posting grant it covers is gone: their phone cannot finish
+   * joining with it either (row 624 review round 2).
+   */
+  invitationStale: boolean;
 }
 
 export interface AdminCeremony {
@@ -131,6 +140,23 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
   const knownHere = (invitationId: string | undefined): boolean =>
     invitationId !== undefined && (admittedHere(invitationId) || session.read().invitations.outstandingInvitations.some((i) => i.id === invitationId));
   const inRoster = (recipient: string): boolean => session.read().roster.members.some((m) => m.pubkey === recipient);
+  /** The invitation was admitted: this phone saved its admit, or the held Space counts one at acceptance_scanned. */
+  const pastAdmit = (c: CeremonyRecord): boolean =>
+    atOrAfter(ADMIN_STEPS, c.step as AdminStep, "admission_saved") || (c.step === "acceptance_scanned" && admittedHere(c.invitationId));
+  /**
+   * Why an admitted invitation can no longer let its recipient finish joining, or null (row 624 review round 2).
+   * Such a ceremony cannot advance: its polling stops, Cancel clears it, and a fresh scan of their join request
+   * starts a new record. The spent invitation is never revoked.
+   */
+  const blocked = (c: CeremonyRecord): "removed" | "stale" | null => {
+    if (!pastAdmit(c)) return null;
+    if (!inRoster(c.recipient)) return "removed";
+    const facts = session.admissionFacts(c.recipient, c.invitationId);
+    if (facts === null) return "stale";
+    // This phone's own admit saw a grant in every scoped thread; one gone since (revoked) leaves them unable to post.
+    if (atOrAfter(ADMIN_STEPS, c.step as AdminStep, "admission_saved") && facts.grantIds.length !== facts.threads.length) return "stale";
+    return null;
+  };
 
   const compute = (): AdminCeremonyView[] => {
     const sc = scope();
@@ -138,7 +164,8 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
     return local
       .ceremonies()
       .filter((c) => inScope(c, sc))
-      .map((c) => ({
+      .map((c) => ({ c, why: blocked(c) }))
+      .map(({ c, why }) => ({
         recipient: c.recipient,
         step: c.step as AdminStep,
         petname: c.petname ?? null,
@@ -148,7 +175,8 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         busy: running > 0,
         invitationRevoked: revokedHere(c.invitationId),
         invitationAdmitted: admittedHere(c.invitationId),
-        recipientRemoved: atOrAfter(ADMIN_STEPS, c.step as AdminStep, "admission_saved") && !inRoster(c.recipient),
+        recipientRemoved: why === "removed",
+        invitationStale: why === "stale",
       }));
   };
   const publish = () => {
@@ -164,6 +192,9 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
   // A revoke or admit that arrives by sync (another admin phone) or lands from this one changes the flags; the
   // scope (the Space and this key) and the roster (a removal) change which records show and how.
   const unsubscribeDesk = session.subscribe((m) => m.invitations, () => publish());
+  // A thread added to the Space makes an admitted invitation stale (row 624 review round 2).
+  // Only the thread ids are selected, so a post never re-judges the Space.
+  const unsubscribeThreads = session.subscribe((m) => (m.threads?.threads ?? []).map((t) => t.replica).join(","), () => publish());
   const unsubscribeScope = session.subscribe(
     (m) => `${m.group?.replica ?? ""}|${m.roster.members.map((r) => `${r.isMe ? "*" : ""}${r.pubkey}`).join(",")}`,
     () => publish(),
@@ -252,6 +283,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
     },
     close() {
       unsubscribeDesk();
+      unsubscribeThreads();
       unsubscribeScope();
       listeners.clear();
     },
@@ -267,9 +299,11 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         const prior = record(sc, recipient);
         const savedRealm = prior ? (prior.joinerRealm ?? defaultJoinerRealm(recipient)) : null;
         const joinerRealm = validateJoinerRealm(opts.joinerRealm ?? savedRealm ?? defaultJoinerRealm(recipient));
-        if (prior === null || prior.step === "admission_on_relay") {
+        if (prior === null || prior.step === "admission_on_relay" || blocked(prior) !== null) {
           // A finished ceremony is never reused: scanning that key's request again (say, after a removal) starts
-          // a fresh record, keeping only the realm and the petname, so a new invitation is issued (row 624).
+          // a fresh record, keeping only the realm and the petname, so a new invitation is issued (row 624). So is
+          // one whose admitted invitation can no longer let them finish (removed, or stale): it would never advance
+          // (row 624 review round 2). Its spent invitation is not revoked.
           const petname = opts.petname ?? prior?.petname;
           try {
             await local.saveCeremony(adminCeremonyId(sc, recipient), {

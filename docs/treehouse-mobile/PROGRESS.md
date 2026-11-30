@@ -61,7 +61,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | M2.1 Onboarding (joiner side) | done (Keychain key-creation failure not induced; the key-unavailable card is typechecked only, its launch stage Core; admin-side screens are M2.4) | Simulator | `onboarding.test.mts` 3/3, `keychain_custody.test.mts` 5/5. iPhone 17 Pro, iOS 26.5, dev build with `EXPO_PUBLIC_TREEHOUSE_DEMO=0`: Welcome, Trust card, Create key, Choose, Join (`docs/treehouse-mobile/evidence/m2_1_welcome.png`, `m2_1_trust_card.png`, `m2_1_choose.png`). The install was not fresh (reinstall refused, see Log), but it held no device key, so onboarding ran from Welcome |
 | M2.2 Ceremony saga (both sides) | done (admin side Core only: no admin screens until M2.4; review rounds 1 and 2 fixes Core only, an unverified wrong Group is a known gap) | Core for the sagas; Simulator for the joiner screens | `ceremony_saga.test.mts` 5/5, `ceremony_crash.test.mts` 31/31 (14 joiner, 14 admin, offer_reviewed), `ceremony_refusals.test.mts` 10/10 (review round 1 adds a replacement offer after a revoke and a removal after admitted; round 2 a realm rescan and re-enrollment after a removal), `enrollment_commands.test.mts` 6/6, `joiner_guards.test.mts` 4/4, `offer_routes.test.mts` 4/4, `invitation_desk.test.mts` 1/1, all against the local BEAM relay with the relay log judged by `observeTreehouse` over an independent pull. Simulator: the joiner pasted the offer from `npm run ceremony:admin`, confirmed, verified, showed the acceptance, was relaunched at Show acceptance and resumed there, was admitted, opened the group and posted; the CLI saw the post in the relay log (`m2_2_review_offer.png`, `m2_2_show_acceptance.png`, `m2_2_relaunched_at_acceptance.png`, `m2_2_youre_in.png`, `m2_2_post_on_relay.png`, `m2_2_relaunch_after_join.png`) |
 | M2.3 QR | todo | - | |
-| M2.4 People tab, invite screens, revoke | doing (Core done; simulator exit run not run: device tools could not reach the simulators under load, 2026-11-30) | Core | PR review round 1 (ceremony scope, spent invitations, Cancel signs nothing): `admin_scope.test.mts` 6/6 (new, scripted session), see Log. `revoke_invitation.test.mts` 4/4, `invite_screen.test.mts` 7/7, `people_tab.test.mts` 5/5, `admin_app_ceremony.test.mts` 1/1 (Core twin of the exit run over the loopback relay), `loopback_demo.test.mts` 3/3, `app_session.test.mts` 13/13, `ceremony_saga.test.mts` 6/6, `ceremony_crash.test.mts` 32/32 alone plus 3 new revoke and step-gap cases; screens typecheck only |
+| M2.4 People tab, invite screens, revoke | doing (Core done; simulator exit run not run: device tools could not reach the simulators under load, 2026-11-30) | Core | PR review round 1 (ceremony scope, spent invitations, Cancel signs nothing) and round 2 (stuck admitted ceremonies end or restart, stale Done copy, Invite screen guards): `admin_scope.test.mts` 11/11 (scripted session), see Log. `revoke_invitation.test.mts` 4/4, `invite_screen.test.mts` 7/7 (the Admit panel after a refusal now also offers Revoke), `people_tab.test.mts` 5/5, `admin_app_ceremony.test.mts` 1/1 (Core twin of the exit run over the loopback relay), `loopback_demo.test.mts` 3/3, `app_session.test.mts` 13/13, `ceremony_saga.test.mts` 6/6, `ceremony_crash.test.mts` 32/32 alone plus 3 new revoke and step-gap cases; screens typecheck only |
 | M2.5 Member management | todo | - | |
 | M3 polish and first phones | todo | - | |
 | M4 Android | todo | - | |
@@ -128,12 +128,13 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Public demo thread now holds M1 exit ops | six ops (four posts `m1x-1` to `m1x-4`, one edit of `m1x-3`, one tombstone of `m1x-1`; Thread 4 to 10 ops) stay in the public Thread's signed history; the relay already held one post before | - |
 | Admin invitation needs a synced Space | closed in code at M2.4: Invite shows only once `issue_invitation` is allowed (after the first pull) and the Invite screen syncs before Create invitation; typecheck and Core twin only, not seen on a device | M2.4 |
 | M2 exit not run on simulators | the two-simulator exit run (row 624 brief, section 5) did not run: `device_open` on C6AA2B68 timed out booting ("CoreSimulatorService may need restarting"), then "Could not communicate with device support" for both simulators after a device refresh, under a load average of 300 to 800. The M2.1 and M2.2 simulator evidence still predates review rounds 1 and 2. No `m2_4_*` screenshot or `m2_exit_observer.txt` exists | M2.4 |
-| Shared LocalStore across demo roles | admin ceremony records are keyed by recipient, not by admin key; the People tab hides them from a key that cannot invite, but two admins on one install would share them | M2.4 |
-| Another person's acceptance advances their ceremony | pasting B's acceptance on A's Invite screen saves B's `acceptance_scanned` (it is B's, so admit stays correct) before the screen says "That acceptance is from B"; the UI cannot decode it first (import boundary) | M2.4 |
+| Shared LocalStore across demo roles | closed in code in PR review round 1: admin ceremony records are keyed `admin:<space>:<admin>:<recipient>` and the saga reads only the held Space's and key's records, so two admins on one install no longer share them (`admin_scope.test.mts`, Core); not seen on a device | M2.4 |
+| Another person's acceptance advances their ceremony | closed in code in PR review round 1: `scanAcceptance(text, expected)` refuses `invalid_acceptance` on A's Invite screen and never touches B's ceremony (`admin_scope.test.mts`, Core); not seen on a device | M2.4 |
 | Unused invitations show a key check, not the name given | the People tab's "Invitations not yet used" rows name the recipient by key check, because no read model exposes a petname for a key that is not a member (same root as "Removed member's petname on the thread screen") | M2 |
 | Revoke rides the pipeline | revoke signs before the pre-judge (Known gap "Pipeline signs before the pre-judge"), and Abilities and the pipeline still decide separately | M1b |
 | Ceremony crash file flakes under heavy load | at load averages of about 300 the full Core run timed out cases in `ceremony_crash.test.mts` (60 s drive deadline, 600 s parent) on the base and on this branch alike; run alone it passed 32/32 | M1a.8 |
 | Joining session lifecycle is Core only | closed in code in review rounds 1 and 2: background and foreground reach the ceremony's session before Open, and one opened while backgrounded (on Confirm, or by resume during connect) is stopped. The `SessionProvider` call site is typechecked only; the helpers are Core-tested; not seen on a device | M3 |
+| Admitted invitation gone stale needs re-enrollment proof | round 2 of the PR review made an admitted ceremony whose recipient was removed, or whose invitation no longer reviews (a thread added, a grant gone), stop polling, offer Cancel and restart on a fresh scan of their join request. For the removed case the re-enrollment path is Core-proven (`ceremony_refusals`); for a member whose invitation went stale, whether a second invitation and admit for a key already in `members` is honored end to end was not tested, so Done says only that their phone cannot finish with this invitation | row 624 PR review round 2, follow-up |
 | Removed after `ready` has no replacement path | a member removed after Open (saved step `ready`) launches into the Group with the removed phase; the replacement offer paste exists only on the join screen (`acceptance_shown`, `admitted`) | row 624 review round 2, follow-up |
 | Crash matrix lengthens the Core suite | `ceremony_crash.test.mts` takes about 2 min 20 s here (31 relay-backed cases); the Core suite went from about 1 min 17 s to about 2 min 56 s. Not split into its own script yet | M1a.8 |
 | Thread before Space not tested in the saga | shell-kit's feed pulls the Space route first while no Space is held, so the order cannot be inverted from the app; no saga test forces a Thread to answer first | M2.3 |
@@ -173,6 +174,30 @@ Welcome. What remains for M1, plainly:
 ## Log
 
 Newest first.
+
+### 2026-11-30 · fix(treehouse-mobile): stuck admitted ceremonies end or restart, and Done tells the truth (row 624)
+
+PR review round 2 (Codex, agy). An admitted ceremony (this phone's `admission_saved` or later, or
+`acceptance_scanned` where the held Space counts an admit) whose recipient was removed, or whose invitation no
+longer passes the held review (a thread added, so the joiner's review refuses `stale_scope`) or lost a posting
+grant since this phone's admit, could not advance, be cancelled or be replaced. The saga's view gains
+`invitationStale` and `recipientRemoved` now covers the admitted `acceptance_scanned` case; such a ceremony stops
+polling, Done says their phone cannot finish (`doneRemoved` or the new `doneStale`) and offers Cancel (it signs
+nothing; the spent invitation is never revoked), People labels it "No longer a member" or "Invitation out of
+date", and a fresh scan of their join request starts a new record. The Admit panel after a refusal also offers
+Revoke while the invitation is unspent, or Cancel once the Space counts an admit. The Invite screen drops an offer
+that resolves after the saga, person or poll changed, and asks the saga for nothing once this key cannot invite
+(`InviteContext.canInvite`); that stale-result guard in `invite.tsx` is typecheck only. The saga republishes when
+the Space's thread ids change (not on every post) and judges each record once per publish. `admin_app_ceremony`
+now asserts over the real session that a normal admit is neither removed nor stale at `admission_saved` and
+`admission_on_relay`; the stale case itself (a thread added after the admit) ran only over the scripted session.
+Known gaps: the two round 1 rows (shared LocalStore, another person's acceptance) are marked closed in code.
+`admin_scope` gains 5 cases (6 of its 11 failed on the pre-fix source, the source reverted and the patch
+reapplied). Run at this tip, one file at a time: `tsc --noEmit` 0 errors; `admin_scope` 11/11; `invite_screen` 7/7;
+`people_tab` 6/6; `strings` 3/3; `navigation` 5/5; `import_boundaries` 2/2; `revoke_invitation` 4/4;
+`admin_app_ceremony` 1/1; `ceremony_saga` 6/6; `ceremony_refusals` 10/10; `ceremony_crash` 35/35. `expo lint` did not run: lint is not configured here, and `expo lint` generated a config that failed to load
+(`require is not defined in ES module scope`); that config and its package changes were discarded, not committed. No screen of this slice has been seen on a simulator: no simulator or device step ran.
+Tier: Core.
 
 ### 2026-11-30 · fix(treehouse-mobile): Invite polls what is left, and only an inviter starts a ceremony (row 624)
 

@@ -492,6 +492,10 @@ export const inviteFlow = {
   doneSaved: "Saved on this phone. Their phone can finish once the relay has the admission.",
   doneOnRelay: "On relay. Their phone can now finish joining.",
   doneRemoved: "They are no longer a member of this group, so their phone cannot finish joining with this invitation.",
+  doneStale:
+    "This invitation no longer matches the group (a thread was added since, or they can no longer post in one of its threads). If their phone has not finished joining, it cannot finish with this invitation.",
+  removedStep: "No longer a member",
+  staleStep: "Invitation out of date",
   close: "Close",
   revokeInvitation: "Revoke invitation",
   revokedTitle: "Invitation revoked",

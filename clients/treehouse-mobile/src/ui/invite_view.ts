@@ -59,6 +59,11 @@ export interface InviteContext {
   next?: boolean;
   /** A paste whose text did not reach a record (it did not decode, or names no open ceremony). */
   pasteRefusal?: CeremonyRefusal | null;
+  /**
+   * This key can issue an invitation in the held Space now (default true). Without it the screen shows the
+   * no-capability line and asks the saga for nothing (row 624 review round 2).
+   */
+  canInvite?: boolean;
 }
 
 const refusalLine = (reason: CeremonyRefusal | null | undefined): string | null => (reason ? ceremonyRefusalCopy[reason] : null);
@@ -69,11 +74,12 @@ export function inviteScreen(view: AdminCeremonyView | null, ctx: InviteContext)
 }
 
 function pollOf(view: AdminCeremonyView | null, ctx: InviteContext, panel: InvitePanel): InvitePoll {
-  if (view === null || panel === "revoked" || panel === "admitted") return null;
+  if (view === null || panel === "revoked" || panel === "admitted" || ctx.canInvite === false) return null;
   if (view.step === "invitation_saved") return "invitation";
   if ((view.step === "invitation_on_relay" || view.step === "offer_shown") && !ctx.offer) return "offer";
-  // This phone's own admit: wait for the relay, unless the recipient was removed meanwhile.
-  if (view.step === "admission_saved" && !view.recipientRemoved) return "admission";
+  // This phone's own admit: wait for the relay, unless the recipient was removed or the invitation went stale
+  // meanwhile (it would never advance).
+  if (view.step === "admission_saved" && !view.recipientRemoved && !view.invitationStale) return "admission";
   return null;
 }
 
@@ -111,8 +117,18 @@ function panelOf(view: AdminCeremonyView | null, ctx: InviteContext): Omit<Invit
       nameField: false,
       actions: [act("cancel", inviteFlow.cancel)],
     };
-  // Past the admit, a removed recipient is never told their phone can finish joining.
-  const doneBody = (body: string) => (view.recipientRemoved ? inviteFlow.doneRemoved : body);
+  // Past the admit, a removed recipient (or one whose invitation went stale) is never told their phone can finish
+  // joining. Such a ceremony cannot advance, so Cancel clears it (it signs nothing; the spent invitation stays).
+  const stuck = view.recipientRemoved || view.invitationStale;
+  const stuckBody = view.recipientRemoved ? inviteFlow.doneRemoved : inviteFlow.doneStale;
+  const done = (body: string): Omit<InviteScreen, "poll"> => ({
+    panel: "done",
+    title: inviteFlow.doneTitle,
+    body: stuck ? stuckBody : body,
+    refusal,
+    nameField: false,
+    actions: stuck ? [act("close", inviteFlow.close), act("cancel", inviteFlow.cancel)] : [act("close", inviteFlow.close)],
+  });
   const name = view.petname ?? (ctx.keyCheck ? `key check ${ctx.keyCheck}` : "");
   switch (view.step) {
     case "request_scanned":
@@ -154,18 +170,28 @@ function panelOf(view: AdminCeremonyView | null, ctx: InviteContext): Omit<Invit
         actions: [act("share", inviteFlow.share, !ctx.offer), act("copy", inviteFlow.copy, !ctx.offer), act("next", inviteFlow.next, !ctx.offer), revoke],
       };
     case "acceptance_scanned":
+      // Admitted (a crash after the admit, or another admin phone) and then removed or gone stale: Admit would
+      // refuse forever, so this reads as Done with Cancel.
+      if (stuck) return done(inviteFlow.doneSaved);
       return {
         panel: "admit",
         title: inviteFlow.admitTitle,
         body: `${inviteFlow.admitBody(name)}\n${inviteFlow.levelMember}`,
         refusal,
         nameField: false,
-        // After a refusal (a damaged acceptance), a corrected acceptance can be pasted over the saved one.
-        actions: [act("admit", inviteFlow.admit), ...(view.refusal ? [act("paste_acceptance", inviteFlow.paste)] : [])],
+        // After a refusal (a damaged acceptance), a corrected acceptance can be pasted over the saved one, and the
+        // ceremony can be ended: Revoke while the invitation is unspent (a stale scope refuses Admit for good),
+        // Cancel once the Space counts an admit (row 624 review round 2).
+        actions: [
+          act("admit", inviteFlow.admit),
+          ...(view.refusal
+            ? [act("paste_acceptance", inviteFlow.paste), view.invitationAdmitted ? act("cancel", inviteFlow.cancel) : act("revoke", inviteFlow.revokeInvitation)]
+            : []),
+        ],
       };
     case "admission_saved":
-      return { panel: "done", title: inviteFlow.doneTitle, body: doneBody(inviteFlow.doneSaved), refusal, nameField: false, actions: [act("close", inviteFlow.close)] };
+      return done(inviteFlow.doneSaved);
     case "admission_on_relay":
-      return { panel: "done", title: inviteFlow.doneTitle, body: doneBody(inviteFlow.doneOnRelay), refusal, nameField: false, actions: [act("close", inviteFlow.close)] };
+      return done(inviteFlow.doneOnRelay);
   }
 }
