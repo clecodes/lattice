@@ -179,6 +179,13 @@ Welcome. What remains for M1, plainly:
 
 Newest first.
 
+### 2026-11-30 · docs(treehouse-mobile): G-1 option (b) status and the demo own-key lines (row 632)
+
+05 G-1 records option (b) as built on both sides as demo scaffolding (server row 621, phone row 632, Core only),
+with (c) still open; 04 adds the Safety card's demo relay line and the demo bar's "This phone's key" status lines.
+06 M2.0's scope is unchanged. Docs only; nothing run. Nothing in this slice was seen on a simulator.
+Tier: none (docs).
+
 ### 2026-11-30 · feat(treehouse-mobile): this phone's own key admits itself on a demo relay, Core (row 632)
 
 Demo scaffolding, G-1 option (b), phone side (server side is row 621). `src/demo/admission.ts` posts

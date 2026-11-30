@@ -75,6 +75,17 @@ Options:
 Recommendation: (b) to unblock M2 on the demo relay, labelled as demo scaffolding, and open a
 substrate plan for (c). Removal of relay access on `remove member` rides on (c).
 
+Status (2026-11-30): (b) is built on both sides, as demo scaffolding only. Server side, row 621:
+`scripts/demo_relay_node.exs` serves `POST /demo/admit`; an admitted key dials realm
+`demo-key-<base64url key>` for 24 hours with 32 KiB of log growth per log, and a spent budget, the
+admitted cutoff or the log ceiling answers `read_only`. Phone side, row 632: the demo bar's "This
+phone's key" choice admits the device key, joins through the ceremony, and dials the saved Group's
+routes under the derived realm; the offer, the admin saga and the saved Group keep the offer's realm.
+It re-admits at most once a minute after the relay forgets the key, and treats `read_only` as a
+plain state. Evidence: Core against a local demo-admission relay; never seen on a simulator. Anyone
+can join the demo relay, its operator can read everything on it and can withhold any of it, and an
+admitted key gains no standing in a Group. (c) is still open.
+
 ### G-2 Provisioning a new replica (blocks Start a group, New thread, rollover)
 
 Each replica is its own relay instance with its own key and URL in the manifest. Plan 224's
