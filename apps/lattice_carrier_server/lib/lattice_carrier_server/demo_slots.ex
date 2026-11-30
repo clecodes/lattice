@@ -56,8 +56,10 @@ defmodule LatticeCarrierServer.DemoSlots do
   they are. If the slots directory cannot be synced after `claims.json` is
   renamed, that claim answers unavailable, its slot stays claimed and down,
   and the owner refuses every further new claim until the next boot. Every
-  boot syncs the slots directory before reading `claims.json` and refuses
-  (`:slots_dir_unsynced`) when it cannot.
+  boot syncs the parent of the slots directory, the parent of every ancestor
+  it had to create, and the slots directory itself before reading
+  `claims.json`, and refuses (`:slots_dir_unsynced`) when it cannot. A new
+  slot directory is synced before `claims.json` commits its claim.
 
   Boundary: the claim reads the genesis frame's hash and signature, the
   replica id string's root commitment, and whether that key holds a live
@@ -81,6 +83,7 @@ defmodule LatticeCarrierServer.DemoSlots do
   @owner __MODULE__.Owner
   @body_limit 8 * 1_024
   @max_slots 16
+  @origin ~r"\Ahttps://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::(\d{1,5}))?/?\z"
 
   @defaults %{slots: @max_slots, claims_per_hour: 6}
 
@@ -146,18 +149,23 @@ defmodule LatticeCarrierServer.DemoSlots do
 
   defp parse_origin(nil), do: {:ok, nil}
 
+  # Fail-closed: a DNS host and an optional decimal port in 1..65535, with
+  # nothing else in the authority, so a claim reply never names an
+  # unusable wss URL.
   defp parse_origin(origin) when is_binary(origin) do
-    case URI.parse(origin) do
-      %URI{scheme: "https", host: host, path: path, query: nil, fragment: nil, userinfo: nil}
-      when is_binary(host) and host != "" and path in [nil, "", "/"] ->
-        {:ok, origin |> String.trim_trailing("/")}
-
-      _other ->
-        :error
+    case Regex.run(@origin, origin) do
+      [_whole] -> {:ok, String.trim_trailing(origin, "/")}
+      [_whole, port] when port != "" -> port_origin(origin, String.to_integer(port))
+      _other -> :error
     end
   end
 
   defp parse_origin(_origin), do: :error
+
+  defp port_origin(origin, port) when port in 1..65_535,
+    do: {:ok, String.trim_trailing(origin, "/")}
+
+  defp port_origin(_origin, _port), do: :error
 
   defp parse_limits(config) do
     Enum.reduce_while(@defaults, {:ok, %{}}, fn {key, default}, {:ok, acc} ->
@@ -324,7 +332,7 @@ defmodule LatticeCarrierServer.DemoSlots do
         Application.get_env(:lattice_carrier_server, :demo_slots_durability, Durability.Posix)
 
       with {:ok, parsed} <- parse(config),
-           :ok <- private_dir(parsed.dir),
+           :ok <- private_dir(durability, parsed.dir),
            :ok <- synced_dir(durability, parsed.dir),
            {:ok, claims} <- read_claims(parsed.dir),
            :ok <- within_limit(claims, parsed.limits.slots) do
@@ -355,16 +363,44 @@ defmodule LatticeCarrierServer.DemoSlots do
 
     # lstat before chmod: chmod follows a symlink, so a symlinked slots
     # directory is refused before its target's mode is touched.
-    defp private_dir(dir) do
+    defp private_dir(durability, dir) do
+      created = absent_ancestors(dir)
+
       with :ok <- File.mkdir_p(dir),
            {:ok, %File.Stat{type: :directory}} <- File.lstat(dir),
            :ok <- File.chmod(dir, 0o700),
            {:ok, %File.Stat{type: :directory, mode: mode}} <- File.lstat(dir),
            0o700 <- Bitwise.band(mode, 0o777) do
-        :ok
+        synced_parents(durability, dir, created)
       else
         _other -> {:error, :slots_dir}
       end
+    end
+
+    # The slots directory and every ancestor mkdir_p is about to create,
+    # deepest first.
+    defp absent_ancestors(dir) do
+      dir
+      |> Stream.iterate(&Path.dirname/1)
+      |> Enum.take_while(&(not File.exists?(&1) and Path.dirname(&1) != &1))
+    end
+
+    # The entry of each directory mkdir_p created lives in its parent, so
+    # each parent is synced (deepest first) before any claim is served;
+    # otherwise a host crash could drop a fresh slots directory and every
+    # claim acknowledged in it. The slots directory's own parent is synced on
+    # every boot as well, which covers a previous boot that created it and
+    # crashed before this sync. A failure refuses boot.
+    defp synced_parents(durability, dir, created) do
+      [dir | created]
+      |> Enum.map(&Path.dirname/1)
+      |> Enum.uniq()
+      |> Enum.reduce_while(:ok, fn parent, :ok ->
+        case durability.sync_directory(parent) do
+          :ok -> {:cont, :ok}
+          {:error, _reason} -> {:halt, {:error, :slots_dir_unsynced}}
+        end
+      end)
     end
 
     # Every boot (and owner restart) syncs the slots directory before it
@@ -640,7 +676,12 @@ defmodule LatticeCarrierServer.DemoSlots do
            :ok <- File.mkdir(dir),
            :ok <- File.chmod(dir, 0o700),
            :ok <- private_write(Path.join(dir, "identity"), Base.encode16(seed, case: :lower)),
-           :ok <- private_write(Path.join(dir, "log"), Log.dump_bytes(Log.new(claim.replica))) do
+           :ok <- private_write(Path.join(dir, "log"), Log.dump_bytes(Log.new(claim.replica))),
+           # The identity and log entries live in the slot directory; sync it
+           # before claims.json commits, so a committed claim never points at
+           # a slot whose files a host crash dropped. A failure here is before
+           # the commit and answers unavailable.
+           :ok <- state.durability.sync_directory(dir) do
         :ok
       end
     end
