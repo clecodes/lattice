@@ -16,6 +16,7 @@ import { MemoryKeyCustody } from "../../src/session/memory/key_custody";
 import { ManualClock } from "../../src/session/memory/clock";
 import { openMemoryLocalStore } from "../../src/local/local_store";
 import type { LocalStore } from "../../src/local/local_store";
+import type { RouteCopyConnection } from "../../src/session/ports";
 
 // Row 625 (AF-1 relay loss, Core tier): a relay that lost its copy takes a member phone's held, checked frames back
 // on the same routes and the same relay key, through the `relay` message, one frame at a time. The reference is
@@ -197,6 +198,8 @@ async function fakePhone(
     dialError?: Error;
     /** Replaces the fake clock's sleep between rate-limited retries. */
     sleep?: (ms: number) => Promise<void>;
+    /** Called on every withRoute dial with the route's connection; may return a wrapped one. */
+    wrap?: (replica: string, connection: RouteCopyConnection) => RouteCopyConnection;
   } = {},
 ): Promise<FakePhone> {
   const who = opts.as ?? group.members[0]!;
@@ -231,6 +234,11 @@ async function fakePhone(
       link = feed.link(host);
       const error = opts.dialError;
       if (error) link.withRoute = async () => Promise.reject(error);
+      const wrap = opts.wrap;
+      if (wrap) {
+        const inner = link.withRoute.bind(link);
+        link.withRoute = (replica, run) => inner(replica, (c) => run(wrap(replica, c)));
+      }
       return link;
     },
     sleep: opts.sleep ?? feed.clock.sleep,
@@ -268,6 +276,15 @@ test("causalOrder puts every frame after its deps and breaks ties by id", async 
   assert.deepEqual(tail.map((f) => f.id), ids(concurrent));
   // A dep outside the set counts as held by the relay; the order is the same whatever the input order.
   assert.deepEqual(causalOrder(group.thread.frames.slice(1)).map((f) => f.id), causalOrder([...group.thread.frames.slice(1)].reverse()).map((f) => f.id));
+});
+
+test("causalOrder on wide fan-out: 20,000 frames citing one root come out root first, then by id", () => {
+  // Row 625 review: building the dependents map copied the array per edge (quadratic). Shapes only: ids and deps.
+  const frame = (id: string, deps: string[]) => ({ id, deps }) as unknown as CarrierOpFrame;
+  const leaves = Array.from({ length: 20_000 }, (_, i) => frame(`b${String(i).padStart(5, "0")}`, ["a-root"]));
+  const ordered = causalOrder([...leaves].reverse().concat(frame("a-root", [])));
+  assert.equal(ordered[0]!.id, "a-root");
+  assert.deepEqual(ordered.slice(1).map((f) => f.id), leaves.map((f) => f.id));
 });
 
 test("a relay holding anything this phone lacks is a difference: nothing is sent on any route, counts both ways", async () => {
@@ -501,4 +518,120 @@ test("pausing sync during a send stops it at the next frame", async () => {
   assert.deepEqual(await phone.session.sendHeldCopyToRelay(), { ok: false, reason: "sync_paused" });
   assert.equal(waits, 1);
   assert.equal(phone.feed.relay(group.space.replica).events.filter((e) => e.startsWith("relay:")).length, 1, "one try, then stopped");
+});
+
+test("a route the check found the same is checked again before the result: one that lost its copy meanwhile is sent", async () => {
+  // Row 625 review: the check sees the Space the same and the Thread empty; the Space log is lost while the send's
+  // own check dials the Thread. The result may not repeat the earlier observation: the Space is dialled and sent.
+  const group = await buildGroup({ members: 1 });
+  let threadDials = 0;
+  let phone: FakePhone | null = null;
+  phone = await fakePhone(group, {
+    relay: { space: group.space.frames },
+    wrap(replica, c) {
+      if (replica === group.thread.replica && ++threadDials === 2) phone!.feed.relay(group.space.replica).log.clear();
+      return c;
+    },
+  });
+  const check = await phone.session.checkRelayCopy();
+  assert.deepEqual(check.ok && check.value.routes.map((r) => r.verdict), ["same", "relay_empty"]);
+  const sent = await phone.session.sendHeldCopyToRelay();
+  assert.ok(sent.ok, JSON.stringify(sent));
+  if (!sent.ok) return;
+  assert.equal(sent.value.stopped, null);
+  const [space, thread] = sent.value.routes;
+  assert.equal(space!.replica, group.space.replica);
+  assert.equal(space!.offered, group.space.frames.length, "the lost Space is sent again");
+  assert.equal(space!.relayNowHolds, group.space.frames.length);
+  assert.ok(space!.complete && thread!.complete);
+  assert.deepEqual(relayIds(phone, group.space.replica), ids(group.space.frames), "the relay holds the Space");
+  assert.deepEqual(relayIds(phone, group.thread.replica), ids(group.thread.frames));
+});
+
+test("a stop on a later route survives a failed last advertise: the typed stop and the earlier route are kept", async () => {
+  // Row 625 review: the Space is sent whole, the Thread's first frame is unavailable, and the Thread's last
+  // advertise fails on the same connection. The run still reports the stop, not link_failed.
+  const group = await buildGroup({ members: 1 });
+  const phone = await fakePhone(group, {
+    wrap(replica, c) {
+      if (replica !== group.thread.replica) return c;
+      let relayed = false;
+      return {
+        advertise: async () => {
+          if (relayed) throw new Error("carrier websocket closed");
+          return c.advertise();
+        },
+        relay: (op) => {
+          relayed = true;
+          return c.relay(op);
+        },
+      };
+    },
+  });
+  phone.feed.relay(group.thread.replica).errors.set("*", "unavailable");
+  const sent = await phone.session.sendHeldCopyToRelay();
+  assert.ok(sent.ok, JSON.stringify(sent));
+  if (!sent.ok) return;
+  assert.deepEqual(sent.value.stopped, { replica: group.thread.replica, reason: "unavailable", acceptedBeforeStop: group.space.frames.length });
+  const [space, thread] = sent.value.routes;
+  assert.deepEqual([space!.accepted, space!.complete], [group.space.frames.length, true]);
+  assert.deepEqual([thread!.accepted, thread!.relayNowHolds, thread!.complete], [0, null, false]);
+});
+
+test("backgrounding the app during a send stops it at the next frame; a later call is refused until foreground", async () => {
+  // 03 Lifecycle: no background work. Backgrounding keeps `opened` and `syncEnabled`, so it is its own stop.
+  const group = await buildGroup({ members: 1 });
+  let phone: FakePhone | null = null;
+  let waits = 0;
+  phone = await fakePhone(group, {
+    async sleep() {
+      if (++waits === 1) await phone!.session.background();
+    },
+  });
+  phone.feed.relay(group.space.replica).errors.set("*", "rate_limited");
+  assert.deepEqual(await phone.session.sendHeldCopyToRelay(), { ok: false, reason: "backgrounded" });
+  assert.equal(waits, 1);
+  assert.equal(phone.feed.relay(group.space.replica).events.filter((e) => e.startsWith("relay:")).length, 1, "one try, then stopped");
+  const connects = phone.connects();
+  assert.deepEqual(await phone.session.checkRelayCopy(), { ok: false, reason: "backgrounded" });
+  assert.equal(phone.connects(), connects, "nothing dialled in the background");
+  phone.feed.relay(group.space.replica).errors.clear();
+  await phone.session.foreground();
+  const check = await phone.session.checkRelayCopy();
+  assert.ok(check.ok, JSON.stringify(check));
+});
+
+test("the feed link's stop closes an open withRoute connection and refuses a dial still in flight", { timeout: 600_000 }, async (t) => {
+  // The real link, against the local BEAM relay: backgrounding (link.stop) must not leave the copy socket open.
+  const L = await import("../../src/session/session");
+  const group = await buildGroup({ members: 1 });
+  const member = group.members[0]!;
+  const relay = await startLocalRelay(group, [group.admin, member]);
+  t.after(() => relay.kill());
+  let link: ReturnType<typeof L.createFeedRelayLink> | null = null;
+  const session = L.createTreehouseSession({
+    local: await openMemoryLocalStore(),
+    custody: MemoryKeyCustody.holding(member.signer),
+    store: new MemoryReplicaStore(new MemoryReplicaDisk(), new ManualClock(1_000)),
+    clock: new ManualClock(2_000),
+    link: (host) => (link = L.createFeedRelayLink(host, { pollMs: 0 })),
+  });
+  await session.open();
+  t.after(() => session.close());
+  await link!.configure({ localRealm: member.realm, routes: relay.routes });
+
+  const outcome = await link!.withRoute(group.space.replica, async (c) => {
+    const first = await c.advertise();
+    await link!.stop();
+    const second = await c.advertise().then(
+      () => "answered",
+      () => "closed",
+    );
+    return { first: first.length, second };
+  });
+  assert.deepEqual(outcome, { first: group.space.frames.length, second: "closed" });
+
+  const dialing = link!.withRoute(group.space.replica, async () => "served");
+  await link!.stop();
+  await assert.rejects(dialing);
 });

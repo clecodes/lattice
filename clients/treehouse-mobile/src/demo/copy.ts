@@ -111,8 +111,10 @@ export function relayCopyResultLine(sent: number, complete: boolean, stopped: Re
   if (stopped) {
     switch (stopped.reason) {
       case "read_only":
+        // The relay gives one reason for no submit access, a used-up demo share and a full relay; with nothing
+        // accepted the phone cannot tell them apart, so the line names all three (row 625 review).
         return stopped.acceptedBeforeStop === 0
-          ? "This relay lets this phone read but not send. Its operator has to list this phone's key for sending."
+          ? "The relay took nothing from this phone. This phone's key may not be listed for sending, its share may be used up, or the relay may be full. Its operator can say which."
           : `The relay stopped taking more after ${stopped.acceptedBeforeStop} ${stopped.acceptedBeforeStop === 1 ? "item" : "items"}. It may be full, or this key's share may be used up. What it took stays.`;
       case "unavailable":
         return "The relay could not save what was sent. Try again later.";
@@ -137,6 +139,8 @@ export function relayCopyRefusalLine(reason: string): string {
       return RELAY_COPY.same;
     case "sync_paused":
       return "Sync is paused on this phone. Turn it back on to check or send.";
+    case "backgrounded":
+      return "The app left the screen, so the check or send stopped. Some items may have been sent already. Check the relay's copy again.";
     case "no_relay_access":
       return "The relay does not let this phone's key connect.";
     case "no_space":

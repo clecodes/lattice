@@ -289,15 +289,17 @@ ops, 8 MiB), Archive (moderator), Continue in a new thread (moderator and admin 
   reached this phone is not in it. The relay's operator can read everything this phone sends and can withhold
   it." The last sentence is the Plan 177 D1 rule. The confirm button is "Send copy". The result is "Sent N. The
   relay now holds everything this phone holds." or a stop line:
-  - `read_only`, nothing accepted: "This relay lets this phone read but not send. Its operator has to list this
-    phone's key for sending."
+  - `read_only`, nothing accepted: "The relay took nothing from this phone. This phone's key may not be listed
+    for sending, its share may be used up, or the relay may be full. Its operator can say which." (One relay
+    reason covers all three.)
   - `read_only` after some were accepted: "The relay stopped taking more after N items. It may be full, or this
     key's share may be used up. What it took stays." (The phone cannot tell those two apart.)
   - `unavailable`: "The relay could not save what was sent. Try again later."
   - `rate_limited`: "The relay is busy. Try again in a minute."
   - `pending` or `rejected`: the relay would not take one item, sending stopped, what it took stays.
   A refusal before any connection is one line each (sync paused, no relay access, no group held, history
-  check failed, key mismatch, already running). A connection failure says some items may already have been
+  check failed, key mismatch, already running). Leaving the app stops a running check or send and says some
+  items may already have been sent and to check again. A connection failure says some items may already have been
   sent and to check again. The word "restore" is never used: the phone cannot know whether it holds the whole
   history. No line in this section points to Re-sync, which against an emptied relay opens an empty group.
 - **My key.** Key check, where it is stored, and that it cannot be moved to another phone.

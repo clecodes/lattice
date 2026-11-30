@@ -28,6 +28,9 @@ export function RelayCopyCard({ session, colors: c, addresses }: RelayCopyProps)
   const [owner, setOwner] = useState(session);
   // The session results belong to: a reply that arrives after a role switch or re-sync is dropped.
   const current = useRef(session);
+  // The session a check or send is running on, set before the first await: a second tap before React commits
+  // the busy phase is ignored, so it never clobbers the running one's state (row 625 review).
+  const inFlight = useRef<TreehouseSession | null>(null);
   useEffect(() => {
     current.current = session;
   }, [session]);
@@ -45,12 +48,24 @@ export function RelayCopyCard({ session, colors: c, addresses }: RelayCopyProps)
   };
   const items = check ? check.routes.reduce((n, r) => n + r.missingOnRelay, 0) : 0;
 
+  /** Run `work` once at a time on `session`; null when another is running or the session changed meanwhile. */
+  const once = async <T,>(work: (s: TreehouseSession) => Promise<T>): Promise<T | null> => {
+    if (!session || inFlight.current === session) return null;
+    inFlight.current = session;
+    try {
+      const value = await work(session);
+      return current.current === session ? value : null;
+    } finally {
+      if (inFlight.current === session) inFlight.current = null;
+    }
+  };
+
   const runCheck = async () => {
-    if (!session || phase !== "idle") return;
+    if (!session || phase !== "idle" || inFlight.current === session) return;
     setPhase("checking");
     setLine(null);
-    const outcome = await session.checkRelayCopy();
-    if (current.current !== session) return;
+    const outcome = await once((s) => s.checkRelayCopy());
+    if (outcome === null) return;
     setPhase("idle");
     if (!outcome.ok) {
       setCheck(null);
@@ -61,10 +76,10 @@ export function RelayCopyCard({ session, colors: c, addresses }: RelayCopyProps)
     setLine(outcome.value.overall === "relay_differs" ? RELAY_COPY.differs : outcome.value.overall === "nothing_to_send" ? RELAY_COPY.same : null);
   };
   const runSend = async () => {
-    if (!session) return;
+    if (!session || inFlight.current === session) return;
     setPhase("sending");
-    const outcome = await session.sendHeldCopyToRelay();
-    if (current.current !== session) return;
+    const outcome = await once((s) => s.sendHeldCopyToRelay());
+    if (outcome === null) return;
     setPhase("idle");
     setCheck(null);
     if (!outcome.ok) {

@@ -44,8 +44,8 @@ export interface SendCopyRouteResult {
   accepted: number;
   /** An empty report: the relay already held the frame (another phone sent it in the same window). */
   alreadyThere: number;
-  /** Ids the relay advertises after the send. */
-  relayNowHolds: number;
+  /** Ids the relay advertises after the send, or null when the send stopped and that last ask failed too. */
+  relayNowHolds: number | null;
   /** The relay's advertised ids include every id this phone holds for the route. */
   complete: boolean;
 }
@@ -90,20 +90,21 @@ export function causalOrder(frames: readonly CarrierOpFrame[]): CarrierOpFrame[]
   for (const frame of byId.values()) {
     const inside = [...new Set(frame.deps)].filter((dep) => byId.has(dep));
     waiting.set(frame.id, inside.length);
-    for (const dep of inside) dependents.set(dep, [...(dependents.get(dep) ?? []), frame.id]);
+    for (const dep of inside) {
+      const list = dependents.get(dep);
+      if (list) list.push(frame.id);
+      else dependents.set(dep, [frame.id]);
+    }
   }
-  const ready = [...byId.keys()].filter((id) => waiting.get(id) === 0).sort();
+  const ready = new IdHeap();
+  for (const id of byId.keys()) if (waiting.get(id) === 0) ready.push(id);
   const out: CarrierOpFrame[] = [];
-  while (ready.length > 0) {
-    const id = ready.shift()!;
+  for (let id = ready.pop(); id !== undefined; id = ready.pop()) {
     out.push(byId.get(id)!);
     for (const next of dependents.get(id) ?? []) {
       const left = waiting.get(next)! - 1;
       waiting.set(next, left);
-      if (left === 0) {
-        const at = ready.findIndex((other) => other > next);
-        ready.splice(at < 0 ? ready.length : at, 0, next);
-      }
+      if (left === 0) ready.push(next);
     }
   }
   // A cycle cannot occur between content-addressed frames; if it did, the rest goes last, by id.
@@ -112,6 +113,43 @@ export function causalOrder(frames: readonly CarrierOpFrame[]): CarrierOpFrame[]
     out.push(...[...byId.values()].filter((f) => !placed.has(f.id)).sort((a, b) => (a.id < b.id ? -1 : 1)));
   }
   return out;
+}
+
+/** A binary min-heap of ids under `<`, so wide fan-out stays O(n log n) (row 625 review). */
+class IdHeap {
+  private readonly items: string[] = [];
+  push(id: string): void {
+    const a = this.items;
+    a.push(id);
+    let i = a.length - 1;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (!(a[i]! < a[parent]!)) break;
+      [a[i], a[parent]] = [a[parent]!, a[i]!];
+      i = parent;
+    }
+  }
+  pop(): string | undefined {
+    const a = this.items;
+    if (a.length === 0) return undefined;
+    const top = a[0];
+    const last = a.pop()!;
+    if (a.length > 0) {
+      a[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1;
+        const r = l + 1;
+        let min = i;
+        if (l < a.length && a[l]! < a[min]!) min = l;
+        if (r < a.length && a[r]! < a[min]!) min = r;
+        if (min === i) break;
+        [a[i], a[min]] = [a[min]!, a[i]!];
+        i = min;
+      }
+    }
+    return top;
+  }
 }
 
 /** The held replicas that have a configured route, Space first, then the rest in store order. */
@@ -151,6 +189,9 @@ async function onRoute<T>(ctx: SendCopyContext, replica: string, run: (c: RouteC
     return ok(await ctx.link.withRoute(replica, run));
   } catch (error) {
     if (error instanceof Interrupted) return refuse(error.reason);
+    // Backgrounding or closing the session closes the socket under the run: report why, not a failed link.
+    const halt = ctx.interrupted();
+    if (halt !== null) return refuse(halt);
     return refuse(refusedHello(error) ? "no_relay_access" : "link_failed");
   }
 }
@@ -189,11 +230,9 @@ export async function sendHeldCopy(ctx: SendCopyContext): Promise<Outcome<SendCo
   const routes: SendCopyRouteResult[] = [];
   let stopped: SendCopyResult["stopped"] = null;
   let acceptedInRun = 0;
+  // Every route is dialled again, including one the check found the same: the relay may have lost it since, so a
+  // result never repeats the check's observation (row 625 review).
   for (const target of check.value.routes) {
-    if (target.verdict === "same") {
-      routes.push({ replica: target.replica, offered: 0, accepted: 0, alreadyThere: 0, relayNowHolds: target.relayHolds, complete: true });
-      continue;
-    }
     const sent = await onRoute(ctx, target.replica, async (c) => {
       const frames = heldFrames(ctx.store, target.replica);
       const heldIds = new Set(frames.map((f) => f.id));
@@ -240,7 +279,17 @@ export async function sendHeldCopy(ctx: SendCopyContext): Promise<Outcome<SendCo
         }
         if (stop !== null) break;
       }
-      const after = new Set(await c.advertise());
+      let after: Set<string>;
+      try {
+        after = new Set(await c.advertise());
+      } catch (error) {
+        const halt = ctx.interrupted();
+        if (halt !== null) throw new Interrupted(halt);
+        // The send already stopped: keep that typed stop and what earlier routes took, with no count to report.
+        if (stop === null) throw error;
+        result.relayNowHolds = null;
+        return { result, stop };
+      }
       result.relayNowHolds = after.size;
       result.complete = [...heldIds].every((id) => after.has(id));
       return { result, stop };

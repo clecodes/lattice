@@ -115,6 +115,7 @@ export type SendCopyRefusal =
   | "identity_mismatch"
   | "no_space"
   | "sync_paused"
+  | "backgrounded"
   | "no_relay_access"
   | "relay_differs"
   | "nothing_to_send"

@@ -486,11 +486,15 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     link,
     sleep: ports.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))),
     // Closing the session or pausing sync stops a running check or send at the next frame or connection.
-    interrupted: () => (!opened ? "not_open" : !local.setting("syncEnabled") ? "sync_paused" : null),
+    // Backgrounding stops it too (03 Lifecycle: no background work); link.stop() also closes its socket.
+    interrupted: () => (!opened ? "not_open" : inBackground ? "backgrounded" : !local.setting("syncEnabled") ? "sync_paused" : null),
   };
   let copyBusy = false;
+  // Set synchronously by background() and cleared by foreground(), so a running check or send sees it at once.
+  let inBackground = false;
   const heldCopy = async <T>(run: () => Promise<Outcome<T, SendCopyRefusal>>): Promise<Outcome<T, SendCopyRefusal>> => {
     if (!opened) return refuse("not_open");
+    if (inBackground) return refuse("backgrounded");
     if (!history.ok) return refuse("history_invalid");
     // Taken before the first await, so a second call while the check below runs is busy too.
     if (copyBusy) return refuse("busy");
@@ -502,6 +506,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
         verifier,
       );
       if (!opened) return refuse("not_open");
+      if (inBackground) return refuse("backgrounded");
       if (!now.ok) return refuse("history_invalid");
       if (mismatched()) return refuse("identity_mismatch");
       const space = store.replicas().find((r) => r.product === "Treehouse.Space");
@@ -582,21 +587,25 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
         }
         return outcome;
       }),
-    foreground: () =>
-      whenOpen(async () => {
+    foreground: () => {
+      inBackground = false;
+      return whenOpen(async () => {
         const outcome = await linkCommands.foreground(linkCtx);
         if (outcome.ok) {
           stampSync(outcome.value, true);
           recompute(outcome.value);
         }
         return outcome;
-      }),
-    background: () =>
-      whenOpen(async () => {
+      });
+    },
+    background: () => {
+      inBackground = true;
+      return whenOpen(async () => {
         const outcome = await linkCommands.background(linkCtx);
         if (outcome.ok) recompute(outcome.value);
         return outcome;
-      }),
+      });
+    },
     exportSpaceFrames: () => whenOpen(() => exportSpaceFramesCommand(store)),
     issueInvitation: (recipient, routed) => signed(() => enrollment.issueInvitation(ctx, recipient, routed)),
     admitAndGrant: (text) => signed(() => enrollment.admitAndGrant(ctx, text)),
@@ -623,6 +632,8 @@ export function createFeedRelayLink(host: SessionHost, options: FeedRelayLinkOpt
   let config: RouteConfig | null = null;
   let feed: FeedController | null = null;
   const listeners = new Set<(state: FeedState) => void>();
+  // Row 625: the open withRoute connections (and dials still in flight); stop() closes every one of them.
+  const routeClosers = new Set<() => void>();
   // The session host's members are closures over live state, so a shallow copy reads it each call.
   const shellHost: ShellHost = { ...host, relay: () => config };
   const connector = createRelayConnector({
@@ -669,6 +680,7 @@ export function createFeedRelayLink(host: SessionHost, options: FeedRelayLinkOpt
       await feed.start();
     },
     async stop() {
+      for (const close of [...routeClosers]) close();
       const running = feed;
       feed = null;
       if (running) await running.stop();
@@ -689,19 +701,43 @@ export function createFeedRelayLink(host: SessionHost, options: FeedRelayLinkOpt
       if (config === null) throw new Error("routes_not_configured");
       const route = config.routes.find((r) => r.replica === replica);
       if (!route) throw new Error("unknown_route_replica");
-      const dialing = connector.connect(route, config.localRealm);
+      // stop() aborts a dial still in flight and closes an open connection.
+      const abort = new AbortController();
+      let stopped = false;
+      let open: { close(): void } | null = null;
+      const closer = () => {
+        stopped = true;
+        abort.abort();
+        open?.close();
+      };
+      routeClosers.add(closer);
+      const dialing = connector.connect(route, config.localRealm, abort.signal);
       let late = false;
-      const connection = await withDeadline(dialing, ROUTE_REQUEST_MS, () => {
-        late = true;
-        dialing.then((c) => c.close(), () => undefined);
-      });
+      let connection: Awaited<typeof dialing>;
+      try {
+        connection = await withDeadline(dialing, ROUTE_REQUEST_MS, () => {
+          late = true;
+          dialing.then((c) => c.close(), () => undefined);
+        });
+      } catch (error) {
+        routeClosers.delete(closer);
+        throw error;
+      }
+      open = connection;
       if (late) connection.close();
+      if (stopped) {
+        // stop() ran while the dial was in flight: the connection never serves a request.
+        routeClosers.delete(closer);
+        connection.close();
+        throw new Error("relay_link_stopped");
+      }
       try {
         return await run({
           advertise: () => withDeadline(connection.advertise(), ROUTE_REQUEST_MS, () => connection.close()),
           relay: (op) => withDeadline(connection.relay(op), ROUTE_REQUEST_MS, () => connection.close()),
         });
       } finally {
+        routeClosers.delete(closer);
         connection.close();
       }
     },
