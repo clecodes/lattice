@@ -44,6 +44,8 @@ pub(super) fn validate_observation(bytes: &[u8]) -> Result<ObservationCounts> {
     .map_err(|failure| {
         if failure.to_string().contains("JSON resource limit") {
             "observation_limit"
+        } else if unpaired_surrogate(&failure) {
+            "observation_unreadable"
         } else {
             "catalog_envelope_invalid"
         }
@@ -60,6 +62,23 @@ pub(super) fn validate_observation(bytes: &[u8]) -> Result<ObservationCounts> {
         array_elements: preflight.array_elements.get(),
         object_fields: preflight.object_fields.get(),
     })
+}
+
+/// serde_json 1.0 messages for an unpaired UTF-16 surrogate escape. JavaScript
+/// and the BEAM term boundary read such a string and refuse it as unreadable
+/// evidence; raw invalid UTF-8 bytes and other grammar faults stay malformed.
+pub(super) const UNPAIRED_SURROGATE_MESSAGES: [&str; 2] = [
+    "lone leading surrogate in hex escape",
+    "unexpected end of hex escape",
+];
+// Callers must first reject other escape faults: serde also reports "unexpected
+// end of hex escape" for an invalid escape after a leading surrogate (`\ud800\x`).
+// The page reader pre-scans with RawValue, so that input never reaches this mapping.
+pub(super) fn unpaired_surrogate(failure: &serde_json::Error) -> bool {
+    let message = failure.to_string();
+    UNPAIRED_SURROGATE_MESSAGES
+        .iter()
+        .any(|known| message.contains(known))
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Value> {
@@ -338,6 +357,70 @@ impl<'de> Visitor<'de> for StrictVisitor<'_> {
 #[cfg(test)]
 mod observation_tests {
     use super::*;
+    // Review finding A2. The mapping reads serde_json's message text, so a
+    // dependency upgrade that changes it must fail here, not silently regress.
+    #[test]
+    fn unpaired_surrogate_escapes_are_unreadable_and_other_faults_stay_malformed() {
+        for (raw, message) in [
+            (r#"["\ud800"]"#, "unexpected end of hex escape"),
+            (r#"["\ud800x"]"#, "unexpected end of hex escape"),
+            (r#"["\udc00"]"#, "lone leading surrogate in hex escape"),
+            (
+                r#"["\udc00\ud800"]"#,
+                "lone leading surrogate in hex escape",
+            ),
+            (
+                r#"["\ud800\u0041"]"#,
+                "lone leading surrogate in hex escape",
+            ),
+            (r#"{"\ud800":0}"#, "unexpected end of hex escape"),
+        ] {
+            let failure = serde_json::from_str::<Value>(raw).unwrap_err();
+            assert!(failure.to_string().contains(message), "{raw}: {failure}");
+            assert!(unpaired_surrogate(&failure), "{raw}");
+            assert_eq!(
+                validate_observation(raw.as_bytes()),
+                Err("observation_unreadable"),
+                "{raw}"
+            );
+            // Only the page scan classifies it; owned parsers keep their reason.
+            assert_eq!(
+                parse_observation(raw.as_bytes()),
+                Err("catalog_envelope_invalid")
+            );
+        }
+        for raw in [
+            &br#"["\ud83d\ude00"]"#[..],
+            &b"[\"\xed\xa0\x80\"]"[..],
+            &b"[\"\xff\"]"[..],
+            &br#"["\u12"]"#[..],
+            &br#"{"x":0,"x":1}"#[..],
+            &b"[false,]"[..],
+            &b"[1e999]"[..],
+        ] {
+            let result = validate_observation(raw);
+            assert_ne!(result.as_ref().err(), Some(&"observation_unreadable"));
+            if raw != br#"["\ud83d\ude00"]"# {
+                assert_eq!(result.err(), Some("catalog_envelope_invalid"));
+            }
+        }
+        // The scan classifies the first fault it meets (review finding B4,
+        // pinned against TS in retained_review_findings_tests.rs).
+        for (raw, reason) in [
+            (
+                r#"[{"x":"\ud800"},{"x":0,"x":1}]"#,
+                "observation_unreadable",
+            ),
+            (r#"[{"x":"\ud800"},1e999]"#, "observation_unreadable"),
+            (
+                r#"[{"x":0,"x":1},{"x":"\ud800"}]"#,
+                "catalog_envelope_invalid",
+            ),
+            (r#"[1e999,{"x":"\ud800"}]"#, "catalog_envelope_invalid"),
+        ] {
+            assert_eq!(validate_observation(raw.as_bytes()), Err(reason), "{raw}");
+        }
+    }
     #[test]
     fn no_tree_scan_accounts_every_raw_node_key_and_string() {
         let raw = r#"{"a":[[],{"b":"é"},-1,1.0,true,null],"c":"x"}"#;
