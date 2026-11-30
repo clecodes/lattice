@@ -86,3 +86,63 @@ was not reached: the observer's pulls total about 10 KB for both routes after A2
   acted on the first tap with the keyboard up (A8, A9). One observation, one screen.
 - You're in keeps a stale "Copied" line (A15), as before. Cosmetic; not fixed.
 - Ref presses often did not act and coordinate presses did (agent-device; not an app finding).
+
+## Beat B: relay loss (row 625)
+
+Who sent and who pulled: the **member phone that sent its copy is the own-key joiner** (C6AA2B68, key check
+`2DV7dZShsu`); the **other simulator (0CD290A4) got a fresh install** (uninstall, keychain reset, install; not
+Re-sync) and opened as the demo-founder role, whose seed the loopback server serves, so it is the same key that
+authored the admin's post, on a phone that held nothing. The admin app on 0CD290A4 was closed (`agent-device close`)
+before the wipe, so only the joiner could have put anything back on the relay. The joiner's copy (about 10 KB)
+fitted the demo key's 32 KiB share; `read_only` did not occur.
+
+| # | Beat | Side | File |
+|---|---|---|---|
+| B1 | Admin post `sim2-b1 admin post before the relay loss`, "On relay" | admin | `sim2_b01_admin_posted.png` |
+| B2 | Joiner shows both of its posts "On relay" and the admin's post | joiner | `sim2_b02_joiner_sees_admin_post.png` |
+| B3 | Baseline Check before the wipe: "Group: the relay has 7 of this phone's 7", "General: the relay has 7 of this phone's 7", "The relay already holds everything this phone holds. Nothing to send." | joiner | `sim2_b03_joiner_check_before_wipe.png` |
+| B4 | After the wipe (`RELAY_WIPED` 22:55:09.865Z; one re-admit 22:55:09.957Z) the Relay card reads Live, both routes Connected, "Nothing waiting to send"; the posts still read "On relay" (the known stale-mark gap; no still of the thread screen was taken after the wipe) | joiner | `sim2_b04_joiner_relay_card_after_wipe.png`, `sim2_relay_log.txt` |
+| B5 | **The relay holds less**: Check gives "Group: the relay has 0 of this phone's 7", "General: the relay has 0 of this phone's 7" and offers "Send this phone's copy to the relay" | joiner | `sim2_b05_joiner_check_after_wipe_relay_holds_less.png` |
+| B6 | Confirmation: "This sends what this phone holds and has checked for this group (14 items) back to the relay at ws://127.0.0.1:62805, ws://127.0.0.1:62806 … The relay's operator can read everything this phone sends and can withhold it." | joiner | `sim2_b06_joiner_send_confirmation.png` |
+| B7 | **Result line**: "Sent 14. The relay now holds everything this phone holds." | joiner | `sim2_b07_joiner_send_result.png` |
+| B8 | **Refusal**: a second Check gives 7 of 7 on both routes and "The relay already holds everything this phone holds. Nothing to send." (no Send button) | joiner | `sim2_b08_joiner_second_check_nothing_to_send.png` |
+| B9 | Fresh install on 0CD290A4 (`sim2_b_fresh_install_commands.txt`, `sim2_b_fresh_install_containers.txt`: containers born 22:56:53Z, the data container held only its metadata plist): Threads row "You: sim2-b1 … 2 unread" | other | `sim2_b09_fresh_install_threads_tab.png` |
+| B10 | **Full history on the fresh install**: `sim2-a1` and `sim2-a2` by key check `2DV7dZShsu` (the petname Robin lived only in the old install) and `sim2-b1` by You, "On relay" | other | `sim2_b10_fresh_install_thread_full_history.png` |
+| B11 | Check on the fresh install: 7 of 7 on both routes, nothing to send | other | `sim2_b11_fresh_install_check_holds_same.png` |
+
+Observer (independent pull, shared judge), frame ids in full and a sha256 of each sorted list:
+
+| File | When | Space | Thread |
+|---|---|---|---|
+| `sim2_observer_b1_before_wipe.txt` | 22:54:57Z, before the wipe | 7 frames, `67517c7b…` | 7 frames, `2c5aa2fe…`, posts a1, a2, b1 |
+| `sim2_observer_b2_after_wipe.txt` | 22:55:10Z, after the wipe | 0 (empty list hash `e3b0c442…`) | 0 |
+| `sim2_observer_b2b_before_check.txt` | 22:55:38Z, phone redialled and re-admitted, just before Check | 0 | 0 |
+| `sim2_observer_b3_after_reseed.txt` | 22:56:42Z, after Send and the second Check | 7 frames, `67517c7b…` | 7 frames, `2c5aa2fe…` |
+| `sim2_observer_b4_after_fresh_install.txt` | 22:58:04Z, after the fresh install pulled | 7 frames, `67517c7b…` | 7 frames, `2c5aa2fe…` |
+
+The id lists before the wipe, after the reseed and after the fresh install are identical (a `diff` of the id lines
+and hashes printed nothing), the judge honors the same members (`["joiner","demo-neighbor"]`) and posts, and 0 are
+not counted. B2b shows that the phone's ordinary sync after redialling put nothing back before Check.
+
+## What was not run
+
+- The public demo relay (deliberately; local relay only). `Lattice.Sim` comparison. Physical devices, Android,
+  VoiceOver, dark mode, large text.
+- A byte-budget line on screen: none exists while admitted, and `read_only` never occurred.
+- The "The demo relay restarted … Reconnecting." line: the re-admit after each restart took under 2 s and no still
+  caught it.
+- Re-sync into a fresh store (the fresh install was used instead); the joiner sending from a stale copy; a send
+  stopped part way; the Verify & audit "Matches relay" comparison after the wipe (only the Relay card's check ran).
+- A thread-screen still on the joiner after the wipe (B4 is the Relay card only), so the stale "On relay" marks
+  after the wipe are known from the source and Known gaps, not shown here.
+- The admin was the demo-founder role, not an admin who onboarded in the app; the fresh install in beat B is that
+  same public role.
+- The full Core suite (`loopback_demo.test.mts` 4/4 alone and `tsc --noEmit` 0 were run for the test-support change).
+
+## Findings
+
+- No app bug found in either beat.
+- Create invitation acted on the first tap with the keyboard up (A8, A9).
+- You're in keeps a stale "Copied" line (A15). Cosmetic; already listed.
+- The admitted status line shows time left but no budget; a person cannot see how much of the 32 KiB share is used
+  until `read_only`. Copy decision, not a bug; listed for row 632's follow-up.

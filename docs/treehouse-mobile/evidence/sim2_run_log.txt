@@ -34,3 +34,23 @@
 2026-11-30T22:52:01Z joiner: post sim2-a2 after relay restart
 2026-11-30T22:52:04Z evidence sim2_a24_joiner_second_post_after_restart (C6AA2B68 (iPhone 17))
 2026-11-30T22:52:18Z evidence sim2_a25_admin_sees_second_post (0CD290A4 (iPhone 17 Pro))
+2026-11-30T22:53:54Z admin: post sim2-b1
+2026-11-30T22:54:00Z evidence sim2_b01_admin_posted (0CD290A4 (iPhone 17 Pro))
+2026-11-30T22:54:07Z evidence sim2_b02_joiner_sees_admin_post (C6AA2B68 (iPhone 17))
+2026-11-30T22:54:40Z joiner: baseline Check the relay's copy (before wipe)
+2026-11-30T22:54:51Z evidence sim2_b03_joiner_check_before_wipe (C6AA2B68 (iPhone 17))
+2026-11-30T22:55:07Z admin: app closed (agent-device close) before the wipe
+2026-11-30T22:55:07Z relay: 'wipe' written to stdin
+2026-11-30T22:55:21Z evidence sim2_b04_joiner_relay_card_after_wipe (C6AA2B68 (iPhone 17))
+2026-11-30T22:55:38Z joiner: Check the relay's copy (after wipe)
+2026-11-30T22:55:48Z evidence sim2_b05_joiner_check_after_wipe_relay_holds_less (C6AA2B68 (iPhone 17))
+2026-11-30T22:56:02Z evidence sim2_b06_joiner_send_confirmation (C6AA2B68 (iPhone 17))
+2026-11-30T22:56:09Z joiner: Send copy (confirmation)
+2026-11-30T22:56:22Z evidence sim2_b07_joiner_send_result (C6AA2B68 (iPhone 17))
+2026-11-30T22:56:33Z joiner: second Check the relay's copy (refusal: nothing to send)
+2026-11-30T22:56:41Z evidence sim2_b08_joiner_second_check_nothing_to_send (C6AA2B68 (iPhone 17))
+2026-11-30T22:56:55Z admin sim 0CD290A4: fresh install (uninstall, keychain reset, install)
+2026-11-30T22:57:14Z evidence sim2_b09_fresh_install_threads_tab (0CD290A4 (iPhone 17 Pro))
+2026-11-30T22:57:25Z evidence sim2_b10_fresh_install_thread_full_history (0CD290A4 (iPhone 17 Pro))
+2026-11-30T22:57:47Z fresh-install admin: Check the relay's copy
+2026-11-30T22:57:56Z evidence sim2_b11_fresh_install_check_holds_same (0CD290A4 (iPhone 17 Pro))
