@@ -9,6 +9,7 @@ defmodule NativeCatalogResolverPeer.TestMarkers do
   # Test support only: JSON transport cannot carry an unpaired surrogate to
   # Jason, so reserved ASCII markers become the invalid binaries a term-level
   # caller could hand the public owner. No production input uses them.
+  # Only a case's input is rewritten; its name is echoed back unchanged.
   @markers [
     {"lattice-test-unpaired-surrogate-d800", <<0xED, 0xA0, 0x80>>},
     {"lattice-test-unpaired-surrogate-dc00", <<0xED, 0xB0, 0x80>>}
@@ -31,7 +32,6 @@ end
 input =
   IO.read(:stdio, :eof)
   |> Jason.decode!()
-  |> NativeCatalogResolverPeer.TestMarkers.replace()
 
 results =
   Enum.map(input["cases"], fn item ->
@@ -39,6 +39,7 @@ results =
       name: item["name"],
       decision:
         item["input"]
+        |> NativeCatalogResolverPeer.TestMarkers.replace()
         |> NativeCatalogResolverPeer.input()
         |> Treehouse.CatalogTrust.evaluate()
         |> NativeCatalogResolverPeer.output()
