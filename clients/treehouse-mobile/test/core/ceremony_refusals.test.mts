@@ -11,13 +11,18 @@ import {
   treehouseCommandDecoders,
 } from "@treetopdevs/lattice-client";
 import type { CarrierOpFrame, TreehouseCommand } from "@treetopdevs/lattice-client";
+import { JOINER_CEREMONY_ID } from "../../src/session/ceremony/types";
+import { joinScreen } from "../../src/ui/join_view";
 import { connectAs } from "../support/local_relay";
 import {
+  drive,
+  FaultPlan,
   launchAdmin,
   launchJoiner,
   observeRelay,
   pause,
   PhoneDisks,
+  poolIdentity,
   poolRealm,
   slotSeed,
   startCeremonyEnv,
@@ -189,6 +194,67 @@ test("pasting the wrong artifact kind refuses wrong_product at every paste", { t
     assert.equal(p.joiner.ceremony.state().step, "request_shown");
   } finally {
     await close(p);
+  }
+});
+
+test("an invitation revoked after the acceptance takes a replacement offer and a new acceptance", { timeout: 120_000 }, async () => {
+  const slot = env.takeSlot();
+  const p = await phones(slot);
+  try {
+    const request = await joinerRequest(p.joiner);
+    const first = await offerFor(p, request, poolRealm(slot));
+    assert.ok((await confirmAndVerify(p.joiner, first.offer)).ok);
+    assert.ok((await p.joiner.ceremony.acceptance()).ok);
+    const firstId = p.admin.ceremony.state()[0]!.invitationId!;
+    assert.deepEqual(await p.joiner.ceremony.reviewOffer(first.offer), { ok: false, reason: "not_open" }, "a live invitation is not replaced");
+    await adminSpaceCommand({ command: "revoke_invitation", invitationId: firstId } as TreehouseCommand);
+    assert.deepEqual(await p.joiner.ceremony.checkAdmitted(), { ok: false, reason: "revoked" });
+    assert.ok(joinScreen(p.joiner.ceremony.state()).actions.some((a) => a.id === "paste"), "Paste is offered");
+    // The admin starts over for the same key and, holding the revoke, issues a new invitation.
+    assert.ok((await p.admin.ceremony.cancel(first.recipient)).ok);
+    assert.ok((await p.admin.session.syncNow()).ok);
+    const second = await offerFor(p, request, poolRealm(slot));
+    const secondId = p.admin.ceremony.state()[0]!.invitationId!;
+    assert.notEqual(secondId, firstId);
+    assert.ok((await p.joiner.ceremony.reviewOffer(second.offer)).ok);
+    assert.ok((await p.joiner.ceremony.confirmOffer()).ok);
+    assert.equal(p.joiner.ceremony.state().acceptance, null, "the revoked invitation's acceptance is dropped");
+    assert.ok((await p.joiner.ceremony.verify()).ok);
+    const acceptance = await p.joiner.ceremony.acceptance();
+    assert.ok(acceptance.ok);
+    assert.equal(decodeTreehouseAcceptance(acceptance.value).invitationId === secondId, true, "the new acceptance names the new invitation");
+    assert.ok((await p.admin.ceremony.scanAcceptance(acceptance.value)).ok);
+    assert.ok((await p.admin.ceremony.admit(second.recipient)).ok);
+  } finally {
+    await close(p);
+  }
+});
+
+test("a removal after the saved admitted step refuses checkAdmitted and Open", { timeout: 120_000 }, async () => {
+  const slot = env.takeSlot();
+  const joinerDisks = new PhoneDisks();
+  const run = {
+    joiner: await launchJoiner(joinerDisks, slotSeed(slot), new FaultPlan({ tag: "ready", mode: "before" })),
+    admin: await launchAdmin(env, new PhoneDisks()),
+    slot,
+    artifacts: {},
+  };
+  try {
+    assert.equal(await drive(run), "crashed", "closed before Open saved ready");
+  } finally {
+    await run.joiner.close();
+    await run.admin.close();
+  }
+  await adminSpaceCommand({ command: "remove_member", recipient: poolIdentity(slot).pubkey } as TreehouseCommand);
+  const joiner = await launchJoiner(joinerDisks, slotSeed(slot));
+  try {
+    assert.equal(joiner.ceremony.state().step, "admitted");
+    assert.deepEqual(await joiner.ceremony.checkAdmitted(), { ok: false, reason: "member_removed" });
+    assert.notEqual(joinScreen(joiner.ceremony.state()).panel, "ready", "no \"You're in\"");
+    assert.deepEqual(await joiner.ceremony.finish(), { ok: false, reason: "member_removed" });
+    assert.equal(joiner.local.ceremony(JOINER_CEREMONY_ID)?.step, "admitted", "ready is never saved");
+  } finally {
+    await joiner.close();
   }
 });
 

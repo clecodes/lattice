@@ -1,3 +1,4 @@
+import { REPLACEABLE_INVITATION } from "../session/ceremony/joiner_saga";
 import type { JoinerView } from "../session/ceremony/joiner_saga";
 import { ceremonyRefusalCopy, HOSTING_SENTENCE, joinFlow } from "./strings";
 
@@ -76,10 +77,15 @@ export function joinScreen(view: JoinerView): JoinScreen {
           { id: "share", label: joinFlow.share, disabled: busy },
           { id: "copy", label: joinFlow.copy, disabled: busy },
           { id: "sync", label: joinFlow.syncNow, disabled: busy },
+          // The invitation can no longer admit this key: a new offer from the admin can be pasted.
+          ...(view.refusal && REPLACEABLE_INVITATION.has(view.refusal) ? [{ id: "paste" as const, label: joinFlow.paste, disabled: busy }] : []),
         ],
       };
     case "admitted":
     case "ready":
+      // Current membership decides: after a removal (or a key or history problem) there is no "You're in".
+      if (view.refusal)
+        return { ...base, panel: "none", title: joinFlow.screenTitle, body: "", actions: [{ id: "sync", label: joinFlow.syncNow, disabled: busy }] };
       return { ...base, panel: "ready", title: joinFlow.readyTitle, body: joinFlow.readyBody, actions: [{ id: "open", label: joinFlow.open, disabled: busy }] };
     default:
       return { ...base, panel: "none", title: joinFlow.screenTitle, body: "", actions: [] };

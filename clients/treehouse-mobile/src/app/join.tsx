@@ -28,9 +28,9 @@ export default function Join(): React.JSX.Element {
 
   // Show your join request: its text is the public key; asking for it saves request_shown.
   useEffect(() => {
-    if (!joiner || (view.step !== "key_ready" && view.step !== "request_shown") || request) return;
+    if (!joiner || (view.step !== "key_ready" && view.step !== "request_shown") || request || view.refusal === "identity_mismatch") return;
     void joiner.joinRequest().then((r) => r.ok && setRequest(r.value));
-  }, [joiner, view.step, request]);
+  }, [joiner, view.step, view.refusal, request]);
 
   // Checking: verify on entering the step (resume runs it too); after a verified invitation, sign the acceptance.
   useEffect(() => {

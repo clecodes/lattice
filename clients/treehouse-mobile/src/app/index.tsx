@@ -13,7 +13,7 @@ export default function Index(): React.JSX.Element {
   const c = usePalette();
   // No stage after connect finished means connect failed: the tabs show the error banner, as before M2.1.
   if (stage === null) return loading ? <View style={{ flex: 1, backgroundColor: c.bg }} /> : <Redirect href="/threads" />;
-  if (stage === "key_unavailable") return <Redirect href="/problem" />;
+  if (stage === "key_unavailable" || stage === "key_mismatch") return <Redirect href="/problem" />;
   if (stage === "joining") return <Redirect href="/join" />;
   if (stage === "onboarding") return <Redirect href={onboardingStart(identity ? "available" : "none")} />;
   return <Redirect href="/threads" />;

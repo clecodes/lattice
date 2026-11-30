@@ -18,6 +18,20 @@ test("launch stage by key and saved group", async () => {
     assert.equal(at("available", step, step !== "request_shown"), "joining", `${step} resumes the ceremony`);
   assert.equal(at("available", "ready", true), "group");
   assert.equal(at("available", null, true), "group", "a saved Group without a ceremony record opens");
+  // A Group bound to a key this phone does not hold now is the key_mismatch problem, never onboarding (row 624).
+  assert.equal(at("none", "acceptance_shown", true), "key_mismatch", "key missing with a saved Group: never a new key");
+  assert.equal(at("none", null, true), "key_mismatch");
+  assert.equal(at("none", "routes_saved", false), "key_mismatch");
+  assert.equal(at("none", "request_shown", false), "onboarding", "nothing bound before routes_saved");
+  const other = (step: string, groupSaved: boolean) => launchStage({ custody: "available", ceremonyStep: step, groupSaved, ceremonyOwnKey: false });
+  assert.equal(other("acceptance_shown", true), "key_mismatch", "another key's ceremony is never resumed");
+  assert.equal(other("ready", true), "key_mismatch");
+  assert.equal(other("request_shown", false), "joining", "an unbound request of another key may be replaced");
+  const { problemLine } = await import("../../src/ui/onboarding_view");
+  const { identityMismatchCopy, phaseCopy } = await import("../../src/ui/strings");
+  assert.equal(problemLine("key_mismatch", "none"), identityMismatchCopy.key_missing);
+  assert.equal(problemLine("key_mismatch", "available"), phaseCopy.identity_mismatch);
+  assert.equal(problemLine("joining", "available"), null);
   assert.equal(onboardingStart("none"), "/onboarding/welcome");
   assert.equal(onboardingStart("available"), "/onboarding/choose", "returning with a key goes straight to Choose");
 });
@@ -38,6 +52,19 @@ test("every CeremonyRefusal has one line of copy", async () => {
   const shown = joinScreen({ step: "routes_saved", publicKey: "k", review: null, acceptance: null, refusal: "relay_refused", busy: false });
   assert.equal(shown.refusal, ceremonyRefusalCopy.relay_refused);
   assert.deepEqual(shown.actions.map((a) => a.id), ["retry", "paste"], "after a refusal: Try again, or paste a new offer");
+  // After the acceptance: Paste only once the saved invitation can no longer admit (row 624).
+  const at = (step: "acceptance_shown" | "admitted", refusal: (typeof CEREMONY_REFUSALS)[number] | null) =>
+    joinScreen({ step, publicKey: "k", review: null, acceptance: "a", refusal, busy: false });
+  assert.deepEqual(at("acceptance_shown", null).actions.map((a) => a.id), ["share", "copy", "sync"]);
+  assert.deepEqual(at("acceptance_shown", "revoked").actions.map((a) => a.id), ["share", "copy", "sync", "paste"]);
+  assert.deepEqual(at("acceptance_shown", "stale_scope").actions.map((a) => a.id), ["share", "copy", "sync", "paste"]);
+  assert.deepEqual(at("acceptance_shown", "relay_refused").actions.map((a) => a.id), ["share", "copy", "sync"]);
+  // Admitted, then removed: no "You're in" and no Open.
+  assert.equal(at("admitted", null).panel, "ready");
+  const removed = at("admitted", "member_removed");
+  assert.notEqual(removed.panel, "ready");
+  assert.equal(removed.actions.some((a) => a.id === "open"), false);
+  assert.equal(removed.refusal, ceremonyRefusalCopy.member_removed);
 });
 
 test("Choose explains group setup without a Start action", async () => {

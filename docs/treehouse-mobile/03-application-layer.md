@@ -311,6 +311,18 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   if missing, opens the group and verifies again; `acceptance_shown` re-shows the saved text. Admin:
   `request_scanned` reuses an invitation already held; `acceptance_scanned` re-runs admit, which skips parts
   already held; the offer is handed out only once the relay acknowledged the invitation.
+- **Review round 1 (row 624).** A joiner record at `routes_saved` or later, or a saved Group, is bound to the
+  key that confirmed it: with no key, or another key, the launch stage is `key_mismatch` (a problem card with
+  Retry), every saga write refuses `identity_mismatch`, and `createKey` refuses before any key is written.
+  `createKey` Retry loads a key already in custody (a failed read-back) instead of stranding onboarding. After
+  the acceptance, a paste is reviewed only when the held frames say the saved invitation is `revoked` or
+  `stale_scope`; confirming it drops the old acceptance. At `admitted`, `checkAdmitted`, `finish` and resume
+  check current membership (`SessionStatus` member) rather than trusting the saved step. Enrollment frames are
+  judged against the frames held after custody signed, `admissionFacts` counts only honored admits and treats
+  pulled frames as on the relay, and the admin saga asks about the invitation id it saved. Lifecycle targets
+  the installed app session, else the ceremony's session before Open, and reconciles when the ceremony opens
+  one. Not changed: an unverified Group from a wrong offer cannot be replaced by another Group's offer
+  (`wrong_replica`), because the replica store is per key and epoch, not per Group (follow-up).
 
 ### Decisions recorded at M1a.7
 

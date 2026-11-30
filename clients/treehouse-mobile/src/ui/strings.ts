@@ -402,6 +402,7 @@ export const onboarding = {
   startTitle: "Start a group",
   startNotHere: "A relay operator sets up new groups for now. Ask the person who runs your relay, then join it here.",
   keyUnavailableTitle: "Key not available",
+  keyMismatchTitle: "Key doesn't match",
 } as const;
 
 /** The joiner's ceremony screens (04 Join ceremony, M2.2), text hand-offs (Share, Copy, Paste). */

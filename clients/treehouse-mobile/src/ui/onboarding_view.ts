@@ -1,10 +1,16 @@
-import { HOSTING_SENTENCE, KEY_CREATION_FAILED, onboarding } from "./strings";
+import { atOrAfter, JOINER_STEPS } from "../session/ceremony/types";
+import type { JoinerStep } from "../session/ceremony/types";
+import { HOSTING_SENTENCE, identityMismatchCopy, KEY_CREATION_FAILED, onboarding, phaseCopy } from "./strings";
 
 // Onboarding (04, M2.1), as pure view helpers so Core tests run them: the launch stage, the trust card's
 // lines, the key-creation state and the Choose screen. No react, react-native or expo here.
 
-/** Where a launch goes (04 Navigation map): no key, a ceremony in progress, a saved group, or a problem. */
-export type LaunchStage = "onboarding" | "joining" | "group" | "key_unavailable";
+/**
+ * Where a launch goes (04 Navigation map): no key, a ceremony in progress, a saved group, or a problem:
+ * key_unavailable (the key store did not answer) or key_mismatch (a saved Group belongs to a key this phone
+ * does not hold now). Both are problem cards; neither creates or replaces a key.
+ */
+export type LaunchStage = "onboarding" | "joining" | "group" | "key_unavailable" | "key_mismatch";
 
 export interface LaunchFacts {
   custody: "none" | "available" | "unavailable";
@@ -12,6 +18,8 @@ export interface LaunchFacts {
   ceremonyStep: string | null;
   /** True when a Group is saved on this phone. */
   groupSaved: boolean;
+  /** False when the saved ceremony record names another key than the one in custody (default true). */
+  ceremonyOwnKey?: boolean;
 }
 
 /**
@@ -21,11 +29,22 @@ export interface LaunchFacts {
  */
 export function launchStage(facts: LaunchFacts): LaunchStage {
   if (facts.custody === "unavailable") return "key_unavailable";
-  if (facts.custody === "none") return "onboarding";
+  // A Group saved from an offer is bound to the key that confirmed it (03 Lifecycle: key missing with history
+  // present is a problem; never auto-create a key). A record before routes_saved binds nothing.
+  const bound = facts.groupSaved || atOrAfter(JOINER_STEPS, facts.ceremonyStep as JoinerStep | null, "routes_saved");
+  if (facts.custody === "none") return bound ? "key_mismatch" : "onboarding";
+  if (facts.ceremonyOwnKey === false && atOrAfter(JOINER_STEPS, facts.ceremonyStep as JoinerStep | null, "routes_saved")) return "key_mismatch";
   if (facts.ceremonyStep === "ready" && facts.groupSaved) return "group";
   if (facts.ceremonyStep !== null && facts.ceremonyStep !== "key_ready") return "joining";
   if (facts.ceremonyStep === null && facts.groupSaved) return "group";
   return "onboarding";
+}
+
+/** The problem card's line for a problem stage, or null for any other stage. */
+export function problemLine(stage: LaunchStage, custody: LaunchFacts["custody"]): string | null {
+  if (stage === "key_unavailable") return identityMismatchCopy.key_unavailable;
+  if (stage === "key_mismatch") return custody === "none" ? identityMismatchCopy.key_missing : phaseCopy.identity_mismatch;
+  return null;
 }
 
 /** Where onboarding starts: Welcome without a key, straight to Choose when this phone already has one (04). */

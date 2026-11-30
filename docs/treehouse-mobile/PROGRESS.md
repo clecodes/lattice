@@ -78,6 +78,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Review fixes not run on a device | the M1a.7 fix round (lifecycle reconcile, blocking carry-over, re-sync order, adoption notice, export guard, removed placeholder) is Core only; the stage 3 screenshots predate it. The M1 closing round's fixes (custody, re-sync pointer order, malformed-row Export, removed-phase footer and abilities, post-signing pre-judge, in-batch dedupe, re-invite phase, stale confirmation, stale re-sync alert, audit comparison and grant matching, demo label, self-check fence) are Core only, apart from what the closing simulator run lists in the Log | M1b |
 | A failed carry-over left behind by re-sync | after a confirmed re-sync the fresh store skips the M0 snapshot, so unsent M0 posts that failed their check stay only in the untouched M0 file | 04 |
 | ReplicaDb handles never closed | `openAppSession` opens one expo-sqlite handle per store and `close()`/`resync()` do not close it; repeated role switches or re-syncs leak handles | M1b |
+| A wrong offer's Group cannot be replaced before verification | confirming an offer from Group A that verification refuses (`wrong_recipient`) binds the phone to A: an offer from Group B then refuses `wrong_replica`, and Cancel or relaunch does not clear it. The replica store is per key and epoch, not per Group, so admitting B's Space beside A's would mix two Spaces (`spaceOf` takes the first held). Needs a per-Group (or per-ceremony epoch) store or a confirmed reset of an unverified Group | row 624 review round 1, follow-up |
 | Dev detail line after re-sync | the demo bar's "store N" keeps the old epoch until relaunch (dev only) | M1b |
 | Carry-over re-verifies on every launch | idempotent, but re-verifies the whole store on top of the session's own verify-on-open; cost not measured | M1b |
 | Unsent posts in a failed store | re-sync opens a fresh store; unsent posts in the failed one are neither re-sent nor exported (D-31 covers the Space only). The confirmation copy says so | 04 |
@@ -162,6 +163,24 @@ Welcome. What remains for M1, plainly:
 ## Log
 
 Newest first.
+
+### 2026-11-30 · fix(treehouse-mobile): joiner ceremony keeps another key's Group, recovers key Retry, replacement offers and current membership (row 624)
+
+Review round 1 (row 624), joiner saga and launch. A joiner record at `routes_saved` or later (or a saved
+Group) is bound to its key: with no key or another key, launch goes to the new `key_mismatch` problem card
+(Retry; 04's `key_missing` line, or the identity-mismatch line), every saga write refuses
+`identity_mismatch`, and `createKey` refuses before writing a key, so neither onboarding nor `/join` can
+overwrite that ceremony. `createKey` Retry after a failed key read-back loads the written key (returns
+`key_exists`, which the Trust card treats as created) instead of leaving Join at `no_key`. After the
+acceptance, Paste appears when the saved invitation is `revoked` or `stale_scope`, a replacement offer is
+reviewed only then, and confirming it drops the old acceptance. At `admitted`, checkAdmitted, Open (finish)
+and resume check current membership; a removal refuses `member_removed` and the screen shows no "You're
+in". Not fixed: an unverified Group from a wrong offer still blocks another Group's offer (Known gaps,
+follow-up). 03's as-built notes updated. Run: new `joiner_guards.test.mts` 3/3 and two new
+`ceremony_refusals` cases over the local relay (all five failed on the previous code); launch stage and join
+screen cases in `onboarding.test.mts`; `ceremony_crash` and `ceremony_saga` over the local relay 36/36;
+full Core suite 264/264; `tsc --noEmit` 0 errors. Simulator: not run (the problem card and the new join
+actions are typechecked only). Tier: Core.
 
 ### 2026-11-30 · fix(treehouse-mobile): enrollment judges against frames held after signing and counts only honored admits (row 624)
 

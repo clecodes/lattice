@@ -16,9 +16,12 @@ import type { CeremonyRefusal, JoinerStep } from "./types";
 //   request_shown             the join request again (it is the public key, so it is the same text)
 //   routes_saved              the saved Group is (re)written, the group opened, then verify runs again
 //   acceptance_shown          the saved acceptance text (Ed25519 is deterministic, so re-signing agrees)
-//   admitted, ready           the group opens
+//   admitted                  the group opens and current membership is checked again (a removal wins)
+//   ready                     the group opens
 // offer_reviewed is memory only: a relaunch there returns to request_shown with no Group saved.
 // Signing goes through the session (signAcceptance), which reaches custody; nothing here holds a key.
+// A record bound to another key (a Group saved from that key's offer) is never overwritten: every write
+// refuses identity_mismatch, and no key is created over it (03 Lifecycle: never auto-create a key).
 
 export interface JoinerPorts {
   custody: KeyCustody;
@@ -55,7 +58,7 @@ export interface JoinerCeremony {
   state(): JoinerView;
   subscribe(listener: (view: JoinerView) => void): () => void;
   resume(): Promise<void>;
-  createKey(): Promise<Outcome<{ publicKey: string }, "key_exists" | "identity_unavailable" | "storage_failed">>;
+  createKey(): Promise<Outcome<{ publicKey: string }, "key_exists" | "identity_unavailable" | "identity_mismatch" | "storage_failed">>;
   joinRequest(): Promise<Outcome<string, CeremonyRefusal>>;
   reviewOffer(text: string): Promise<Outcome<OfferReview, CeremonyRefusal>>;
   confirmOffer(): Promise<Outcome<null, CeremonyRefusal>>;
@@ -70,6 +73,12 @@ export interface JoinerCeremony {
   /** Close the opened session (a relaunch in tests; the app hands it to the provider instead). */
   close(): Promise<void>;
 }
+
+/**
+ * Refusals, seen after the acceptance was shown, that say the saved invitation can no longer admit this key:
+ * then a replacement offer (a new invitation from the admin) may be pasted, as the refusal copy asks.
+ */
+export const REPLACEABLE_INVITATION: ReadonlySet<CeremonyRefusal> = new Set<CeremonyRefusal>(["revoked", "stale_scope"]);
 
 /** The distinct `scheme://host[:port]` of each URL, in order. */
 const origins = (urls: readonly string[]) => [...new Set(urls.map((u) => /^[a-z][a-z0-9+.-]*:\/\/[^/?#]+/i.exec(u)?.[0] ?? u))];
@@ -107,6 +116,11 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     return saved && saved.side === "joiner" && saved.recipient === publicKey ? saved : null;
   };
   const savedStep = (): JoinerStep | null => (record()?.step as JoinerStep | undefined) ?? null;
+  /** A joiner record for another key (or for a key this phone no longer holds) that already saved a Group. */
+  const otherKeyBound = (): boolean => {
+    const saved = local.ceremony(JOINER_CEREMONY_ID);
+    return saved !== null && saved.side === "joiner" && saved.recipient !== publicKey && atOrAfter(JOINER_STEPS, saved.step as JoinerStep, "routes_saved");
+  };
 
   function publish(): void {
     const step: JoinerView["step"] =
@@ -134,10 +148,14 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
 
   /** Saves the joiner record at `next` (with `extra`), durable before the caller returns anything. */
   async function save(next: JoinerStep, extra: Partial<CeremonyRecord> = {}): Promise<CeremonyRefusal | null> {
+    if (publicKey === null) return "identity_unavailable";
+    if (otherKeyBound()) return "identity_mismatch";
     try {
-      const base: CeremonyRecord = record() ?? { side: "joiner", step: next, recipient: publicKey! };
-      const { refusal: _dropped, ...rest } = base;
-      await local.saveCeremony(JOINER_CEREMONY_ID, { ...rest, ...extra, step: next });
+      const base: CeremonyRecord = record() ?? { side: "joiner", step: next, recipient: publicKey };
+      const { refusal: _dropped, acceptance, ...rest } = base;
+      // An acceptance belongs to its invitation: going back before acceptance_shown (a replacement offer) drops it.
+      const kept = acceptance !== undefined && atOrAfter(JOINER_STEPS, next, "acceptance_shown") ? { acceptance } : {};
+      await local.saveCeremony(JOINER_CEREMONY_ID, { ...rest, ...kept, ...extra, step: next });
       return null;
     } catch {
       return "storage_failed";
@@ -178,6 +196,25 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     return { invitationId: saved.invitationId!, threads: saved.threads ?? [] };
   };
 
+  /**
+   * After admission, current membership decides, not the saved step: a later removal (or a key or history
+   * problem) refuses, from the held frames, without needing a sync.
+   */
+  const admissionLost = (s: TreehouseSession): CeremonyRefusal | null => {
+    const phase = s.read().status.phase;
+    if (phase === "member") return null;
+    return phase === "identity_mismatch" || phase === "history_invalid" ? phase : "member_removed";
+  };
+
+  /** True when the held frames say the saved invitation can no longer admit this key (revoked or stale). */
+  async function savedInvitationDead(): Promise<boolean> {
+    const opened = await openSaved();
+    if (!opened.ok) return false;
+    const { invitationId, threads } = offerScope();
+    const reviewed = await opened.value.reviewInvitation(invitationId, threads);
+    return !reviewed.ok && REPLACEABLE_INVITATION.has(reviewed.reason);
+  }
+
   return {
     state: () => view,
     subscribe(listener) {
@@ -196,25 +233,41 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
       refusal = null;
       custodyState = await custody.status();
       publicKey = custodyState === "available" ? await custody.publicKey() : null;
-      const saved = local.ceremony(JOINER_CEREMONY_ID);
-      if (publicKey !== null && saved && saved.recipient !== publicKey) refusal = "identity_mismatch";
+      // A Group saved for another key, or held without the key it was saved for: never continued or replaced.
+      if (otherKeyBound() || (custodyState === "none" && local.group() !== null)) refusal = "identity_mismatch";
       const at = savedStep();
       publish();
       if (publicKey === null || refusal !== null || !atOrAfter(JOINER_STEPS, at, "routes_saved")) return;
       const opened = await step(openSaved);
       // A relaunch at routes_saved checks the invitation again before anything is shown.
       if (opened.ok && at === "routes_saved") await this.verify();
+      // A relaunch at admitted checks current membership before "You're in" is offered.
+      if (opened.ok && at === "admitted") await step(async () => {
+        const lost = admissionLost(opened.value);
+        return lost ? refuse(lost) : ok(null);
+      });
     },
     async createKey() {
       busy = true;
       publish();
       try {
         const status = await custody.status();
-        if (status === "available") return refuse("key_exists");
+        if (status === "available") {
+          // A key already in custody (an earlier attempt wrote it, then its read-back failed) is loaded, so the
+          // ceremony continues with it; never a second key.
+          custodyState = "available";
+          publicKey = await custody.publicKey();
+          if (publicKey === null) return refuse("identity_unavailable");
+          if (otherKeyBound()) return refuse("identity_mismatch");
+          if (record() === null && (await save("key_ready"))) return refuse("storage_failed");
+          return refuse("key_exists");
+        }
         if (status !== "none") {
           custodyState = status;
           return refuse("identity_unavailable");
         }
+        // Checked before any key exists: a Group saved for a key this phone no longer holds is not replaced.
+        if (otherKeyBound() || local.group() !== null) return refuse("identity_mismatch");
         try {
           publicKey = await custody.create();
         } catch (error) {
@@ -242,8 +295,12 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     reviewOffer: (text) =>
       step(async () => {
         if (publicKey === null) return refuse("identity_unavailable");
-        if (atOrAfter(JOINER_STEPS, savedStep(), "acceptance_shown")) return refuse("not_open");
+        const at = savedStep();
+        if (atOrAfter(JOINER_STEPS, at, "admitted")) return refuse("not_open");
+        // After the acceptance was shown, only a replacement for an invitation that can no longer admit.
+        if (at === "acceptance_shown" && !(await savedInvitationDead())) return refuse("not_open");
         const read = readOffer(text);
+        if (at === "acceptance_shown" && read.review.invitationId === record()!.invitationId) return refuse("not_open");
         const held = local.group();
         if (held && atOrAfter(JOINER_STEPS, savedStep(), "routes_saved") && held.space !== read.group.space) return refuse("wrong_replica");
         pending = { text: text.trim(), ...read };
@@ -301,11 +358,14 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
       step(async () => {
         const at = savedStep();
         if (!atOrAfter(JOINER_STEPS, at, "acceptance_shown")) return refuse("not_open");
-        if (atOrAfter(JOINER_STEPS, at, "admitted")) return ok(true);
         const opened = await openSaved();
         if (!opened.ok) return opened;
         const failed = await sync(opened.value);
         if (failed) return refuse(failed);
+        if (atOrAfter(JOINER_STEPS, at, "admitted")) {
+          const lost = admissionLost(opened.value);
+          return lost ? refuse(lost) : ok(true);
+        }
         const { invitationId, threads } = offerScope();
         const reviewed = await opened.value.reviewInvitation(invitationId, threads);
         if (!reviewed.ok) return reviewed;
@@ -318,11 +378,16 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     finish: () =>
       step(async () => {
         if (!atOrAfter(JOINER_STEPS, savedStep(), "admitted")) return refuse("not_open");
+        const opened = await openSaved();
+        if (!opened.ok) return opened;
         if (savedStep() !== "ready") {
+          // The saved admitted step is not enough: membership is checked again on the held frames.
+          const lost = admissionLost(opened.value);
+          if (lost) return refuse(lost);
           const failed = await save("ready");
           if (failed) return refuse(failed);
         }
-        return openSaved();
+        return opened;
       }),
     cancel() {
       pending = null;

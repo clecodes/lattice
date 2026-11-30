@@ -11,7 +11,7 @@ import type { LocalStore } from "./local/local_store";
 import { createJoinerCeremony } from "./session/ceremony/joiner_saga";
 import { JOINER_CEREMONY_ID } from "./session/ceremony/types";
 import { systemClock } from "./session/memory/clock";
-import { launchStage } from "./ui/onboarding_view";
+import { launchStage, problemLine } from "./ui/onboarding_view";
 import { identityMismatchCopy } from "./ui/strings";
 import type { Bootstrap, Connected, DemoBarSlotProps } from "./ui/SessionProvider";
 
@@ -114,11 +114,17 @@ async function connectOwn(): Promise<Connected> {
   });
   // Resume opens the saved Group's session when the ceremony is at routes_saved or later.
   await ceremony.resume();
+  const custodyNow = (await custody.status()) === "available" ? "available" : status;
+  const saved = store.ceremony(JOINER_CEREMONY_ID);
   const stage = launchStage({
-    custody: (await custody.status()) === "available" ? "available" : status,
-    ceremonyStep: store.ceremony(JOINER_CEREMONY_ID)?.step ?? null,
+    custody: custodyNow,
+    ceremonyStep: saved?.step ?? null,
     groupSaved: store.group() !== null,
+    ceremonyOwnKey: saved === null || saved.recipient === (await custody.publicKey()),
   });
+  // A saved Group for a key this phone does not hold: the problem card, and no session over that history.
+  if (stage === "key_mismatch")
+    return { identity: null, app: null, detail: problemLine(stage, custodyNow), stage, joiner: null };
   const group = store.group();
   const identity = custody.identity(group?.localRealm ?? "mobile-device");
   if (stage === "group" && opened === null && group && identity) opened = await openSavedGroup(appDeps(store), identity, group);
