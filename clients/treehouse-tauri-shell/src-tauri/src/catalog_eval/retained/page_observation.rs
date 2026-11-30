@@ -72,23 +72,20 @@ pub(super) fn observe(page: Value) -> Result<Value, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde::Deserialize;
     use serde_json::json;
     fn owned(bytes: &[u8]) -> Result<Value, &'static str> {
         page_header::validate(bytes)?;
         let value = json::parse_observation(bytes).map_err(|reason| {
-            // Classify independently of the page scan: a complete serde parse
-            // without the depth limit reports the same unpaired escape.
-            let mut decoder = serde_json::Deserializer::from_slice(bytes);
-            decoder.disable_recursion_limit();
-            let unpaired = Value::deserialize(&mut decoder)
-                .and_then(|_| decoder.end())
-                .is_err_and(|failure| json::unpaired_surrogate(&failure));
-            refusal(if unpaired {
-                "observation_unreadable"
-            } else {
-                reason
-            })
+            // The owned parser does not classify faults. Reuse the scan's
+            // first-fault classification, which json.rs pins against serde
+            // and review finding B4 pins against TS.
+            refusal(
+                if json::validate_observation(bytes) == Err("observation_unreadable") {
+                    "observation_unreadable"
+                } else {
+                    reason
+                },
+            )
         })?;
         if !json::within_observation(&value, 205) {
             return Err("invalid_verified_history");
@@ -144,6 +141,9 @@ mod tests {
         for raw in [
             r#"[{"x":0,"x":1}]"#,
             r#"["\ud800"]"#,
+            r#"[{"x":"\ud800"},{"x":0,"x":1}]"#,
+            r#"[{"x":0,"x":1},{"x":"\ud800"}]"#,
+            r#"[1e999,{"x":"\ud800"}]"#,
             "[1e999]",
             "[false,]",
             r#"{"unexpected":{"x":0,"x":1}}"#,
