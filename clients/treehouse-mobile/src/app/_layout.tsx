@@ -4,7 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { useColorScheme } from "react-native";
 import { bootstrap } from "../composition";
 import { SessionProvider } from "../ui/SessionProvider";
-import { audit as auditCopy, inviteFlow, joinFlow, onboarding, tabs, thread as threadCopy, threadInfo as infoCopy } from "../ui/strings";
+import { audit as auditCopy, inviteFlow, joinFlow, onboarding, people as peopleCopy, tabs, thread as threadCopy, threadInfo as infoCopy } from "../ui/strings";
 import { DARK, LIGHT } from "../ui/theme";
 
 // Root layout (M1a.7): one SessionProvider over a Stack holding the tabs and the pushed thread screen; M1b.6
@@ -38,8 +38,9 @@ export default function RootLayout(): React.JSX.Element {
           <Stack.Screen name="thread/[replica]" options={{ title: threadCopy.screenTitle, headerBackTitle: tabs.threads }} />
           <Stack.Screen name="thread-info/[replica]" options={{ title: infoCopy.screenTitle, headerBackTitle: threadCopy.screenTitle }} />
           <Stack.Screen name="audit" options={{ title: auditCopy.screenTitle, headerBackTitle: tabs.group }} />
-          {/* M2.4: the admin's Invite ceremony, pushed from the People tab. */}
+          {/* M2.4: the admin's Invite ceremony and the Person screen, pushed from the People tab. */}
           <Stack.Screen name="invite" options={{ title: inviteFlow.screenTitle, headerBackTitle: tabs.people }} />
+          <Stack.Screen name="person/[pubkey]" options={{ title: peopleCopy.personTitle, headerBackTitle: tabs.people }} />
         </Stack>
       </SessionProvider>
     </ThemeProvider>

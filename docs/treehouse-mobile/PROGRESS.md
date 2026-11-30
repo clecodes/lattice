@@ -165,6 +165,13 @@ Welcome. What remains for M1, plainly:
 
 Newest first.
 
+### 2026-11-30 · feat(treehouse-mobile): Person screen with the name you gave (row 624)
+
+Adds `src/app/person/[pubkey].tsx`, pushed from a People row: the key check to compare aloud, Admin and
+Moderator, Started this group, and a "Name you gave" field (Save calls `setPetname`, Clear sets it to null;
+hidden for this phone's own key). No member actions (M2.5). Run: `tsc --noEmit` 0 errors, `strings.test.mts`
+passes. Simulator: not run in this commit. Tier: Core (typecheck only for the screen).
+
 ### 2026-11-30 · feat(treehouse-mobile): People tab with invitations in progress and revoke (row 624)
 
 Replaces the People placeholder with a pure `peopleScreen()` (`src/ui/people_view.ts`) over Roster,
