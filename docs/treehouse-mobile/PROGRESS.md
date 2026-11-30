@@ -174,6 +174,18 @@ Welcome. What remains for M1, plainly:
 
 Newest first.
 
+### 2026-11-30 · docs(treehouse-mobile): row 624 verified at the branch tip, second simulator attempt (row 624)
+
+Run at bc21ddc0d (after both review-fix commits), one file at a time: `MIX_ENV=test mix compile` exit 0; `tsc
+--noEmit` 0 errors; `revoke_invitation`, `invite_screen`, `people_tab`, `admin_app_ceremony` and `loopback_demo`
+20/20; `ceremony_saga` 6/6; `ceremony_refusals` 10/10; `app_session` 13/13; `ceremony_crash` 35/35 (about 4 min
+50 s). The 290-test full run in the M2 exit record entry predates the review fixes. Simulator, second attempt:
+`device_list` answered with both simulators booted and `device_open` on C6AA2B68 succeeded, but `agent-device
+open … --relaunch --metro-port 8642` timed out ("Daemon request timed out"), its advised `snapshot` timed out
+too, and `device_screenshot` and `device_close` answered "Could not communicate with device support", at a load
+average of 700 to 900. Metro A was started with `EXPO_PUBLIC_TREEHOUSE_DEMO=0 --clear` and stopped by its pid.
+The exit run stays not run; C6AA2B68 was booted with `simctl` for this run and holds the dev build. Tier: Core.
+
 ### 2026-11-30 · fix(treehouse-mobile): keys as base64url route parameters and a usable relay watch (row 624)
 
 Keys travel to the Person and Invite routes as base64url (`src/ui/route_param.ts`): a standard base64 key's
