@@ -81,8 +81,9 @@ Status (2026-11-30): (b) is built on both sides, as demo scaffolding only. Serve
 admitted cutoff or the log ceiling answers `read_only`. Phone side, row 632: the demo bar's "This
 phone's key" choice admits the device key, joins through the ceremony, and dials the saved Group's
 routes under the derived realm; the offer, the admin saga and the saved Group keep the offer's realm.
-It re-admits at most once a minute after the relay forgets the key, and treats `read_only` as a
-plain state. Evidence: Core against a local demo-admission relay; never seen on a simulator. Anyone
+It re-admits at most once a minute after the relay forgets the key, stops after an answer that asking
+again does not change (no demo access, a key the relay already lists, another refusal), dials the
+offer's realm for a key the relay already lists, and treats `read_only` as a plain state. Evidence: Core against a local demo-admission relay; never seen on a simulator. Anyone
 can join the demo relay, its operator can read everything on it and can withhold any of it, and an
 admitted key gains no standing in a Group. (c) is still open.
 

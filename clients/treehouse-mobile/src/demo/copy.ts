@@ -42,7 +42,7 @@ export function ownKeyStatusLine(status: DemoOwnKeyStatus, state: Pick<DemoAdmis
     case "no_demo_access":
       return "This relay does not offer demo access. This phone's key connects only if the relay's operator listed it.";
     case "key_in_use":
-      return "The demo relay already lists this phone's key, so it connects without demo access.";
+      return "The demo relay already lists this phone's key, so it does not use demo access. The key connects only under the realm its operator gave it.";
     case "refused":
       return "The demo relay turned this phone's key away. Nothing more is sent; Reconnect to ask again.";
     case "full":
