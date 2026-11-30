@@ -41,11 +41,12 @@ export default function Invite(): React.JSX.Element {
   const step = view?.step ?? null;
   const revoked = view?.invitationRevoked ?? false;
 
-  // The name field starts from the name already saved for this person.
+  // The name field starts from the name already saved for this person, once their record is read.
+  const viewReady = view !== null;
   useEffect(() => {
     setNameDraft(view?.petname ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recipient]);
+  }, [recipient, viewReady]);
 
   const offerStep = step === "invitation_on_relay" || step === "offer_shown";
   // Show the offer: the saga hands it out only once the invitation is on the relay (and never once revoked).
@@ -80,10 +81,12 @@ export default function Invite(): React.JSX.Element {
       {
         text: inviteFlow.revokeConfirm,
         style: "destructive",
-        onPress: () =>
+        onPress: () => {
+          setPasteRefusal(null);
           void admin.revoke(recipient).then((r) => {
             if (r.ok) router.back();
-          }),
+          });
+        },
       },
     ]);
   }, [admin, recipient, view, displayName]);

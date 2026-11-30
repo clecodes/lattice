@@ -28,6 +28,7 @@ export default function Person(): React.JSX.Element {
   const save = async (name: string | null) => {
     if (!session) return;
     setNotice(null);
+    setError(null);
     const value = name && name.trim() ? name.trim() : null;
     const saved = await session.setPetname(key, value);
     if (saved.ok) {

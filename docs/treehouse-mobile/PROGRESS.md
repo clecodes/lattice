@@ -130,6 +130,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | M2 exit not run on simulators | the two-simulator exit run (row 624 brief, section 5) did not run: `device_open` on C6AA2B68 timed out booting ("CoreSimulatorService may need restarting"), then "Could not communicate with device support" for both simulators after a device refresh, under a load average of 300 to 800. The M2.1 and M2.2 simulator evidence still predates review rounds 1 and 2. No `m2_4_*` screenshot or `m2_exit_observer.txt` exists | M2.4 |
 | Shared LocalStore across demo roles | admin ceremony records are keyed by recipient, not by admin key; the People tab hides them from a key that cannot invite, but two admins on one install would share them | M2.4 |
 | Another person's acceptance advances their ceremony | pasting B's acceptance on A's Invite screen saves B's `acceptance_scanned` (it is B's, so admit stays correct) before the screen says "That acceptance is from B"; the UI cannot decode it first (import boundary) | M2.4 |
+| Unused invitations show a key check, not the name given | the People tab's "Invitations not yet used" rows name the recipient by key check, because no read model exposes a petname for a key that is not a member (same root as "Removed member's petname on the thread screen") | M2 |
 | Revoke rides the pipeline | revoke signs before the pre-judge (Known gap "Pipeline signs before the pre-judge"), and Abilities and the pipeline still decide separately | M1b |
 | Ceremony crash file flakes under heavy load | at load averages of about 300 the full Core run timed out cases in `ceremony_crash.test.mts` (60 s drive deadline, 600 s parent) on the base and on this branch alike; run alone it passed 32/32 | M1a.8 |
 | Joining session lifecycle is Core only | closed in code in review rounds 1 and 2: background and foreground reach the ceremony's session before Open, and one opened while backgrounded (on Confirm, or by resume during connect) is stopped. The `SessionProvider` call site is typechecked only; the helpers are Core-tested; not seen on a device | M3 |
@@ -172,6 +173,17 @@ Welcome. What remains for M1, plainly:
 ## Log
 
 Newest first.
+
+### 2026-11-30 · fix(treehouse-mobile): agy review fixes for the admin screens (row 624)
+
+agy review (medium) of the row 624 commits, five findings: the saga now normalizes a petname as the
+LocalStore does (trimmed, at most 40 code points) before saving it on the ceremony record, for `name()` and
+`scanRequest`; the Invite name field fills once the record is read, so a resumed Create invitation no longer
+erases a saved name; Revoke clears a stale paste refusal; the Person screen clears an old error on a later
+save. Not fixed, recorded in Known gaps: unused invitations without a ceremony show a key check rather than a
+petname (no read model exposes petnames for non-members). Run: `tsc --noEmit` 0 errors; the `name()` saga test
+1/1 with a new 45-character case; `ceremony_refusals`, `strings`, `import_boundaries` 15/15. Simulator: not run.
+Tier: Core.
 
 ### 2026-11-30 · docs(treehouse-mobile): M2.4 as built, doc fixes and the M2 exit record (row 624)
 

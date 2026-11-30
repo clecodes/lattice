@@ -193,6 +193,10 @@ test("name() saves the petname on the record at every step and the desk shows it
       await pause(100);
     }
     await check("admission_on_relay");
+    // The record keeps the name as the LocalStore does: trimmed, at most 40 code points.
+    assert.ok((await admin.ceremony.name(recipient, ` ${"n".repeat(45)} `)).ok);
+    assert.equal(admin.local.ceremony(`admin:${recipient}`)?.petname, "n".repeat(40));
+    assert.equal(admin.local.petname(recipient), "n".repeat(40));
     // Empty clears it.
     assert.ok((await admin.ceremony.name(recipient, "  ")).ok);
     assert.equal(admin.local.ceremony(`admin:${recipient}`)?.petname, undefined);

@@ -1,4 +1,5 @@
 import { decodeTreehouseAcceptance, decodeTreehouseJoinRequest, encodeTreehouseOffer } from "@treetopdevs/lattice-client";
+import { normalizePetname } from "../../local/local_store";
 import type { CeremonyRecord, LocalStore } from "../../local/local_store";
 import { ceremonyRefusal, ok, refuse } from "../outcomes";
 import type { Outcome } from "../outcomes";
@@ -197,8 +198,10 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
       unsubscribe();
       listeners.clear();
     },
-    scanRequest: (text, opts = {}) =>
+    scanRequest: (text, rawOpts = {}) =>
       run(null, async (who) => {
+        // The record keeps the petname exactly as the LocalStore will (trimmed, at most 40 code points).
+        const opts = { ...rawOpts, petname: normalizePetname(rawOpts.petname ?? null) ?? undefined };
         const { publicKey: recipient } = decodeTreehouseJoinRequest(text);
         who(recipient);
         const prior = record(recipient);
@@ -229,7 +232,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
       run(recipient, async () => {
         const rec = record(recipient);
         if (!rec) return refuse("not_open");
-        const name = petname.trim();
+        const name = normalizePetname(petname) ?? "";
         // The petname first: a failure after it leaves the record's older name, never a name the roster lacks.
         const named = await session.setPetname(recipient, name || null);
         if (!named.ok) return refuse(named.reason);
