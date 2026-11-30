@@ -137,8 +137,11 @@ export interface TreehouseSession {
   signAcceptance(invitationId: string, offerThreads: readonly string[]): Promise<Outcome<string, CeremonyRefusal>>;
   /** Enrollment (joiner): review the invitation in the held Space; nothing is signed. */
   reviewInvitation(invitationId: string, offerThreads?: readonly string[]): Promise<Outcome<InvitationReview, CeremonyRefusal>>;
-  /** Enrollment (admin): what the held frames say about `recipient`'s invitation and admission. */
-  admissionFacts(recipient: string): AdmissionFacts | null;
+  /**
+   * Enrollment (admin): what the held frames say about `recipient`'s invitation and admission. A saved
+   * ceremony passes its `invitationId`, so a later invitation for the same key never replaces it.
+   */
+  admissionFacts(recipient: string, invitationId?: string): AdmissionFacts | null;
 }
 
 export type { AdmissionFacts, InvitationReview, IssuedInvitation, SpaceExport };
@@ -534,7 +537,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     signAcceptance: (invitationId, offerThreads) => signed(() => enrollment.signAcceptance(ctx, invitationId, offerThreads)),
     reviewInvitation: (invitationId, offerThreads) =>
       whenOpen(async () => (history.ok ? enrollment.reviewInvitation(ctx, invitationId, offerThreads) : refuse("history_invalid" as const))),
-    admissionFacts: (recipient) => (opened && history.ok ? enrollment.admissionFacts(ctx, recipient) : null),
+    admissionFacts: (recipient, invitationId) => (opened && history.ok ? enrollment.admissionFacts(ctx, recipient, invitationId) : null),
   };
 }
 

@@ -92,7 +92,7 @@ test("repeating offer, acceptance or admit changes nothing durable", async () =>
   const again = await run.admin.session.admitAndGrant(acceptance.value);
   assert.deepEqual(again, { ok: true, value: { admit: null, grants: [] } });
   const reissued = await run.admin.session.issueInvitation(recipient, env.relay.routes.map((r) => r.replica));
-  assert.ok(!reissued.ok || reissued.value.reused, "a held invitation is reused, never minted again");
+  assert.ok(reissued.ok && reissued.value.reused, "a held invitation is reused, never minted again");
   assert.equal(run.admin.signs.count, signsBefore, "nothing was signed");
   assert.equal(durable(), before, "no durable byte changed");
   const seen = await observeRelay(env, recipient);

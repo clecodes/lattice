@@ -163,6 +163,19 @@ Welcome. What remains for M1, plainly:
 
 Newest first.
 
+### 2026-11-30 · fix(treehouse-mobile): enrollment judges against frames held after signing and counts only honored admits (row 624)
+
+Review round 1 (row 624), enrollment commands. `issueInvitation` and `admitAndGrant` now judge every frame
+they authored against the frames held after custody signed, before any is saved (the pipeline's step 3): an
+admin transfer merged while signing makes the candidate `stale_holder`, refused as `quarantined` with
+nothing queued. `admissionFacts` counts only honored `admit_member` ops (a stranger's quarantined admit is
+never the admission), treats a pulled frame (not in the outbox) as on the relay as `thread_timeline` does,
+and takes the saved invitation id, so the admin saga waits on the invitation it saved; reuse and the facts
+share one choice (admitted, else latest). Reusing an invitation whose scoped Thread is not held refuses
+`thread_not_available`. The ceremony test's reuse assertion now requires `ok && reused`. Run: new
+`enrollment_commands.test.mts` 6/6 (6/6 failed on the previous code); `ceremony_saga` and
+`ceremony_refusals` over the local relay 11/11; `tsc --noEmit` 0 errors. Tier: Core.
+
 ### 2026-11-30 · fix(treehouse-mobile): keep the demo path's first render and pill as before M2.1 (row 624)
 
 Found in review: with the demo, the provider's stage started null, so `/` rendered nothing until connect

@@ -7,15 +7,18 @@ import {
   decodeTreehouseAcceptance,
   encodeTreehouseAcceptance,
   liveTreehouseDelegations,
+  materialize,
   memberCapability,
   observeTreehouse,
   reviewTreehouseInvitation,
   signTreehouseAcceptance,
   TREEHOUSE_LITE_THREAD_CAP,
   treehouseCommandDecoders,
+  treehouseSpaceSchema,
+  treehouseThreadSchema,
 } from "@treetopdevs/lattice-client";
-import type { CarrierOpFrame, CarrierOpSigner, TreehouseOfferThread } from "@treetopdevs/lattice-client";
-import { ceremonyRefusal, ok, refuse } from "../outcomes";
+import type { CarrierOpFrame, CarrierOpSigner, TreehouseOfferThread, TreehouseProduct } from "@treetopdevs/lattice-client";
+import { ceremonyRefusal, ok, quarantineReason, refuse } from "../outcomes";
 import type { CeremonyRefusal, Outcome } from "../outcomes";
 import type { CommandContext } from "./pipeline";
 
@@ -83,11 +86,54 @@ async function signerOf(ctx: CommandContext): Promise<CarrierOpSigner | null> {
   return { publicKey: base64ToBytes(key), sign: (bytes) => ctx.custody.sign(bytes) };
 }
 
-/** The honored issue_invitation ops naming `recipient`, as reviews (honored, unrevoked, current scope first). */
+/** The Space's ops and the judge's verdicts over them, so callers only ever pick honored ops. */
+function judgedSpace(frames: readonly CarrierOpFrame[]) {
+  const ops = carrierOpsToSemanticOps([...frames], {}, treehouseCommandDecoders(SPACE));
+  const { quarantineReasons } = observeTreehouse(SPACE, ops);
+  return ops.filter((op) => !quarantineReasons.has(op.id));
+}
+
+/** The usable (honored, unrevoked, current-scope) invitation reviews for `recipient`, in held order. */
 function invitationsFor(space: { replica: string; frames: readonly CarrierOpFrame[] }, recipient: string) {
-  return carrierOpsToSemanticOps([...space.frames], {}, treehouseCommandDecoders(SPACE))
+  return judgedSpace(space.frames)
     .filter((op) => op.kind === "command" && op.command === "issue_invitation" && op.commandArgs?.[0] === recipient)
-    .map((op) => reviewTreehouseInvitation({ replica: space.replica, frames: space.frames, invitationId: op.id, recipient }));
+    .map((op) => reviewTreehouseInvitation({ replica: space.replica, frames: space.frames, invitationId: op.id, recipient }))
+    .flatMap((review) => (review.ok ? [review] : []));
+}
+
+type UsableInvitation = ReturnType<typeof invitationsFor>[number];
+
+/**
+ * The one invitation both the issue (reuse) and the admission facts name for a recipient: the admitted one,
+ * else the latest in held order. A caller that saved an invitation id passes it, so a second invitation that
+ * syncs in later (another admin device) never changes which one a saved ceremony is waiting on.
+ */
+function chooseInvitation(reviews: readonly UsableInvitation[], saved?: string): UsableInvitation | undefined {
+  if (saved !== undefined) return reviews.find((r) => r.invitationId === saved);
+  return reviews.find((r) => r.admitted) ?? reviews[reviews.length - 1];
+}
+
+/** A held frame is on the relay once acknowledged, or when it was pulled (never in this phone's outbox). */
+function onRelay(ctx: CommandContext, replica: string, id: string): boolean {
+  const profile = ctx.store.profile(replica);
+  return profile !== undefined && (profile.acked.includes(id) || !profile.outbox.includes(id));
+}
+
+const schemaOf = (product: TreehouseProduct) => (product === SPACE ? treehouseSpaceSchema : treehouseThreadSchema);
+
+/**
+ * The pipeline's step 3 for enrollment frames: judge each candidate against the frames held now, not the ones
+ * read before custody signed, so a frame merged while signing (an admin transfer, a revoke) counts. Every
+ * candidate is judged before any is saved.
+ */
+function judgeNow(ctx: CommandContext, candidates: readonly { product: TreehouseProduct; frame: CarrierOpFrame }[]): CeremonyRefusal | null {
+  for (const { product, frame } of candidates) {
+    const held = ctx.store.profile(frame.replica)?.frames ?? [];
+    const ops = carrierOpsToSemanticOps([...held, ...candidates.filter((c) => c.frame.replica === frame.replica).map((c) => c.frame)], {}, treehouseCommandDecoders(product));
+    const verdict = materialize(schemaOf(product), ops).quarantineReasons.get(frame.id);
+    if (verdict !== undefined) return ceremonyRefusal(quarantineReason(verdict));
+  }
+  return null;
 }
 
 async function save(ctx: CommandContext, frames: readonly CarrierOpFrame[]): Promise<CeremonyRefusal | null> {
@@ -117,10 +163,12 @@ export async function issueInvitation(
   if (memberCapability(space.frames, ctx.myKey()!, space.replica, { product: SPACE, command: "issue_invitation" }) === null)
     return refuse("no_capability");
   const threads = threadFrames(ctx);
-  const existing = invitationsFor(space, recipient).find((review) => review.ok);
-  if (existing && existing.ok) {
+  const existing = chooseInvitation(invitationsFor(space, recipient));
+  if (existing) {
     if (existing.threads.length > TREEHOUSE_LITE_THREAD_CAP || existing.threads.some((replica) => !routed.includes(replica)))
       return refuse("thread_scope_exceeds_routes");
+    // As authoring would: a scoped Thread whose frames are not held cannot say whether it is archived.
+    if (existing.threads.some((replica) => (threads[replica]?.length ?? 0) === 0)) return refuse("thread_not_available");
     return ok({
       invitationId: existing.invitationId,
       threads: existing.threads.map((replica) => ({ replica, archived: archived(threads[replica]) })),
@@ -140,6 +188,8 @@ export async function issueInvitation(
   } catch (error) {
     return refuse(ceremonyRefusal(error));
   }
+  const judged = judgeNow(ctx, [{ product: SPACE, frame: authored.frame }]);
+  if (judged) return refuse(judged);
   const failed = await save(ctx, [authored.frame]);
   if (failed) return refuse(failed);
   ctx.nudge();
@@ -190,6 +240,11 @@ export async function admitAndGrant(
   }
   const frames = [...(authored.admit ? [authored.admit] : []), ...authored.grants.map((g) => g.frame)];
   if (frames.length === 0) return ok({ admit: null, grants: [] });
+  const judged = judgeNow(ctx, [
+    ...(authored.admit ? [{ product: SPACE as TreehouseProduct, frame: authored.admit }] : []),
+    ...authored.grants.map((g) => ({ product: "Treehouse.Thread" as TreehouseProduct, frame: g.frame })),
+  ]);
+  if (judged) return refuse(judged);
   const failed = await save(ctx, frames);
   if (failed) return refuse(failed);
   ctx.nudge();
@@ -242,17 +297,17 @@ export async function signAcceptance(
   }
 }
 
-/** Admin: the held facts about `recipient`'s invitation and admission, or null when no usable invitation is held. */
-export function admissionFacts(ctx: CommandContext, recipient: string): AdmissionFacts | null {
+/**
+ * Admin: the held facts about `recipient`'s invitation and admission, or null when no usable invitation is held.
+ * `invitationId` is the one a saved ceremony names; without it the same choice as issueInvitation's reuse.
+ * Only honored ops count: an admit_member the judge quarantines (a stranger's) is never the admission.
+ */
+export function admissionFacts(ctx: CommandContext, recipient: string, invitationId?: string): AdmissionFacts | null {
   const space = spaceOf(ctx);
   if (space === null) return null;
-  const reviews = invitationsFor(space, recipient).filter((r) => r.ok);
-  // Prefer the admitted invitation, then the latest one in held order.
-  const chosen = reviews.find((r) => r.ok && r.admitted) ?? reviews[reviews.length - 1];
-  if (!chosen || !chosen.ok) return null;
-  const spaceProfile = ctx.store.profile(space.replica)!;
-  const acked = (replica: string, id: string) => ctx.store.profile(replica)?.acked.includes(id) === true;
-  const admit = carrierOpsToSemanticOps([...space.frames], {}, treehouseCommandDecoders(SPACE)).find(
+  const chosen = chooseInvitation(invitationsFor(space, recipient), invitationId);
+  if (!chosen) return null;
+  const admit = judgedSpace(space.frames).find(
     (op) => op.kind === "command" && op.command === "admit_member" && op.commandArgs?.[0] === chosen.invitationId && op.commandArgs[1] === recipient,
   );
   const grants: { replica: string; id: string }[] = [];
@@ -267,13 +322,13 @@ export function admissionFacts(ctx: CommandContext, recipient: string): Admissio
   return {
     invitationId: chosen.invitationId,
     threads: chosen.threads,
-    invitationOnRelay: spaceProfile.acked.includes(chosen.invitationId),
+    invitationOnRelay: onRelay(ctx, space.replica, chosen.invitationId),
     admitId: admit?.id ?? null,
     grantIds: grants.map((g) => g.id),
     admissionOnRelay:
       admit !== undefined &&
-      acked(space.replica, admit.id) &&
+      onRelay(ctx, space.replica, admit.id) &&
       grants.length === chosen.threads.length &&
-      grants.every((g) => acked(g.replica, g.id)),
+      grants.every((g) => onRelay(ctx, g.replica, g.id)),
   };
 }

@@ -174,8 +174,8 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         if (atOrAfter(ADMIN_STEPS, rec.step as AdminStep, "invitation_on_relay")) return ok(true);
         const failed = await synced();
         if (failed) return refuse(failed);
-        const facts = session.admissionFacts(recipient);
-        if (!facts || facts.invitationId !== rec.invitationId || !facts.invitationOnRelay) return ok(false);
+        const facts = session.admissionFacts(recipient, rec.invitationId);
+        if (!facts || !facts.invitationOnRelay) return ok(false);
         const saveFailed = await save(recipient, "invitation_on_relay");
         if (saveFailed) return refuse(saveFailed);
         return ok(true);
@@ -213,7 +213,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
           const authored = await session.admitAndGrant(rec.acceptance);
           if (!authored.ok) return authored;
         }
-        const facts = session.admissionFacts(recipient);
+        const facts = session.admissionFacts(recipient, rec.invitationId);
         if (!facts || facts.admitId === null || facts.grantIds.length !== facts.threads.length) return refuse("quarantined");
         if (rec.step === "acceptance_scanned") {
           const failed = await save(recipient, "admission_saved", { admitId: facts.admitId, grantIds: facts.grantIds });
@@ -228,7 +228,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         if (rec.step === "admission_on_relay") return ok(true);
         const failed = await synced();
         if (failed) return refuse(failed);
-        if (!session.admissionFacts(recipient)?.admissionOnRelay) return ok(false);
+        if (!session.admissionFacts(recipient, rec.invitationId)?.admissionOnRelay) return ok(false);
         const saveFailed = await save(recipient, "admission_on_relay");
         if (saveFailed) return refuse(saveFailed);
         return ok(true);
