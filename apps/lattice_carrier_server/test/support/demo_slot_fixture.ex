@@ -1,0 +1,287 @@
+defmodule LatticeCarrierServer.DemoSlotFixture do
+  @moduledoc false
+  # Row 623 (demo scaffolding): disposable keys, bounded Space and Thread op
+  # builders with `Lattice.Sim` as the oracle, and helpers that spawn the demo
+  # relay script as a separate BEAM OS process.
+
+  import ExUnit.Assertions
+  import ExUnit.Callbacks
+
+  alias Lattice.{Identity, Log, Op, Sim}
+  alias Treehouse.{Invitation, Space, Thread}
+
+  @demo_script Path.expand("../../../../scripts/demo_relay_node.exs", __DIR__)
+
+  def demo_script, do: @demo_script
+
+  def disposable do
+    {pub, priv} = :crypto.generate_key(:eddsa, :ed25519)
+    %Identity{realm_id: demo_realm(pub), pub: pub, priv: priv}
+  end
+
+  # Kept literal so a change to the server derivation fails the tests.
+  def demo_realm(pub), do: "demo-key-" <> Base.url_encode64(pub, padding: false)
+
+  def nonce, do: :crypto.strong_rand_bytes(32) |> Base.url_encode64(padding: false)
+
+  @doc "A bounded Space prepared by `identity`, with its genesis split out."
+  def space_genesis(identity) do
+    {:ok, prepared} =
+      Space.prepare_bounded_creation(identity, "replica:treehouse:space:" <> nonce(), "Demo")
+
+    [genesis, _name] = prepared.pending
+    Map.put(prepared, :genesis, genesis)
+  end
+
+  @doc "A bounded Thread built with Sim under fresh keys: root `t`, joiner `j`, stranger `s`."
+  def thread_oracle(t, j, s) do
+    name = "replica:treehouse:thread:" <> nonce() <> "#authority:bounded-continuation-v1"
+    sim = Sim.new(Thread, name, ["creator", "joiner", "stranger"], seed: "slot")
+
+    sim = %{
+      sim
+      | realms: %{
+          "creator" => %{t | realm_id: "creator"},
+          "joiner" => %{j | realm_id: "joiner"},
+          "stranger" => %{s | realm_id: "stranger"}
+        }
+    }
+
+    {sim, genesis} = Sim.create_replica(sim, "creator")
+    {sim, create} = Sim.command(sim, "creator", :create_thread, ["Demo thread"])
+    {sim, delegation} = Sim.grant(sim, "creator", "joiner", ops: [:post])
+    sim = Sim.sync_all(sim)
+    grant = Enum.find(Map.values(Sim.log(sim, "creator").ops), &match?({:grant, _}, &1.body))
+    {sim, post} = Sim.command(sim, "joiner", :post, ["joined"], cap: delegation.id)
+    sim = Sim.sync_all(sim)
+    {sim, stranger_post} = Sim.command(sim, "stranger", :post, ["uninvited"], cap: :none)
+    sim = Sim.sync_all(sim)
+
+    %{
+      replica: sim.replica,
+      genesis: genesis,
+      root_ops: [genesis, create, grant],
+      post: post,
+      stranger_post: stranger_post,
+      sim_verdicts: %{
+        post.id => Sim.quarantined(sim, "creator", post.id),
+        stranger_post.id => Sim.quarantined(sim, "creator", stranger_post.id)
+      }
+    }
+  end
+
+  @doc "The Space root lists the Thread, invites `j` and admits `j` with `j`'s own acceptance."
+  def space_join_ops(a, j, prepared, thread_replica) do
+    {:genesis, delegation, _} = prepared.genesis.body
+    log = Enum.reduce(prepared.pending, Log.new(prepared.replica), &Log.append!(&2, &1))
+    member = Base.encode64(j.pub)
+
+    {log, listed} = author(log, a, {:create_thread, [thread_replica, "Demo thread"]}, delegation)
+    {log, invite} = author(log, a, {:issue_invitation, [member, [thread_replica]]}, delegation)
+    acceptance = Invitation.accept(j, prepared.replica, invite)
+
+    {_log, admit} =
+      author(log, a, {:admit_member, [invite.id, member, "member", acceptance]}, delegation)
+
+    prepared.pending ++ [listed, invite, admit]
+  end
+
+  defp author(log, who, body, delegation) do
+    op =
+      Op.new(who, log.replica, Enum.sort(Log.frontier(log)), :command, body, cap: delegation.id)
+
+    {Log.append!(log, op), op}
+  end
+
+  # --- a demo ecosystem fixture in the shape demo_ecosystem_prepare.exs writes -----------
+
+  @doc """
+  Two Treehouse instances whose trusted peers are the demo founder and neighbor,
+  their seed files, and a demo-endpoints.json naming the founder.
+  """
+  def ecosystem(dir) do
+    identities = Path.join(dir, "identities")
+    File.mkdir_p!(identities)
+    File.chmod!(identities, 0o700)
+
+    founder = seed_identity(identities, "participant_founder", "founder")
+    neighbor = seed_identity(identities, "participant_neighbor", "neighbor")
+
+    instances =
+      for name <- ["treehouse_space", "treehouse_thread"] do
+        server = seed_identity(identities, "carrier_#{name}", "relay-#{name}")
+        replica = Lattice.Authority.bind_replica("replica:treehouse:test:#{name}", founder.pub)
+        log_path = Path.join(dir, "#{name}.log")
+        :ok = Log.dump(Log.new(replica), log_path)
+
+        %{
+          "name" => name,
+          "realm" => server.realm_id,
+          "identity_file" => Path.join(identities, "carrier_#{name}.seed"),
+          "log_file" => log_path,
+          "listener" => %{"ip" => "127.0.0.1", "port" => 0},
+          "trusted_peers" =>
+            Enum.map(
+              [founder, neighbor],
+              &%{"realm" => &1.realm_id, "pubkey" => Base.encode64(&1.pub)}
+            ),
+          "relay_realms" => [founder.realm_id, neighbor.realm_id]
+        }
+      end
+
+    manifest_path = Path.join(dir, "manifest.json")
+
+    File.write!(
+      manifest_path,
+      Jason.encode!(%{
+        "version" => 1,
+        "health" => %{"ip" => "127.0.0.1", "port" => 0},
+        "instances" => instances
+      })
+    )
+
+    File.chmod!(manifest_path, 0o600)
+
+    participants =
+      Map.new([founder, neighbor], fn who ->
+        {who.realm_id, %{"realm" => who.realm_id, "pubkey" => Base.encode64(who.pub)}}
+      end)
+
+    File.write!(
+      Path.join(dir, "demo-endpoints.json"),
+      Jason.encode!(%{"participants" => participants, "endpoints" => []})
+    )
+
+    %{manifest_path: manifest_path, founder: founder, neighbor: neighbor}
+  end
+
+  defp seed_identity(dir, file, realm) do
+    seed = :crypto.hash(:sha256, "demo-slot-fixture:#{file}:#{System.unique_integer()}")
+    path = Path.join(dir, "#{file}.seed")
+    File.write!(path, Base.encode16(seed, case: :lower) <> "\n")
+    File.chmod!(path, 0o600)
+    {pub, priv} = :crypto.generate_key(:eddsa, :ed25519, seed)
+    %Identity{realm_id: realm, pub: pub, priv: priv}
+  end
+
+  # --- OS process helpers (as in demo_relay_node_test.exs) --------------------------------
+
+  @doc "Spawn an elixir script; waits for PILOT_READY and, when asked, the demo ready lines."
+  def spawn_node(script_args, wait \\ []) do
+    port =
+      Port.open({:spawn_executable, elixir_bin()}, [
+        :binary,
+        :exit_status,
+        :stderr_to_stdout,
+        {:line, 4_096},
+        {:args, code_path_args() ++ script_args},
+        {:cd, repo_root()}
+      ])
+
+    os_pid = port |> Port.info(:os_pid) |> elem(1)
+
+    on_exit(fn ->
+      _ = System.cmd("kill", ["-9", Integer.to_string(os_pid)], stderr_to_stdout: true)
+    end)
+
+    seen = await(port, %{instances: %{}, lines: []}, [:pilot | wait])
+    Map.merge(seen, %{port: port, os_pid: os_pid})
+  end
+
+  defp await(_port, seen, []), do: seen
+
+  defp await(port, seen, waiting) do
+    receive do
+      {^port, {:data, {:eol, line}}} ->
+        seen = %{seen | lines: [line | seen.lines]}
+
+        case String.split(String.trim(line), " ") do
+          ["INSTANCE", name, ws_port, pubkey] ->
+            entry = %{port: String.to_integer(ws_port), pubkey: pubkey}
+            await(port, %{seen | instances: Map.put(seen.instances, name, entry)}, waiting)
+
+          ["DEMO_ADMIT_READY", bound] ->
+            await(port, Map.put(seen, :admit_port, String.to_integer(bound)), waiting -- [:admit])
+
+          ["DEMO_SLOTS_READY", status] ->
+            await(port, Map.put(seen, :slots, status), waiting -- [:slots])
+
+          ["PILOT_READY" | _] ->
+            await(port, seen, waiting -- [:pilot])
+
+          _other ->
+            await(port, seen, waiting)
+        end
+
+      {^port, {:data, {:noeol, line}}} ->
+        await(port, %{seen | lines: [line | seen.lines]}, waiting)
+
+      {^port, {:exit_status, status}} ->
+        flunk("node exited (#{status}) before ready:\n#{output(seen)}")
+    after
+      90_000 -> flunk("node never became ready (#{inspect(waiting)}):\n#{output(seen)}")
+    end
+  end
+
+  def output(seen), do: seen.lines |> Enum.reverse() |> Enum.join("\n")
+
+  def drain(port, acc \\ []) do
+    receive do
+      {^port, {:data, {_eol, line}}} -> drain(port, [line | acc])
+    after
+      0 -> acc |> Enum.reverse() |> Enum.join("\n")
+    end
+  end
+
+  def kill(%{port: port, os_pid: os_pid}) do
+    {_output, 0} = System.cmd("kill", ["-9", Integer.to_string(os_pid)], stderr_to_stdout: true)
+    assert_receive {^port, {:exit_status, _status}}, 10_000
+  end
+
+  def stop(%{port: port}) do
+    true = Port.command(port, "stop\n")
+    assert_receive {^port, {:exit_status, 0}}, 10_000
+  end
+
+  def run_script(script, args) do
+    System.cmd(elixir_bin(), code_path_args() ++ [script | args],
+      cd: repo_root(),
+      stderr_to_stdout: true
+    )
+  end
+
+  def code_path_args do
+    :code.get_path()
+    |> Enum.map(&List.to_string/1)
+    |> Enum.filter(&String.contains?(&1, "_build"))
+    |> Enum.flat_map(&["-pa", &1])
+  end
+
+  def elixir_bin do
+    shim = Path.expand("~/.asdf/shims/elixir")
+
+    cond do
+      File.exists?(shim) -> shim
+      path = System.find_executable("elixir") -> path
+      true -> flunk("no elixir executable available to spawn the demo node")
+    end
+  end
+
+  def repo_root, do: Path.expand("../../../..", __DIR__)
+
+  # --- HTTP -------------------------------------------------------------------------------
+
+  def post(port, path, body) do
+    url = ~c"http://127.0.0.1:#{port}#{path}"
+
+    {:ok, {{_http, status, _reason}, _headers, response}} =
+      :httpc.request(
+        :post,
+        {url, [], ~c"application/json", Jason.encode!(body)},
+        [timeout: 60_000],
+        body_format: :binary
+      )
+
+    {status, Jason.decode!(response)}
+  end
+end

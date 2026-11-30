@@ -1,4 +1,4 @@
-# Fly demo testbed: demo admission deploy and rollback runbook (row 621/630)
+# Fly demo testbed: demo admission and demo slots deploy and rollback runbook (rows 621/630, 623)
 
 Demo scaffolding. This runbook enables `POST /demo/admit` on the Fly testbed app
 `lattice-demo-wss`. Merging the wiring does not deploy anything; the deploy below is a separate,
@@ -19,8 +19,10 @@ quarantine its uncapable posts as `no_capability`.
 
 Held in memory and reset on every machine restart (admitted keys too):
 - 32 KiB of log growth per key, measured as the exact bytes each op would add to the log
-  before it is written; relays on the two Treehouse logs at once may each spend up to the
-  budget, so one key can add at most 64 KiB in all;
+  before it is written; relays on different scoped logs at once may each spend up to the
+  budget, so one key can add at most 64 KiB in all across the two Treehouse logs, and at most
+  32 KiB x 18 = 576 KiB with demo slots on (two Treehouse logs plus 16 slot logs; see
+  "Demo slots (row 623)" below);
 - a 1,024-row admission table;
 - 10 new keys per minute, burst 10;
 - 24 h per key.
@@ -293,7 +295,9 @@ the endpoints, `peer_pubkey` values and demo seeds are the same as before, and a
 holding the old demo seeds is still trusted. Ops relayed since the last prepare are gone.
 
 1. Take a snapshot (step 1).
-2. Remove the fixture:
+2. Remove the fixture. This also removes every demo slot (`/data/demo_ecosystem/slots`):
+   their claims, transport identities and logs. To reset the slots only, see "Demo slots
+   (row 623)" below.
 
    ```sh
    fly ssh console -a lattice-demo-wss -C 'rm -rf /data/demo_ecosystem'
@@ -301,3 +305,86 @@ holding the old demo seeds is still trusted. Ops relayed since the last prepare 
 
 3. Restart the machine with `fly machine restart 85762e9f022508 -a lattice-demo-wss`. The
    entrypoint then prepares a fresh fixture and writes its completion marker.
+
+## Demo slots (row 623)
+
+Demo scaffolding, server half only. A labelled pool of 16 demo slots lets a phone holding a
+demo-admitted key start its own bounded Treehouse Space or Thread on the testbed. No mobile
+client uses it yet.
+
+**Switch.** `DEMO_SLOTS` is parsed exactly like `DEMO_ADMISSION`: only an exact `1` turns it
+on, any other value logs a warning and stays off, and `DEMO_SLOTS=1` with admission off logs
+`DEMO_SLOTS=1 needs DEMO_ADMISSION=1; demo slots stay off.` `fly.toml` does not set it, so a
+plain deploy leaves slots off. When it is on, the entrypoint passes `--slots-dir
+/data/demo_ecosystem/slots --slot-base-port 4220` (plus `--slot-public-origin` when the public
+origin is known) and logs `Demo slots ON`.
+
+**Endpoint.** `POST /demo/slots/claim` with `{"genesis": <carrier op frame>}`: the genesis of a
+bounded Space or Thread whose replica id commits to the author's key, signed by that key, and
+that key must already be admitted through `/demo/admit`. Caddy limits the body to 8 KiB and
+routes each slot at `/ws/slot/01` .. `/ws/slot/16` to `127.0.0.1:4221` .. `4236`. A 200 reply
+is `{scaffolding: "demo", slot, product, replica, url, peer_realm, peer_pubkey, root_realm:
+"demo-slot-root"}`; the claimant then dials the slot's `url` as `demo-slot-root`.
+
+| Image / setting | `POST /demo/slots/claim` answers |
+|---|---|
+| New image, `DEMO_ADMISSION=1 DEMO_SLOTS=1` | 200 JSON; 400 `malformed`, `bad_genesis`, `not_bound` or `unsupported_family`; 403 `not_admitted`; 409 `key_claimed` or `replica_claimed`; 413 over 8 KiB; 429 `rate_limited` with `retry-after`; 503 `full` or `unavailable` |
+| New image, slots off | 404 (and 404 on every `/ws/slot/NN`) |
+| Today's live image, or after a rollback | 405 (the SPA catch-all) |
+
+**Bounds** (configuration may only lower them; none measured on the Fly machine):
+- 16 slots, one loopback listener each; no automatic reclaim.
+- One claim per key, recorded in `slots/claims.json`, so it survives restarts. A repeat claim
+  of the same replica by the same key returns the same slot.
+- 6 new claims per hour, bucket starts full (held in memory, so a restart refills it).
+- Each slot log has the same ceiling (8 MiB / 2,000 entries), admitted cutoff (4 MiB / 1,000
+  entries) and per-key budget (32 KiB) as the Treehouse logs. The claimant is in the
+  manifest-realm class and keeps the reserve; every other key must be admitted.
+- Worst-case volume: the ceiling check runs before the write, so each log may pass it by one
+  op's growth. 16 slots x (8 MiB + one op) plus the 2 Treehouse logs x (8 MiB + one op) is
+  about 144 MiB plus 18 ops' growth on the 1 GB volume, with a full-log rewrite per relay on
+  an 8 MiB log. Unmeasured on Fly.
+- A deliberate claimant fills all 16 slots in under 3 hours (6 per hour). The rate limit is a
+  speed bump; recovery is the slot-only reset below.
+
+**Who can read and who can withhold.**
+- The testbed operator (whoever holds Fly access to `lattice-demo-wss`) can read every
+  operation stored in every slot and the volume, and can withhold, drop or roll back any of
+  them. Slot carrier seeds are the relay's own transport identities; the relay holds no
+  participant key and authors nothing (a claim writes an empty log).
+- Every admitted key can read every slot. Slot contents are public demo data, not private
+  conversation.
+- The public founder and neighbor seeds cannot reach a slot: they are in no slot's trusted
+  peers, and `/demo/admit` refuses their keys (`key_in_use`).
+- Whether any op in a slot is honored is decided by readers alone; the claim records only
+  which public key may dial the slot as `demo-slot-root`.
+
+**Down slots.** A claimed slot whose identity or log fails to restore at boot stays down: the
+relay logs `DEMO_SLOT_DOWN NN <reason>`, the slot still counts as claimed, and it is never
+recreated or reassigned. A crashed slot stays down until the next boot. `/readyz` does not
+cover slots; only the log reports a down slot. Boot prints `DEMO_SLOTS_READY <claimed>/16`.
+An unreadable `slots/claims.json` refuses the whole relay boot (`demo_slots_refused`), main
+demo included; recover with the slot-only reset below, or turn `DEMO_SLOTS` off. Boot is also
+refused when the slots directory cannot be synced (`slots_dir_unsynced`) or when a claimed slot
+number is above the configured slot count (`claims_exceed_slots`); the claims are left as they
+are. If the directory sync fails after a claim is recorded, that claim answers 503, its slot
+stays claimed and down (`DEMO_SLOTS_FENCED NN <reason>`), and every new claim answers 503 until
+the next boot.
+
+**Slot-only reset** (operator only, not rehearsed on Fly). It leaves the main demo logs alone:
+
+1. Take a snapshot (step 1).
+2. `fly ssh console -a lattice-demo-wss -C 'rm -rf /data/demo_ecosystem/slots'`
+3. `fly machine restart 85762e9f022508 -a lattice-demo-wss`; the log then shows
+   `DEMO_SLOTS_READY 0/16`.
+
+**In-VM smoke** (uses 2 slots and 2 hourly claim tokens; through the loopback Caddy only):
+
+```sh
+fly ssh console -a lattice-demo-wss -C "setpriv --reuid=1000 --regid=1000 --clear-groups -- sh -c 'cd /app && HOME=/home/lattice MIX_ENV=prod SECRET_KEY_BASE=\$(openssl rand -hex 48) LIVE_VIEW_SIGNING_SALT=\$(openssl rand -hex 16) mix run --no-compile --no-start scripts/demo_slot_smoke.exs --dir /data/demo_ecosystem --claim-url http://127.0.0.1:8080/demo/slots/claim --admit-url http://127.0.0.1:8080/demo/admit --routes-origin http://127.0.0.1:8080'"
+```
+
+It prints `CLAIMED space NN`, `CLAIMED thread NN`, `JOINED`, `POSTED accepted <id>`,
+`VERDICT honored`, `FOUNDER unauthenticated` and `DEMO_SLOT_SMOKE_OK`. The local rehearsal
+(`deploy/fly-demo/rehearse.sh`, R7 and R8) runs the same smoke in Docker; that is
+Simulator-tier evidence, not a Fly run.

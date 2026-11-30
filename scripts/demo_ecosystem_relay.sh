@@ -6,7 +6,8 @@ set -euo pipefail
 #
 # Usage:
 #   scripts/demo_ecosystem_relay.sh [--reset] [--dir <path>] [--base-port <port>]
-#                                   [--demo-admission [--admit-port <port>]]
+#                                   [--demo-admission [--admit-port <port>]
+#                                    [--demo-slots [--slot-base-port <port>]]]
 #
 # Assisted demo only: plaintext loopback WebSocket, static routes, deterministic demo keys.
 #
@@ -15,6 +16,15 @@ set -euo pipefail
 # local caller can admit a fresh public key to the two Treehouse routes. The relay
 # operator can read every stored operation and can withhold any of them; an admitted key
 # gains no semantic authority. Without the flag the relay starts exactly as before.
+#
+# --demo-slots (row 623, demo scaffolding; requires --demo-admission) also serves the
+# labelled demo slot pool: an admitted key claims one of 16 slots through
+# POST http://127.0.0.1:<admit-port>/demo/slots/claim with its bounded Space or Thread
+# genesis and gets its own loopback carrier route (127.0.0.1:<slot-base-port + n>, default
+# base 4220). Claims and slot logs live in <dir>/slots and survive restarts; to reset the
+# slots only, stop the relay and remove that directory. The relay operator can read every
+# stored operation in every slot and can withhold any of them; every admitted key (anyone
+# can admit one) can read every slot.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
@@ -27,9 +37,12 @@ PREPARE_ARGS=()
 DEMO_ADMISSION=0
 ADMIT_PORT=4210
 ADMIT_PORT_SET=0
+DEMO_SLOTS=0
+SLOT_BASE_PORT=4220
+SLOT_BASE_PORT_SET=0
 
 usage() {
-  echo "usage: $0 [--reset] [--dir <path>] [--base-port <port>] [--demo-admission [--admit-port <port>]]" >&2
+  echo "usage: $0 [--reset] [--dir <path>] [--base-port <port>] [--demo-admission [--admit-port <port>] [--demo-slots [--slot-base-port <port>]]]" >&2
   exit 64
 }
 
@@ -67,6 +80,16 @@ while [[ $# -gt 0 ]]; do
       ADMIT_PORT_SET=1
       shift 2
       ;;
+    --demo-slots)
+      DEMO_SLOTS=1
+      shift
+      ;;
+    --slot-base-port)
+      need_value "$@"
+      SLOT_BASE_PORT="$2"
+      SLOT_BASE_PORT_SET=1
+      shift 2
+      ;;
     *)
       usage
       ;;
@@ -77,6 +100,17 @@ done
 # so refuse instead of silently starting the ordinary relay.
 if [[ "$ADMIT_PORT_SET" == 1 && "$DEMO_ADMISSION" != 1 ]]; then
   echo "--admit-port requires --demo-admission" >&2
+  usage
+fi
+
+# Demo slots ride on the admit listener, so they require demo admission; the base port
+# only configures slots.
+if [[ "$DEMO_SLOTS" == 1 && "$DEMO_ADMISSION" != 1 ]]; then
+  echo "--demo-slots requires --demo-admission" >&2
+  usage
+fi
+if [[ "$SLOT_BASE_PORT_SET" == 1 && "$DEMO_SLOTS" != 1 ]]; then
+  echo "--slot-base-port requires --demo-slots" >&2
   usage
 fi
 
@@ -93,10 +127,16 @@ echo "Endpoints summary: ${MANIFEST_PATH%manifest.json}demo-endpoints.json"
 echo ""
 
 if [[ "$DEMO_ADMISSION" == 1 ]]; then
+  SLOT_ARGS=()
+  if [[ "$DEMO_SLOTS" == 1 ]]; then
+    SLOT_ARGS=(--slots-dir "${MANIFEST_PATH%manifest.json}slots" --slot-base-port "$SLOT_BASE_PORT")
+  fi
   # scripts/demo_relay_node.exs preloads the same schemas, enables demo admission for the
-  # Treehouse instances only, then runs the unchanged pilot_node.exs.
+  # Treehouse instances only (and the slot pool with --demo-slots), then runs the unchanged
+  # pilot_node.exs.
   exec "$MIX" run --no-compile --no-start scripts/demo_relay_node.exs "$MANIFEST_PATH" \
-    --admit-instances treehouse_space,treehouse_thread --admit-port "$ADMIT_PORT"
+    --admit-instances treehouse_space,treehouse_thread --admit-port "$ADMIT_PORT" \
+    ${SLOT_ARGS[@]+"${SLOT_ARGS[@]}"}
 fi
 
 # Preload all three product Replica schemas so their command/role atoms are interned

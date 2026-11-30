@@ -3,7 +3,7 @@ defmodule LatticeCarrierServer.Application do
 
   use Application
 
-  alias LatticeCarrierServer.{DemoAdmission, Health, Runtime}
+  alias LatticeCarrierServer.{DemoAdmission, DemoSlots, Health, Runtime}
 
   @impl Application
   def start(_type, _args) do
@@ -14,11 +14,17 @@ defmodule LatticeCarrierServer.Application do
   end
 
   # Demo admission (row 621) is dev-script scaffolding: it never boots inside a
-  # release, beside an operator root, or without a manifest. The check runs
-  # before the manifest is read.
+  # release, beside an operator root, or without a manifest. Demo slots (row
+  # 623) never boot inside a release or without admission, whose own refusals
+  # then apply. The check runs before the manifest is read.
   defp demo_admission_refusal do
+    slots? = Application.get_env(:lattice_carrier_server, :demo_slots) != nil
+    admission? = Application.get_env(:lattice_carrier_server, :demo_admission) != nil
+
     cond do
-      Application.get_env(:lattice_carrier_server, :demo_admission) == nil -> :ok
+      slots? and is_binary(System.get_env("RELEASE_ROOT")) -> {:error, :demo_slots_in_release}
+      slots? and not admission? -> {:error, :demo_slots_without_admission}
+      not admission? -> :ok
       is_binary(System.get_env("RELEASE_ROOT")) -> {:error, :demo_admission_in_release}
       operator_root_set?() -> {:error, :demo_admission_with_operator_root}
       not manifest_set?() -> {:error, :demo_admission_without_manifest}
@@ -47,7 +53,7 @@ defmodule LatticeCarrierServer.Application do
       ] ++
         gate_children ++
         [{LatticeCarrierServer.RuntimeSupervisor, {manifest_path, configured_server()}}] ++
-        DemoAdmission.child_specs()
+        DemoAdmission.child_specs() ++ DemoSlots.child_specs()
 
     case Supervisor.start_link(children,
            strategy: :rest_for_one,
@@ -76,6 +82,14 @@ defmodule LatticeCarrierServer.Application do
           {:failed_to_start_child, DemoAdmission.Supervisor,
            {:shutdown,
             {:failed_to_start_child, DemoAdmission.Owner, {:demo_admission_refused, _} = refused}}}}
+       ),
+       do: refused
+
+  defp preflight_reason(
+         {:shutdown,
+          {:failed_to_start_child, DemoSlots.Supervisor,
+           {:shutdown,
+            {:failed_to_start_child, DemoSlots.Owner, {:demo_slots_refused, _} = refused}}}}
        ),
        do: refused
 

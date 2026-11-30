@@ -22,6 +22,113 @@
     reverse_proxy 127.0.0.1:4210
   }
 
+  # Demo slots (row 623, demo scaffolding). Off unless DEMO_SLOTS=1 (and DEMO_ADMISSION=1,
+  # which the entrypoint enforces before exporting DEMO_SLOTS).
+  handle /demo/slots/claim {
+    @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
+    respond @slots_off 404
+    request_body {
+      max_size 8KiB
+    }
+    reverse_proxy 127.0.0.1:4210
+  }
+  handle /ws/slot/01 {
+    @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
+    respond @slots_off 404
+    rewrite * /carrier
+    reverse_proxy 127.0.0.1:4221
+  }
+  handle /ws/slot/02 {
+    @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
+    respond @slots_off 404
+    rewrite * /carrier
+    reverse_proxy 127.0.0.1:4222
+  }
+  handle /ws/slot/03 {
+    @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
+    respond @slots_off 404
+    rewrite * /carrier
+    reverse_proxy 127.0.0.1:4223
+  }
+  handle /ws/slot/04 {
+    @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
+    respond @slots_off 404
+    rewrite * /carrier
+    reverse_proxy 127.0.0.1:4224
+  }
+  handle /ws/slot/05 {
+    @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
+    respond @slots_off 404
+    rewrite * /carrier
+    reverse_proxy 127.0.0.1:4225
+  }
+  handle /ws/slot/06 {
+    @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
+    respond @slots_off 404
+    rewrite * /carrier
+    reverse_proxy 127.0.0.1:4226
+  }
+  handle /ws/slot/07 {
+    @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
+    respond @slots_off 404
+    rewrite * /carrier
+    reverse_proxy 127.0.0.1:4227
+  }
+  handle /ws/slot/08 {
+    @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
+    respond @slots_off 404
+    rewrite * /carrier
+    reverse_proxy 127.0.0.1:4228
+  }
+  handle /ws/slot/09 {
+    @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
+    respond @slots_off 404
+    rewrite * /carrier
+    reverse_proxy 127.0.0.1:4229
+  }
+  handle /ws/slot/10 {
+    @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
+    respond @slots_off 404
+    rewrite * /carrier
+    reverse_proxy 127.0.0.1:4230
+  }
+  handle /ws/slot/11 {
+    @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
+    respond @slots_off 404
+    rewrite * /carrier
+    reverse_proxy 127.0.0.1:4231
+  }
+  handle /ws/slot/12 {
+    @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
+    respond @slots_off 404
+    rewrite * /carrier
+    reverse_proxy 127.0.0.1:4232
+  }
+  handle /ws/slot/13 {
+    @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
+    respond @slots_off 404
+    rewrite * /carrier
+    reverse_proxy 127.0.0.1:4233
+  }
+  handle /ws/slot/14 {
+    @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
+    respond @slots_off 404
+    rewrite * /carrier
+    reverse_proxy 127.0.0.1:4234
+  }
+  handle /ws/slot/15 {
+    @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
+    respond @slots_off 404
+    rewrite * /carrier
+    reverse_proxy 127.0.0.1:4235
+  }
+  handle /ws/slot/16 {
+    @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
+    respond @slots_off 404
+    rewrite * /carrier
+    reverse_proxy 127.0.0.1:4236
+  }
+
   # Carrier WebSocket routes (Fly edge terminates TLS -> wss://<app>.fly.dev/ws/<name>)
   handle /ws/treehouse_space {
     rewrite * /carrier

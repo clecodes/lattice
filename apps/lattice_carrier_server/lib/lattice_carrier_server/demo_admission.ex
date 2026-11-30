@@ -42,7 +42,8 @@ defmodule LatticeCarrierServer.DemoAdmission do
       the row independently and charges only after persistence, so
       concurrent relays on different scoped logs may each spend up to the
       budget against the same stale charge: the worst case per row is the
-      budget times the number of scoped instances.
+      budget times the number of scoped instances: with the two Treehouse
+      instances and 16 demo slots (row 623), 32 KiB x 18 = 576 KiB per row.
     * Admitted cutoff: every admitted (non-manifest) realm is refused
       `read_only` when the candidate log would exceed 4 MiB or 1,000
       entries. Configuration may only lower the cutoff, and it is always
@@ -56,6 +57,10 @@ defmodule LatticeCarrierServer.DemoAdmission do
       quarantined ones). This check runs before the write only, so a
       manifest realm may pass the ceiling by one op's durable growth.
 
+  Demo slot instances (`LatticeCarrierServer.DemoSlots`, row 623) are scoped
+  too, so each slot log carries the same ceiling, cutoff and per-row budget;
+  a slot's claimant dials as its manifest-realm class (`"demo-slot-root"`).
+
   Both log bounds are measured from the log itself, so they survive restarts;
   once one is reached the reset is an operator snapshot restore or wipe. The
   cutoff protects the manifest realms only from admitted keys: anyone holding
@@ -63,7 +68,7 @@ defmodule LatticeCarrierServer.DemoAdmission do
   """
 
   alias Lattice.Carrier.Telemetry
-  alias LatticeCarrierServer.{Holder, Runtime}
+  alias LatticeCarrierServer.{DemoSlots, Holder, Runtime}
 
   @prefix "demo-key-"
   @table __MODULE__
@@ -119,8 +124,18 @@ defmodule LatticeCarrierServer.DemoAdmission do
     end
   end
 
-  @doc "True when admission is running and covers this instance."
+  @doc """
+  True when admission is running and covers this instance. A demo slot
+  instance (row 623) is scoped whenever slots and admission are both
+  configured; both are read from the application env only, so a slot stays
+  scoped (and fails closed) while either owner restarts.
+  """
   @spec scoped?(term()) :: boolean()
+  def scoped?({:demo_slot, n}) when is_integer(n) do
+    DemoSlots.enabled?() and
+      is_list(Application.get_env(:lattice_carrier_server, :demo_admission))
+  end
+
   def scoped?(instance) do
     case Application.get_env(:lattice_carrier_server, :demo_admission) do
       config when is_list(config) ->
@@ -155,6 +170,22 @@ defmodule LatticeCarrierServer.DemoAdmission do
   end
 
   def lookup(_instance, _realm), do: :error
+
+  @doc """
+  True while `pubkey` holds a live admission row, whatever the instance scope.
+  Fails closed: no table or an expired row is false.
+  """
+  @spec admitted?(term()) :: boolean()
+  def admitted?(<<_::256>> = pubkey) do
+    realm = realm_for(pubkey)
+
+    case safe(fn -> :ets.lookup(@table, realm) end) do
+      [{^realm, ^pubkey, expires_at, _bytes, _admission}] -> expires_at > now()
+      _miss -> false
+    end
+  end
+
+  def admitted?(_pubkey), do: false
 
   @doc "True while the exact row a session authenticated against is live."
   @spec live?(term(), term(), integer()) :: boolean()
@@ -577,13 +608,20 @@ defmodule LatticeCarrierServer.DemoAdmission do
   defmodule Http do
     @moduledoc false
 
-    alias LatticeCarrierServer.{DemoAdmission, SocketOpts}
+    alias LatticeCarrierServer.{DemoAdmission, DemoSlots, SocketOpts}
 
     @body_limit 256
 
     @spec child_spec(:inet.port_number()) :: Elixir.Supervisor.child_spec()
     def child_spec(port) do
-      dispatch = :cowboy_router.compile([{:_, [{"/demo/admit", __MODULE__, :admit}]}])
+      # The slot claim route (row 623) exists only while demo slots are configured.
+      slots? = DemoSlots.enabled?()
+
+      routes =
+        [{"/demo/admit", __MODULE__, :admit}] ++
+          if slots?, do: [{"/demo/slots/claim", DemoSlots.Http, :claim}], else: []
+
+      dispatch = :cowboy_router.compile([{:_, routes}])
 
       transport_opts = %{
         max_connections: 64,
@@ -592,7 +630,8 @@ defmodule LatticeCarrierServer.DemoAdmission do
 
       protocol_opts = %{
         env: %{dispatch: dispatch},
-        idle_timeout: 5_000,
+        # A claim writes files and starts a slot instance before it replies.
+        idle_timeout: if(slots?, do: 60_000, else: 5_000),
         max_header_name_length: 64,
         max_header_value_length: 4_096,
         max_headers: 64,
