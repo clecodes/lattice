@@ -1,0 +1,8 @@
+joiner realm m-334daa265713 in the relay manifest
+LOOPBACK_DEMO_ORIGIN=http://127.0.0.1:4177
+relay ids: http://127.0.0.1:4177/relay-ids/space http://127.0.0.1:4177/relay-ids/thread
+2026-11-30T19:57:38.466Z watch LfRF+Jqis5: invitations 0, revokes 0, admits 0, grants 0; space revokes 0
+2026-11-30T20:00:00.654Z watch LfRF+Jqis5: invitations 1, revokes 0, admits 0, grants 0; space revokes 0
+2026-11-30T20:02:59.836Z watch LfRF+Jqis5: invitations 1, revokes 0, admits 1, grants 1; space revokes 0
+2026-11-30T20:03:45.689Z post seen on relay (observer pull, judged by observeTreehouse): "m2x-1 first post from the fresh install after joining"
+2026-11-30T20:05:56.202Z watch LfRF+Jqis5: invitations 1, revokes 0, admits 1, grants 1; space revokes 1
