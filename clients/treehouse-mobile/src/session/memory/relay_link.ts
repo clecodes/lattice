@@ -1,4 +1,4 @@
-import type { FeedState, RelayLink, RouteConfig } from "../ports";
+import type { FeedState, RelayLink, RouteConfig, RouteCopyConnection } from "../ports";
 
 /**
  * A RelayLink that never connects: every configured route stays `idle`. For Core tests of everything
@@ -32,6 +32,10 @@ export class MemoryRelayLink implements RelayLink {
         message: "Not connected.",
       })),
     };
+  }
+  /** Never connects. */
+  async withRoute<T>(_replica: string, _use: (connection: RouteCopyConnection) => Promise<T>): Promise<T> {
+    throw new Error("not_connected");
   }
   onState(listener: (state: FeedState) => void): () => void {
     this.listeners.add(listener);

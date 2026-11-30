@@ -141,3 +141,27 @@ async function pullAll(client: { pull(have: string[]): Promise<unknown[]> }): Pr
   const { decodeCarrierOpFrame } = await import("@treetopdevs/lattice-client");
   return (await client.pull([])).map(decodeCarrierOpFrame);
 }
+
+test("wipeAndRestart keeps the routes and relay key and empties both logs", async (t) => {
+  const { buildGroup } = await import("../support/group_fixture");
+  const { startLocalRelay, connectAs } = await import("../support/local_relay");
+  const group = await buildGroup({ members: 1 });
+  const relay = await startLocalRelay(group, [group.admin, ...group.members]);
+  t.after(() => relay.kill());
+  const routes = structuredClone(relay.routes);
+  const member = group.members[0]!;
+  const advertised = async (replica: string) => {
+    const client = await connectAs(member, relay.routes.find((r) => r.replica === replica)!);
+    try {
+      return [...(await client.advertise())];
+    } finally {
+      client.close();
+    }
+  };
+  assert.equal((await advertised(group.space.replica)).length, group.space.frames.length);
+  await relay.wipeAndRestart();
+  assert.deepEqual(relay.routes, routes, "same urls, relay realms and relay keys");
+  // The member's pinned hello to the saved route succeeds, so the relay key is the one it saved.
+  assert.deepEqual(await advertised(group.space.replica), []);
+  assert.deepEqual(await advertised(group.thread.replica), []);
+});

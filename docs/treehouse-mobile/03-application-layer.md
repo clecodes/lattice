@@ -33,7 +33,7 @@ plain Node. That is what makes the Core evidence tier cheap.
 | `KeyCustody` | hold the device key and per-Thread root keys | `status()`, `publicKey()`, `create()`, `sign(bytes)`, `createThreadKey(nonce)`, `threadPublicKey(nonce)`, `signThread(nonce, bytes)` |
 | `ReplicaStore` | held frames per replica | `open()`, `appendAuthored(replica, frame)`, `mergeSync(replica, frames, ackedIds)`, `profile(replica)`, `replicas()`, `firstSeenMs(replica, id)` |
 | `LocalStore` | device-local facts | petnames, drafts, read markers, ceremonies, routes, settings |
-| `RelayLink` | sync and availability | thin wrapper over shell-kit `createFeedController`, `syncRoutes` |
+| `RelayLink` | sync and availability | thin wrapper over shell-kit `createFeedController`, `syncRoutes`; since row 625 also `withRoute(replica, use)`, one bounded connection offering `advertise` and `relay` only |
 | `Clock` | local time | `now()`; used for first-seen times only |
 | `Handoff` | move artifacts between phones | `showQr(text)`, `scan()`, `share(text)`, `incomingLinks()` |
 
@@ -379,6 +379,46 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   without `issue_invitation` in the held Space, so it saves nothing; the Invite screen is shown only to such a key
   and resets its offer when the saga changes. `inviteScreen(...).poll` names what the screen polls (the invitation,
   the offer or the admission on the relay), null once revoked, spent elsewhere or the recipient was removed.
+
+### As built at row 625 (relay loss, demo; Core tier)
+
+- **Port.** `RelayLink.withRoute<T>(replica, use)` opens one authenticated connection to the saved route for
+  `replica` with the same connector, realm and relay-key pin as sync, bounds the dial and each request at 30 s,
+  and always closes it. `use` gets `RouteCopyConnection`, which is `Pick<RelayConnection, "advertise" | "relay">`
+  from shell-kit. It rejects with `routes_not_configured` or `unknown_route_replica` before dialling. The memory
+  link throws `not_connected`.
+- **Commands.** `TreehouseSession.checkRelayCopy()` and `sendHeldCopyToRelay()`
+  (`src/session/commands/send_held_copy.ts`). Both return `Outcome<…, SendCopyRefusal>`. `SendCopyRefusal` is
+  `not_open | history_invalid | identity_mismatch | no_space | sync_paused | no_relay_access | relay_differs |
+  nothing_to_send | busy | link_failed`. It is kept out of `AnyCommandRefusal`, so `refusalCopy` in
+  `src/ui/strings.ts` does not change; its copy lives in `src/demo/copy.ts`.
+- **Guards, all before any connection.** `not_open`. `history_invalid` from the opened verdict, then `verifyHeld`
+  run again on the current store. `busy` (one check or send at a time; taken before that second check).
+  `identity_mismatch`. `no_space`. `sync_paused` (the person's `syncEnabled` setting is off). A route whose feed
+  state is `refused`, or a hello the relay refuses on connect (`carrier hello …` or `unauthenticated`), gives
+  `no_relay_access`. Any other connection or transport failure gives `link_failed`. That can follow a partial
+  send on an earlier route, so its copy never says nothing was sent.
+- **Comparison.** Per held replica that has a route, Space first, the relay's advertised ids are compared with
+  the held ids. A route's verdict is `relay_differs` when the relay holds any id this phone lacks, `same` when the
+  ids are equal, `relay_empty` when the relay holds nothing and `relay_behind` otherwise. `overall` is
+  `relay_differs` if any route differs, `nothing_to_send` if all are `same`, else `can_send`. The check only reads.
+- **Send.** The send runs the check again first. `relay_differs` and `nothing_to_send` refuse, and nothing is
+  sent on any route. Otherwise, per route, the held frames the relay does not advertise (on a fresh advertise on
+  that connection) go one `relay` message per frame in `causalOrder`: Kahn's sort over deps inside the set, with
+  ties broken by id. That includes frames the local judge quarantines, so ids stay byte-identical. The replies
+  are handled like this. `accepted` is counted. An empty report counts as already there. `pending`, `rejected`
+  or `quarantined` stops the send with `pending` or `rejected`. A `rate_limited` peer error sleeps 250 ms and
+  retries the same frame, up to 40 stalls in a row, as shell-kit does, then stops with `rate_limited`.
+  `read_only` and `unavailable` stop the send. `malformed` stops it as `rejected`. A stop ends the run, and
+  `stopped.acceptedBeforeStop` counts everything accepted in the run. At the end of each route a fresh advertise
+  gives `relayNowHolds`, and `complete` means the relay's ids include every held id. Then `link.syncNow()` runs
+  and its error is ignored.
+- **What it never does.** It signs nothing but the hello, writes nothing to the store and puts nothing in the
+  outbox. The trailing `syncNow` is ordinary sync: it may ack this phone's own outbox frames that the relay now
+  holds. It cannot know whether this phone holds the whole history, so no result or copy says "restore".
+- **Decisions (assumed under delegation).** `SessionPorts.sleep` (optional, a real timer by default) is the wait
+  between rate-limited retries, so the FakeRelay tests run on a fake clock. The read_only cases (no submit access
+  and a used-up demo budget) are told apart only by whether anything was accepted in this run.
 
 ### Decisions recorded at M1a.7
 

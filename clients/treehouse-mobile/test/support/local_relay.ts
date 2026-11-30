@@ -34,6 +34,12 @@ export interface LocalRelay {
   admitOrigin: string | null;
   /** kill -9, then the same manifest, logs and ports again (no cleanup between). Admission rows are forgotten. */
   restart(): Promise<void>;
+  /**
+   * Row 625 (relay loss): kill -9, rewrite both path logs empty with the same fixture script over the same root
+   * and labels, then boot the same manifest (same seeds, ports and relay keys). Rejects if a port or relay key
+   * changed, so the routes a phone saved still name this relay.
+   */
+  wipeAndRestart(): Promise<void>;
   /** Stdin EOF path; test-only, no controlled-stop claim. */
   stop(): Promise<void>;
   /** SIGKILL, as a crashed host. */
@@ -45,6 +51,11 @@ let started = 0;
 export interface LocalRelayOptions {
   /** Row 632: run `scripts/demo_relay_node.exs` with demo admission on both routes. */
   demoAdmission?: boolean;
+  /**
+   * Row 625: trusted peers that are not relay realms. Their hello is accepted and they can pull, but every
+   * `relay` they send is refused `read_only`.
+   */
+  readOnly?: TestIdentity[];
 }
 
 export async function startLocalRelay(group: Group, admit: TestIdentity[], opts: LocalRelayOptions = {}): Promise<LocalRelay> {
@@ -64,7 +75,7 @@ export async function startLocalRelay(group: Group, admit: TestIdentity[], opts:
     const manifest = writePilotManifest({
       dir: root,
       manifestName: MANIFEST_NAME,
-      trustedPeers: admit.map((identity) => ({ realm: identity.realm, pubkey: identity.pubkey })),
+      trustedPeers: [...admit, ...(opts.readOnly ?? [])].map((identity) => ({ realm: identity.realm, pubkey: identity.pubkey })),
       instances: logs.map((log) => ({
         name: log.label,
         port: ports[log.label]!,
@@ -99,29 +110,39 @@ export async function startLocalRelay(group: Group, admit: TestIdentity[], opts:
       }
     }
     let running: PilotRelay = relay;
+    const reboot = async () => {
+      // The ports were just released by a kill -9; a bind that still races the close is retried.
+      let lastError: unknown = null;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+          const next = await boot();
+          for (const [i, log] of logs.entries()) {
+            const instance = next.instances[log.label];
+            if (!instance || instance.port !== ports[log.label] || instance.pubkey !== routes[i]!.expectedPeerPubkey) {
+              await next.kill();
+              throw new Error(`relay restarted ${log.label} on another port or key`);
+            }
+          }
+          running = next;
+          return;
+        } catch (error) {
+          lastError = error;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      }
+      throw lastError instanceof Error ? lastError : new Error(String(lastError));
+    };
     return {
       routes,
       admitOrigin: admitPort === null ? null : `http://127.0.0.1:${admitPort}`,
       async restart() {
         await running.kill();
-        // The ports were just released by a kill -9; a bind that still races the close is retried.
-        let lastError: unknown = null;
-        for (let attempt = 0; attempt < 5; attempt++) {
-          try {
-            const next = await boot();
-            for (const log of logs)
-              if (next.instances[log.label]?.port !== ports[log.label]) {
-                await next.kill();
-                throw new Error(`relay restarted ${log.label} on another port`);
-              }
-            running = next;
-            return;
-          } catch (error) {
-            lastError = error;
-            await new Promise((r) => setTimeout(r, 500));
-          }
-        }
-        throw lastError instanceof Error ? lastError : new Error(String(lastError));
+        await reboot();
+      },
+      async wipeAndRestart() {
+        await running.kill();
+        await runBeamSupport(EMPTY_LOG_FIXTURE, [root, ...logs.map((l) => `${l.label}=${l.replica}`)], "FIXTURE_READY");
+        await reboot();
       },
       async stop() {
         try {

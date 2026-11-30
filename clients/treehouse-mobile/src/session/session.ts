@@ -19,6 +19,8 @@ import * as localCommands from "./commands/local_commands";
 import { postMessage as postMessageCommand } from "./commands/post_message";
 import { removeMessage as removeMessageCommand } from "./commands/remove_message";
 import { revokeInvitation as revokeInvitationCommand } from "./commands/revoke_invitation";
+import * as sendCopy from "./commands/send_held_copy";
+import type { RelayCopyCheck, SendCopyContext, SendCopyResult } from "./commands/send_held_copy";
 import type { CommandContext } from "./commands/pipeline";
 import { refuse } from "./outcomes";
 import type {
@@ -33,6 +35,7 @@ import type {
   PostRefusal,
   RemoveRefusal,
   RevokeRefusal,
+  SendCopyRefusal,
 } from "./outcomes";
 import type { Clock, FeedState, KeyCustody, RelayLink, ReplicaStore, RouteConfig, TreehouseProduct } from "./ports";
 import { createCachedLocalStore } from "../local/local_store";
@@ -150,9 +153,19 @@ export interface TreehouseSession {
    * ceremony passes its `invitationId`, so a later invitation for the same key never replaces it.
    */
   admissionFacts(recipient: string, invitationId?: string): AdmissionFacts | null;
+  /**
+   * Row 625 (demo relay-loss beat, Core tier): compare, per route, what this phone holds and has checked with what
+   * the relay advertises. Reads only: nothing is signed (except the hello) or written.
+   */
+  checkRelayCopy(): Promise<Outcome<RelayCopyCheck, SendCopyRefusal>>;
+  /**
+   * Row 625: check again, then send the held frames the relay lacks back to it, unchanged, when the relay holds
+   * nothing this phone lacks. Nothing new is signed, nothing is written to the store or the outbox.
+   */
+  sendHeldCopyToRelay(): Promise<Outcome<SendCopyResult, SendCopyRefusal>>;
 }
 
-export type { AdmissionFacts, InvitationReview, IssuedInvitation, SpaceExport };
+export type { AdmissionFacts, InvitationReview, IssuedInvitation, RelayCopyCheck, SendCopyResult, SpaceExport };
 
 /**
  * Everything of ShellHost except the route book's saved routes, which the RelayLink owns. Its validators
@@ -178,6 +191,8 @@ export interface SessionPorts {
   blockedHistory?: HistoryCheck & { ok: false };
   /** Verify on open and before each merge. Defaults to verifyHeld (lattice-client's checks). */
   verify?: (held: readonly HeldEntry[], verifier: Verifier) => Promise<VerifyHeldResult>;
+  /** Row 625: the wait between rate-limited retries of a held-copy send. Defaults to a real timer. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /**
@@ -465,6 +480,36 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
   const whenOpen = <T, R extends string>(run: () => Promise<Outcome<T, R>>) =>
     opened ? run() : Promise.resolve(refuse("not_open" as const));
 
+  // Row 625: the held-copy check and send. Every guard runs before any connection; one runs at a time.
+  const copyCtx: SendCopyContext = {
+    store,
+    link,
+    sleep: ports.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))),
+  };
+  let copyBusy = false;
+  const heldCopy = async <T>(run: () => Promise<Outcome<T, SendCopyRefusal>>): Promise<Outcome<T, SendCopyRefusal>> => {
+    if (!opened) return refuse("not_open");
+    if (!history.ok) return refuse("history_invalid");
+    // Taken before the first await, so a second call while the check below runs is busy too.
+    if (copyBusy) return refuse("busy");
+    copyBusy = true;
+    try {
+      // The opened verdict, then the current store checked again: only frames this phone has checked are sent.
+      const now = await verify(
+        store.replicas().map((r) => ({ ...r, profile: store.profile(r.replica) })),
+        verifier,
+      );
+      if (!now.ok) return refuse("history_invalid");
+      if (mismatched()) return refuse("identity_mismatch");
+      const space = store.replicas().find((r) => r.product === "Treehouse.Space");
+      if (!space || (store.profile(space.replica)?.frames.length ?? 0) === 0) return refuse("no_space");
+      if (!local.setting("syncEnabled")) return refuse("sync_paused");
+      return await run();
+    } finally {
+      copyBusy = false;
+    }
+  };
+
   return {
     async open() {
       if (opened) return;
@@ -556,6 +601,8 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     reviewInvitation: (invitationId, offerThreads) =>
       whenOpen(async () => (history.ok ? enrollment.reviewInvitation(ctx, invitationId, offerThreads) : refuse("history_invalid" as const))),
     admissionFacts: (recipient, invitationId) => (opened && history.ok ? enrollment.admissionFacts(ctx, recipient, invitationId) : null),
+    checkRelayCopy: () => heldCopy(() => sendCopy.checkRelayCopy(copyCtx)),
+    sendHeldCopyToRelay: () => heldCopy(() => sendCopy.sendHeldCopy(copyCtx)),
   };
 }
 
@@ -635,5 +682,40 @@ export function createFeedRelayLink(host: SessionHost, options: FeedRelayLinkOpt
         listeners.delete(listener);
       };
     },
+    async withRoute(replica, use) {
+      if (config === null) throw new Error("routes_not_configured");
+      const route = config.routes.find((r) => r.replica === replica);
+      if (!route) throw new Error("unknown_route_replica");
+      const dialing = connector.connect(route, config.localRealm);
+      let late = false;
+      const connection = await withDeadline(dialing, ROUTE_REQUEST_MS, () => {
+        late = true;
+        dialing.then((c) => c.close(), () => undefined);
+      });
+      if (late) connection.close();
+      try {
+        return await use({
+          advertise: () => withDeadline(connection.advertise(), ROUTE_REQUEST_MS, () => connection.close()),
+          relay: (op) => withDeadline(connection.relay(op), ROUTE_REQUEST_MS, () => connection.close()),
+        });
+      } finally {
+        connection.close();
+      }
+    },
   };
+}
+
+/** Row 625: the bound on the dial and on each request of a withRoute connection, as sync's default. */
+const ROUTE_REQUEST_MS = 30_000;
+
+/** Race `work` against a deadline; on expiry run `expire` (which closes the connection) and reject. */
+function withDeadline<T>(work: Promise<T>, ms: number, expire: () => void): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      expire();
+      reject(new Error("relay_request_timeout"));
+    }, ms);
+  });
+  return Promise.race([work, expired]).finally(() => clearTimeout(timer));
 }

@@ -105,6 +105,22 @@ export type AnyCommandRefusal =
   | LinkRefusal
   | ExportRefusal;
 
+/**
+ * Row 625 (demo relay-loss beat): why checkRelayCopy or sendHeldCopyToRelay did not run, or ran and sent nothing.
+ * Kept out of AnyCommandRefusal on purpose: its copy lives in src/demo/copy.ts, never in src/ui/strings.ts.
+ */
+export type SendCopyRefusal =
+  | "not_open"
+  | "history_invalid"
+  | "identity_mismatch"
+  | "no_space"
+  | "sync_paused"
+  | "no_relay_access"
+  | "relay_differs"
+  | "nothing_to_send"
+  | "busy"
+  | "link_failed";
+
 /** App rule O-10: 4,000 characters (code points), well under the relay's 64,000-byte socket frame. */
 export const MESSAGE_MAX_CHARS = 4_000;
 

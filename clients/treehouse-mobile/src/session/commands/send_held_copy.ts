@@ -1,0 +1,239 @@
+import { carrierPeerErrorReason } from "@treetopdevs/lattice-client";
+import type { CarrierOpFrame } from "@treetopdevs/lattice-client";
+import { ok, refuse } from "../outcomes";
+import type { Outcome, SendCopyRefusal } from "../outcomes";
+import type { FeedState, RelayLink, ReplicaStore, RouteCopyConnection, TreehouseProduct } from "../ports";
+
+// Row 625 (AF-1 relay loss, Core tier): compare what this phone holds and has checked with what the relay
+// advertises, route by route, and, when the relay holds nothing this phone lacks, send the held frames the relay
+// is missing back to it, one `relay` message per frame, in causal order, Space first. Ordinary sync cannot do
+// this: it re-offers only this device's own outbox, so on an emptied relay its posts come back `pending`.
+//
+// Nothing is signed except each connection's hello, nothing is written to the store and nothing reaches the
+// outbox. The frames sent are the held bytes as they are, so their ids stay the same. A phone that missed ops
+// reseeds a smaller set and cannot tell, so no result claims the history is whole. Every frame sent is
+// plaintext to whoever runs the relay, who may also drop it (Plan 177 D1); the demo copy says so.
+
+export type RelayCopyVerdict = "same" | "relay_empty" | "relay_behind" | "relay_differs";
+
+export interface RelayCopyRoute {
+  replica: string;
+  product: TreehouseProduct;
+  /** Frames this phone holds for the route. */
+  held: number;
+  /** Ids the relay advertises for the route. */
+  relayHolds: number;
+  /** Ids the relay advertises that this phone does not hold, sorted. */
+  relayOnly: string[];
+  /** Held frames the relay does not advertise. */
+  missingOnRelay: number;
+  verdict: RelayCopyVerdict;
+}
+
+export interface RelayCopyCheck {
+  routes: RelayCopyRoute[];
+  overall: "nothing_to_send" | "can_send" | "relay_differs";
+}
+
+export type SendCopyStop = "read_only" | "unavailable" | "rate_limited" | "pending" | "rejected";
+
+export interface SendCopyRouteResult {
+  replica: string;
+  /** Frames sent (each counted once, however many rate-limited retries it took). */
+  offered: number;
+  accepted: number;
+  /** An empty report: the relay already held the frame (another phone sent it in the same window). */
+  alreadyThere: number;
+  /** Ids the relay advertises after the send. */
+  relayNowHolds: number;
+  /** The relay's advertised ids include every id this phone holds for the route. */
+  complete: boolean;
+}
+
+export interface SendCopyResult {
+  routes: SendCopyRouteResult[];
+  /** Where the send stopped, or null. `acceptedBeforeStop` counts every frame accepted in this run, on any route. */
+  stopped: null | { replica: string; reason: SendCopyStop; acceptedBeforeStop: number };
+}
+
+export interface SendCopyContext {
+  store: ReplicaStore;
+  link: RelayLink;
+  /** Waits between rate-limited retries; tests pass a fake clock's. */
+  sleep(ms: number): Promise<void>;
+}
+
+/** As shell-kit's sync: one relay token refills in about 83 ms, and 40 stalls in a row give up. */
+const STALL_SLEEP_MS = 250;
+const MAX_STALLS = 40;
+
+/**
+ * Kahn's sort over `deps` within `frames` (a dep outside the set is taken as already held by the relay); among the
+ * frames that are ready, the smallest id goes first, so the order is the same on every phone.
+ */
+export function causalOrder(frames: readonly CarrierOpFrame[]): CarrierOpFrame[] {
+  const byId = new Map(frames.map((f) => [f.id, f]));
+  const waiting = new Map<string, number>();
+  const dependents = new Map<string, string[]>();
+  for (const frame of byId.values()) {
+    const inside = [...new Set(frame.deps)].filter((dep) => byId.has(dep));
+    waiting.set(frame.id, inside.length);
+    for (const dep of inside) dependents.set(dep, [...(dependents.get(dep) ?? []), frame.id]);
+  }
+  const ready = [...byId.keys()].filter((id) => waiting.get(id) === 0).sort();
+  const out: CarrierOpFrame[] = [];
+  while (ready.length > 0) {
+    const id = ready.shift()!;
+    out.push(byId.get(id)!);
+    for (const next of dependents.get(id) ?? []) {
+      const left = waiting.get(next)! - 1;
+      waiting.set(next, left);
+      if (left === 0) {
+        const at = ready.findIndex((other) => other > next);
+        ready.splice(at < 0 ? ready.length : at, 0, next);
+      }
+    }
+  }
+  // A cycle cannot occur between content-addressed frames; if it did, the rest goes last, by id.
+  if (out.length < byId.size) {
+    const placed = new Set(out.map((f) => f.id));
+    out.push(...[...byId.values()].filter((f) => !placed.has(f.id)).sort((a, b) => (a.id < b.id ? -1 : 1)));
+  }
+  return out;
+}
+
+/** The held replicas that have a configured route, Space first, then the rest in store order. */
+function routedReplicas(store: ReplicaStore, feed: FeedState): { replica: string; product: TreehouseProduct }[] {
+  const routed = new Set(feed.routes.map((r) => r.replica));
+  const held = store.replicas().filter((r) => routed.has(r.replica));
+  return [...held.filter((r) => r.product === "Treehouse.Space"), ...held.filter((r) => r.product !== "Treehouse.Space")];
+}
+
+/** A hello the relay refused (shell-kit's feed treats the same errors as `refused`, never retried). */
+function refusedHello(error: unknown): boolean {
+  const text = error instanceof Error ? error.message : String(error);
+  return (
+    text.startsWith("carrier hello ") ||
+    text === "malformed carrier hello" ||
+    text === "carrier peer error: unauthenticated" ||
+    carrierPeerErrorReason(error) === "unauthenticated"
+  );
+}
+
+function compare(replica: string, product: TreehouseProduct, heldIds: Set<string>, relayIds: readonly string[]): RelayCopyRoute {
+  const relay = new Set(relayIds);
+  const relayOnly = [...relay].filter((id) => !heldIds.has(id)).sort();
+  const missingOnRelay = [...heldIds].filter((id) => !relay.has(id)).length;
+  const verdict: RelayCopyVerdict =
+    relayOnly.length > 0 ? "relay_differs" : missingOnRelay === 0 ? "same" : relay.size === 0 ? "relay_empty" : "relay_behind";
+  return { replica, product, held: heldIds.size, relayHolds: relay.size, relayOnly, missingOnRelay, verdict };
+}
+
+const heldFrames = (store: ReplicaStore, replica: string) => store.profile(replica)?.frames ?? [];
+
+/** Run `use` over one route's connection, turning a refused hello into no_relay_access and anything else into link_failed. */
+async function onRoute<T>(ctx: SendCopyContext, replica: string, use: (c: RouteCopyConnection) => Promise<T>): Promise<Outcome<T, SendCopyRefusal>> {
+  try {
+    return ok(await ctx.link.withRoute(replica, use));
+  } catch (error) {
+    return refuse(refusedHello(error) ? "no_relay_access" : "link_failed");
+  }
+}
+
+/** Advertise on every routed replica and compare. Reads only. The caller has run the guards. */
+export async function checkRelayCopy(ctx: SendCopyContext): Promise<Outcome<RelayCopyCheck, SendCopyRefusal>> {
+  const feed = ctx.link.state();
+  const targets = routedReplicas(ctx.store, feed);
+  if (targets.length === 0) return refuse("link_failed");
+  if (feed.routes.some((r) => r.connection === "refused" && targets.some((t) => t.replica === r.replica))) return refuse("no_relay_access");
+  const routes: RelayCopyRoute[] = [];
+  for (const { replica, product } of targets) {
+    const advertised = await onRoute(ctx, replica, (c) => c.advertise());
+    if (!advertised.ok) return advertised;
+    routes.push(compare(replica, product, new Set(heldFrames(ctx.store, replica).map((f) => f.id)), advertised.value));
+  }
+  const overall = routes.some((r) => r.verdict === "relay_differs")
+    ? "relay_differs"
+    : routes.every((r) => r.verdict === "same")
+      ? "nothing_to_send"
+      : "can_send";
+  return ok({ routes, overall });
+}
+
+/**
+ * Check again, then send. `relay_differs` and `nothing_to_send` refuse with nothing sent on any route. A relay
+ * stop (read_only, unavailable, rate_limited past the retry bound, a pending or refused frame) ends the run and
+ * is reported in `stopped`; what the relay took stays.
+ */
+export async function sendHeldCopy(ctx: SendCopyContext): Promise<Outcome<SendCopyResult, SendCopyRefusal>> {
+  const check = await checkRelayCopy(ctx);
+  if (!check.ok) return check;
+  if (check.value.overall === "relay_differs") return refuse("relay_differs");
+  if (check.value.overall === "nothing_to_send") return refuse("nothing_to_send");
+
+  const routes: SendCopyRouteResult[] = [];
+  let stopped: SendCopyResult["stopped"] = null;
+  let acceptedInRun = 0;
+  for (const target of check.value.routes) {
+    if (target.verdict === "same") {
+      routes.push({ replica: target.replica, offered: 0, accepted: 0, alreadyThere: 0, relayNowHolds: target.relayHolds, complete: true });
+      continue;
+    }
+    const sent = await onRoute(ctx, target.replica, async (c) => {
+      const frames = heldFrames(ctx.store, target.replica);
+      const heldIds = new Set(frames.map((f) => f.id));
+      // Advertised again on this connection: another phone may have sent some of them since the check.
+      const before = new Set(await c.advertise());
+      const result: SendCopyRouteResult = { replica: target.replica, offered: 0, accepted: 0, alreadyThere: 0, relayNowHolds: 0, complete: false };
+      let stop: SendCopyStop | null = null;
+      for (const frame of causalOrder(frames.filter((f) => !before.has(f.id)))) {
+        let stalls = 0;
+        let counted = false;
+        for (;;) {
+          try {
+            if (!counted) {
+              result.offered++;
+              counted = true;
+            }
+            const report = await c.relay(frame);
+            if (report.accepted.includes(frame.id)) {
+              result.accepted++;
+              acceptedInRun++;
+            } else if (report.pending.includes(frame.id)) stop = "pending";
+            else if (report.rejected.some(([id]) => id === frame.id) || report.quarantined.some(([id]) => id === frame.id)) stop = "rejected";
+            else result.alreadyThere++;
+            break;
+          } catch (error) {
+            const reason = carrierPeerErrorReason(error);
+            if (reason === "rate_limited") {
+              if (++stalls >= MAX_STALLS) {
+                stop = "rate_limited";
+                break;
+              }
+              await ctx.sleep(STALL_SLEEP_MS);
+              continue;
+            }
+            if (reason === "read_only" || reason === "unavailable") stop = reason;
+            else if (reason === "malformed") stop = "rejected";
+            else throw error;
+            break;
+          }
+        }
+        if (stop !== null) break;
+      }
+      const after = new Set(await c.advertise());
+      result.relayNowHolds = after.size;
+      result.complete = [...heldIds].every((id) => after.has(id));
+      return { result, stop };
+    });
+    if (!sent.ok) return sent;
+    routes.push(sent.value.result);
+    if (sent.value.stop !== null) {
+      stopped = { replica: target.replica, reason: sent.value.stop, acceptedBeforeStop: acceptedInRun };
+      break;
+    }
+  }
+  // The feed compares and refreshes its acks on its own sync; a failure there changes nothing sent here.
+  await ctx.link.syncNow().catch(() => undefined);
+  return ok({ routes, stopped });
+}
