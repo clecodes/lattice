@@ -135,7 +135,12 @@ defmodule LatticeCarrierServer.DemoRelayNodeTest do
             "--seed",
             "x"
           ],
-          [fixture.manifest_path, "extra", "--admit-instances", "space", "--admit-port", "0"]
+          [fixture.manifest_path, "extra", "--admit-instances", "space", "--admit-port", "0"],
+          [fixture.manifest_path, "--admit-instances", "space", "--admit-port", "0"] ++
+            ["--slots-dir", Path.join(dir, "slots"), "--slot-base-port", "65520"],
+          [fixture.manifest_path, "--admit-instances", "space", "--admit-port", "0"] ++
+            ["--slots-dir", Path.join(dir, "slots")] ++
+            ["--slot-public-origin", "https://demo.example/extra"]
         ] do
       {output, status} = run_script(args)
       assert status == 64, "args #{inspect(args)} exited #{status}:\n#{output}"

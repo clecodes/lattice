@@ -51,7 +51,11 @@ defmodule LatticeCarrierServer.DemoSlots do
   printed as `DEMO_SLOT_DOWN NN <reason>`, and is never recreated or
   reassigned. A crashed slot instance also stays down until the next boot
   (`restart: :temporary`). The reset is an operator one: stop the relay,
-  remove the slots directory, start it again.
+  remove the slots directory, start it again. A boot whose configured slot
+  count is below a claimed slot number is refused and leaves the claims as
+  they are. If the slots directory cannot be synced after `claims.json` is
+  renamed, that claim answers unavailable, its slot stays claimed and down,
+  and the owner refuses every further new claim until the next boot.
 
   Boundary: the claim reads the genesis frame's hash and signature, the
   replica id string's root commitment, and whether that key holds a live
@@ -314,7 +318,8 @@ defmodule LatticeCarrierServer.DemoSlots do
 
       with {:ok, parsed} <- parse(config),
            :ok <- private_dir(parsed.dir),
-           {:ok, claims} <- read_claims(parsed.dir) do
+           {:ok, claims} <- read_claims(parsed.dir),
+           :ok <- within_limit(claims, parsed.limits.slots) do
         stop_running_slots()
 
         state =
@@ -322,7 +327,16 @@ defmodule LatticeCarrierServer.DemoSlots do
             claims: claims,
             pubs: %{},
             tokens: parsed.limits.claims_per_hour * 1.0,
-            refilled_at: DemoAdmission.now()
+            refilled_at: DemoAdmission.now(),
+            fenced: false,
+            # Test seam only: a `LatticeCarrierServer.Durability` module for
+            # the claims commit. Nothing outside the tests sets it.
+            durability:
+              Application.get_env(
+                :lattice_carrier_server,
+                :demo_slots_durability,
+                Durability.Posix
+              )
           })
 
         {:ok, Enum.reduce(Enum.sort(claims), state, &restore_slot/2)}
@@ -338,8 +352,11 @@ defmodule LatticeCarrierServer.DemoSlots do
       end
     end
 
+    # lstat before chmod: chmod follows a symlink, so a symlinked slots
+    # directory is refused before its target's mode is touched.
     defp private_dir(dir) do
       with :ok <- File.mkdir_p(dir),
+           {:ok, %File.Stat{type: :directory}} <- File.lstat(dir),
            :ok <- File.chmod(dir, 0o700),
            {:ok, %File.Stat{type: :directory, mode: mode}} <- File.lstat(dir),
            0o700 <- Bitwise.band(mode, 0o777) do
@@ -347,6 +364,15 @@ defmodule LatticeCarrierServer.DemoSlots do
       else
         _other -> {:error, :slots_dir}
       end
+    end
+
+    # Configuration may lower the slot count below the claims already on
+    # disk; that boot is refused and the claims are left untouched, so the
+    # configured bound holds across restarts.
+    defp within_limit(claims, slots) do
+      if Enum.all?(Map.keys(claims), &(&1 <= slots)),
+        do: :ok,
+        else: {:error, :claims_exceed_slots}
     end
 
     defp read_claims(dir) do
@@ -537,6 +563,9 @@ defmodule LatticeCarrierServer.DemoSlots do
       state = refill(state, DemoAdmission.now())
 
       cond do
+        state.fenced ->
+          {{:error, :unavailable}, state}
+
         free_slot(state) == nil ->
           {{:error, :full}, state}
 
@@ -554,24 +583,37 @@ defmodule LatticeCarrierServer.DemoSlots do
     # Files first, then the claims commit, then the instance. A crash before
     # the commit leaves an uncommitted slot directory, which the next claim of
     # that slot overwrites; a failed start after the commit leaves the slot
-    # claimed and down.
+    # claimed and down. A directory sync that fails after the rename leaves
+    # the commit ambiguous (a host crash may still lose it): the slot is held
+    # claimed and down, and the owner refuses every further fresh claim until
+    # the next boot re-reads claims.json, so no slot whose claim might be lost
+    # is ever handed out.
     defp commit(n, claim, state) do
       claims = Map.put(state.claims, n, claim)
 
       with :ok <- write_slot(n, claim, state),
-           :ok <- write_claims(state.dir, claims) do
+           :ok <- write_claims(state, claims) do
         state = %{state | claims: claims, tokens: state.tokens - 1}
 
         case start_slot(n, claim, state) do
           {:ok, pub} ->
             state = %{state | pubs: Map.put(state.pubs, n, pub)}
-            {{:ok, route(n, state)}, state}
+            {idempotent(n, state), state}
 
           {:error, reason} ->
             down(n, reason)
             {{:error, :unavailable}, state}
         end
       else
+        {:error, {:unsynced, reason}} ->
+          line = "DEMO_SLOTS_FENCED #{DemoSlots.label(n)} #{inspect(reason)}"
+          Logger.error(line)
+          IO.puts(line)
+          down(n, {:unsynced, reason})
+
+          {{:error, :unavailable},
+           %{state | claims: claims, tokens: state.tokens - 1, fenced: true}}
+
         {:error, reason} ->
           Logger.error("demo slot #{DemoSlots.label(n)} not written: #{inspect(reason)}")
           {{:error, :unavailable}, state}
@@ -612,7 +654,7 @@ defmodule LatticeCarrierServer.DemoSlots do
       :file.close(io)
     end
 
-    defp write_claims(dir, claims) do
+    defp write_claims(%{dir: dir, durability: durability}, claims) do
       path = Path.join(dir, @claims)
 
       entries =
@@ -631,17 +673,17 @@ defmodule LatticeCarrierServer.DemoSlots do
 
       with {:ok, temp} <- Durability.secure_temp(path),
            :ok <- File.write(temp, json),
-           :ok <- Durability.Posix.sync_file(temp),
+           :ok <- durability.sync_file(temp),
            :ok <- File.chmod(temp, 0o600),
-           :ok <- Durability.Posix.rename(temp, path) do
-        # The rename is the commit; a directory sync failure is logged only
-        # (macOS has no directory fsync here, the dev-only stance).
-        case Durability.Posix.sync_directory(dir) do
+           :ok <- durability.rename(temp, path) do
+        # The rename is the commit, but only the directory sync makes it (and
+        # the new slot directory's entry) durable; a failure here is reported
+        # as unsynced and fences the owner. macOS syncs only under the
+        # test-only approximation, the same stance as the slot holders.
+        case durability.sync_directory(dir) do
           :ok -> :ok
-          {:error, reason} -> Logger.warning("demo slots dir not synced: #{inspect(reason)}")
+          {:error, reason} -> {:error, {:unsynced, reason}}
         end
-
-        :ok
       else
         {:error, reason} ->
           _ = Durability.cleanup_orphaned_temps(path)

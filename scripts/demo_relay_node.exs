@@ -5,7 +5,7 @@
 #     --admit-instances <name,name> --admit-port <port>
 #   mix run --no-start scripts/demo_relay_node.exs <manifest.json> \
 #     --admit-instances <name,name> --admit-port <port> \
-#     [--slots-dir <path> [--slot-base-port <0..65535>] [--slot-public-origin <https origin>]]
+#     [--slots-dir <path> [--slot-base-port <0 or 1..65519>] [--slot-public-origin <https origin>]]
 #
 # This is the only path that enables `LatticeCarrierServer.DemoAdmission`. It sets the
 # application env and then runs the unchanged `pilot_node.exs` against the manifest. The
@@ -31,7 +31,7 @@ usage = fn ->
   IO.puts(
     :stderr,
     "usage: demo_relay_node.exs <manifest.json> --admit-instances <name,name> " <>
-      "--admit-port <0..65535> [--slots-dir <path> [--slot-base-port <0..65535>] " <>
+      "--admit-port <0..65535> [--slots-dir <path> [--slot-base-port <0 or 1..65519>] " <>
       "[--slot-public-origin <https origin>]] (demo scaffolding; loopback admit endpoint)"
   )
 
@@ -67,11 +67,14 @@ slots =
       base_port = Keyword.get(opts, :slot_base_port, 0)
       origin = Keyword.get(opts, :slot_public_origin)
 
-      unless base_port in 0..65_535 and (origin == nil or String.starts_with?(origin, "https://")),
-        do: usage.()
+      config =
+        [dir: Path.expand(dir), base_port: base_port] ++
+          if(origin, do: [public_origin: origin], else: [])
 
-      [dir: Path.expand(dir), base_port: base_port] ++
-        if(origin, do: [public_origin: origin], else: [])
+      # The same check the slot owner applies at boot, so a bad flag is a usage error.
+      if LatticeCarrierServer.DemoSlots.parse_config(config) == :error, do: usage.()
+
+      config
 
     {:ok, _empty} ->
       usage.()

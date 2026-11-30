@@ -141,6 +141,45 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
                "{:demo_slots_refused, :claims_unreadable}"
     end
 
+    test "a symlinked slots dir is refused before its target's mode changes", %{
+      tmp_dir: tmp_dir,
+      manifest: manifest
+    } do
+      target = Path.join(tmp_dir, "target")
+      File.mkdir_p!(target)
+      File.chmod!(target, 0o755)
+      link = Path.join(tmp_dir, "slots-link")
+      :ok = File.ln_s(target, link)
+
+      assert refused_boot(manifest, admission_config(), slots_config(link)) =~
+               "{:demo_slots_refused, :slots_dir}"
+
+      assert mode(target) == 0o755
+    end
+
+    test "a slot count lowered below the claims on disk refuses boot and keeps the claims", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      boot!(manifest, admission_config(), slots_config(slots_dir, slots: 2))
+      [a, b] = for _ <- 1..2, do: disposable()
+      for key <- [a, b], do: assert({200, _, _} = post_admit(key.pub))
+      assert {200, %{"slot" => 1}, _} = post_claim(space_genesis(a).genesis)
+      assert {200, %{"slot" => 2}, _} = post_claim(space_genesis(b).genesis)
+      claims = File.read!(Path.join(slots_dir, "claims.json"))
+      logs = Map.new([1, 2], &{&1, File.read!(slot_log(&1))})
+
+      for slots <- [1, 0] do
+        assert refused_boot(manifest, admission_config(), slots_config(slots_dir, slots: slots)) =~
+                 "{:demo_slots_refused, :claims_exceed_slots}"
+      end
+
+      assert File.read!(Path.join(slots_dir, "claims.json")) == claims
+      boot!(manifest, admission_config(), slots_config(slots_dir, slots: 2))
+      assert DemoSlots.status() == {2, 2}
+      for n <- [1, 2], do: assert(File.read!(slot_log(n)) == logs[n])
+    end
+
     test "configuration may only lower the bounds" do
       assert {:ok, %{limits: %{slots: 16, claims_per_hour: 6}}} =
                DemoSlots.parse_config(dir: "x", slots: 64, claims_per_hour: 600)
@@ -677,6 +716,38 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       assert reply["url"] == "wss://demo.example/ws/slot/01"
     end
 
+    test "a failed directory sync after the claims rename answers 503 and fences new claims until the next boot",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      Application.put_env(:lattice_carrier_server, :demo_slots_durability, __MODULE__.UnsyncedDir)
+      on_exit(fn -> Application.delete_env(:lattice_carrier_server, :demo_slots_durability) end)
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+
+      [a, b] = for _ <- 1..2, do: disposable()
+      for key <- [a, b], do: assert({200, _, _} = post_admit(key.pub))
+      prepared = space_genesis(a)
+
+      assert {503, %{"error" => "unavailable"}, _} = post_claim(prepared.genesis)
+      # The rename landed, so the claim is held claimed and down, never handed out.
+      assert File.read!(Path.join(slots_dir, "claims.json")) =~ prepared.replica
+      assert DemoSlots.route(1) == nil
+      assert GenServer.whereis(Holder.via({:demo_slot, 1})) == nil
+      assert DemoSlots.status() == {1, 16}
+
+      # Fenced: no other key gets a slot, and nothing new is written.
+      before = File.ls!(slots_dir) |> Enum.sort()
+      assert {503, %{"error" => "unavailable"}, _} = post_claim(space_genesis(b).genesis)
+      assert {503, %{"error" => "unavailable"}, _} = post_claim(prepared.genesis)
+      assert File.ls!(slots_dir) |> Enum.sort() == before
+      assert DemoSlots.status() == {1, 16}
+
+      # The next boot re-reads claims.json: the claim held, so slot 1 restores.
+      Application.delete_env(:lattice_carrier_server, :demo_slots_durability)
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+      for key <- [a, b], do: assert({200, _, _} = post_admit(key.pub))
+      assert {200, %{"slot" => 1}, _} = post_claim(prepared.genesis)
+      assert {200, %{"slot" => 2}, _} = post_claim(space_genesis(b).genesis)
+    end
+
     test "a replica claimed by a different root answers 409 replica_claimed (hand-edited claims file)",
          %{manifest: manifest, slots_dir: slots_dir} do
       a = disposable()
@@ -756,6 +827,20 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       assert {200, _, _} = post_admit(t.pub)
       assert {503, %{"error" => "unavailable"}, _} = post_claim(oracle.genesis)
     end
+  end
+
+  defmodule UnsyncedDir do
+    @moduledoc false
+    # Real file sync and rename; the directory sync after the rename fails.
+    @behaviour LatticeCarrierServer.Durability
+    alias LatticeCarrierServer.Durability.Posix
+
+    @impl true
+    def sync_file(path), do: Posix.sync_file(path)
+    @impl true
+    def rename(temp, path), do: Posix.rename(temp, path)
+    @impl true
+    def sync_directory(_dir), do: {:error, :injected_directory_sync_failure}
   end
 
   # --- builders -------------------------------------------------------------------------
