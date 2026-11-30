@@ -38,7 +38,15 @@ export interface InviteScreen {
   /** The confirm panel's name field is shown. */
   nameField: boolean;
   actions: InviteAction[];
+  /**
+   * What the screen asks the saga for every 2 s while it is shown: the invitation on the relay, the offer (until
+   * it is handed out), or the admission on the relay. Null when there is nothing left to wait for (revoked, spent
+   * elsewhere, a removed recipient, or a finished step).
+   */
+  poll: InvitePoll;
 }
+
+export type InvitePoll = "invitation" | "offer" | "admission" | null;
 
 export interface InviteContext {
   /** The recipient's key check, compared aloud on the confirm panel. */
@@ -56,6 +64,20 @@ export interface InviteContext {
 const refusalLine = (reason: CeremonyRefusal | null | undefined): string | null => (reason ? ceremonyRefusalCopy[reason] : null);
 
 export function inviteScreen(view: AdminCeremonyView | null, ctx: InviteContext): InviteScreen {
+  const screen = panelOf(view, ctx);
+  return { ...screen, poll: pollOf(view, ctx, screen.panel) };
+}
+
+function pollOf(view: AdminCeremonyView | null, ctx: InviteContext, panel: InvitePanel): InvitePoll {
+  if (view === null || panel === "revoked" || panel === "admitted") return null;
+  if (view.step === "invitation_saved") return "invitation";
+  if ((view.step === "invitation_on_relay" || view.step === "offer_shown") && !ctx.offer) return "offer";
+  // This phone's own admit: wait for the relay, unless the recipient was removed meanwhile.
+  if (view.step === "admission_saved" && !view.recipientRemoved) return "admission";
+  return null;
+}
+
+function panelOf(view: AdminCeremonyView | null, ctx: InviteContext): Omit<InviteScreen, "poll"> {
   const busy = view?.busy ?? false;
   const refusal = refusalLine(ctx.pasteRefusal) ?? refusalLine(view?.refusal);
   const act = (id: InviteActionId, label: string, disabled = false): InviteAction => ({ id, label, disabled: busy || disabled });

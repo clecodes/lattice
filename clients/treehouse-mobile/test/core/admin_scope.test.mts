@@ -17,11 +17,13 @@ interface World {
   outstanding: { id: string; recipient: string; revoked: boolean }[];
   admitted: string[];
   facts: Record<string, AdmissionFacts>;
+  /** Keys that hold issue_invitation in the held Space (the founders by default). */
+  inviters: string[];
 }
 
 async function scripted(initial: Partial<World>) {
   const { ok } = await import("../../src/session/outcomes");
-  let world: World = { space: SPACE_A, me: null, members: [], outstanding: [], admitted: [], facts: {}, ...initial };
+  let world: World = { space: SPACE_A, me: null, members: [], outstanding: [], admitted: [], facts: {}, inviters: [], ...initial };
   const calls = { issue: [] as string[], revoke: [] as string[] };
   const build = () => ({
     group: world.space ? { replica: world.space } : null,
@@ -29,6 +31,9 @@ async function scripted(initial: Partial<World>) {
       members: [...(world.me ? [world.me] : []), ...world.members].map((pubkey) => ({ pubkey, isMe: pubkey === world.me, petname: null })),
     },
     invitations: { ceremonies: [], outstandingInvitations: world.outstanding, admittedInvitations: world.admitted },
+    abilities: {
+      replicas: world.space ? { [world.space]: { issue_invitation: { allowed: world.me !== null && world.inviters.includes(world.me) } } } : {},
+    },
   });
   let models = build();
   const subs = new Set<{ select: (m: unknown) => unknown; listener: (v: unknown) => void; last: unknown }>();
@@ -91,7 +96,7 @@ async function setup(initial: Partial<World> = {}) {
   const other = testIdentity("other").pubkey;
   const disk = new MemoryLocalDisk();
   const local = createCachedLocalStore(JSON.parse(JSON.stringify(disk.snapshot)), memoryLocalBackend(disk));
-  const s = await scripted({ me: founderA, ...initial });
+  const s = await scripted({ me: founderA, inviters: [founderA, founderB], ...initial });
   const admin = createAdminCeremony({ session: s.session, local, routes: s.routes });
   const request = (key: string) => encodeTreehouseJoinRequest({ publicKey: key });
   const acceptance = (key: string, invitationId: string) =>
@@ -140,6 +145,10 @@ test("a ceremony belongs to its Space and admin key: another Space or key neithe
   assert.deepEqual(await t.admin.offer(t.recipient), { ok: false, reason: "not_open" });
   assert.deepEqual(await t.admin.revoke(t.recipient), { ok: true, value: { revokeId: null } });
   assert.equal(t.s.calls.revoke.length, 0);
+  // That key cannot issue an invitation, so scanning a request saves nothing.
+  const ceremoniesBefore = t.local.ceremonies().length;
+  assert.deepEqual(await t.admin.scanRequest(t.request(t.recipient)), { ok: false, reason: "no_capability" });
+  assert.equal(t.local.ceremonies().length, ceremoniesBefore);
 
   // No Space or no key held yet: nothing is listed and a scan refuses.
   t.s.set({ space: null });

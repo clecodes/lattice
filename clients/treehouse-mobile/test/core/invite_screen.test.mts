@@ -106,3 +106,21 @@ test("paste refusals reach the screen", async () => {
   assert.equal(scope.panel, "confirm");
   assert.equal(scope.refusal, ceremonyRefusalCopy.thread_scope_exceeds_routes);
 });
+
+test("the screen polls only what is left to wait for (row 624 PR review)", async () => {
+  const { inviteScreen } = await import("../../src/ui/invite_view");
+  const noOffer = { ...ctx, offer: null };
+  // This phone's own admit: the invitation is admitted in the held Space, and the relay is still awaited.
+  assert.equal(inviteScreen(view("admission_saved", { invitationAdmitted: true }), ctx).poll, "admission");
+  assert.equal(inviteScreen(view("admission_saved", { invitationAdmitted: true, recipientRemoved: true }), ctx).poll, null);
+  assert.equal(inviteScreen(view("admission_on_relay", { invitationAdmitted: true }), ctx).poll, null);
+  assert.equal(inviteScreen(view("invitation_saved"), ctx).poll, "invitation");
+  assert.equal(inviteScreen(view("invitation_saved", { invitationRevoked: true }), ctx).poll, null);
+  assert.equal(inviteScreen(view("offer_shown"), noOffer).poll, "offer");
+  assert.equal(inviteScreen(view("offer_shown"), ctx).poll, null, "an offer already handed out is not fetched again");
+  // Admitted on another admin phone before this one had the acceptance: no offer fetch and no poll.
+  const elsewhere = inviteScreen(view("offer_shown", { invitationAdmitted: true }), noOffer);
+  assert.equal(elsewhere.panel, "admitted");
+  assert.equal(elsewhere.poll, null);
+  assert.equal(inviteScreen(view("acceptance_scanned", { invitationAdmitted: true }), ctx).panel, "admit", "this phone's own admit resumes");
+});

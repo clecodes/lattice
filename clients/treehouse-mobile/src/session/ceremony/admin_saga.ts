@@ -260,6 +260,9 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         // The record keeps the petname exactly as the LocalStore will (trimmed, at most 40 code points).
         const opts = { ...rawOpts, petname: normalizePetname(rawOpts.petname ?? null) ?? undefined };
         const { publicKey: recipient } = decodeTreehouseJoinRequest(text);
+        // Only a key that can issue an invitation in the held Space starts a ceremony (row 624 PR review): a
+        // member who switched in on a shared store saves nothing.
+        if (session.read().abilities.replicas[sc.space]?.issue_invitation?.allowed !== true) return refuse("no_capability");
         who(recipient);
         const prior = record(sc, recipient);
         const savedRealm = prior ? (prior.joinerRealm ?? defaultJoinerRealm(recipient)) : null;

@@ -343,7 +343,7 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   for one.
 - **Admin saga additions.** Steps run one at a time, so a 2 s relay poll and a tap never interleave, and a
   save only updates a record that still exists. The view is cached for `useSyncExternalStore` and is
-  republished when `ReadModels.invitations` changes. `AdminCeremonyView` adds `busy` and `invitationRevoked`
+  republished when `ReadModels.invitations`, the held Space, this key or the roster changes. `AdminCeremonyView` adds `busy` and `invitationRevoked`
   (the desk's revoked flag for the saved invitation). `name(recipient, petname)` saves the name on the record at
   any step and as the petname (empty clears it); a rescan with a new name saves it too. `revoke(recipient)` signs
   `revoke_invitation` first (durable in the outbox), then deletes the record; with no invitation saved it deletes
@@ -375,8 +375,10 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   its review no longer passes. `offer` refuses `invitation_not_found` for an invitation the held Space does not
   know. `AdminCeremonyView.recipientRemoved` (past the admit, not in the roster) replaces Done's "can finish
   joining" with a line saying they cannot. `scanAcceptance(text, expected)` refuses `invalid_acceptance` for
-  another person's acceptance without touching their ceremony. The Invite screen is shown only to a key with
-  `issue_invitation` in the held Space and resets its offer when the saga changes.
+  another person's acceptance without touching their ceremony. `scanRequest` refuses `no_capability` to a key
+  without `issue_invitation` in the held Space, so it saves nothing; the Invite screen is shown only to such a key
+  and resets its offer when the saga changes. `inviteScreen(...).poll` names what the screen polls (the invitation,
+  the offer or the admission on the relay), null once revoked, spent elsewhere or the recipient was removed.
 
 ### Decisions recorded at M1a.7
 

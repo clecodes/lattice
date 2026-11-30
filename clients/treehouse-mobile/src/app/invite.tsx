@@ -41,9 +41,9 @@ export default function Invite(): React.JSX.Element {
   const [nameDraft, setNameDraft] = useState("");
   const keyCheck = recipient ? pubkeyFingerprint(recipient) : null;
   const screen = inviteScreen(view, { keyCheck, online: pill === "live", offer, next, pasteRefusal });
-  const step = view?.step ?? null;
-  // A revoked or spent invitation, or a removed recipient, has nothing left to wait for or hand out.
-  const revoked = (view?.invitationRevoked ?? false) || (view?.invitationAdmitted ?? false) || (view?.recipientRemoved ?? false);
+  // What to ask the saga for while this panel shows (inviteScreen decides: nothing once revoked, spent elsewhere
+  // or the recipient was removed).
+  const poll = screen.poll;
 
   // Another identity or Group (a new saga) never inherits this screen's offer or its progress.
   useEffect(() => {
@@ -60,26 +60,24 @@ export default function Invite(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipient, viewReady]);
 
-  const offerStep = step === "invitation_on_relay" || step === "offer_shown";
-  // Show the offer: the saga hands it out only once the invitation is on the relay (and never once revoked).
+  // Show the offer: the saga hands it out only once the invitation is on the relay (and never once revoked or spent).
   useEffect(() => {
-    if (!admin || !recipient || revoked || offer || !offerStep) return;
+    if (!admin || !recipient || poll !== "offer") return;
     void admin.offer(recipient).then((r) => r.ok && setOffer(r.value));
-  }, [admin, recipient, offerStep, revoked, offer]);
+  }, [admin, recipient, poll]);
 
   // While a waiting step is shown, ask the relay every 2 s (and retry an offer that could not be handed out); a
   // tap in progress is never interleaved.
   useEffect(() => {
-    const waiting = step === "invitation_saved" || step === "admission_saved" || (offerStep && offer === null);
-    if (!admin || !recipient || revoked || !waiting) return;
+    if (!admin || !recipient || poll === null) return;
     const timer = setInterval(() => {
       if (admin.state().some((v) => v.busy)) return;
-      if (step === "invitation_saved") void admin.waitOnRelay(recipient);
-      else if (step === "admission_saved") void admin.waitAdmissionOnRelay(recipient);
+      if (poll === "invitation") void admin.waitOnRelay(recipient);
+      else if (poll === "admission") void admin.waitAdmissionOnRelay(recipient);
       else void admin.offer(recipient).then((r) => r.ok && setOffer(r.value));
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, [admin, recipient, step, offerStep, offer, revoked]);
+  }, [admin, recipient, poll]);
 
   useEffect(() => {
     if (notice) AccessibilityInfo.announceForAccessibility(notice);
