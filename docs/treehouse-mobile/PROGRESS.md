@@ -150,6 +150,43 @@ plainly:
 
 Newest first.
 
+### 2026-11-30 · feat(treehouse-mobile): joiner and admin ceremony sagas with crash and resume tests (row 624)
+
+M2.2 Core. `src/session/ceremony/` (03 puts the ceremony inside the session; 07's `src/ceremony/` is
+superseded, and `import_boundaries.test.mts` already polices `src/session/**`):
+- `types.ts`: `JoinerStep`, `AdminStep`, ids (`joiner`, `admin:<recipient key>`).
+- `joiner_saga.ts`: `createJoinerCeremony({custody, local, openGroup, now})` with `createKey`, `joinRequest`,
+  `reviewOffer` (memory only), `confirmOffer` (ceremony record first, then the saved Group, then the one
+  session over it), `verify` (sync, `relay_refused` when the relay refuses this key, then lattice-client's
+  review with the offer's threads), `acceptance` (signed through the session; the text is saved),
+  `checkAdmitted` (admitted in the Space and an honored post grant in every scoped Thread), `finish`,
+  `cancel`. Resume uses only durable facts (03's rules); `offer_reviewed` is memory only.
+- `admin_saga.ts`: `createAdminCeremony({session, local, routes})`, one record per recipient key:
+  `scanRequest` (recipient, petname and realm saved before any signature; realm defaults to
+  `defaultJoinerRealm`), `createInvitation` (the reuse rule, so a crash after the invitation was appended never
+  mints a second), `waitOnRelay`, `offer` (only once the relay acknowledged the invitation), `scanAcceptance`
+  (saved before admit signs), `admit` (retry-safe; ids found from held frames), `waitAdmissionOnRelay`,
+  `cancel` (returns `revokeOffered` for M2.4).
+- `test/support/ceremony_harness.ts`: a fault plan over the memory key store, LocalStore disk and replica disk
+  (trips before or after the durable save of a named step, then every later write throws), a pool of 40
+  joiner identities seeded per process and admitted in one relay manifest per test file, fresh admin disks
+  per case, a driver that advances both sides from their saved steps, and an observer that pulls the relay
+  log over its own connection and judges it with lattice-client's `observeTreehouse`.
+
+Run against the local BEAM relay (real sockets):
+- `ceremony_saga.test.mts` 5/5 (about 7 s). Measured artifact lengths: join request 173, offer 1,163 (one
+  Thread, loopback routes), acceptance 524 characters (logged as lengths only).
+- `ceremony_crash.test.mts` 31/31 (14 joiner cases, the `offer_reviewed` case, 14 admin cases; about 2 min 20 s).
+  Every case ends with one seed, the slot's key, the joiner a member with its post on the relay, and the
+  relay log holding at most one honored invitation, exactly one admit and exactly one grant for the joiner.
+- `ceremony_refusals.test.mts` 6/6: `wrong_recipient`, `revoked`, `stale_scope`, `relay_refused`,
+  `invalid_acceptance` (nothing signed, op counts unchanged), `wrong_product` at every paste. The reasons
+  are lattice-client's review and admit reasons; none of these is Sim-referenced (the Sim enrollment vectors
+  carry no refusal reasons and their replica names fail the mobile route validators).
+Thread before Space: shell-kit's feed pulls the anchor (Space) route first whenever no Space is held
+(`feed.ts`), so the order cannot be inverted from the app; no separate test was added for it.
+Tier: Core.
+
 ### 2026-11-30 · feat(treehouse-mobile): enrollment commands, ceremony refusals and the InvitationDesk (row 624)
 
 - `src/session/commands/enrollment.ts`: `issueInvitation` (the Tauri reuse rule first: an honored,
