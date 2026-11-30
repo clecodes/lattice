@@ -1,0 +1,8 @@
+demo admission on: anyone on this machine can admit a key to this relay
+LOOPBACK_DEMO_ORIGIN=http://127.0.0.1:4187
+relay ids: http://127.0.0.1:4187/relay-ids/space http://127.0.0.1:4187/relay-ids/thread
+wipe allowed: type `wipe` and Enter to empty the relay's logs and restart it on the same address and key
+restart allowed: type `restart` and Enter to restart the relay on the same address, key and logs
+2026-11-30T22:44:09.177Z ADMIT_FORWARDED status 200
+2026-11-30T22:51:20.988Z RELAY_RESTARTED
+2026-11-30T22:51:22.471Z ADMIT_FORWARDED status 200

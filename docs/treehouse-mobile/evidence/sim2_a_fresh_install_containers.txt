@@ -1,0 +1,9 @@
+C6AA2B68 (iPhone 17), read 2026-11-30T22:43:00Z with stat after the fresh install
+bundle container: 62796C3E-631F-4E33-8858-F2DDB217E92A
+  birth 2026-11-30T17:42:50-0500
+data container: 66715671-07CB-4105-A133-73BDFEAECA05
+  birth 2026-11-30T17:42:50-0500
+data container files:
+  /.com.apple.mobile_container_manager.metadata.plist
+  /Library/SplashBoard/Snapshots/net.treetopdevs.treehouse.mobile - {DEFAULT GROUP}/C3DA3C52-BC3D-426C-993F-D71174B36FA5@3x.ktx
+  /Library/SplashBoard/Snapshots/net.treetopdevs.treehouse.mobile - {DEFAULT GROUP}/4EE84722-B50F-468B-AC0F-52FCA71B02E5@3x.ktx

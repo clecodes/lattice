@@ -45,6 +45,8 @@ export interface LoopbackDemoOptions {
    * bytes) to its loopback admit endpoint, passing the status and body through. Without it, any POST is 405.
    */
   demoAdmission?: boolean;
+  /** Row 644 (simulator pass): print one line per forwarded admit (time and status only, never the key). */
+  logAdmits?: boolean;
 }
 
 const ADMIT_BODY_LIMIT = 256;
@@ -106,7 +108,8 @@ export async function startLoopbackDemo(opts: LoopbackDemoOptions = {}): Promise
       res.end(JSON.stringify(body));
     };
     const path = (req.url ?? "").split("?")[0];
-    if (req.method === "POST" && path === "/demo/admit" && relay.admitOrigin) return void forwardAdmit(req, res, relay.admitOrigin);
+    if (req.method === "POST" && path === "/demo/admit" && relay.admitOrigin)
+      return void forwardAdmit(req, res, relay.admitOrigin, opts.logAdmits === true);
     if (req.method !== "GET") return send(405, { error: "method" });
     if (path === "/demo-endpoints.json") return send(200, manifest);
     const seed = /^\/demo-seed\/(founder|neighbor)$/.exec(path ?? "");
@@ -144,7 +147,7 @@ export async function startLoopbackDemo(opts: LoopbackDemoOptions = {}): Promise
 }
 
 /** Forward one admit request to the relay's loopback admit endpoint; the status, body and retry-after pass through. */
-function forwardAdmit(req: IncomingMessage, res: ServerResponse, admitOrigin: string): void {
+function forwardAdmit(req: IncomingMessage, res: ServerResponse, admitOrigin: string, log = false): void {
   const chunks: Buffer[] = [];
   let size = 0;
   let refused = false;
@@ -180,6 +183,7 @@ function forwardAdmit(req: IncomingMessage, res: ServerResponse, admitOrigin: st
       } catch {
         // The 502 above.
       }
+      if (log) console.log(`${new Date().toISOString()} ADMIT_FORWARDED status ${status}`);
       res.writeHead(status, headers);
       res.end(body);
     })();

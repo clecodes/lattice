@@ -1,0 +1,36 @@
+2026-11-30T22:43:46Z relay started pid 22782: loopback_demo_server.mts 4187 --demo-admission --allow-wipe --allow-restart; metro pid 25451 port 8671 EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN=http://127.0.0.1:4187 --clear, no CI
+2026-11-30T22:43:48Z joiner: demo bar This phone's key
+2026-11-30T22:43:54Z evidence sim2_a01_joiner_welcome_own_key (C6AA2B68 (iPhone 17))
+2026-11-30T22:44:08Z evidence sim2_a02_joiner_trust_card (C6AA2B68 (iPhone 17))
+2026-11-30T22:44:09Z joiner: Create this phone's key
+2026-11-30T22:44:15Z evidence sim2_a03_joiner_key_ready_choose (C6AA2B68 (iPhone 17))
+2026-11-30T22:44:21Z evidence sim2_a04_joiner_join_request (C6AA2B68 (iPhone 17))
+2026-11-30T22:44:43Z joiner: Copy join request (first ref press gave no clipboard; coordinate press; clipboard read via agent-device; one simctl pbpaste read also used as a check)
+2026-11-30T22:45:04Z evidence sim2_a05_admin_group_tab_local_relay (0CD290A4 (iPhone 17 Pro))
+2026-11-30T22:45:16Z evidence sim2_a06_admin_people_before (0CD290A4 (iPhone 17 Pro))
+2026-11-30T22:45:29Z evidence sim2_a07_admin_invite_paste_request (0CD290A4 (iPhone 17 Pro))
+2026-11-30T22:46:00Z evidence sim2_a08_admin_is_this_them_keyboard_up (0CD290A4 (iPhone 17 Pro))
+2026-11-30T22:46:07Z admin: ONE coordinate press (201,461) on Create invitation with keyboard up (still a08 shows keyboard up)
+2026-11-30T22:46:09Z evidence sim2_a09_admin_after_one_tap_create_invitation (0CD290A4 (iPhone 17 Pro))
+2026-11-30T22:46:17Z evidence sim2_a10_admin_show_offer (0CD290A4 (iPhone 17 Pro))
+2026-11-30T22:46:48Z evidence sim2_a11_joiner_review_offer (C6AA2B68 (iPhone 17))
+2026-11-30T22:46:55Z joiner: offer pasted (Allow Paste), Confirm
+2026-11-30T22:47:06Z evidence sim2_a12_joiner_show_acceptance (C6AA2B68 (iPhone 17))
+2026-11-30T22:48:24Z evidence sim2_a13_admin_admit_panel (0CD290A4 (iPhone 17 Pro))
+2026-11-30T22:48:31Z admin: acceptance pasted (Allow Paste), Admit
+2026-11-30T22:48:41Z evidence sim2_a14_admin_done (0CD290A4 (iPhone 17 Pro))
+2026-11-30T22:48:49Z evidence sim2_a15_joiner_youre_in (C6AA2B68 (iPhone 17))
+2026-11-30T22:49:16Z evidence sim2_a16_joiner_group_tab_own_key_status (C6AA2B68 (iPhone 17))
+2026-11-30T22:49:33Z evidence sim2_a17_joiner_group_tab_hosting_copy (C6AA2B68 (iPhone 17))
+2026-11-30T22:49:55Z joiner: post sim2-a1
+2026-11-30T22:50:02Z evidence sim2_a18_joiner_posted (C6AA2B68 (iPhone 17))
+2026-11-30T22:50:18Z evidence sim2_a19_admin_people_roster_robin (0CD290A4 (iPhone 17 Pro))
+2026-11-30T22:50:31Z evidence sim2_a20_admin_person_robin (0CD290A4 (iPhone 17 Pro))
+2026-11-30T22:50:57Z evidence sim2_a21_admin_threads_row_joiner_post (0CD290A4 (iPhone 17 Pro))
+2026-11-30T22:51:02Z evidence sim2_a22_admin_sees_joiner_post (0CD290A4 (iPhone 17 Pro))
+2026-11-30T22:51:14Z evidence sim2_a22_admin_sees_joiner_post (0CD290A4 (iPhone 17 Pro))
+2026-11-30T22:51:18Z relay: 'restart' written to stdin
+2026-11-30T22:51:43Z evidence sim2_a23_joiner_after_relay_restart_readmitted (C6AA2B68 (iPhone 17))
+2026-11-30T22:52:01Z joiner: post sim2-a2 after relay restart
+2026-11-30T22:52:04Z evidence sim2_a24_joiner_second_post_after_restart (C6AA2B68 (iPhone 17))
+2026-11-30T22:52:18Z evidence sim2_a25_admin_sees_second_post (0CD290A4 (iPhone 17 Pro))

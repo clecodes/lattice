@@ -1,0 +1,24 @@
+device: C6AA2B68 (iPhone 17)
+at: 2026-11-30T22:47:06Z
+agent-device snapshot (accessibility tree), taken right after sim2_a12_joiner_show_acceptance.png
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 19 visible nodes
+@e1 [application] "Treehouse"
+  @e2 [navigation-bar] "Join a group"
+    @e3 [text] "Join a group"
+  @e4 [other] "join-acceptance" [scrollable]
+    @e5 [scroll-area] [scrollable]
+      @e6 [text] "Show your acceptance"
+        @e7 [text] "Show your acceptance"
+      @e8 [text] "Send this to the admin. It is signed by this phone's key and names only this invitation.
+
+Waiting to be admitted. The admin admits this phone next. Nothing more is needed here until then."
+        @e9 [text] [same label as parent]
+      @e10 [other] "join-artifact"
+      @e11 [text] "treehouse-acceptance:v1:eyJhY2NlcHRhbmNlIjoicy9YS3Fqd1lkcVhaRUdoNHlSQ2FhYXp0bDd2MnJDVFNEN3U4VEx3NE5mMWt0Q0NkZktZSS81TWJGQVM2blJiR0h2MWZ3TjNxK0dHeVRGRUc0WGVFQnc9PSIsImludml0YXRpb25JZCI6ImMzNFRMMFE1N0IxTm9xM2xwRXYxYnNkclg0Y29RcHc3Wkl2RGtEV3ZsdjQiLCJraW5kIjoiYWNjZXB0YW5jZSIsInByb2R1Y3QiOiJ0cmVlaG91c2UiLCJyZWNpcGllbnQiOiIyRFY3ZFpTaHN1Ums3NnBGREFRdFFsTFQ5Sk9KVzh4Y3RTODZlTjZweXpFPSIsInJlcGxpY2EiOiJyZXBsaWNhOnRyZWVob3VzZTpzcGFjZTpRQXFNc290SUZLeTFqQ3RpI3Jvb3Q6djlRQTBPblhzVVJERVV0RF8wQURpWnhDWW9rZUJRYWlJNjBlS0lHUTlvNCIsInYiOjF9"
+        @e12 [text] [same label as parent]
+      @e13 [button] "Share"
+      @e14 [button] "Copy"
+      @e15 [button] "Sync now"
+      [content below scroll-area hidden]
