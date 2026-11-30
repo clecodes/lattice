@@ -6,8 +6,9 @@
 
 ## Status
 
-DESIGN, parked (working policy rule 8) on one absent input: the operator's written approval of the
-boundary amendment in "The boundary question". No code has moved. Written against
+DESIGN, parked (working policy rule 8) on two things: the operator's written approval of the
+boundary amendment in "The boundary question", and an answer to every finding listed open at the
+end of this plan. No code has moved. Written against
 `claude/treehouse-mobile-m1`; the carrier server files named here are identical on `origin/main`, and the `Authority`, `Reduce` and `Treehouse.Space` functions named
 here exist on both. Catalog trust work (plans 267, 269, 245, row 381) is paused and this plan does
 not depend on it.
@@ -303,4 +304,4 @@ Review comments on the pull request that added this plan. None is resolved; each
 - **P2. Thread preflight is prefix-only.** A legacy unbound replica with the Thread prefix passes the check although the plan says legacy replicas get no derived admission. Require the bounded Thread family.
 - **P2. The Thread-to-Space binding is not authenticated.** `create_thread` accepts any nonempty replica string, so an unrelated Space admin can reference a known Thread id. A signed Space reference alone does not prove the Thread belongs to that Space.
 - **P2. A Thread binding may name a non-Space instance.** A `space` value naming a legacy replica or another Thread is accepted, leaving the Thread with no valid admission source.
-
+- **P2. Late admission needs a redial decision.** When an invitation or admission reaches the relay after the client first dials, `unauthenticated` stays a terminal refusal until a foreground or manual sync. Decide whether the client redials on a timer, on a hint, or only by hand, and schedule it in a step.
