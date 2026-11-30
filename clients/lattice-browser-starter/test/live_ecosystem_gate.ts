@@ -6,7 +6,9 @@ import WebSocket from "ws";
 import {
   createIdentityFromSeedHex,
   MemoryDemoStorage,
+  strictOpVerifier,
 } from "../src/lib/custody";
+import type { Verifier } from "@treetopdevs/lattice-client";
 import {
   BrowserEcosystemHost,
   type DemoEndpointsManifest,
@@ -136,6 +138,31 @@ class GatedWebSocket extends WebSocket {
   }
 }
 
+/**
+ * An operation verifier that, while `holding`, parks the first check it is asked for until the test
+ * releases it, so an online feed sync can be paused after its pull, with every frame still unverified.
+ */
+const verifyGate = {
+  holding: false,
+  held: [] as (() => void)[],
+  onHeld: null as (() => void) | null,
+  release() {
+    this.holding = false;
+    for (const go of this.held.splice(0)) go();
+  },
+};
+const gatedVerifier: Verifier = {
+  async verify(author, bytes, sig) {
+    if (verifyGate.holding) {
+      await new Promise<void>((resolve) => {
+        verifyGate.held.push(resolve);
+        verifyGate.onHeld?.();
+      });
+    }
+    return strictOpVerifier.verify(author, bytes, sig);
+  },
+};
+
 const relayProc = spawnLines("scripts/demo_ecosystem_relay.sh", [
   "--reset",
   "--dir",
@@ -161,6 +188,15 @@ const fenceHost = new BrowserEcosystemHost({
   webSocket: GatedWebSocket as unknown as typeof globalThis.WebSocket,
   pollMs: 60_000,
 });
+
+const onlineFenceStorage = new MemoryDemoStorage();
+const onlineFenceHost = new BrowserEcosystemHost({
+  storage: onlineFenceStorage,
+  webSocket: WebSocket as unknown as typeof globalThis.WebSocket,
+  pollMs: 60_000,
+});
+// Read once per feed and sync it builds, so set before the first configure.
+Object.defineProperty(onlineFenceHost, "verifier", { value: gatedVerifier });
 
 try {
   await relayProc.waitFor("PILOT_READY", 60_000);
@@ -546,6 +582,42 @@ try {
     "a sync under the current profile still pulls",
   );
 
+  // ── 3c. An online feed sync paused mid-verification does not land in the next profile ──
+  // The feed's mount sync pulls every frame for an empty founder profile, then parks on its first
+  // signature check. The host switches to an empty neighbor profile (the feed stop does not wait
+  // for that sync), then the check is released: the stale round must store nothing for the neighbor.
+  await onlineFenceHost.configure(manifest.endpoints, founder, "online-founder");
+  const heldVerify = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("the online sync never reached verification")), 30_000);
+    verifyGate.onHeld = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+  });
+  verifyGate.holding = true;
+  const pausedOnline = onlineFenceHost.goOnline().catch((error: unknown) => error);
+  await heldVerify;
+  verifyGate.onHeld = null;
+  await onlineFenceHost.configure(manifest.endpoints, neighbor, "online-neighbor");
+  verifyGate.release();
+  await pausedOnline;
+  // The stale round runs on after release with no handle to await: give it time to reach a commit.
+  await new Promise((resolve) => setTimeout(resolve, 3_000));
+  const onlineNeighbor = await onlineFenceStorage.load("online-neighbor");
+  for (const endpoint of manifest.endpoints) {
+    assert.deepEqual(onlineFenceHost.getFrames(endpoint.replica), [], `no stale online frames in ${endpoint.name}`);
+    const stored = onlineNeighbor.profiles[endpoint.replica];
+    assert.deepEqual(stored?.frames ?? [], [], `no stale online frames stored for ${endpoint.name}`);
+    assert.deepEqual(stored?.acked ?? [], [], `no stale online acknowledgements for ${endpoint.name}`);
+  }
+  // The neighbor's own online feed still pulls, so the empty profile above is the fence at work.
+  await onlineFenceHost.goOnline();
+  assert.ok(
+    onlineFenceHost.getFrames(toolEp.replica).length > 0,
+    "an online sync under the current profile still pulls",
+  );
+  await onlineFenceHost.goOffline();
+
   // ── 4. Cross-runtime BEAM Oracle Verification on persisted relay logs ──────
   // Same resolution as scripts/demo_ecosystem_env.sh: $MIX, else the asdf shim when this machine
   // has one, else whatever `mix` is on PATH.
@@ -583,6 +655,7 @@ try {
   await founderHost.dispose();
   await neighborHost.dispose();
   await fenceHost.dispose();
+  await onlineFenceHost.dispose();
   liveViewProc?.child.kill("SIGTERM");
   relayProc.child.stdin?.end();
   relayProc.child.kill("SIGTERM");

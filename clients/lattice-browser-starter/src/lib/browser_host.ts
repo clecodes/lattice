@@ -269,15 +269,22 @@ export class BrowserEcosystemHost implements ShellHost {
     return { profile, dropped };
   }
 
+  /**
+   * The feed for the current profile. It reads and commits through a view bound to this generation:
+   * `feed.stop()` closes the sockets but does not wait for a sync already verifying pulled frames, so
+   * that sync must fail at its commit instead of landing in the profile adopted meanwhile.
+   */
   private buildFeedController(): FeedController {
+    const host = this.fencedHost();
+    const generation = this.generation;
     const connector = createRelayConnector({
-      host: this,
+      host,
       verifier: strictCarrierVerifier,
       ...(this.webSocket ? { webSocket: this.webSocket } : {}),
     });
 
     return createFeedController({
-      host: this,
+      host,
       sync: {
         connect: (route, localRealm, signal) => connector.connect(route, localRealm, signal),
         verifier: this.verifier,
@@ -286,6 +293,7 @@ export class BrowserEcosystemHost implements ShellHost {
       pollMs: this.pollMs,
       autosyncOnMount: true,
       onState: (state) => {
+        if (generation !== this.generation) return;
         this.feedState = state;
         this.onFeedState?.(state);
         this.onStateChange?.();
@@ -299,9 +307,12 @@ export class BrowserEcosystemHost implements ShellHost {
     if (!this.feed) {
       this.feed = this.buildFeedController();
     }
+    const feed = this.feed;
     this.online = true;
-    await this.feed.start();
-    const state = await this.feed.syncNow();
+    await feed.start();
+    const state = await feed.syncNow();
+    // Switched or disposed while that round ran: its state describes a profile no longer shown.
+    if (feed !== this.feed || this.disposed) throw new Error("host_reconfigured");
     this.feedState = state;
     this.onFeedState?.(state);
     this.onStateChange?.();
@@ -316,6 +327,7 @@ export class BrowserEcosystemHost implements ShellHost {
   }
 
   async syncNow(): Promise<void> {
+    if (this.disposed) throw new Error("host_disposed");
     if (!this.routeConfig) throw new Error("host_not_configured");
     // Online, the feed already holds a connection per route: one round through it, not a second one
     // over fresh sockets whose result would replace the first.
@@ -343,6 +355,7 @@ export class BrowserEcosystemHost implements ShellHost {
   private fencedHost(): ShellHost {
     const asked = this.generation;
     const current = (): void => {
+      if (this.disposed) throw new Error("host_disposed");
       if (asked !== this.generation) throw new Error("host_reconfigured");
     };
     return {
@@ -373,6 +386,7 @@ export class BrowserEcosystemHost implements ShellHost {
   async appendLocalFrames(replica: string, frames: CarrierOpFrame[]): Promise<void> {
     const asked = this.generation;
     await this.serializeWrite(async () => {
+      if (this.disposed) throw new Error("host_disposed");
       // The frames were signed for the profile that was active when they were authored: one signed
       // by another identity (authored before a switch, handed over after it) is refused with the rest.
       if (asked !== this.generation) throw new Error("host_reconfigured");
@@ -403,6 +417,7 @@ export class BrowserEcosystemHost implements ShellHost {
 
   async clearLocalStorage(): Promise<void> {
     await this.serializeWrite(async () => {
+      if (this.disposed) throw new Error("host_disposed");
       await this.storage.clear(this.namespace);
       this.snapshot = { version: 1, namespace: this.namespace, profiles: {} };
       for (const ep of this.endpoints) {
@@ -439,13 +454,21 @@ export class BrowserEcosystemHost implements ShellHost {
     return p.outbox.filter((id) => !acked.has(id)).length;
   }
 
+  /**
+   * Stop for good. The generation moves on so every sync view and feed taken earlier refuses, and the
+   * namespace is released only after the writes already queued have settled (each one queued after
+   * this point refuses), so nothing saves into a record another tab may claim next.
+   */
   async dispose(): Promise<void> {
     this.disposed = true;
+    this.generation++;
     this.online = false;
+    const release = this.releaseNamespace;
+    this.releaseNamespace = () => {};
     await this.stopFeed();
     this.feed = null;
-    this.releaseNamespace();
-    this.releaseNamespace = () => {};
+    await this.writeQueue;
+    release();
   }
 
   // ── ShellHost implementation ───────────────────────────────────────────────
@@ -495,6 +518,7 @@ export class BrowserEcosystemHost implements ShellHost {
     ackedIds: string[],
   ): Promise<void> {
     await this.serializeWrite(async () => {
+      if (this.disposed) throw new Error("host_disposed");
       // A sync the previous profile started can still commit after its feed stopped.
       if (asked !== this.generation) return;
       const current = this.snapshot.profiles[replica] ?? { frames: [], outbox: [], acked: [] };

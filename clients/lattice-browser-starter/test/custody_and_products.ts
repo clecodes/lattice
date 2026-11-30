@@ -549,9 +549,9 @@ async function testHostSwitchFences() {
   const outcome = assert.rejects(switching, /host_disposed/);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual([...pending.heldBy].sort(), ["ns-founder", "ns-neighbor"]);
-  await disposing.dispose();
+  const disposed = disposing.dispose();
   pending.releaseSaves();
-  await Promise.all([blocking, outcome]);
+  await Promise.all([blocking, outcome, disposed]);
   assert.deepEqual([...pending.heldBy], [], "no namespace stays claimed after dispose");
   assert.equal(disposing.getIdentity(), founder);
   await assert.rejects(disposing.configure(HOST_ENDPOINTS, neighbor, "ns-neighbor"), /host_disposed/);
@@ -571,6 +571,46 @@ async function testHostSwitchFences() {
   await raceDispose;
   assert.deepEqual(raceStates, [], "no feed state is published after dispose");
   assert.deepEqual([...racing.heldBy], []);
+}
+
+async function testHostDisposeFences() {
+  const founder = createIdentityFromSeedHex("demo-founder", FOUNDER_SEED);
+  const [genesis, describe] = await toolFrames(founder);
+
+  // A sync view taken before dispose refuses afterwards: once the namespace lock is released another
+  // tab may own the record, so a paused round must not save into it.
+  const storage = new ControlledStorage();
+  const host = new BrowserEcosystemHost({ storage });
+  await host.configure(HOST_ENDPOINTS, founder, "ns-founder");
+  await host.appendLocalFrames(TOOL_REPLICA, [genesis!]);
+  const paused = (host as unknown as { fencedHost(): ShellHost }).fencedHost();
+  await host.dispose();
+  assert.deepEqual([...storage.heldBy], []);
+  const savesAtDispose = storage.saves;
+  assert.throws(() => paused.profile(TOOL_REPLICA), /host_disposed|host_reconfigured/);
+  await assert.rejects(async () => paused.mergeSync(TOOL_REPLICA, [describe!], [genesis!.id]), /host_disposed|host_reconfigured/);
+  await assert.rejects(host.mergeSync(TOOL_REPLICA, [describe!], [genesis!.id]), /host_disposed/);
+  await assert.rejects(host.appendLocalFrames(TOOL_REPLICA, [describe!]), /host_disposed/);
+  await assert.rejects(host.clearLocalStorage(), /host_disposed/);
+  await assert.rejects(host.syncNow(), /host_disposed/);
+  await assert.rejects(host.goOnline(), /host_disposed/);
+  assert.equal(storage.saves, savesAtDispose, "nothing is saved after dispose");
+  assert.deepEqual(await storedIds(storage, "ns-founder", TOOL_REPLICA), [genesis!.id]);
+
+  // A save already under way when dispose is called finishes before the namespace is released.
+  const held = new ControlledStorage();
+  const busy = new BrowserEcosystemHost({ storage: held });
+  await busy.configure(HOST_ENDPOINTS, founder, "ns-founder");
+  held.holdSaves();
+  const append = busy.appendLocalFrames(TOOL_REPLICA, [genesis!]);
+  await held.saveBlocked;
+  const disposing = busy.dispose();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual([...held.heldBy], ["ns-founder"], "the lock is kept while a save is in flight");
+  held.releaseSaves();
+  await Promise.all([append, disposing]);
+  assert.deepEqual([...held.heldBy], []);
+  assert.deepEqual(await storedIds(held, "ns-founder", TOOL_REPLICA), [genesis!.id]);
 }
 
 async function testHostDurability() {
@@ -1061,6 +1101,7 @@ await testToolshedDualSignedCustodyAndOverdue();
 await testShedAndTownshipQuarantine();
 await testHostProfileSwitch();
 await testHostSwitchFences();
+await testHostDisposeFences();
 await testHostDurability();
 await testStoredFramesAreVerified();
 await testCapabilityAndLeaseSelection();
