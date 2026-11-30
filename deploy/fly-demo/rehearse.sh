@@ -153,11 +153,11 @@ vol_sh() { # <volume> <shell command>: a throwaway root container on the volume 
 }
 
 hashes() { # <volume>: sha256 of manifest, endpoints, every log, and any slot claims and logs
-  vol_sh "$1" "cd ${FIXTURE} && sha256sum manifest.json demo-endpoints.json logs/*.log && if [ -d slots ]; then find slots -type f \\( -name log -o -name claims.json \\) | sort | xargs sha256sum; fi"
+  vol_sh "$1" "cd ${FIXTURE} && sha256sum manifest.json demo-endpoints.json logs/*.log && if [ -d slots ]; then find slots -type f \\( -name log -o -name claims.json \\) | sort | xargs -r sha256sum; fi"
 }
 
 slot_hashes() { # <volume>: sha256 of the slot claims and logs only
-  vol_sh "$1" "cd ${FIXTURE}/slots && find . -type f \\( -name log -o -name claims.json \\) | sort | xargs sha256sum"
+  vol_sh "$1" "cd ${FIXTURE}/slots && find . -type f \\( -name log -o -name claims.json \\) | sort | xargs -r sha256sum"
 }
 
 op_count() { # <volume> <log name>
