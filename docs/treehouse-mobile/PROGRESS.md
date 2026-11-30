@@ -182,6 +182,19 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-11-30 · test(treehouse-mobile): Start a group against a local demo relay with slots (row 641)
+
+`demo_start_group.test.mts` 8/8 against real `scripts/demo_relay_node.exs` relays (loopback): the one shared group
+is built through a crash at every saga step before and after its save (12 crashes, each followed by a relaunch over
+the same disks); claims.json then lists exactly two claims, both this group's, one seed is on the phone's disks and
+the Space replica never changed; the founder lands in the Group with thread General, can post and invite, posts,
+and a freshly admitted observer counts it honored; a second fresh key joins through the ceremony and posts, the
+observer counts 2 members, both posts honored, and the joiner's grant is chained from the founder's own Thread
+delegation; a full pool refuses the Space claim and claims nothing; one free slot reserves the Space and stops at
+full_after_space with nothing relayed; a relay without slots answers 404 and Start says no_slots; the manifest's
+listed key is refused on both slots under all three realms and its admit is 409 key_in_use; the claimant and T
+re-admit with 200. Evidence tier: Core. Nothing in this slice was seen on a simulator.
+
 ### 2026-11-30 · test(treehouse-mobile): the demo slots environment and `npm run demo:start-group` (row 641)
 
 Demo scaffolding, loopback only. `test/support/demo_slots_env.ts` boots `scripts/demo_relay_node.exs` with demo
