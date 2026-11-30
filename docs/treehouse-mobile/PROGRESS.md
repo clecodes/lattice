@@ -188,6 +188,22 @@ Welcome. What remains for M1, plainly:
 
 Newest first.
 
+### 2026-11-30 · fix(treehouse-mobile): relay-loss review round 2, a held thread with no route limits the completeness line (row 625)
+
+Demo scaffolding and Core only. Nothing in this slice was seen on a simulator, and R16 stays open.
+Review round 2 found that a held replica whose route a later manifest dropped was neither checked nor sent, yet
+the result line still said the relay holds everything this phone holds. The check and the send now report those
+replicas as `unrouted` (sorted; never sent). With any unrouted, the result and "nothing to send" lines say
+"on its routes" and add how many threads or groups have no route and were not checked or sent; the check line
+says so too. Decision (assumed under delegation): limit the claim rather than refuse the whole send, so a
+dropped Thread route does not block reseeding the Space.
+
+Run on this tree:
+- Typecheck 0. The new `relay_reseed.test.mts` case was shown red on the previous `send_held_copy.ts`, then
+  green. Full `npm test` (test:core) 352/352, local BEAM relay runs included. `npm run demo:relay-loss`, the
+  release `expo export` fence and eslint were not rerun. The card change is typecheck only: there is no
+  component test harness, and nothing was run on a simulator.
+
 ### 2026-11-30 · fix(treehouse-mobile): relay-loss review round 1, recheck every route, stop on background, honest read_only line (row 625)
 
 Demo scaffolding and Core only. Nothing in this slice was seen on a simulator, and R16 stays open.

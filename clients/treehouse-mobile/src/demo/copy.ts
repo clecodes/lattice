@@ -106,8 +106,26 @@ export function relayCopyConfirmSentence(items: number, address: string): string
   return `This sends what this phone holds and has checked for this group (${items} ${items === 1 ? "item" : "items"}) back to the relay at ${address}, so others can get it again. Nothing new is signed. It can only send what this phone has: anything that reached the relay but never reached this phone is not in it. The relay's operator can read everything this phone sends and can withhold it.`;
 }
 
+/**
+ * Appended whenever this phone holds threads or groups with no route to the relay: they were neither checked nor
+ * sent, so no line claims the relay holds everything this phone holds (row 625 review).
+ */
+export function relayCopyUnroutedLine(unrouted: number): string {
+  return `This phone also holds ${unrouted} ${unrouted === 1 ? "thread or group" : "threads or groups"} with no route to this relay, not checked or sent.`;
+}
+
+/** "Nothing to send", limited to the routes checked when some held thread or group has none. */
+export function relayCopySameLine(unrouted = 0): string {
+  return unrouted === 0 ? RELAY_COPY.same : `The relay already holds everything this phone holds on its routes. Nothing to send. ${relayCopyUnroutedLine(unrouted)}`;
+}
+
 /** The result line: everything held is on the relay, or why the send stopped. */
-export function relayCopyResultLine(sent: number, complete: boolean, stopped: RelayCopyStopFacts | null): string {
+export function relayCopyResultLine(sent: number, complete: boolean, stopped: RelayCopyStopFacts | null, unrouted = 0): string {
+  const line = relayCopySendLine(sent, complete, stopped, unrouted > 0);
+  return unrouted === 0 ? line : `${line} ${relayCopyUnroutedLine(unrouted)}`;
+}
+
+function relayCopySendLine(sent: number, complete: boolean, stopped: RelayCopyStopFacts | null, limited: boolean): string {
   if (stopped) {
     switch (stopped.reason) {
       case "read_only":
@@ -126,17 +144,17 @@ export function relayCopyResultLine(sent: number, complete: boolean, stopped: Re
     }
   }
   return complete
-    ? `Sent ${sent}. The relay now holds everything this phone holds.`
+    ? `Sent ${sent}. The relay now holds everything this phone holds${limited ? " on its routes" : ""}.`
     : `Sent ${sent}. The relay still lacks some of what this phone holds. Check the relay's copy again.`;
 }
 
 /** Why a check or send did not run. Never points to Re-sync: against an empty relay that gives an empty group. */
-export function relayCopyRefusalLine(reason: string): string {
+export function relayCopyRefusalLine(reason: string, unrouted = 0): string {
   switch (reason) {
     case "relay_differs":
       return RELAY_COPY.differs;
     case "nothing_to_send":
-      return RELAY_COPY.same;
+      return relayCopySameLine(unrouted);
     case "sync_paused":
       return "Sync is paused on this phone. Turn it back on to check or send.";
     case "backgrounded":

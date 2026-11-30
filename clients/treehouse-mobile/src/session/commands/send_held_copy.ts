@@ -32,6 +32,11 @@ export interface RelayCopyRoute {
 
 export interface RelayCopyCheck {
   routes: RelayCopyRoute[];
+  /**
+   * Held replicas with no configured route (a later manifest dropped one), sorted. They are neither checked nor
+   * sent, so no line may claim the relay holds everything this phone holds while this is non-empty (row 625 review).
+   */
+  unrouted: string[];
   overall: "nothing_to_send" | "can_send" | "relay_differs";
 }
 
@@ -52,6 +57,8 @@ export interface SendCopyRouteResult {
 
 export interface SendCopyResult {
   routes: SendCopyRouteResult[];
+  /** As in RelayCopyCheck: held replicas with no route, never checked or sent in this run. */
+  unrouted: string[];
   /** Where the send stopped, or null. `acceptedBeforeStop` counts every frame accepted in this run, on any route. */
   stopped: null | { replica: string; reason: SendCopyStop; acceptedBeforeStop: number };
 }
@@ -152,11 +159,19 @@ class IdHeap {
   }
 }
 
-/** The held replicas that have a configured route, Space first, then the rest in store order. */
-function routedReplicas(store: ReplicaStore, feed: FeedState): { replica: string; product: TreehouseProduct }[] {
+/**
+ * The held replicas that have a configured route, Space first, then the rest in store order; and the held replicas
+ * that have none, sorted (reported, never skipped silently).
+ */
+function routedReplicas(
+  store: ReplicaStore,
+  feed: FeedState,
+): { targets: { replica: string; product: TreehouseProduct }[]; unrouted: string[] } {
   const routed = new Set(feed.routes.map((r) => r.replica));
-  const held = store.replicas().filter((r) => routed.has(r.replica));
-  return [...held.filter((r) => r.product === "Treehouse.Space"), ...held.filter((r) => r.product !== "Treehouse.Space")];
+  const all = store.replicas();
+  const held = all.filter((r) => routed.has(r.replica));
+  const unrouted = all.filter((r) => !routed.has(r.replica)).map((r) => r.replica).sort();
+  return { targets: [...held.filter((r) => r.product === "Treehouse.Space"), ...held.filter((r) => r.product !== "Treehouse.Space")], unrouted };
 }
 
 /** A hello the relay refused (shell-kit's feed treats the same errors as `refused`, never retried). */
@@ -199,7 +214,7 @@ async function onRoute<T>(ctx: SendCopyContext, replica: string, run: (c: RouteC
 /** Advertise on every routed replica and compare. Reads only. The caller has run the guards. */
 export async function checkRelayCopy(ctx: SendCopyContext): Promise<Outcome<RelayCopyCheck, SendCopyRefusal>> {
   const feed = ctx.link.state();
-  const targets = routedReplicas(ctx.store, feed);
+  const { targets, unrouted } = routedReplicas(ctx.store, feed);
   if (targets.length === 0) return refuse("link_failed");
   if (feed.routes.some((r) => r.connection === "refused" && targets.some((t) => t.replica === r.replica))) return refuse("no_relay_access");
   const routes: RelayCopyRoute[] = [];
@@ -213,7 +228,7 @@ export async function checkRelayCopy(ctx: SendCopyContext): Promise<Outcome<Rela
     : routes.every((r) => r.verdict === "same")
       ? "nothing_to_send"
       : "can_send";
-  return ok({ routes, overall });
+  return ok({ routes, unrouted, overall });
 }
 
 /**
@@ -304,5 +319,5 @@ export async function sendHeldCopy(ctx: SendCopyContext): Promise<Outcome<SendCo
   // The feed compares and refreshes its acks on its own sync (ordinary sync, which may ack this phone's own
   // frames); a failure there changes nothing sent here. Not after the session closed or sync was paused.
   if (ctx.interrupted() === null) await ctx.link.syncNow().catch(() => undefined);
-  return ok({ routes, stopped });
+  return ok({ routes, unrouted: check.value.unrouted, stopped });
 }

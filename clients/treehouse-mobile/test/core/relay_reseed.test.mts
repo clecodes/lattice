@@ -200,6 +200,8 @@ async function fakePhone(
     sleep?: (ms: number) => Promise<void>;
     /** Called on every withRoute dial with the route's connection; may return a wrapped one. */
     wrap?: (replica: string, connection: RouteCopyConnection) => RouteCopyConnection;
+    /** The replicas given a route (default: Space and Thread). */
+    routes?: string[];
   } = {},
 ): Promise<FakePhone> {
   const who = opts.as ?? group.members[0]!;
@@ -244,7 +246,7 @@ async function fakePhone(
     sleep: opts.sleep ?? feed.clock.sleep,
   });
   if (opts.open !== false) await session.open();
-  await link.configure(loopbackRoutes([group.space.replica, group.thread.replica], who.realm));
+  await link.configure(loopbackRoutes(opts.routes ?? [group.space.replica, group.thread.replica], who.realm));
   return {
     session,
     store,
@@ -437,6 +439,35 @@ test("refused before any connection: not open, no Space, sync paused, history_in
   assert.deepEqual(await mismatch.session.checkRelayCopy(), { ok: false, reason: "identity_mismatch" });
   assert.deepEqual(await mismatch.session.sendHeldCopyToRelay(), { ok: false, reason: "identity_mismatch" });
   assert.equal(mismatch.connects(), 0);
+});
+
+test("a held Thread with no route is reported as unrouted, never sent, and no line claims the relay holds everything", async () => {
+  // Row 625 review round 2: a later manifest drops the Thread's route; the store still holds it.
+  const group = await buildGroup({ members: 2 });
+  const phone = await fakePhone(group, { routes: [group.space.replica] });
+  const check = await phone.session.checkRelayCopy();
+  assert.ok(check.ok, JSON.stringify(check));
+  if (!check.ok) return;
+  assert.equal(check.value.overall, "can_send");
+  assert.deepEqual(check.value.routes.map((r) => r.replica), [group.space.replica]);
+  assert.deepEqual(check.value.unrouted, [group.thread.replica]);
+  const sent = await phone.session.sendHeldCopyToRelay();
+  assert.ok(sent.ok, JSON.stringify(sent));
+  if (!sent.ok) return;
+  assert.equal(sent.value.stopped, null);
+  assert.deepEqual(sent.value.routes.map((r) => [r.replica, r.complete]), [[group.space.replica, true]]);
+  assert.deepEqual(sent.value.unrouted, [group.thread.replica]);
+  assert.deepEqual(phone.feed.relay(group.thread.replica).judged, [], "the Thread is not sent");
+  const { relayCopyResultLine, relayCopyRefusalLine } = await import("../../src/demo/copy");
+  const sentCount = sent.value.routes.reduce((n, r) => n + r.offered, 0);
+  const line = relayCopyResultLine(sentCount, true, null, sent.value.unrouted.length);
+  assert.notEqual(line, relayCopyResultLine(sentCount, true, null));
+  assert.ok(!line.includes("everything this phone holds."), line);
+  assert.ok(!relayCopyRefusalLine("nothing_to_send", 1).includes("everything this phone holds."));
+  // Once every held replica is routed and the relay holds it all, the full claim comes back.
+  const full = await fakePhone(group, { relay: { space: group.space.frames, thread: group.thread.frames } });
+  const same = await full.session.checkRelayCopy();
+  assert.deepEqual(same.ok && same.value.unrouted, []);
 });
 
 test("a relay that already holds everything: nothing_to_send", async () => {

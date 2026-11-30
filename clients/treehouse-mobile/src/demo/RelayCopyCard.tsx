@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { RelayCopyCheck, TreehouseSession } from "../session/session";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import type { Palette } from "../ui/theme";
-import { RELAY_COPY, relayCopyConfirmSentence, relayCopyRefusalLine, relayCopyResultLine, relayCopyRouteLine } from "./copy";
+import { RELAY_COPY, relayCopyConfirmSentence, relayCopyRefusalLine, relayCopyResultLine, relayCopyRouteLine, relayCopySameLine, relayCopyUnroutedLine } from "./copy";
 
 // Demo only (row 625, AF-1 relay loss): the Relay card's "the relay lost its copy" section. It checks, per route,
 // how much of what this phone holds the relay advertises, and when the relay holds nothing this phone lacks it
@@ -73,7 +73,17 @@ export function RelayCopyCard({ session, colors: c, addresses }: RelayCopyProps)
       return;
     }
     setCheck(outcome.value);
-    setLine(outcome.value.overall === "relay_differs" ? RELAY_COPY.differs : outcome.value.overall === "nothing_to_send" ? RELAY_COPY.same : null);
+    const { overall, unrouted } = outcome.value;
+    // Held threads or groups with no route are never checked: the line says so rather than claiming everything.
+    setLine(
+      overall === "relay_differs"
+        ? RELAY_COPY.differs
+        : overall === "nothing_to_send"
+          ? relayCopySameLine(unrouted.length)
+          : unrouted.length > 0
+            ? relayCopyUnroutedLine(unrouted.length)
+            : null,
+    );
   };
   const runSend = async () => {
     if (!session || inFlight.current === session) return;
@@ -81,14 +91,15 @@ export function RelayCopyCard({ session, colors: c, addresses }: RelayCopyProps)
     const outcome = await once((s) => s.sendHeldCopyToRelay());
     if (outcome === null) return;
     setPhase("idle");
+    const unroutedAtCheck = check?.unrouted.length ?? 0;
     setCheck(null);
     if (!outcome.ok) {
-      setLine(relayCopyRefusalLine(outcome.reason));
+      setLine(relayCopyRefusalLine(outcome.reason, unroutedAtCheck));
       return;
     }
     const sent = outcome.value.routes.reduce((n, r) => n + r.offered, 0);
     const complete = outcome.value.routes.length > 0 && outcome.value.routes.every((r) => r.complete);
-    setLine(relayCopyResultLine(sent, complete, outcome.value.stopped));
+    setLine(relayCopyResultLine(sent, complete, outcome.value.stopped, outcome.value.unrouted.length));
   };
 
   const busy = phase === "checking" || phase === "sending";

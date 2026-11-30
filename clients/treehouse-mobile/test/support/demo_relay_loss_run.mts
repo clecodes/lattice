@@ -87,6 +87,7 @@ async function main(): Promise<void> {
     if (!sent.ok) throw new Error(`send refused: ${sent.reason}`);
     if (sent.value.stopped) throw new Error(`send stopped: ${sent.value.stopped.reason}`);
     if (!sent.value.routes.every((r) => r.complete)) throw new Error("send incomplete");
+    if (sent.value.unrouted.length > 0) throw new Error(`held with no route: ${sent.value.unrouted.join(", ")}`);
     const [sentSpace, sentThread] = sent.value.routes;
     console.log(`SENT space ${sentSpace!.relayNowHolds} thread ${sentThread!.relayNowHolds}; relay now holds everything phone A holds`);
 
