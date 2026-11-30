@@ -1,0 +1,7 @@
+M2 exit beat 12: the joiner's acceptance text, read from the accessibility tree (agent-device snapshot) before and after 'agent-device open --relaunch' at Show your acceptance, and the text copied with the app's Copy (agent-device clipboard read). Lengths include a trailing newline; sha256 of each file:
+acceptance_before_relaunch.txt bytes=525 sha256=a9401745459f388f7a2830a0bdf8e96debd70cb90b4b54a6a398dee0aa468b25
+acceptance_after_relaunch.txt bytes=525 sha256=a9401745459f388f7a2830a0bdf8e96debd70cb90b4b54a6a398dee0aa468b25
+acceptance.txt bytes=525 sha256=a9401745459f388f7a2830a0bdf8e96debd70cb90b4b54a6a398dee0aa468b25
+
+Fresh install commands run for C6AA2B68 before the run (simctl, exit 0 each): simctl uninstall C6AA2B68 net.treetopdevs.treehouse.mobile; simctl keychain C6AA2B68 reset; simctl install C6AA2B68 Treehouse.app
+Relay route ownership checked during the run: lsof showed 127.0.0.1:54091 and :54092 LISTEN by beam.smp pid 18912 (this run's relay child); /demo-endpoints.json on :4177 listed ws://127.0.0.1:54091/carrier and ws://127.0.0.1:54092/carrier and founder pubkey prefix 1P5mcuVS+2

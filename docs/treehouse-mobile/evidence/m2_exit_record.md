@@ -41,12 +41,12 @@ joins a Group on a local relay through the app alone and posts".
 | 9 | Create invitation, Show the offer (relay watch: invitations 1) | admin | `m2_exit_09_admin_show_offer.png` |
 | 10 | Offer pasted, Review (group check, hosting sentence) | joiner | `m2_exit_10_joiner_review_offer.png` |
 | 11 | Confirm, checked, Show your acceptance | joiner | `m2_exit_11_joiner_show_acceptance.png` |
-| 12 | **Relaunch mid-ceremony** (`open --relaunch`): resumed at Show your acceptance; the acceptance text read from the accessibility tree before and after was byte-identical (525 bytes) | joiner | `m2_exit_12_joiner_relaunched_resumed_at_acceptance.png` |
+| 12 | **Relaunch mid-ceremony** (`open --relaunch`): resumed at Show your acceptance (the screenshot is after the relaunch); the acceptance text read from the accessibility tree before and after, and the copied text, have one sha256 (`m2_exit_run_notes.txt`) | joiner | `m2_exit_12_joiner_relaunched_resumed_at_acceptance.png` |
 | 13 | People: Invitations in progress, Robin, "Waiting for their acceptance", Resume, Revoke | admin | `m2_exit_13_admin_people_invitation_in_progress.png` |
 | 14 | Resume, Next, Paste their acceptance | admin | `m2_exit_14_admin_paste_acceptance.png` |
 | 15 | Acceptance pasted, Admit panel naming Robin | admin | `m2_exit_15_admin_admit_panel.png` |
-| 16 | Admit; Done went from "Saved on this phone…" to "On relay. Their phone can now finish joining." (relay watch: admits 1, grants 1) | admin | `m2_exit_16_admin_done.png` |
-| 17 | You're in (no manual action on the joiner) | joiner | `m2_exit_17_joiner_youre_in.png` |
+| 16 | Admit; Done reads "On relay. Their phone can now finish joining." (relay watch: admits 1, grants 1). That it first read "Saved on this phone…" with Close disabled is from the accessibility tree only, no still | admin | `m2_exit_16_admin_done.png` |
+| 17 | You're in (that no action was taken on the joiner between beats 12 and 17 is the operator's account; a still cannot show it) | joiner | `m2_exit_17_joiner_youre_in.png` |
 | 18 | Open, General, post `m2x-1 …`, "On relay" (relay watch printed the post) | joiner | `m2_exit_18_joiner_posted.png` |
 | 19 | People roster: Robin as a member, no invitation in progress | admin | `m2_exit_19_admin_people_roster_robin.png` |
 | 20 | The joiner's post under "1 unread", named Robin | admin | `m2_exit_20_admin_sees_joiner_post.png` |
@@ -65,6 +65,8 @@ Text evidence:
   `["demo-neighbor","joiner"]`; one Thread grant to the joiner (ops `post`, `author_edit`, `author_tombstone`);
   one `revoke_invitation`, revoking the invitation issued to key `0sNpCnJQeB` (Sam), none of the joiner's; the
   joiner's one post `m2x-1 first post from the fresh install after joining`.
+- `m2_exit_run_notes.txt`: the acceptance hashes for beat 12, the fresh-install `simctl` commands and the relay
+  route ownership seen with `lsof` (operator's notes written after the run from scratchpad files and command output).
 - `m2_exit_relay_watch.txt`: the relay script's `--watch` lines. Not independent: it uses `test/support`'s
   ceremony harness.
 
@@ -76,8 +78,11 @@ comparison ran.
 
 - **First tap on Create invitation only dismisses the keyboard** (seen twice, for Robin and for Sam): with the
   name field focused, the first press of Create invitation closed the keyboard and did nothing else; a second
-  press created the invitation. Likely the Invite screen's ScrollView lacks `keyboardShouldPersistTaps`. Not fixed
-  here (a layout prop with no meaningful Core test); listed in Known gaps.
+  press created the invitation. Cause, from the source: the Invite screen renders inside `Page`
+  (`src/ui/OnboardingParts.tsx`), whose `ScrollView` sets no `keyboardShouldPersistTaps` (React Native's default
+  `"never"`), so a tap outside the focused field first dismisses the keyboard; the Person screen's Save and the
+  onboarding pages share `Page` too (not seen there). Not fixed here (a layout prop with no meaningful Core test);
+  listed in Known gaps.
 - The joiner's People row for the admin shows a key check, not a name, because the joiner gave no name (expected).
 
 ## Not run
