@@ -191,6 +191,8 @@ export const relay = {
     live: "Connected",
     reconnecting: "Reconnecting",
     refused: "Relay refused this phone",
+    /** shell-kit row 257: the last merge did not fit on this phone; paused until Sync now. */
+    full: "Paused: this phone could not hold more. Sync now to try again",
   } satisfies Record<LinkRouteStatus["connection"], string>,
   row: (label: string | number, connection: string | number, waiting: number) =>
     waiting > 0 ? `${label}: ${connection} · ${waiting} waiting` : `${label}: ${connection}`,

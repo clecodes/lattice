@@ -150,6 +150,29 @@ plainly:
 
 Newest first.
 
+### 2026-11-30 · feat(treehouse-mobile): ceremony and group records, offer routes and explicit key custody (row 624)
+
+Row 624 (M2.1 and M2.2), first commit, stacked on `claude/treehouse-mobile-m1`:
+- `LocalStore` gains ceremony records and the saved Group (`ceremonies()`, `ceremony(id)`,
+  `saveCeremony`, `group()`, `saveGroup`; kinds `ceremony` and `group`). The SQLite adapter adds the
+  `ceremony` and `group_config` tables with `CREATE TABLE IF NOT EXISTS`; `schema_version` stays "1"
+  because the change only adds tables.
+- `src/session/ceremony/offer_routes.ts`: the app's copy of the Tauri shell's `routesForOffer` and
+  `offerRoute` over the session's own route validators (now one shared module,
+  `src/session/route_validators.ts`), plus `defaultJoinerRealm` ("m-" and 12 hex characters of the key's
+  SHA-256, for the relay operator only). A malformed route refuses `invalid_route`; a set that does not
+  match the scope refuses `route_replica_mismatch`.
+- `src/native/keychain_custody.ts`: `keychainCustody` (explicit `create()` only on a positive "none", write
+  then read back, never overwrite, any failure unavailable; injectable random for tests) and
+  `loadDeviceIdentity` (load without creating).
+- Typecheck repair: the base tip did not typecheck, because shell-kit's `RouteConnection` gained `full`
+  (row 257) without copy in `strings.ts`; the Relay card now says "Paused: this phone could not hold more.
+  Sync now to try again".
+
+Run: `tsc --noEmit` 0 errors; `offer_routes.test.mts` 4/4, `keychain_custody.test.mts` 3/3,
+`local_store.test.mts` with the new round-trip test, `custody.test.mts` and `local_commands.test.mts` pass.
+Tier: Core.
+
 ### 2026-11-30 · docs(treehouse-mobile): downgrade the M1 exit record after an independent check
 
 An independent check of the M1 exit evidence found claims without evidence. Corrections:

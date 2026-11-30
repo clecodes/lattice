@@ -2,11 +2,10 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { base64ToBytes, treehouseCommandDecoders, verifyEd25519 } from "@treetopdevs/lattice-client";
 import type { CarrierSigner, CarrierVerifier, ConnectCarrierWebSocketOptions, Verifier } from "@treetopdevs/lattice-client";
-import { createRouteValidators } from "@treetopdevs/lattice-shell-kit";
-import type { RouteAlphabet, RouteValidators } from "@treetopdevs/lattice-shell-kit";
+import type { RouteValidators } from "@treetopdevs/lattice-shell-kit";
 import { createFeedController, createRelayConnector } from "@treetopdevs/lattice-shell-kit/sync";
 import type { FeedController, ShellHost } from "@treetopdevs/lattice-shell-kit/sync";
-import alphabet from "../../route_alphabet.json";
+import { MAX_ROUTES, sessionRouteValidators } from "./route_validators";
 import { archiveThread as archiveThreadCommand } from "./commands/archive_thread";
 import { deleteMessage as deleteMessageCommand } from "./commands/delete_message";
 import { editMessage as editMessageCommand } from "./commands/edit_message";
@@ -150,8 +149,6 @@ export interface SessionPorts {
   verify?: (held: readonly HeldEntry[], verifier: Verifier) => Promise<VerifyHeldResult>;
 }
 
-const MAX_ROUTES = 16;
-
 /**
  * The strict op verifier, remembering passes. The key binds author, signature and the digest of the signed
  * bytes, so a remembered pass can only ever answer the identical check again.
@@ -200,11 +197,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
 
   const host: SessionHost = {
     maxRoutes: MAX_ROUTES,
-    validators: createRouteValidators(alphabet as RouteAlphabet, {
-      maxRoutes: MAX_ROUTES,
-      isReplica: (replica) => replica.startsWith("replica:"),
-      isSpace: (replica) => replica.startsWith("replica:treehouse:space:"),
-    }),
+    validators: sessionRouteValidators(),
     verifier: strictOpVerifier,
     isAnchor: (replica) => productOf(replica) === "Treehouse.Space",
     holdsAnchorProfile: () =>
