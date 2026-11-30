@@ -61,7 +61,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | M2.1 Onboarding (joiner side) | done (Keychain key-creation failure not induced; the key-unavailable card is typechecked only, its launch stage Core; admin-side screens are M2.4) | Simulator | `onboarding.test.mts` 3/3, `keychain_custody.test.mts` 5/5. iPhone 17 Pro, iOS 26.5, dev build with `EXPO_PUBLIC_TREEHOUSE_DEMO=0`: Welcome, Trust card, Create key, Choose, Join (`docs/treehouse-mobile/evidence/m2_1_welcome.png`, `m2_1_trust_card.png`, `m2_1_choose.png`). The install was not fresh (reinstall refused, see Log), but it held no device key, so onboarding ran from Welcome |
 | M2.2 Ceremony saga (both sides) | done (admin side Core only: no admin screens until M2.4; review rounds 1 and 2 fixes Core only, an unverified wrong Group is a known gap) | Core for the sagas; Simulator for the joiner screens | `ceremony_saga.test.mts` 5/5, `ceremony_crash.test.mts` 31/31 (14 joiner, 14 admin, offer_reviewed), `ceremony_refusals.test.mts` 10/10 (review round 1 adds a replacement offer after a revoke and a removal after admitted; round 2 a realm rescan and re-enrollment after a removal), `enrollment_commands.test.mts` 6/6, `joiner_guards.test.mts` 4/4, `offer_routes.test.mts` 4/4, `invitation_desk.test.mts` 1/1, all against the local BEAM relay with the relay log judged by `observeTreehouse` over an independent pull. Simulator: the joiner pasted the offer from `npm run ceremony:admin`, confirmed, verified, showed the acceptance, was relaunched at Show acceptance and resumed there, was admitted, opened the group and posted; the CLI saw the post in the relay log (`m2_2_review_offer.png`, `m2_2_show_acceptance.png`, `m2_2_relaunched_at_acceptance.png`, `m2_2_youre_in.png`, `m2_2_post_on_relay.png`, `m2_2_relaunch_after_join.png`) |
 | M2.3 QR | todo | - | |
-| M2.4 People tab, invite screens, revoke | doing (Core done; simulator exit run not run: device tools could not reach the simulators under load, 2026-11-30) | Core | `revoke_invitation.test.mts` 4/4, `invite_screen.test.mts` 6/6, `people_tab.test.mts` 5/5, `admin_app_ceremony.test.mts` 1/1 (Core twin of the exit run over the loopback relay), `loopback_demo.test.mts` 3/3, `app_session.test.mts` 13/13, `ceremony_saga.test.mts` 6/6, `ceremony_crash.test.mts` 32/32 alone plus 3 new revoke and step-gap cases; screens typecheck only |
+| M2.4 People tab, invite screens, revoke | doing (Core done; simulator exit run not run: device tools could not reach the simulators under load, 2026-11-30) | Core | PR review round 1 (ceremony scope, spent invitations, Cancel signs nothing): `admin_scope.test.mts` 6/6 (new, scripted session), see Log. `revoke_invitation.test.mts` 4/4, `invite_screen.test.mts` 6/6, `people_tab.test.mts` 5/5, `admin_app_ceremony.test.mts` 1/1 (Core twin of the exit run over the loopback relay), `loopback_demo.test.mts` 3/3, `app_session.test.mts` 13/13, `ceremony_saga.test.mts` 6/6, `ceremony_crash.test.mts` 32/32 alone plus 3 new revoke and step-gap cases; screens typecheck only |
 | M2.5 Member management | todo | - | |
 | M3 polish and first phones | todo | - | |
 | M4 Android | todo | - | |
@@ -173,6 +173,29 @@ Welcome. What remains for M1, plainly:
 ## Log
 
 Newest first.
+
+### 2026-11-30 · fix(treehouse-mobile): admin ceremonies scoped to their Space and admin key (row 624)
+
+PR review round 1 (Codex, agy, security review). An admin ceremony now belongs to the Space and the admin key
+that started it: the record id is `admin:<space>:<admin key>:<recipient>`, the record saves both, and the saga
+lists and acts on only the scope the session holds now (no scope: nothing listed, every step `not_open`); the
+desk's ceremonies are filtered the same way, so a demo role switch or another Space no longer shows, continues or
+reuses another ceremony. `InvitationDesk.admittedInvitations` marks an invitation the judged Space admitted: before
+this phone has the acceptance it shows "Already admitted" with only Cancel, its offer is refused, and Revoke is
+refused even when its review no longer passes (a removal or a new thread after an admit signed before a crash).
+`offer` refuses `invitation_not_found` for an invitation the held Space does not know. Cancel signs nothing: at
+Is this them? an invitation already held (a crash, or another admin phone's live one) stays outstanding and
+People lists it with Revoke and its confirmation; this reverses the earlier silent revoke. `scanAcceptance` takes
+the screen's person and refuses another person's acceptance without touching their ceremony. Done says plainly
+when the recipient is no longer a member. The Invite screen shows only to a key with `issue_invitation` and resets
+its offer when the identity changes. The Person screen hides the name field for an empty or unknown key and
+shows the saved (normalized) name after Save. The revoke-crash test now syncs and asserts exactly one revoke on
+the relay. Run, one file at a time (the full suite is not run under this load): `tsc --noEmit` 0 errors;
+`admin_scope` 6/6 (written first, 6/6 red before the fix); `invite_screen` 6/6; `people_tab` 6/6;
+`invitation_desk` 1/1; `strings` 3/3; `import_boundaries` 2/2; `local_store` 12/12; `abilities` 2/2;
+`navigation` 5/5; `admin_app_ceremony` 1/1; `revoke_invitation` 4/4; `demo_fence` 6/6; `loopback_demo` 3/3;
+`ceremony_crash` 35/35 (about 10.5 min); after a rerun (the first attempt hit relay start and carrier connect timeouts under the load, and one `ceremony_saga` case expected a repeated offer after the admit, which the fix then kept) `ceremony_saga` 6/6, `ceremony_refusals` 10/10 and `app_session` 13/13. No screen of this slice has been seen on a simulator:
+no simulator or device step ran in this run. Tier: Core.
 
 ### 2026-11-30 · docs(treehouse-mobile): row 624 verified at the branch tip, second simulator attempt (row 624)
 

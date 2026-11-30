@@ -151,7 +151,7 @@ test("name() saves the petname on the record at every step and the desk shows it
     const check = async (step: string) => {
       const name = `name ${++n}`;
       assert.deepEqual(await admin.ceremony.name(recipient, name), { ok: true, value: null }, step);
-      assert.equal(admin.local.ceremony(`admin:${recipient}`)?.petname, name, `${step}: saved on the record`);
+      assert.equal(admin.local.ceremonies().find((c) => c.side === "admin" && c.recipient === recipient)?.petname, name, `${step}: saved on the record`);
       assert.equal(admin.local.petname(recipient), name, `${step}: saved as the petname`);
       assert.equal(admin.ceremony.state().find((c) => c.recipient === recipient)?.petname, name, `${step}: the saga view`);
       const desk = admin.session.read().invitations.ceremonies.find((c) => c.recipient === recipient);
@@ -161,7 +161,7 @@ test("name() saves the petname on the record at every step and the desk shows it
     await check("request_scanned");
     // A rescan with the same realm and a new name saves the name on the record too.
     assert.ok((await admin.ceremony.scanRequest(request.value, { petname: "rescanned" })).ok);
-    assert.equal(admin.local.ceremony(`admin:${recipient}`)?.petname, "rescanned");
+    assert.equal(admin.local.ceremonies().find((c) => c.side === "admin" && c.recipient === recipient)?.petname, "rescanned");
     assert.ok((await admin.ceremony.createInvitation(recipient)).ok);
     await check("invitation_saved");
     for (let i = 0; i < 300; i++) {
@@ -195,11 +195,11 @@ test("name() saves the petname on the record at every step and the desk shows it
     await check("admission_on_relay");
     // The record keeps the name as the LocalStore does: trimmed, at most 40 code points.
     assert.ok((await admin.ceremony.name(recipient, ` ${"n".repeat(45)} `)).ok);
-    assert.equal(admin.local.ceremony(`admin:${recipient}`)?.petname, "n".repeat(40));
+    assert.equal(admin.local.ceremonies().find((c) => c.side === "admin" && c.recipient === recipient)?.petname, "n".repeat(40));
     assert.equal(admin.local.petname(recipient), "n".repeat(40));
     // Empty clears it.
     assert.ok((await admin.ceremony.name(recipient, "  ")).ok);
-    assert.equal(admin.local.ceremony(`admin:${recipient}`)?.petname, undefined);
+    assert.equal(admin.local.ceremonies().find((c) => c.side === "admin" && c.recipient === recipient)?.petname, undefined);
     assert.equal(admin.local.petname(recipient), null);
   } finally {
     await joiner.close();

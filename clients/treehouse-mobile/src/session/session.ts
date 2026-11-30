@@ -57,6 +57,7 @@ import { projectThreadList } from "./projections/thread_list";
 import type { ThreadList } from "./projections/thread_list";
 import { projectThreadTimeline } from "./projections/thread_timeline";
 import type { MessageLineage, ThreadTimeline } from "./projections/thread_timeline";
+import { adminCeremonyId } from "./ceremony/types";
 import { strictOpVerifier, verifyHeld } from "./verify_held";
 import type { HeldEntry, VerifyHeldResult } from "./verify_held";
 
@@ -391,7 +392,11 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
       }),
       audit: projectAuditView({ views: heldViews, feed: state }),
       invitations: projectInvitationDesk({
-        ceremonies: local.ceremonies().map((c) => ({ id: c.side === "admin" ? `admin:${c.recipient}` : "joiner", ...c })),
+        // An admin ceremony shows only to the key and Space that started it (row 624 review).
+        ceremonies: local
+          .ceremonies()
+          .filter((c) => c.side === "joiner" || (space !== null && myKey !== null && c.space === space.replica && c.admin === myKey))
+          .map((c) => ({ id: c.side === "admin" ? adminCeremonyId({ space: c.space!, admin: c.admin! }, c.recipient) : "joiner", ...c })),
         space,
       }),
       timelines: sameTimelines ? previous!.timelines : timelines,

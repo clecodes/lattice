@@ -1,4 +1,5 @@
 import type { AdminCeremonyView } from "../session/ceremony/admin_saga";
+import { ADMIN_STEPS, atOrAfter } from "../session/ceremony/types";
 import type { CeremonyRefusal } from "../session/outcomes";
 import { ceremonyRefusalCopy, inviteFlow } from "./strings";
 
@@ -7,7 +8,7 @@ import { ceremonyRefusalCopy, inviteFlow } from "./strings";
 // two things the saga cannot: whether Next was pressed on the offer, and a paste refusal for text that never
 // decoded (no recipient, so no record to keep it on).
 
-export type InvitePanel = "paste_request" | "confirm" | "on_relay_wait" | "offer" | "paste_acceptance" | "admit" | "done" | "revoked";
+export type InvitePanel = "paste_request" | "confirm" | "on_relay_wait" | "offer" | "paste_acceptance" | "admit" | "done" | "revoked" | "admitted";
 
 export type InviteActionId =
   | "paste_request"
@@ -77,6 +78,19 @@ export function inviteScreen(view: AdminCeremonyView | null, ctx: InviteContext)
       nameField: false,
       actions: [act("cancel", inviteFlow.cancel)],
     };
+  // Spent before this phone had their acceptance (another admin phone admitted them): no offer, no Revoke, only
+  // Cancel. From acceptance_scanned on, Admit resumes this phone's own admit (held parts are skipped).
+  if (view.invitationAdmitted && !atOrAfter(ADMIN_STEPS, view.step, "acceptance_scanned"))
+    return {
+      panel: "admitted",
+      title: inviteFlow.admittedTitle,
+      body: inviteFlow.admittedBody,
+      refusal,
+      nameField: false,
+      actions: [act("cancel", inviteFlow.cancel)],
+    };
+  // Past the admit, a removed recipient is never told their phone can finish joining.
+  const doneBody = (body: string) => (view.recipientRemoved ? inviteFlow.doneRemoved : body);
   const name = view.petname ?? (ctx.keyCheck ? `key check ${ctx.keyCheck}` : "");
   switch (view.step) {
     case "request_scanned":
@@ -86,7 +100,7 @@ export function inviteScreen(view: AdminCeremonyView | null, ctx: InviteContext)
         body: inviteFlow.confirmBody(ctx.keyCheck ?? ""),
         refusal,
         nameField: true,
-        // No invitation is signed yet, so Cancel ends the ceremony with nothing to revoke.
+        // Cancel signs nothing; an invitation already held for them stays outstanding, where People offers Revoke.
         actions: [act("create", inviteFlow.createInvitation), act("cancel", inviteFlow.cancel)],
       };
     case "invitation_saved":
@@ -128,8 +142,8 @@ export function inviteScreen(view: AdminCeremonyView | null, ctx: InviteContext)
         actions: [act("admit", inviteFlow.admit), ...(view.refusal ? [act("paste_acceptance", inviteFlow.paste)] : [])],
       };
     case "admission_saved":
-      return { panel: "done", title: inviteFlow.doneTitle, body: inviteFlow.doneSaved, refusal, nameField: false, actions: [act("close", inviteFlow.close)] };
+      return { panel: "done", title: inviteFlow.doneTitle, body: doneBody(inviteFlow.doneSaved), refusal, nameField: false, actions: [act("close", inviteFlow.close)] };
     case "admission_on_relay":
-      return { panel: "done", title: inviteFlow.doneTitle, body: inviteFlow.doneOnRelay, refusal, nameField: false, actions: [act("close", inviteFlow.close)] };
+      return { panel: "done", title: inviteFlow.doneTitle, body: doneBody(inviteFlow.doneOnRelay), refusal, nameField: false, actions: [act("close", inviteFlow.close)] };
   }
 }

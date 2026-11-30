@@ -15,6 +15,7 @@ import {
   startCeremonyEnv,
 } from "../support/ceremony_harness";
 import type { CeremonyEnv, CeremonyRun, FaultMode } from "../support/ceremony_harness";
+import { peopleScreen } from "../../src/ui/people_view";
 
 // M2.2 crash and resume. A fault plan kills one phone at the durable save of a named step, before the write
 // lands or right after it; every later write of that phone throws. The test then closes both phones' links,
@@ -182,8 +183,14 @@ test("admin: crash after the revoke is appended and before the record is deleted
     assert.deepEqual(await resumed.ceremony.waitOnRelay(recipient), { ok: false, reason: "revoked" });
     assert.ok((await resumed.ceremony.cancel(recipient)).ok);
     assert.equal(resumed.ceremony.state().find((c) => c.recipient === recipient), undefined, "Cancel clears it");
-    const seen = await observeRelay(env, recipient);
-    assert.ok(seen.revokes <= 1);
+    // The revoke signed before the crash reaches the relay exactly once (never signed again on resume).
+    let seen = await observeRelay(env, recipient);
+    for (let i = 0; i < 300 && seen.revokes === 0; i++) {
+      await resumed.session.syncNow();
+      seen = await observeRelay(env, recipient);
+      if (seen.revokes === 0) await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.equal(seen.revokes, 1);
   } finally {
     await resumed.close();
   }
@@ -191,8 +198,9 @@ test("admin: crash after the revoke is appended and before the record is deleted
 
 test("admin: a crash between signing and saving the step never strands a usable invitation or revokes a spent one", { timeout: 300_000 }, async (t) => {
   // Before invitation_saved: the invitation is appended but the record still says request_scanned, so the screen
-  // offers Cancel; Cancel revokes the held invitation first.
-  await t.test("cancel at request_scanned revokes an invitation signed before the step was saved", async () => {
+  // offers Cancel. Cancel signs nothing (row 624 review: the held invitation may be another admin phone's, with a
+  // live offer); it says Revoke should be offered, and People lists the invitation with Revoke.
+  await t.test("cancel at request_scanned signs nothing and leaves an invitation signed before the step was saved for Revoke", async () => {
     const slot = env.takeSlot();
     const adminDisks = new PhoneDisks();
     const run: CeremonyRun = {
@@ -214,9 +222,25 @@ test("admin: a crash between signing and saving the step never strands a usable 
       assert.equal(resumed.ceremony.state().find((c) => c.recipient === recipient)?.step, "request_scanned");
       const held = resumed.session.admissionFacts(recipient);
       assert.ok(held, "the invitation signed before the crash is held");
-      assert.ok((await resumed.ceremony.cancel(recipient)).ok);
+      const signsBefore = resumed.signs.count;
+      assert.deepEqual(await resumed.ceremony.cancel(recipient), { ok: true, value: { revokeOffered: true } });
+      assert.equal(resumed.signs.count, signsBefore, "Cancel signs nothing");
+      assert.equal(resumed.ceremony.state().find((c) => c.recipient === recipient), undefined, "Cancel clears the record");
+      const models = resumed.session.read();
+      assert.equal(models.invitations.outstandingInvitations.find((i) => i.id === held!.invitationId)?.revoked, false);
+      const screen = peopleScreen(
+        { roster: models.roster, invitations: models.invitations, abilities: models.abilities, spaceReplica: models.group!.replica },
+        resumed.ceremony.state(),
+        (k, p) => p ?? k,
+      );
+      assert.deepEqual(
+        screen.outstanding.filter((o) => o.invitationId === held!.invitationId).map((o) => o.revoke),
+        [true],
+        "People lists the stranded invitation once, with Revoke",
+      );
+      // Revoke from People (after its confirmation) leaves no usable invitation.
+      assert.ok((await resumed.session.revokeInvitation(held!.invitationId)).ok);
       assert.equal(resumed.session.admissionFacts(recipient), null, "no usable invitation is left");
-      assert.equal(resumed.session.read().invitations.outstandingInvitations.find((i) => i.id === held!.invitationId)?.revoked, true);
     } finally {
       await resumed.close();
     }

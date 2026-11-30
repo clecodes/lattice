@@ -158,7 +158,8 @@ async function connect(origin: string, role: string): Promise<Connected> {
     app,
     stage: "group",
     joiner: null,
-    // The demo roles share one LocalStore; the People tab shows ceremonies only to a key that can invite.
+    // The demo roles share one LocalStore: the saga reads only the ceremonies of the Space and key it holds now,
+    // and the People tab and the Invite screen show them only to a key that can invite.
     openAdmin: adminOpener(store),
     detail: `Mode: ${manifest.mode} · Routes: ${routesOf(manifest).length}${__DEV__ ? ` · store ${app.epoch}` : ""}`,
   };

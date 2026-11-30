@@ -55,6 +55,9 @@ export interface CeremonyRecord {
   step: string;
   /** Joiner: this phone's key. Admin: the joiner's key (the ceremony id). */
   recipient: string;
+  /** Admin: the Space replica and the admin key that started the ceremony; a record lacking either is never read. */
+  space?: string;
+  admin?: string;
   petname?: string;
   joinerRealm?: string;
   invitationId?: string;

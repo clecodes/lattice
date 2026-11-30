@@ -491,14 +491,17 @@ export const inviteFlow = {
   doneTitle: "Done",
   doneSaved: "Saved on this phone. Their phone can finish once the relay has the admission.",
   doneOnRelay: "On relay. Their phone can now finish joining.",
+  doneRemoved: "They are no longer a member of this group, so their phone cannot finish joining with this invitation.",
   close: "Close",
   revokeInvitation: "Revoke invitation",
   revokedTitle: "Invitation revoked",
   revokedBody: "This invitation was revoked. Its offer no longer works. Cancel ends this invitation on this phone.",
   confirmRevoke: (name: string | number) => `Revoke the invitation for ${name}? Their offer stops working.`,
   revokeConfirm: "Revoke",
-  otherAcceptance: (name: string | number) => `That acceptance is from ${name}, not this person.`,
   revokedStep: "Invitation revoked",
+  admittedTitle: "Already admitted",
+  admittedBody: "The group already admitted them with this invitation, so there is nothing left to do here. Cancel ends it on this phone.",
+  admittedStep: "Already admitted",
 } as const;
 
 /** Step labels on the People tab's Invitations in progress, one per saved admin step (M2.4). */

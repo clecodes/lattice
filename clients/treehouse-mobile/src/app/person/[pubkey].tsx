@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, TextInput } from "react-native";
 import { useLocalSearchParams } from "expo-router";
+import { normalizePetname } from "../../local/local_store";
 import { pubkeyFingerprint } from "../../ui/key_check";
 import { keyFromParam } from "../../ui/route_param";
 import { Body, Button, ErrorLine, Page } from "../../ui/OnboardingParts";
@@ -30,7 +31,8 @@ export default function Person(): React.JSX.Element {
     if (!session) return;
     setNotice(null);
     setError(null);
-    const value = name && name.trim() ? name.trim() : null;
+    // The field shows what the LocalStore keeps (trimmed, at most 40 code points), never text it discarded.
+    const value = normalizePetname(name);
     const saved = await session.setPetname(key, value);
     if (saved.ok) {
       setDraft(value ?? "");
@@ -47,7 +49,8 @@ export default function Person(): React.JSX.Element {
     <Page title={displayName(key, entry?.petname ?? null)} testID="person">
       <Body>{peopleCopy.keyCheckLine(pubkeyFingerprint(key))}</Body>
       {roles.length > 0 ? <Body muted>{roles.join(" · ")}</Body> : null}
-      {entry?.isMe ? null : (
+      {/* A name is given only to someone in this group's roster, never to an empty or unknown key, nor to yourself. */}
+      {!key || entry === null || entry.isMe ? null : (
         <>
           <Text style={[styles.label, { color: c.muted }]}>{peopleCopy.nameYouGave}</Text>
           <TextInput

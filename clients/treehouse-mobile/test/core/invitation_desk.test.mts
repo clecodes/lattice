@@ -65,5 +65,7 @@ test("lists in-progress ceremonies by step and outstanding invitations", async (
     ].sort(),
     "the admitted member's invitation is not outstanding",
   );
-  assert.deepEqual(projectInvitationDesk({ space: null, ceremonies: [] }), { ceremonies: [], outstandingInvitations: [] });
+  assert.ok(desk.admittedInvitations.length > 0, "the admitted member's invitation is listed as admitted");
+  assert.ok(desk.admittedInvitations.every((id) => id !== openId && id !== goneId));
+  assert.deepEqual(projectInvitationDesk({ space: null, ceremonies: [] }), { ceremonies: [], outstandingInvitations: [], admittedInvitations: [] });
 });

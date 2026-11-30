@@ -10,7 +10,7 @@ import { pubkeyFingerprint } from "../ui/key_check";
 import { keyFromParam } from "../ui/route_param";
 import { ArtifactBox, Body, Button, ErrorLine, Page } from "../ui/OnboardingParts";
 import { useSession } from "../ui/SessionProvider";
-import { inviteFlow, NO_GROUP_YET } from "../ui/strings";
+import { inviteFlow, NO_GROUP_YET, refusalCopy } from "../ui/strings";
 import { usePalette } from "../ui/theme";
 import { useReadModel } from "../ui/useReadModel";
 
@@ -32,6 +32,8 @@ export default function Invite(): React.JSX.Element {
   const views = useSyncExternalStore(subscribe, () => admin?.state() ?? NONE);
   const view = recipient ? (views.find((v) => v.recipient === recipient) ?? null) : null;
   const pill = useReadModel((m) => m.linkStatus.pill);
+  // The ceremony is offered only to a key that can issue an invitation in the held Space now (row 624 review).
+  const canInvite = useReadModel((m) => (m.group ? m.abilities.replicas[m.group.replica]?.issue_invitation?.allowed === true : false));
   const [offer, setOffer] = useState<string | null>(null);
   const [next, setNext] = useState(false);
   const [pasteRefusal, setPasteRefusal] = useState<CeremonyRefusal | null>(null);
@@ -40,7 +42,16 @@ export default function Invite(): React.JSX.Element {
   const keyCheck = recipient ? pubkeyFingerprint(recipient) : null;
   const screen = inviteScreen(view, { keyCheck, online: pill === "live", offer, next, pasteRefusal });
   const step = view?.step ?? null;
-  const revoked = view?.invitationRevoked ?? false;
+  // A revoked or spent invitation, or a removed recipient, has nothing left to wait for or hand out.
+  const revoked = (view?.invitationRevoked ?? false) || (view?.invitationAdmitted ?? false) || (view?.recipientRemoved ?? false);
+
+  // Another identity or Group (a new saga) never inherits this screen's offer or its progress.
+  useEffect(() => {
+    setOffer(null);
+    setNext(false);
+    setPasteRefusal(null);
+    setNotice(null);
+  }, [admin]);
 
   // The name field starts from the name already saved for this person, once their record is read.
   const viewReady = view !== null;
@@ -124,13 +135,9 @@ export default function Invite(): React.JSX.Element {
       else if (id === "paste_acceptance") {
         const text = (await pasteText()).trim();
         if (!text) return setNotice(inviteFlow.pasteEmpty);
-        const scanned = await admin.scanAcceptance(text);
+        // Only this person's acceptance: another person's is refused here and never reaches their ceremony.
+        const scanned = await admin.scanAcceptance(text, recipient ?? undefined);
         if (!scanned.ok) return setPasteRefusal(scanned.reason);
-        // Another person's acceptance belongs to their own ceremony: this screen stays with this person.
-        if (scanned.value.recipient !== recipient) {
-          const other = admin.state().find((v) => v.recipient === scanned.value.recipient);
-          setNotice(inviteFlow.otherAcceptance(other?.petname || displayName(scanned.value.recipient, null)));
-        }
       } else if (id === "admit" && recipient) await admin.admit(recipient);
       else if (id === "close") router.back();
     },
@@ -138,6 +145,7 @@ export default function Invite(): React.JSX.Element {
   );
 
   if (!admin) return <Page title={inviteFlow.screenTitle}>{<Body>{NO_GROUP_YET}</Body>}</Page>;
+  if (!canInvite) return <Page title={inviteFlow.screenTitle}>{<Body>{refusalCopy.no_capability}</Body>}</Page>;
   return (
     <Page title={screen.title} testID={`invite-${screen.panel}`}>
       <Body>{screen.body}</Body>

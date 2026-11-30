@@ -15,6 +15,8 @@ const view = (step: AdminStep, extra: Partial<AdminCeremonyView> = {}): AdminCer
   refusal: null,
   busy: false,
   invitationRevoked: false,
+  invitationAdmitted: false,
+  recipientRemoved: false,
   ...extra,
 });
 const ctx = { keyCheck: "cmVjaXBpZW", online: true, offer: "offer-text" };

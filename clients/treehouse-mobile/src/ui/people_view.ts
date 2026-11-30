@@ -69,14 +69,18 @@ export function peopleScreen(
     }),
   );
   const ceremonies = canInvite ? admin.filter((c) => c.step !== "admission_on_relay") : [];
+  // Admitted before this phone had their acceptance (on another admin phone): listed as such, never as waiting.
+  const spent = (c: AdminCeremonyView) =>
+    c.invitationAdmitted && c.step !== "acceptance_scanned" && c.step !== "admission_saved" && c.step !== "admission_on_relay";
   const inProgress = ceremonies.map(
     (c): InProgressRow => ({
       recipient: c.recipient,
       name: name(c.recipient, c.petname),
-      step: c.invitationRevoked ? inviteFlow.revokedStep : adminStepLabel[c.step],
+      step: c.invitationRevoked ? inviteFlow.revokedStep : spent(c) ? inviteFlow.admittedStep : adminStepLabel[c.step],
       resume: true,
-      // Revoke only where an invitation could still be used; before one exists, Resume then Cancel ends it.
-      revoke: canRevoke && c.invitationId !== null && !c.invitationRevoked && c.step !== "admission_saved",
+      // Revoke only where an invitation could still be used (never one the Space already admitted); before one
+      // exists, Resume then Cancel ends it.
+      revoke: canRevoke && c.invitationId !== null && !c.invitationRevoked && !c.invitationAdmitted && c.step !== "admission_saved",
     }),
   );
   const tracked = new Set(admin.map((c) => c.invitationId).filter((id): id is string => id !== null));

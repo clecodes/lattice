@@ -60,6 +60,8 @@ const ceremony = (recipient: string, invitationId: string | null, extra: Partial
   refusal: null,
   busy: false,
   invitationRevoked: false,
+  invitationAdmitted: false,
+  recipientRemoved: false,
   ...extra,
 });
 
