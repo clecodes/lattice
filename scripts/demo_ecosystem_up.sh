@@ -108,7 +108,8 @@ scripts/demo_ecosystem_township_live.sh "$LIVEVIEW_PORT" &
 LV_PID=$!
 
 # --strictPort: the URL printed below must be the one the starter listens on.
-npm --prefix clients/lattice-browser-starter run dev -- --port "$WEB_PORT" --strictPort &
+VITE_TOWNSHIP_LIVEVIEW_URL="http://localhost:${LIVEVIEW_PORT}/township" \
+  npm --prefix clients/lattice-browser-starter run dev -- --port "$WEB_PORT" --strictPort &
 WEB_PID=$!
 
 # The first LiveView start may compile, so it gets the longer wait.

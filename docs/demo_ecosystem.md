@@ -32,7 +32,7 @@ Then open:
 
 The launcher prints these addresses only once the browser starter and the LiveView answer, and it stops all three services if any one of them exits. It does not move to another port when one is taken; pass `--web-port` or `--liveview-port` instead.
 
-Each identity can be open in one tab at a time: a second tab for the same role reports `namespace_in_use`, because both would write the same stored profile. The launchers run `$MIX` when set, else the asdf shim when present, else `mix` on `PATH`.
+Each identity can be open in one tab at a time while the browser provides IndexedDB and Web Locks: a second tab for the same role reports `namespace_in_use`, because both would write the same stored profile. When IndexedDB is unavailable (a private window or a storage policy), the starter falls back to memory: each page then holds its own independent profile, no tab is refused, and local writes do not survive a reload. The launchers run `$MIX` when set, else the asdf shim when present, else `mix` on `PATH`.
 
 The fixture directory records the relay base port it was prepared for. To move the relay, pass `--reset --base-port <port>` to `scripts/demo_ecosystem_relay.sh` (this discards the demo logs); a different `--base-port` without `--reset` is refused.
 

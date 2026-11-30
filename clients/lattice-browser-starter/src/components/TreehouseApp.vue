@@ -191,7 +191,7 @@ async function archiveThread(unauthorized: boolean) {
       <div class="list" data-testid="treehouse-posts">
         <div v-for="p in threadView?.posts ?? []" :key="p.id" class="item">
           <div class="item-head">
-            <strong>{{ p.author }}</strong>
+            <strong>{{ realmByPubkey[p.author] ?? p.author }}</strong>
             <span class="mono">{{ p.id.slice(0, 10) }}…</span>
           </div>
           <div v-if="editingPostId === p.id" class="row">
@@ -202,7 +202,7 @@ async function archiveThread(unauthorized: boolean) {
           <div v-else class="row" style="justify-content: space-between">
             <span>{{ p.text }}</span>
             <button
-              v-if="editCap && p.author === identity?.realm"
+              v-if="editCap && p.author === identity?.publicKeyBase64"
               style="padding: 2px 8px; font-size: 12px"
               @click="
                 editingPostId = p.id;
