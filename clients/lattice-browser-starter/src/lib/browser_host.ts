@@ -15,6 +15,7 @@ import {
   type ShellHost,
 } from "@treetopdevs/lattice-shell-kit/sync";
 import {
+  decodeCarrierOpFrame,
   verifyCarrierOp,
   type CarrierOpFrame,
   type CarrierSigner,
@@ -101,6 +102,8 @@ export class BrowserEcosystemHost implements ShellHost {
   /** Bumped by every profile switch; a write that was asked for under an older one is refused. */
   private generation = 0;
   private releaseNamespace: () => void = () => {};
+  /** Set by `dispose`: a `configure` still under way releases what it staged instead of adopting it. */
+  private disposed = false;
 
   constructor(options: BrowserEcosystemHostOptions = {}) {
     this.storage = options.storage ?? new IndexedDbDemoStorage();
@@ -127,6 +130,7 @@ export class BrowserEcosystemHost implements ShellHost {
     identity: DemoIdentity,
     namespace?: string,
   ): Promise<void> {
+    if (this.disposed) throw new Error("host_disposed");
     const nextNamespace = namespace ?? `${identity.realm}:${identity.fingerprint}`;
     const routes: CarrierRoute[] = endpoints.map((ep) =>
       this.validators.validateRoute({
@@ -146,6 +150,8 @@ export class BrowserEcosystemHost implements ShellHost {
     this.online = false;
     await this.stopFeed();
     this.feed = null;
+    // The stopped feed's routes are no longer live, whether or not the switch then succeeds.
+    this.publishFeedState({ configured: false, routes: [] });
 
     const sameNamespace = this.identity !== null && nextNamespace === this.namespace;
     let release = this.releaseNamespace;
@@ -158,7 +164,9 @@ export class BrowserEcosystemHost implements ShellHost {
       // Behind the queued writes, so an append still waiting on a save lands in the profile it was
       // made for, and the stored record is read only after the last write to it.
       await this.serializeWrite(async () => {
+        if (this.disposed) throw new Error("host_disposed");
         const snapshot = await this.loadVerified(nextNamespace, endpoints);
+        if (this.disposed) throw new Error("host_disposed");
         if (!sameNamespace) this.releaseNamespace();
         this.releaseNamespace = release;
         this.generation++;
@@ -175,16 +183,19 @@ export class BrowserEcosystemHost implements ShellHost {
       throw error;
     }
 
+    // Disposed after the switch was adopted: `dispose` already released its claim.
+    if (this.disposed) throw new Error("host_disposed");
     this.feed = this.buildFeedController();
     this.onStateChange?.();
   }
 
   /**
-   * Load the stored snapshot and keep only profiles whose every frame passes the strict verifier
-   * (id is the hash of the signed bytes, signature by the author), names its own replica and has
-   * its dependencies held. A cached frame is otherwise trusted by every projection, and the relay
-   * never re-sends an id the client already advertises, so one altered record would stay on screen
-   * and still report `matchesRelay`. A profile that fails is dropped and pulled again.
+   * Load the stored snapshot and keep, per profile, only the frames that decode as carrier frames,
+   * pass the strict verifier (id is the hash of the signed bytes, signature by the author), name
+   * their own replica and have their dependencies kept. A cached frame is otherwise trusted by every
+   * projection, and the relay never re-sends an id the client already advertises, so one altered
+   * record would stay on screen and still report `matchesRelay`. The rest of the profile, including
+   * unsubmitted frames on other branches, is kept; what was dropped is pulled again.
    */
   private async loadVerified(
     namespace: string,
@@ -194,38 +205,66 @@ export class BrowserEcosystemHost implements ShellHost {
     const snapshot = emptySnapshot(namespace);
     let rejected = false;
     for (const ep of endpoints) {
-      const profile = await this.verifiedProfile(ep.replica, stored.profiles?.[ep.replica]);
-      if (profile === null) {
+      const { profile, dropped } = await this.verifiedProfile(ep.replica, stored.profiles?.[ep.replica]);
+      if (dropped) {
         rejected = true;
-        console.warn(`Dropped stored profile for ${ep.replica}: it failed verification.`);
+        console.warn(`Dropped stored frames for ${ep.replica}: they failed verification.`);
       }
-      snapshot.profiles[ep.replica] = profile ?? { frames: [], outbox: [], acked: [] };
+      snapshot.profiles[ep.replica] = profile;
     }
     // Overwrite the record now, so the rejected frames cannot be read back by a later load.
     if (rejected) await this.storage.save(snapshot);
     return snapshot;
   }
 
-  /** The profile when it verifies, an empty one when nothing is stored, null when it must be dropped. */
-  private async verifiedProfile(replica: string, stored: unknown): Promise<HeldProfile | null> {
-    if (stored === undefined) return { frames: [], outbox: [], acked: [] };
-    try {
-      const { frames, outbox, acked } = stored as HeldProfile;
-      const strings = (value: unknown): value is string[] =>
-        Array.isArray(value) && value.every((item) => typeof item === "string");
-      if (!Array.isArray(frames) || !strings(outbox) || !strings(acked)) return null;
-      const held = new Set(frames.map((frame) => frame.id));
-      if (held.size !== frames.length) return null;
-      for (const frame of frames) {
-        if (frame.replica !== replica) return null;
-        if (!frame.deps.every((dep) => held.has(dep))) return null;
-        if (!(await verifyCarrierOp(frame, this.verifier)).valid) return null;
-      }
-      if (!outbox.every((id) => held.has(id))) return null;
-      return { frames: [...frames], outbox: [...outbox], acked: [...acked] };
-    } catch {
-      return null;
+  /**
+   * The verified, dependency-closed part of a stored profile, in stored order, with the outbox and
+   * acked ids that still name a kept frame. `dropped` is true when anything stored was left out.
+   */
+  private async verifiedProfile(
+    replica: string,
+    stored: unknown,
+  ): Promise<{ profile: HeldProfile; dropped: boolean }> {
+    const empty = { frames: [], outbox: [], acked: [] };
+    if (stored === undefined) return { profile: empty, dropped: false };
+    const { frames, outbox, acked } = (stored ?? {}) as Partial<HeldProfile>;
+    const strings = (value: unknown): value is string[] =>
+      Array.isArray(value) && value.every((item) => typeof item === "string");
+    if (!Array.isArray(frames) || !strings(outbox) || !strings(acked)) {
+      return { profile: empty, dropped: true };
     }
+    let kept: CarrierOpFrame[] = [];
+    const seen = new Set<string>();
+    for (const raw of frames) {
+      try {
+        // Decoded first: the signed bytes do not cover every field a projection reads (`v`).
+        const frame = decodeCarrierOpFrame(raw);
+        if (frame.replica !== replica || seen.has(frame.id)) continue;
+        if (!(await verifyCarrierOp(frame, this.verifier)).valid) continue;
+        seen.add(frame.id);
+        kept.push(frame);
+      } catch {
+        // Not a carrier frame: left out like any other frame that fails verification.
+      }
+    }
+    // A frame is kept only while every dependency is kept, so drop until nothing else falls out.
+    for (;;) {
+      const ids = new Set(kept.map((frame) => frame.id));
+      const closed = kept.filter((frame) => frame.deps.every((dep) => ids.has(dep)));
+      if (closed.length === kept.length) break;
+      kept = closed;
+    }
+    const ids = new Set(kept.map((frame) => frame.id));
+    const profile = {
+      frames: kept,
+      outbox: outbox.filter((id) => ids.has(id)),
+      acked: acked.filter((id) => ids.has(id)),
+    };
+    const dropped =
+      kept.length !== frames.length ||
+      profile.outbox.length !== outbox.length ||
+      profile.acked.length !== acked.length;
+    return { profile, dropped };
   }
 
   private buildFeedController(): FeedController {
@@ -253,6 +292,7 @@ export class BrowserEcosystemHost implements ShellHost {
   }
 
   async goOnline(): Promise<FeedState> {
+    if (this.disposed) throw new Error("host_disposed");
     if (!this.routeConfig) throw new Error("host_not_configured");
     if (!this.feed) {
       this.feed = this.buildFeedController();
@@ -270,7 +310,7 @@ export class BrowserEcosystemHost implements ShellHost {
     this.online = false;
     await this.stopFeed();
     this.feed = null;
-    this.onStateChange?.();
+    this.publishFeedState({ configured: false, routes: [] });
   }
 
   async syncNow(): Promise<void> {
@@ -282,16 +322,41 @@ export class BrowserEcosystemHost implements ShellHost {
       this.onStateChange?.();
       return;
     }
+    // This round reads and writes only the profile that was active when it started: a switch while
+    // it waits on the relay fails its remaining reads and commits instead of landing in the next one.
+    const host = this.fencedHost();
     const connector = createRelayConnector({
-      host: this,
+      host,
       verifier: strictCarrierVerifier,
       ...(this.webSocket ? { webSocket: this.webSocket } : {}),
     });
-    await syncRoutes(this, {
+    await syncRoutes(host, {
       connect: (route, localRealm, signal) => connector.connect(route, localRealm, signal),
       verifier: this.verifier,
     });
     this.onStateChange?.();
+  }
+
+  /** A `ShellHost` view bound to the current profile generation; it refuses once that changes. */
+  private fencedHost(): ShellHost {
+    const asked = this.generation;
+    const current = (): void => {
+      if (asked !== this.generation) throw new Error("host_reconfigured");
+    };
+    return {
+      maxRoutes: this.maxRoutes,
+      verifier: this.verifier,
+      validators: this.validators,
+      relay: () => (current(), this.relay()),
+      isAnchor: (replica) => this.isAnchor(replica),
+      holdsAnchorProfile: () => (current(), this.holdsAnchorProfile()),
+      profile: (replica) => (current(), this.profile(replica)),
+      decoders: (replica) => (current(), this.decoders(replica)),
+      signer: () => (current(), this.signer()),
+      mergeSync: (replica, pulled, ackedIds) => (
+        current(), this.mergeAt(asked, replica, pulled, ackedIds)
+      ),
+    };
   }
 
   async appendLocalFrame(replica: string, frame: CarrierOpFrame): Promise<void> {
@@ -306,8 +371,11 @@ export class BrowserEcosystemHost implements ShellHost {
   async appendLocalFrames(replica: string, frames: CarrierOpFrame[]): Promise<void> {
     const asked = this.generation;
     await this.serializeWrite(async () => {
-      // The frames were signed for the profile that was active when they were authored.
+      // The frames were signed for the profile that was active when they were authored: one signed
+      // by another identity (authored before a switch, handed over after it) is refused with the rest.
       if (asked !== this.generation) throw new Error("host_reconfigured");
+      const author = this.identity?.publicKeyBase64;
+      if (frames.some((frame) => frame.author !== author)) throw new Error("host_reconfigured");
       const current = this.snapshot.profiles[replica] ?? { frames: [], outbox: [], acked: [] };
       const held = new Set(current.frames.map((existing) => existing.id));
       const queued = new Set(current.outbox);
@@ -370,7 +438,10 @@ export class BrowserEcosystemHost implements ShellHost {
   }
 
   async dispose(): Promise<void> {
+    this.disposed = true;
+    this.online = false;
     await this.stopFeed();
+    this.feed = null;
     this.releaseNamespace();
     this.releaseNamespace = () => {};
   }
@@ -411,7 +482,16 @@ export class BrowserEcosystemHost implements ShellHost {
     pulled: CarrierOpFrame[],
     ackedIds: string[],
   ): Promise<void> {
-    const asked = this.generation;
+    await this.mergeAt(this.generation, replica, pulled, ackedIds);
+  }
+
+  /** `mergeSync` for a sync that started under generation `asked`. */
+  private async mergeAt(
+    asked: number,
+    replica: string,
+    pulled: CarrierOpFrame[],
+    ackedIds: string[],
+  ): Promise<void> {
     await this.serializeWrite(async () => {
       // A sync the previous profile started can still commit after its feed stopped.
       if (asked !== this.generation) return;
@@ -456,6 +536,12 @@ export class BrowserEcosystemHost implements ShellHost {
     };
     await this.storage.save(next);
     this.snapshot = next;
+    this.onStateChange?.();
+  }
+
+  private publishFeedState(state: FeedState): void {
+    this.feedState = state;
+    this.onFeedState?.(state);
     this.onStateChange?.();
   }
 

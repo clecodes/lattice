@@ -6,6 +6,7 @@ import {
   authorTownshipGenesis,
   type CarrierOpFrame,
 } from "@treetopdevs/lattice-client";
+import type { FeedState, ShellHost } from "@treetopdevs/lattice-shell-kit/sync";
 import { BrowserEcosystemHost, type DemoEndpoint } from "../src/lib/browser_host";
 import {
   createIdentityFromSeedHex,
@@ -376,10 +377,16 @@ class ControlledStorage implements DemoStorage {
   claimedElsewhere = new Set<string>();
   private gate: Promise<void> | null = null;
   private openGate: (() => void) | null = null;
+  private enteredGate: (() => void) | null = null;
+  /** Resolves once a save has reached the gate `holdSaves` set and is waiting on it. */
+  saveBlocked: Promise<void> = Promise.resolve();
 
   holdSaves(): void {
     this.gate = new Promise((resolve) => {
       this.openGate = resolve;
+    });
+    this.saveBlocked = new Promise((resolve) => {
+      this.enteredGate = resolve;
     });
   }
 
@@ -394,6 +401,7 @@ class ControlledStorage implements DemoStorage {
   }
 
   async save(snapshot: PersistedDemoSnapshot): Promise<void> {
+    if (this.gate !== null) this.enteredGate?.();
     await this.gate;
     if (this.failNextSaves > 0) {
       this.failNextSaves--;
@@ -432,6 +440,7 @@ async function testHostProfileSwitch() {
   storage.holdSaves();
   const first = host.appendLocalFrame(TOOL_REPLICA, genesis!);
   const second = host.appendLocalFrame(TOOL_REPLICA, describe!);
+  await storage.saveBlocked;
   const switched = host.configure(HOST_ENDPOINTS, neighbor, "ns-neighbor");
   storage.releaseSaves();
   await Promise.all([first, second, switched]);
@@ -448,6 +457,7 @@ async function testHostProfileSwitch() {
   // left: it is refused, not stored under the next identity.
   storage.holdSaves();
   const blocking = host.mergeSync(TOOL_REPLICA, [], ["held-open"]);
+  await storage.saveBlocked;
   const leaving = host.configure(HOST_ENDPOINTS, neighbor, "ns-neighbor");
   await new Promise((resolve) => setTimeout(resolve, 0));
   const late = host.appendLocalFrame(TOOL_REPLICA, genesis!);
@@ -480,6 +490,68 @@ async function testHostProfileSwitch() {
   assert.equal(host.getIdentity(), founder);
   await host.dispose();
   assert.deepEqual([...storage.heldBy], []);
+}
+
+async function testHostSwitchFences() {
+  const founder = createIdentityFromSeedHex("demo-founder", FOUNDER_SEED);
+  const neighbor = createIdentityFromSeedHex("demo-neighbor", NEIGHBOR_SEED);
+  const [genesis, describe] = await toolFrames(founder);
+
+  // A frame the founder authored, handed over only after the switch to the neighbor has finished,
+  // is refused: it never reaches the neighbor's outbox.
+  const storage = new ControlledStorage();
+  const states: FeedState[] = [];
+  const host = new BrowserEcosystemHost({ storage, onFeedState: (state) => states.push(state) });
+  await host.configure(HOST_ENDPOINTS, founder, "ns-founder");
+  await host.configure(HOST_ENDPOINTS, neighbor, "ns-neighbor");
+  await assert.rejects(host.appendLocalFrames(TOOL_REPLICA, [genesis!, describe!]), /host_reconfigured/);
+  assert.deepEqual(await storedIds(storage, "ns-neighbor", TOOL_REPLICA), []);
+  assert.equal(host.getPendingCount(TOOL_REPLICA), 0);
+
+  // A switch refused after the feed stopped still publishes that no route is live any more.
+  states.length = 0;
+  storage.claimedElsewhere.add("ns-founder");
+  await assert.rejects(host.configure(HOST_ENDPOINTS, founder, "ns-founder"), /namespace_in_use/);
+  assert.deepEqual(states.at(-1), { configured: false, routes: [] });
+  assert.deepEqual(host.getFeedState().routes, []);
+  storage.claimedElsewhere.clear();
+
+  // A direct sync reads and commits only the profile it started under: once the profile changes,
+  // its view refuses, and an acknowledgement it carries does not land in the new profile.
+  await host.configure(HOST_ENDPOINTS, founder, "ns-founder");
+  await host.appendLocalFrames(TOOL_REPLICA, [genesis!]);
+  const fenced = (host as unknown as { fencedHost(): ShellHost }).fencedHost();
+  await fenced.mergeSync(TOOL_REPLICA, [], [genesis!.id]);
+  assert.equal(host.getPendingCount(TOOL_REPLICA), 0, "an unchanged profile still takes acknowledgements");
+  await host.appendLocalFrames(TOOL_REPLICA, [describe!]);
+  const stale = (host as unknown as { fencedHost(): ShellHost }).fencedHost();
+  await host.configure(HOST_ENDPOINTS, neighbor, "ns-neighbor");
+  assert.throws(() => stale.profile(TOOL_REPLICA), /host_reconfigured/);
+  assert.throws(() => stale.relay(), /host_reconfigured/);
+  await assert.rejects(async () => stale.mergeSync(TOOL_REPLICA, [genesis!], [describe!.id]), /host_reconfigured/);
+  assert.deepEqual(host.getFrames(TOOL_REPLICA), []);
+  assert.deepEqual(await storedIds(storage, "ns-neighbor", TOOL_REPLICA), []);
+  await host.dispose();
+
+  // Disposed while a switch waits behind a blocked save: the switch releases the namespace it
+  // claimed instead of adopting it, and nothing is left claimed.
+  const pending = new ControlledStorage();
+  const disposing = new BrowserEcosystemHost({ storage: pending });
+  await disposing.configure(HOST_ENDPOINTS, founder, "ns-founder");
+  pending.holdSaves();
+  const blocking = disposing.mergeSync(TOOL_REPLICA, [genesis!], []);
+  await pending.saveBlocked;
+  const switching = disposing.configure(HOST_ENDPOINTS, neighbor, "ns-neighbor");
+  const outcome = assert.rejects(switching, /host_disposed/);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual([...pending.heldBy].sort(), ["ns-founder", "ns-neighbor"]);
+  await disposing.dispose();
+  pending.releaseSaves();
+  await Promise.all([blocking, outcome]);
+  assert.deepEqual([...pending.heldBy], [], "no namespace stays claimed after dispose");
+  assert.equal(disposing.getIdentity(), founder);
+  await assert.rejects(disposing.configure(HOST_ENDPOINTS, neighbor, "ns-neighbor"), /host_disposed/);
+  assert.deepEqual([...pending.heldBy], []);
 }
 
 async function testHostDurability() {
@@ -537,14 +609,18 @@ async function testStoredFramesAreVerified() {
     command: { command: "describe", text: "Altered after it was stored" },
   });
   const held = (frames: CarrierOpFrame[]) => ({ frames, outbox: [], acked: [] });
-  const cases: [string, CarrierOpFrame[]][] = [
+  // Each case drops the bad frame (and what depends on it) and keeps the verified rest.
+  const cases: [string, CarrierOpFrame[], string[]][] = [
     // The body changed and the original id kept: the relay would never send the real frame again.
-    ["altered body under the original id", [genesis!, { ...describe!, body: forged.body }]],
-    ["signature from another frame", [genesis!, { ...describe!, sig: forged.sig }]],
-    ["dependency not held", [describe!]],
-    ["frame of another replica", [genesis!, spaceGenesis!]],
+    ["altered body under the original id", [genesis!, { ...describe!, body: forged.body }], [genesis!.id]],
+    ["signature from another frame", [genesis!, { ...describe!, sig: forged.sig }], [genesis!.id]],
+    ["dependency not held", [describe!], []],
+    ["frame of another replica", [genesis!, spaceGenesis!], [genesis!.id]],
+    // `v` is outside the signed bytes: the hash and signature still check, but no projection can read it.
+    ["unsupported frame version", [genesis!, { ...describe!, v: 2 } as unknown as CarrierOpFrame], [genesis!.id]],
+    ["descendant of a dropped frame", [{ ...genesis!, sig: forged.sig }, describe!], []],
   ];
-  for (const [label, frames] of cases) {
+  for (const [label, frames, kept] of cases) {
     const storage = new ControlledStorage();
     await storage.inner.save({
       version: 1,
@@ -553,11 +629,40 @@ async function testStoredFramesAreVerified() {
     });
     const host = new BrowserEcosystemHost({ storage });
     await host.configure(HOST_ENDPOINTS, founder, "ns");
-    assert.deepEqual(host.getFrames(TOOL_REPLICA), [], label);
-    assert.deepEqual(await storedIds(storage, "ns", TOOL_REPLICA), [], `${label}: stored record replaced`);
+    assert.deepEqual(host.getFrames(TOOL_REPLICA).map((f) => f.id), kept, label);
+    assert.deepEqual(await storedIds(storage, "ns", TOOL_REPLICA), kept, `${label}: stored record replaced`);
     assert.deepEqual(host.getFrames(SPACE_REPLICA).map((f) => f.id), [spaceGenesis!.id], label);
     await host.dispose();
   }
+
+  // An unsubmitted frame on another branch survives the repair of a corrupted one, still queued.
+  const offline = await authorToolshedToolCommand({
+    replica: TOOL_REPLICA,
+    deps: [genesis!.id],
+    signer: founder.signer,
+    capId: null,
+    command: { command: "note_condition", text: "written offline" },
+  });
+  const branched = new ControlledStorage();
+  await branched.inner.save({
+    version: 1,
+    namespace: "ns",
+    profiles: {
+      [TOOL_REPLICA]: {
+        frames: [genesis!, { ...describe!, body: forged.body }, offline],
+        outbox: [describe!.id, offline.id],
+        acked: [describe!.id],
+      },
+    },
+  });
+  const repaired = new BrowserEcosystemHost({ storage: branched });
+  await repaired.configure(HOST_ENDPOINTS, founder, "ns");
+  assert.deepEqual(repaired.getFrames(TOOL_REPLICA).map((f) => f.id), [genesis!.id, offline.id]);
+  assert.equal(repaired.getPendingCount(TOOL_REPLICA), 1, "the offline frame is still queued");
+  const stored = (await branched.inner.load("ns")).profiles[TOOL_REPLICA]!;
+  assert.deepEqual(stored.outbox, [offline.id]);
+  assert.deepEqual(stored.acked, []);
+  await repaired.dispose();
 
   const storage = new ControlledStorage();
   await storage.inner.save({
@@ -704,6 +809,7 @@ await testCustodyAndStorage();
 await testToolshedDualSignedCustodyAndOverdue();
 await testShedAndTownshipQuarantine();
 await testHostProfileSwitch();
+await testHostSwitchFences();
 await testHostDurability();
 await testStoredFramesAreVerified();
 await testCapabilityAndLeaseSelection();
