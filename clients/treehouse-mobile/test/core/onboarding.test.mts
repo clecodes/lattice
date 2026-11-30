@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+// M2.1 onboarding as pure view helpers. References: 03's ceremony steps and the session's closed
+// CeremonyRefusal list (CEREMONY_REFUSALS), and 04's launch rules as the typed helpers state them. No doc prose
+// is read here.
+
+test("launch stage by key and saved group", async () => {
+  const { launchStage, onboardingStart } = await import("../../src/ui/onboarding_view");
+  const at = (custody: "none" | "available" | "unavailable", ceremonyStep: string | null, groupSaved: boolean) =>
+    launchStage({ custody, ceremonyStep, groupSaved });
+  assert.equal(at("none", null, false), "onboarding", "no key: Welcome");
+  assert.equal(at("unavailable", null, false), "key_unavailable", "a key store that does not answer is never 'no key'");
+  assert.equal(at("unavailable", "acceptance_shown", true), "key_unavailable");
+  assert.equal(at("available", null, false), "onboarding", "a key and nothing else: back to Choose");
+  assert.equal(at("available", "key_ready", false), "onboarding");
+  for (const step of ["request_shown", "routes_saved", "invitation_verified", "acceptance_shown", "admitted"])
+    assert.equal(at("available", step, step !== "request_shown"), "joining", `${step} resumes the ceremony`);
+  assert.equal(at("available", "ready", true), "group");
+  assert.equal(at("available", null, true), "group", "a saved Group without a ceremony record opens");
+  assert.equal(onboardingStart("none"), "/onboarding/welcome");
+  assert.equal(onboardingStart("available"), "/onboarding/choose", "returning with a key goes straight to Choose");
+});
+
+test("every CeremonyRefusal has one line of copy", async () => {
+  const { CEREMONY_REFUSALS, ARTIFACT_ERRORS, ceremonyRefusal } = await import("../../src/session/outcomes");
+  const { ceremonyRefusalCopy } = await import("../../src/ui/strings");
+  assert.deepEqual(Object.keys(ceremonyRefusalCopy).sort(), [...CEREMONY_REFUSALS].sort());
+  for (const reason of CEREMONY_REFUSALS) {
+    const line = ceremonyRefusalCopy[reason];
+    assert.ok(line.trim().length > 0 && !line.includes("\n"), `${reason} has one line`);
+  }
+  for (const error of ARTIFACT_ERRORS) assert.ok((CEREMONY_REFUSALS as readonly string[]).includes(error));
+  // The union stays closed: an unknown thrown string is "quarantined".
+  assert.equal(ceremonyRefusal(new Error("something_new")), "quarantined");
+  assert.equal(ceremonyRefusal(new Error("stale_scope")), "stale_scope");
+  const { joinScreen } = await import("../../src/ui/join_view");
+  const shown = joinScreen({ step: "routes_saved", publicKey: "k", review: null, acceptance: null, refusal: "relay_refused", busy: false });
+  assert.equal(shown.refusal, ceremonyRefusalCopy.relay_refused);
+  assert.deepEqual(shown.actions.map((a) => a.id), ["retry", "paste"], "after a refusal: Try again, or paste a new offer");
+});
+
+test("Choose explains group setup without a Start action", async () => {
+  const { chooseView, keyCreationView, trustCardLines } = await import("../../src/ui/onboarding_view");
+  const { HOSTING_SENTENCE, KEY_CREATION_FAILED, onboarding } = await import("../../src/ui/strings");
+  const choose = chooseView();
+  assert.deepEqual(choose.actions.map((a) => a.id), ["join"], "Join is the one action");
+  assert.equal(choose.start.explanation, onboarding.startNotHere);
+  assert.match(choose.start.explanation, /relay operator/i);
+  // The trust card: the approved hosting sentence first, then three points.
+  const lines = trustCardLines();
+  assert.equal(lines[0], HOSTING_SENTENCE);
+  assert.equal(lines.length, 4);
+  // Key creation: a failure shows 04's line with Retry, never a fallback.
+  assert.deepEqual(keyCreationView({ state: "failed" }), { button: onboarding.retry, disabled: false, error: KEY_CREATION_FAILED });
+  assert.equal(keyCreationView({ state: "creating" }).disabled, true);
+});

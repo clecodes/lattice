@@ -59,11 +59,15 @@ test("session and ui import nothing from src/demo", () => {
   assert.deepEqual(offenders, []);
 });
 
-test("the composition root reaches src/demo only behind __DEV__ or EXPO_PUBLIC_TREEHOUSE_DEMO=1", () => {
+test("the composition root reaches src/demo only behind __DEV__ or EXPO_PUBLIC_TREEHOUSE_DEMO=1, and EXPO_PUBLIC_TREEHOUSE_DEMO=0 turns it off", () => {
   const file = join(SRC, "composition.tsx");
   const text = readFileSync(file, "utf8");
   // The gate itself: the flag must be read by dot notation so Metro inlines it (SDK 58 env-var guide).
-  assert.match(text, /const DEMO_ENABLED = __DEV__ \|\| process\.env\.EXPO_PUBLIC_TREEHOUSE_DEMO === "1";/);
+  // M2.1: "0" turns the demo off even in a dev build (the onboarding simulator gate); a release build still needs "1".
+  assert.match(
+    text,
+    /const DEMO_ENABLED = process\.env\.EXPO_PUBLIC_TREEHOUSE_DEMO !== "0" && \(__DEV__ \|\| process\.env\.EXPO_PUBLIC_TREEHOUSE_DEMO === "1"\);/,
+  );
   // No static runtime import of the demo: a release bundle without the flag never evaluates it.
   const staticImports = [...text.matchAll(/\bimport\s+(?!type\b)[^'";]*?\bfrom\s*["']([^"']+)["']/g)].map((m) => m[1]!);
   assert.deepEqual(staticImports.filter((spec) => intoDemo(file, spec)), []);

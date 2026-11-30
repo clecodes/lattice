@@ -150,6 +150,38 @@ plainly:
 
 Newest first.
 
+### 2026-11-30 · feat(treehouse-mobile): onboarding, the join ceremony screens and the admin CLI (row 624)
+
+M2.1 joiner side, Core:
+- Composition: `DEMO_ENABLED = process.env.EXPO_PUBLIC_TREEHOUSE_DEMO !== "0" && (__DEV__ ||
+  process.env.EXPO_PUBLIC_TREEHOUSE_DEMO === "1")`, so a dev build can run without the demo for the
+  simulator gate (`demo_fence.test.mts` pins the new expression). Without the demo, connect reads the key
+  without creating one (`keychainCustody`; the silent `loadOrCreateDeviceIdentity` at launch is gone from the
+  release path), resumes the joiner ceremony and routes by launch stage: no key (Welcome), a key only
+  (Choose), a ceremony in progress (the join screen at its saved step), a saved Group (the tabs), or a key
+  store that does not answer (the problem card with Retry).
+- `SessionProvider`: `stage`, `joiner`, `retry()`, `keyCreated()` and `finishJoin()`, which installs the one
+  session the ceremony opened as the app session (lifecycle binds to it). A reconnect closes a joiner's
+  session that was never installed.
+- Routes: `onboarding/welcome`, `onboarding/trust` (hosting sentence, three points, Create key, the failure
+  line and Retry), `onboarding/choose` (Join a group; Start a group explained: a relay operator sets up groups,
+  G-2), `join` (one screen over the saved step: Share and Copy out, Paste in, Review with the hosting
+  sentence, Checking, Show acceptance, Waiting with Sync now and a 5 s check, You're in with Open),
+  `problem` (key unavailable, Retry). `index` redirects by stage.
+- Pure helpers `src/ui/onboarding_view.ts` and `src/ui/join_view.ts`; `src/ui/handoff.ts` (React Native
+  Share, expo-clipboard; no new native module); the session's `Handoff` port type (text only; QR is M2.3).
+  `SavedGroup` is not re-exported from `ports.ts`: that would make every signing module reach src/local,
+  which `local_store.test.mts` forbids.
+- `openSavedGroup` in `src/native/app_session.ts`: the saved Group's routes, its realm, the device key.
+- `test/support/ceremony_admin.mts` (`npm run ceremony:admin`): a Node admin that reads the join request,
+  starts the local relay with that key and its default realm in the manifest, prints the offer once the
+  invitation is on the relay, reads the acceptance, admits, and prints each joiner post seen in the relay log
+  (observer pull, judged by `observeTreehouse`). Demo scaffolding for the gate, stops its own relay.
+
+Run: `tsc --noEmit` 0 errors; full Core suite 252/252 (2 min 56 s); `onboarding.test.mts` 3/3. The CLI ran
+headless against a Node joiner (the joiner saga over the same harness): offer 1,177 characters, admitted,
+post seen on the relay. Tier: Core.
+
 ### 2026-11-30 · feat(treehouse-mobile): joiner and admin ceremony sagas with crash and resume tests (row 624)
 
 M2.2 Core. `src/session/ceremony/` (03 puts the ceremony inside the session; 07's `src/ceremony/` is

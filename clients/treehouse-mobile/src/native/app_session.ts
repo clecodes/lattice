@@ -1,5 +1,5 @@
 import type { CarrierRoute } from "@treetopdevs/lattice-shell-kit";
-import type { LocalStore } from "../local/local_store";
+import type { LocalStore, SavedGroup } from "../local/local_store";
 import { carryOverLegacyProfiles } from "../session/carry_over";
 import type { CarryOverResult } from "../session/carry_over";
 import type { Clock, HeldProfile, KeyCustody, RelayLink, TreehouseProduct } from "../session/ports";
@@ -32,6 +32,14 @@ export interface AppSessionDeps {
 export interface AppSessionConfig {
   identity: MobileIdentity;
   routes: readonly AppRoute[];
+}
+
+/**
+ * Opens the app session for the Group this phone joined (M2.2): the routes and the transport realm the admin
+ * assigned come from the saved Group, the key from the device key store.
+ */
+export function openSavedGroup(deps: AppSessionDeps, identity: MobileIdentity, group: SavedGroup): Promise<AppSession> {
+  return openAppSession(deps, { identity: { ...identity, realm: group.localRealm }, routes: group.routes });
 }
 
 /** The carry-over result, or why the M0 snapshot could not be read at all. Null when there was nothing to carry. */
