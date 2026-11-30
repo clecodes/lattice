@@ -1,0 +1,407 @@
+#!/usr/bin/env bash
+# Local, Docker-only rehearsal of the Fly testbed deploy and rollback for demo admission
+# (row 621/630). Demo scaffolding. It never talks to Fly and never writes to the public demo
+# relay: every container, volume and key here is local and disposable.
+#
+# Usage: deploy/fly-demo/rehearse.sh [--keep] [--old-ref 91f68015a] [--live-logs <dir>]
+#
+#   --keep             leave the rehearsal containers and volumes in place for inspection
+#   --old-ref <ref>    git ref of the image that is live today (default 91f68015a, whose
+#                      deploy files match the live image's blobs)
+#   --live-logs <dir>  a directory holding the five live logs (treehouse_space.log,
+#                      treehouse_thread.log, township_matter.log, toolshed_shed.log,
+#                      toolshed_tool.log), fetched by the operator with `fly ssh sftp get`.
+#                      R3 then restores those logs with the new core. Never fetch identities/.
+#
+# Scenarios, in order, each printing `REHEARSAL PASS <name>` or `REHEARSAL FAIL <name>: <why>`
+# (the first failure exits 1; a clean run ends with `REHEARSAL OK`):
+#   C1 caddy_only_admit_route_added      R1 fresh_volume_admission_on
+#   R2 restart_keeps_logs_forgets_keys   R3 premarker_volume_adopted
+#   R4 admission_unset_is_absent         R5 bad_value_fails_off
+#   R6 rollback_old_image_on_new_volume
+#
+# Evidence tier: these are local containers (arm64 on a Mac, amd64 on Fly). They prove the
+# wiring logic and log compatibility, not the amd64 build or the hosted network path.
+set -euo pipefail
+
+KEEP=0
+OLD_REF="91f68015a"
+LIVE_LOGS=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --keep) KEEP=1; shift ;;
+    --old-ref) OLD_REF="${2:?--old-ref needs a git ref}"; shift 2 ;;
+    --live-logs) LIVE_LOGS="${2:?--live-logs needs a directory}"; shift 2 ;;
+    -h | --help) sed -n '2,27p' "$0"; exit 0 ;;
+    *) echo "usage: $0 [--keep] [--old-ref <ref>] [--live-logs <dir>]" >&2; exit 64 ;;
+  esac
+done
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)"
+
+NEW_IMG="lattice-demo-rehearsal:new"
+OLD_IMG="lattice-demo-rehearsal:old"
+VOL_A="lattice-rehearsal-a"
+VOL_B="lattice-rehearsal-b"
+HOST_PORT=18080
+BASE="http://127.0.0.1:${HOST_PORT}"
+BOOT_TIMEOUT="${REHEARSAL_BOOT_TIMEOUT:-600}"
+FIXTURE=/data/demo_ecosystem
+LOG_NAMES=(treehouse_space treehouse_thread township_matter toolshed_shed toolshed_tool)
+
+# Prints `{"<name>.log", <bytes>, <ops>, <quarantined>}` per log. Plain Elixir, no app code, so it
+# reads the dumps of either core; RUNBOOK.md runs the same line in the Fly VM.
+OPCOUNT_EXS='for p <- Enum.sort(Path.wildcard(~S(/data/demo_ecosystem/logs/*.log))), do: (({:lattice_log_dump_v1, l} = :erlang.binary_to_term(File.read!(p))); IO.inspect({Path.basename(p), File.stat!(p).size, map_size(l.ops), length(l.quarantine)}))'
+
+# Points each endpoint's replica at the replica of the log now on disk (used by --live-logs, whose
+# logs carry the live replicas while the rehearsal fixture's endpoints name its own).
+RETARGET_EXS='dir = ~S(/data/demo_ecosystem); path = Path.join(dir, ~S(demo-endpoints.json)); summary = JSON.decode!(File.read!(path)); eps = Enum.map(summary[~S(endpoints)], fn ep -> {:lattice_log_dump_v1, l} = :erlang.binary_to_term(File.read!(Path.join([dir, ~S(logs), ep[~S(name)] <> ~S(.log)]))); Map.put(ep, ~S(replica), l.replica) end); File.write!(path, JSON.encode!(Map.put(summary, ~S(endpoints), eps)))'
+
+# Copies the fixture's endpoints to /tmp/hosted-fixture with the live testbed's wss:// routes.
+HOSTED_EXS='src = ~S(/data/demo_ecosystem/demo-endpoints.json); dst = ~S(/tmp/hosted-fixture); File.mkdir_p!(dst); summary = JSON.decode!(File.read!(src)); eps = Enum.map(summary[~S(endpoints)], fn ep -> Map.put(ep, ~S(ws_url), ~S(wss://lattice-demo-wss.fly.dev/ws/) <> ep[~S(name)]) end); File.write!(Path.join(dst, ~S(demo-endpoints.json)), JSON.encode!(Map.put(summary, ~S(endpoints), eps)))'
+
+CURRENT=""
+fail() {
+  echo "REHEARSAL FAIL ${CURRENT}: $*"
+  exit 1
+}
+pass() { echo "REHEARSAL PASS ${CURRENT}"; }
+
+rehearsal_containers() { docker ps -aq --filter "name=^lattice-rehearsal-" 2>/dev/null || true; }
+
+remove_all() {
+  local ids
+  ids="$(rehearsal_containers)"
+  # shellcheck disable=SC2086
+  [[ -n "$ids" ]] && docker rm -f $ids >/dev/null 2>&1 || true
+  docker volume rm -f "$VOL_A" "$VOL_B" >/dev/null 2>&1 || true
+}
+
+WORK="$(mktemp -d)"
+cleanup() {
+  local status=$?
+  if [[ "$KEEP" -eq 1 ]]; then
+    echo "Kept containers (docker ps -a --filter name=^lattice-rehearsal-) and volumes ${VOL_A}, ${VOL_B}."
+  else
+    remove_all
+  fi
+  echo "Images are kept for faster reruns; remove them with: docker image rm ${NEW_IMG} ${OLD_IMG}"
+  rm -rf "$WORK"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+# --- helpers -------------------------------------------------------------------------------
+
+indent() { printf '%s\n' "$1" | sed 's/^/  | /'; }
+
+code() { # <method> <path> [curl args...]: HTTP status through the host-mapped Caddy port
+  local method="$1" path="$2"
+  shift 2
+  curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X "$method" "$@" "${BASE}${path}" || true
+}
+
+stop_running() {
+  local ids
+  ids="$(docker ps -q --filter "name=^lattice-rehearsal-" 2>/dev/null || true)"
+  # shellcheck disable=SC2086
+  [[ -n "$ids" ]] && docker stop -t 20 $ids >/dev/null
+  return 0
+}
+
+run_ctr() { # <name> <image> <volume> [docker run args...]
+  local name="$1" image="$2" vol="$3"
+  shift 3
+  stop_running
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker run -d --name "$name" -p "127.0.0.1:${HOST_PORT}:8080" -v "${vol}:/data" "$@" "$image" >/dev/null
+}
+
+wait_boot() { # <name>: /readyz 204 through Caddy, which the entrypoint starts last
+  local name="$1" i
+  for ((i = 0; i < BOOT_TIMEOUT; i += 2)); do
+    [[ "$(code GET /readyz)" == "204" ]] && return 0
+    if [[ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" != "true" ]]; then
+      docker logs --tail 40 "$name" 2>&1 | sed 's/^/  | /'
+      fail "container ${name} exited before /readyz answered 204"
+    fi
+    sleep 2
+  done
+  docker logs --tail 40 "$name" 2>&1 | sed 's/^/  | /'
+  fail "container ${name} not ready within ${BOOT_TIMEOUT}s"
+}
+
+# The log is captured first: `docker logs | grep -q` fails under pipefail when grep exits early.
+logs_have() { # <name> <fixed string>
+  grep -qF -- "$2" <<<"$(docker logs "$1" 2>&1)"
+}
+
+logs_count() { # <name> <fixed string>: occurrences across every boot of the container
+  grep -cF -- "$2" <<<"$(docker logs "$1" 2>&1)" || true
+}
+
+vol_sh() { # <volume> <shell command>: a throwaway root container on the volume (works offline)
+  local vol="$1"
+  shift
+  docker run --rm --entrypoint sh -v "${vol}:/data" \
+    -e OPCOUNT_EXS="$OPCOUNT_EXS" -e RETARGET_EXS="$RETARGET_EXS" "$NEW_IMG" -c "$*"
+}
+
+hashes() { # <volume>: sha256 of manifest, endpoints and every log
+  vol_sh "$1" "cd ${FIXTURE} && sha256sum manifest.json demo-endpoints.json logs/*.log"
+}
+
+op_count() { # <volume> <log name>
+  # shellcheck disable=SC2016 # expanded by the container's shell, not this one
+  vol_sh "$1" 'elixir -e "$OPCOUNT_EXS"' | grep -F "\"$2.log\"" | tr -d '{}"' | awk -F', ' '{print $3}'
+}
+
+as_lattice() { # <container> <command...>: run as uid 1000 in /app, as the entrypoint does
+  local name="$1"
+  shift
+  # config/runtime.exs requires these in prod; the smoke starts no endpoint, so throwaways do.
+  docker exec -u 1000 -w /app -e HOME=/home/lattice -e MIX_ENV=prod \
+    -e SECRET_KEY_BASE="$(openssl rand -hex 48)" -e LIVE_VIEW_SIGNING_SALT="$(openssl rand -hex 16)" \
+    "$name" "$@"
+}
+
+smoke() { # <container> [extra smoke flags...]: the smoke through Caddy, never the admit port
+  local name="$1"
+  shift
+  as_lattice "$name" mix run --no-compile --no-start scripts/demo_admit_smoke.exs \
+    --dir "${SMOKE_DIR:-$FIXTURE}" --admit-url http://127.0.0.1:8080/demo/admit \
+    --routes-origin http://127.0.0.1:8080 "$@" 2>&1
+}
+
+expect_lines() { # <output> <regex...>
+  local out="$1"
+  shift
+  local re
+  for re in "$@"; do
+    grep -qE -- "$re" <<<"$out" || {
+      indent "$out"
+      fail "smoke output lacks /${re}/"
+    }
+  done
+}
+
+check() { # <what> <got> <want>
+  [[ "$2" == "$3" ]] || fail "$1: got '$2', want '$3'"
+}
+
+# --- setup ---------------------------------------------------------------------------------
+
+docker_up() { # `docker info` can hang when Docker Desktop is broken; give it 30 s
+  docker info >/dev/null 2>&1 &
+  local pid=$! i
+  for ((i = 0; i < 30; i++)); do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      wait "$pid"
+      return $?
+    fi
+    sleep 1
+  done
+  kill "$pid" 2>/dev/null || true
+  return 1
+}
+
+if ! docker_up; then
+  echo "Docker daemon not reachable (start Docker Desktop: open -a Docker)" >&2
+  trap - EXIT
+  rm -rf "$WORK"
+  exit 2
+fi
+
+if [[ -n "$LIVE_LOGS" ]]; then
+  LIVE_LOGS="$(cd "$LIVE_LOGS" && pwd)"
+  for log in "${LOG_NAMES[@]}"; do
+    [[ -f "${LIVE_LOGS}/${log}.log" ]] || { echo "--live-logs: ${LIVE_LOGS}/${log}.log missing" >&2; exit 64; }
+  done
+fi
+
+remove_all
+
+echo "Building ${NEW_IMG} from the working tree..."
+docker build -q -f "$ROOT/deploy/fly-demo/Dockerfile" -t "$NEW_IMG" "$ROOT" >/dev/null
+echo "Building ${OLD_IMG} from ${OLD_REF} (git archive; the working tree is untouched)..."
+git -C "$ROOT" archive --format=tar "$OLD_REF" |
+  docker build -q -f deploy/fly-demo/Dockerfile -t "$OLD_IMG" - >/dev/null
+
+docker volume create "$VOL_A" >/dev/null
+docker volume create "$VOL_B" >/dev/null
+
+ADMIT_BODY="$(printf '{"pubkey":"%s"}' "$(head -c 32 /dev/urandom | base64)")"
+BIG_BODY="$(printf '%*s' 300 '' | tr ' ' 'a')"
+
+# --- C1 --------------------------------------------------------------------------------------
+CURRENT=caddy_only_admit_route_added
+adapt() {
+  docker run --rm --entrypoint caddy -e DEMO_ADMISSION=0 "$1" \
+    adapt --config /app/Caddyfile --adapter caddyfile 2>/dev/null
+}
+adapt "$OLD_IMG" | jq -S . >"$WORK/old.json" || fail "caddy adapt failed on ${OLD_IMG}"
+adapt "$NEW_IMG" | jq -S . >"$WORK/new.json" || fail "caddy adapt failed on ${NEW_IMG}"
+ADMIT_ROUTES="$(jq '[.. | objects | select(has("match")) | .match[] | (.path // [])[] | select(. == "/demo/admit")] | length' "$WORK/new.json")"
+check "routes matching /demo/admit in the new config" "$ADMIT_ROUTES" "1"
+# The admit listener enforces its own 256-byte limit and also answers 413, so R1's 300-byte
+# POST cannot tell whether Caddy's limit is in place; assert the proxy limit on the config.
+ADMIT_MAX_SIZE="$(jq -c '[.. | objects | select(has("match")) | select([.match[] | (.path // [])[]] | index("/demo/admit")) | .. | objects | select(.handler == "request_body") | .max_size]' "$WORK/new.json")"
+check "request_body max_size on the /demo/admit route" "$ADMIT_MAX_SIZE" "[256]"
+# Caddy numbers its handle groups in order, so one more handle renumbers the later groups;
+# rename groups by first appearance before comparing, so only a real route change differs.
+# shellcheck disable=SC2016 # a jq program, not shell
+CANON_GROUPS='([.. | objects | select(has("group")) | .group] | reduce .[] as $g ([]; if index([$g]) then . else . + [$g] end)) as $order | ($order | to_entries | map({key: .value, value: ("g\(.key)")}) | from_entries) as $names | walk(if type == "object" and has("group") then .group = $names[.group] else . end)'
+jq -S "$CANON_GROUPS" "$WORK/old.json" >"$WORK/old-canon.json"
+jq -S "walk(if type == \"array\" then map(select((type != \"object\") or (((.match // []) | map(.path // []) | flatten | index(\"/demo/admit\")) == null))) else . end) | $CANON_GROUPS" \
+  "$WORK/new.json" >"$WORK/new-without-admit.json"
+diff -q "$WORK/old-canon.json" "$WORK/new-without-admit.json" >/dev/null ||
+  fail "the adapted configs differ beyond the /demo/admit route: $(diff "$WORK/old-canon.json" "$WORK/new-without-admit.json" | head -20)"
+pass
+
+# --- R1 --------------------------------------------------------------------------------------
+CURRENT=fresh_volume_admission_on
+R1=lattice-rehearsal-r1
+run_ctr "$R1" "$NEW_IMG" "$VOL_A" -e DEMO_ADMISSION=1
+wait_boot "$R1"
+check "GET /livez" "$(code GET /livez)" 200
+check "GET /readyz" "$(code GET /readyz)" 204
+check "GET /demo-endpoints.json" "$(code GET /demo-endpoints.json)" 200
+check "endpoint count" "$(curl -s --max-time 15 "${BASE}/demo-endpoints.json" | jq '.endpoints | length')" 5
+check "GET /demo-seed/founder" "$(code GET /demo-seed/founder)" 200
+check "completion marker" "$(vol_sh "$VOL_A" "cat ${FIXTURE}/.prepared.json" | tr -d '[:space:]')" '{"base_port":4200}'
+logs_have "$R1" "Demo admission ON" || fail "container log lacks 'Demo admission ON'"
+logs_have "$R1" "Demo admit listener ready" || fail "container log lacks 'Demo admit listener ready'"
+check "GET /demo/admit" "$(code GET /demo/admit)" 405
+# Caddy or the listener may answer this 413; C1 asserts Caddy's own 256-byte limit.
+check "300-byte POST /demo/admit" \
+  "$(code POST /demo/admit -H 'content-type: application/json' --data-binary "$BIG_BODY")" 413
+check "POST /demo/admit with a bad key" \
+  "$(code POST /demo/admit -H 'content-type: application/json' --data-binary '{"pubkey":"!"}')" 400
+THREAD_BEFORE="$(op_count "$VOL_A" treehouse_thread)"
+OUT="$(smoke "$R1")" || { indent "$OUT"; fail "smoke exited non-zero"; }
+indent "$OUT"
+expect_lines "$OUT" '^ADMITTED demo-key-' '^SPACE frontier [0-9]+ ops' '^THREAD frontier [0-9]+ ops' \
+  '^SPACE pulled [0-9]+ ops' '^THREAD pulled [0-9]+ ops' '^RELAY accepted ' \
+  '^VERDICT no_capability \(stored, not counted\)'
+R1_THREAD="$(op_count "$VOL_A" treehouse_thread)"
+check "treehouse_thread ops after the post" "$R1_THREAD" "$((THREAD_BEFORE + 1))"
+hashes "$VOL_A" | grep -v treehouse_thread >"$WORK/r1-hashes"
+pass
+
+# --- R2 --------------------------------------------------------------------------------------
+CURRENT=restart_keeps_logs_forgets_keys
+docker stop -t 20 "$R1" >/dev/null
+docker start "$R1" >/dev/null
+wait_boot "$R1"
+# The container log spans both boots: the fresh boot prepares, the restart finds the fixture.
+check "'already prepared' lines across both boots" "$(logs_count "$R1" "already prepared")" 1
+check "'Demo admit listener ready' lines across both boots" \
+  "$(logs_count "$R1" "Demo admit listener ready")" 2
+check "treehouse_thread ops after restart" "$(op_count "$VOL_A" treehouse_thread)" "$R1_THREAD"
+hashes "$VOL_A" | grep -v treehouse_thread >"$WORK/r2-hashes"
+diff -q "$WORK/r1-hashes" "$WORK/r2-hashes" >/dev/null || fail "restart changed a fixture file: $(diff "$WORK/r1-hashes" "$WORK/r2-hashes")"
+# Admission lives in memory only (demo_relay_node_test.exs proves a restarted relay makes a key
+# re-admit); here a fresh key admits after the restart and reads the persisted Thread log.
+# RUNBOOK.md step 5 runs against the live fixture, whose routes are wss:// (hosted). Rehearse
+# that exact combination on a copy of the endpoints with hosted URLs: a post is refused (64),
+# and --no-post admits, reads through the loopback proxy origin, and pulls the persisted log.
+docker exec -u 1000 -e HOSTED_EXS="$HOSTED_EXS" "$R1" sh -c 'elixir -e "$HOSTED_EXS"' ||
+  fail "could not write the hosted endpoints copy"
+set +e
+OUT="$(SMOKE_DIR=/tmp/hosted-fixture smoke "$R1")"
+STATUS=$?
+set -e
+check "smoke exit posting to a hosted fixture" "$STATUS" 64
+expect_lines "$OUT" 'a hosted fixture is smoked read-only'
+OUT="$(SMOKE_DIR=/tmp/hosted-fixture smoke "$R1" --no-post)" || { indent "$OUT"; fail "smoke exited non-zero"; }
+indent "$OUT"
+expect_lines "$OUT" '^ADMITTED demo-key-' '^SPACE frontier [0-9]+ ops' '^THREAD frontier [0-9]+ ops' \
+  '^SPACE pulled [0-9]+ ops' "^THREAD pulled ${R1_THREAD} ops"
+grep -q '^RELAY' <<<"$OUT" && fail "the read-only smoke relayed an op"
+pass
+
+# --- R3 --------------------------------------------------------------------------------------
+CURRENT=premarker_volume_adopted
+R3_OLD=lattice-rehearsal-r3-old
+run_ctr "$R3_OLD" "$OLD_IMG" "$VOL_B"
+wait_boot "$R3_OLD"
+docker stop -t 20 "$R3_OLD" >/dev/null
+vol_sh "$VOL_B" "test ! -e ${FIXTURE}/.prepared.json" || fail "the old image wrote a completion marker"
+if [[ -n "$LIVE_LOGS" ]]; then
+  echo "  | restoring the operator-fetched live logs from ${LIVE_LOGS}"
+  docker run --rm --entrypoint sh -v "${VOL_B}:/data" -v "${LIVE_LOGS}:/live:ro" \
+    -e RETARGET_EXS="$RETARGET_EXS" "$NEW_IMG" -c \
+    "cp /live/*.log ${FIXTURE}/logs/ && elixir -e \"\$RETARGET_EXS\" && chown -R 1000:1000 ${FIXTURE} && chmod 600 ${FIXTURE}/logs/*.log ${FIXTURE}/demo-endpoints.json" ||
+    fail "could not install the live logs"
+  # shellcheck disable=SC2016 # expanded by the container's shell, not this one
+  vol_sh "$VOL_B" 'elixir -e "$OPCOUNT_EXS"' | sed 's/^/  | live /'
+fi
+hashes "$VOL_B" >"$WORK/r3-before"
+R3=lattice-rehearsal-r3
+run_ctr "$R3" "$NEW_IMG" "$VOL_B" -e DEMO_ADMISSION=1
+wait_boot "$R3"
+logs_have "$R3" "Adopting the existing demo fixture" || fail "the new image did not adopt the fixture"
+logs_have "$R3" "already prepared" || fail "prepare did not accept the adopted fixture"
+check "completion marker" "$(vol_sh "$VOL_B" "cat ${FIXTURE}/.prepared.json" | tr -d '[:space:]')" '{"base_port":4200}'
+hashes "$VOL_B" >"$WORK/r3-after"
+diff -q "$WORK/r3-before" "$WORK/r3-after" >/dev/null || fail "boot changed a fixture file: $(diff "$WORK/r3-before" "$WORK/r3-after")"
+check "GET /demo-endpoints.json" "$(code GET /demo-endpoints.json)" 200
+check "GET /demo-seed/founder" "$(code GET /demo-seed/founder)" 200
+R3_THREAD_BEFORE="$(op_count "$VOL_B" treehouse_thread)"
+OUT="$(smoke "$R3")" || { indent "$OUT"; fail "smoke exited non-zero"; }
+indent "$OUT"
+expect_lines "$OUT" '^ADMITTED demo-key-' '^SPACE pulled [0-9]+ ops' '^THREAD pulled [0-9]+ ops' \
+  '^RELAY accepted ' '^VERDICT no_capability'
+check "treehouse_thread ops after the post" "$(op_count "$VOL_B" treehouse_thread)" "$((R3_THREAD_BEFORE + 1))"
+pass
+
+# --- R4 --------------------------------------------------------------------------------------
+CURRENT=admission_unset_is_absent
+R4=lattice-rehearsal-r4
+run_ctr "$R4" "$NEW_IMG" "$VOL_B"
+wait_boot "$R4"
+logs_have "$R4" "Demo admission off." || fail "container log lacks 'Demo admission off.'"
+check "POST /demo/admit" "$(code POST /demo/admit -H 'content-type: application/json' --data-binary "$ADMIT_BODY")" 404
+check "admit port inside the container" \
+  "$(docker exec "$R4" curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:4210/demo/admit || true)" 000
+check "GET /readyz" "$(code GET /readyz)" 204
+if OUT="$(smoke "$R4" --no-post)"; then
+  indent "$OUT"
+  fail "the smoke passed with admission off"
+fi
+expect_lines "$OUT" '^DEMO_ADMIT_SMOKE_FAILED admit refused'
+pass
+
+# --- R5 --------------------------------------------------------------------------------------
+CURRENT=bad_value_fails_off
+R5=lattice-rehearsal-r5
+run_ctr "$R5" "$NEW_IMG" "$VOL_B" -e DEMO_ADMISSION=yes
+wait_boot "$R5"
+logs_have "$R5" "DEMO_ADMISSION must be 0 or 1 (got 'yes'); demo admission stays off." ||
+  fail "container log lacks the DEMO_ADMISSION warning"
+logs_have "$R5" "Demo admission off." || fail "container log lacks 'Demo admission off.'"
+check "GET /livez" "$(code GET /livez)" 200
+check "POST /demo/admit" "$(code POST /demo/admit -H 'content-type: application/json' --data-binary "$ADMIT_BODY")" 404
+pass
+
+# --- R6 --------------------------------------------------------------------------------------
+CURRENT=rollback_old_image_on_new_volume
+stop_running
+vol_sh "$VOL_B" "test -f ${FIXTURE}/.prepared.json" || fail "volume B lost its marker"
+hashes "$VOL_B" >"$WORK/r6-before"
+R6=lattice-rehearsal-r6
+run_ctr "$R6" "$OLD_IMG" "$VOL_B" -e DEMO_ADMISSION=0
+wait_boot "$R6"
+check "GET /readyz" "$(code GET /readyz)" 204
+check "GET /demo-endpoints.json" "$(code GET /demo-endpoints.json)" 200
+hashes "$VOL_B" >"$WORK/r6-after"
+diff -q "$WORK/r6-before" "$WORK/r6-after" >/dev/null || fail "the old image's boot changed a fixture file: $(diff "$WORK/r6-before" "$WORK/r6-after")"
+# The old image has no /demo/admit route: its SPA catch-all answers a POST with 405.
+check "POST /demo/admit" "$(code POST /demo/admit -H 'content-type: application/json' --data-binary "$ADMIT_BODY")" 405
+pass
+
+stop_running
+echo "REHEARSAL OK"

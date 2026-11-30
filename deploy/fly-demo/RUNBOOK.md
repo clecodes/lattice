@@ -1,0 +1,303 @@
+# Fly demo testbed: demo admission deploy and rollback runbook (row 621/630)
+
+Demo scaffolding. This runbook enables `POST /demo/admit` on the Fly testbed app
+`lattice-demo-wss`. Merging the wiring does not deploy anything; the deploy below is a separate,
+operator-run step.
+
+**What it adds.** When `DEMO_ADMISSION=1`, anyone on the internet can admit a fresh public key
+to the two Treehouse routes (`treehouse_space`, `treehouse_thread`). An admitted key can read
+those logs and relay signed operations into them. It gains no semantic authority: readers
+quarantine its uncapable posts as `no_capability`.
+
+**Who can read and who can withhold.**
+- The testbed operator (whoever holds Fly access to `lattice-demo-wss`) can read every stored
+  operation and the volume, and can withhold, drop or roll back any of them.
+- Every admitted key can read both Treehouse logs. These are public demo data, not private
+  conversation.
+
+**Bounds.** None of these numbers has been measured on the Fly machine.
+
+Held in memory and reset on every machine restart (admitted keys too):
+- 32 KiB of log growth per key, measured as the exact bytes each op would add to the log
+  before it is written; relays on the two Treehouse logs at once may each spend up to the
+  budget, so one key can add at most 64 KiB in all;
+- a 1,024-row admission table;
+- 10 new keys per minute, burst 10;
+- 24 h per key.
+
+Persistent, measured from each Treehouse log on `/data`:
+- Admitted keys go `read_only` when an op would take a log past 1,000 entries or 4 MiB, so
+  they never pass that cutoff.
+- The manifest's founder and neighbor keep relaying until 2,000 entries or 8 MiB, after which
+  every relay is `read_only`. That check runs before the write, so their last op may pass the
+  ceiling by its own growth.
+- Only a snapshot restore (step 8) or a wipe (step 9) clears either bound.
+
+**What abuse can and cannot do.**
+- It can exhaust admitted keys as a class: about 25 fresh keys, a few minutes at 10 per minute,
+  reach the 1,000-entry cutoff, and admitted keys then stay `read_only` until an operator
+  restore or wipe. The rate limit is a speed bump; the cutoff is the protection.
+- It can fill the admission table for 24 h.
+- Anyone holding the public founder or neighbor seed (served at `/demo-seed/*`) can spend the
+  reserve and every relay-enabled demo log, Township and Toolshed included. That is
+  pre-existing and not fixed here.
+- Admitted keys cannot lock the founder and neighbor out of the Treehouse logs, and cannot grow
+  either Treehouse log past the 1,000-entry / 4 MiB cutoff, so the volume growth from
+  admission is bounded.
+
+**Evidence tier.** The rehearsal below runs the real images in local Docker containers. That
+is Simulator-tier evidence of the wiring and log compatibility, not a Fly run. It runs arm64
+on a Mac, while Fly runs amd64, so the amd64 build is first exercised by step 2.
+
+Fixed values:
+- admit listener: `127.0.0.1:4210` inside the VM, reached only through Caddy at `/demo/admit`;
+- Caddy body limit: 256 bytes;
+- only `entrypoint.sh` and the `Caddyfile` read `DEMO_ADMISSION`. An exact `1` turns admission
+  on; `0`, empty or unset turns it off; any other value logs a warning and stays off.
+
+Expected `POST /demo/admit` answers by image:
+
+| Image / setting | Answer |
+|---|---|
+| New image, `DEMO_ADMISSION=1` | 200 JSON with `realm: demo-key-…` (400 bad key, 413 over 256 B) |
+| New image, admission off | 404 |
+| Today's live image, or after a rollback | 405 (the SPA catch-all) |
+
+Clients must treat 404, 405 and any non-JSON reply as "no demo admission".
+
+## 0. Pre-flight (read-only on Fly)
+
+1. `deploy/fly-demo/rehearse.sh` must end with `REHEARSAL OK`. It needs Docker; on macOS run
+   `open -a Docker` first if `docker info` fails.
+2. Record the current state:
+
+   ```sh
+   fly status -a lattice-demo-wss
+   fly volumes list -a lattice-demo-wss
+   fly releases -a lattice-demo-wss --image
+   ```
+
+   Expected (checked 2026-11-30):
+
+   | Item | Expected value |
+   |---|---|
+   | Image | `registry.fly.io/lattice-demo-wss:deployment-01M872JPSH4SGMSFTRFWZFR3RQ` (release v1) |
+   | Volume | `vol_vly3o1jlg856jxp4` (`lattice_demo_data`, 1 GB, encrypted) |
+   | Machine | `85762e9f022508` (iad) |
+
+3. Record the log sizes and op counts with this read-only in-VM one-liner. The rehearsal runs
+   the same Elixir line.
+
+   ```sh
+   fly ssh console -a lattice-demo-wss -C "elixir -e 'for p <- Enum.sort(Path.wildcard(~S(/data/demo_ecosystem/logs/*.log))), do: (({:lattice_log_dump_v1, l} = :erlang.binary_to_term(File.read!(p))); IO.inspect({Path.basename(p), File.stat!(p).size, map_size(l.ops), length(l.quarantine)}))'"
+   ```
+
+   Each line is `{log, bytes, ops, quarantined}`. On 2026-11-30 it printed:
+
+   ```
+   {"toolshed_shed.log", 4129, 6, 0}
+   {"toolshed_tool.log", 3039, 4, 0}
+   {"township_matter.log", 5296, 8, 0}
+   {"treehouse_space.log", 4560, 5, 0}
+   {"treehouse_thread.log", 7628, 10, 0}
+   ```
+
+4. Optional, recommended: the deploy ships every commit since the live image (`91f68015a`), core
+   and server changes included, not just this wiring. Fetch the five logs and rehearse with
+   them. The logs are public demo data. Never fetch `identities/`.
+
+   ```sh
+   mkdir -p /tmp/live-logs && cd /tmp/live-logs
+   for log in treehouse_space treehouse_thread township_matter toolshed_shed toolshed_tool; do
+     fly ssh sftp get -a lattice-demo-wss "/data/demo_ecosystem/logs/${log}.log" "${log}.log"
+   done
+   cd - && deploy/fly-demo/rehearse.sh --live-logs /tmp/live-logs
+   ```
+
+## 1. Snapshot
+
+Re-run the step 0 op-count one-liner immediately before the snapshot and record its output as
+the snapshot's counts; step 8 checks a restore against them.
+
+```sh
+fly volumes snapshots create vol_vly3o1jlg856jxp4 -a lattice-demo-wss
+fly volumes snapshots list vol_vly3o1jlg856jxp4 -a lattice-demo-wss
+```
+
+Record the new snapshot id.
+
+## 2. Build without releasing
+
+```sh
+fly deploy -a lattice-demo-wss --build-only --push
+```
+
+Record the pushed image ref (`registry.fly.io/lattice-demo-wss:deployment-…`). This is the first
+amd64 build of the new image.
+
+## 3. Deploy that exact image
+
+```sh
+fly deploy -a lattice-demo-wss --image <new ref>
+```
+
+Expect a short outage: one volume means one machine. `fly.toml` sets `DEMO_ADMISSION = "1"`.
+
+## 4. Health checks
+
+```sh
+for path in /livez /readyz /demo-endpoints.json /township; do
+  printf '%s ' "$path"; curl -s -o /dev/null -w '%{http_code}\n' "https://lattice-demo-wss.fly.dev${path}"
+done
+```
+
+Expect 200, 204, 200, 200.
+
+- `fly logs -a lattice-demo-wss` shows these lines:
+  - "Adopting the existing demo fixture" (first deploy only);
+  - "Demo admission ON";
+  - "Demo admit listener ready".
+- `fly ssh console -a lattice-demo-wss -C 'cat /data/demo_ecosystem/.prepared.json'` shows
+  `{"base_port":4200}`.
+- Re-run the op-count one-liner from step 0. The counts must equal step 0's.
+
+## 5. Admit smoke with a throwaway key
+
+This smoke is read-only. It runs in the VM over loopback, through Caddy:
+
+```sh
+fly ssh console -a lattice-demo-wss -C "setpriv --reuid=1000 --regid=1000 --clear-groups -- sh -c 'cd /app && HOME=/home/lattice MIX_ENV=prod SECRET_KEY_BASE=\$(openssl rand -hex 48) LIVE_VIEW_SIGNING_SALT=\$(openssl rand -hex 16) mix run --no-compile --no-start scripts/demo_admit_smoke.exs --dir /data/demo_ecosystem --admit-url http://127.0.0.1:8080/demo/admit --routes-origin http://127.0.0.1:8080 --no-post'"
+```
+
+`config/runtime.exs` requires `SECRET_KEY_BASE` and `LIVE_VIEW_SIGNING_SALT` under `MIX_ENV=prod`.
+The smoke starts no endpoint, so the command passes throwaway values generated in the VM (the
+`\$` keeps the laptop shell from expanding them).
+
+It must print `ADMITTED demo-key-…`, the SPACE and THREAD frontier lines, and the pulled counts.
+The live fixture's routes are `wss://` (hosted), so the smoke refuses to post (exit 64) unless
+`--no-post` is given.
+
+A public check from the laptop, with a fresh disposable key:
+
+```sh
+curl -s -X POST -H 'content-type: application/json' \
+  -d "{\"pubkey\":\"$(head -c 32 /dev/urandom | base64)\"}" \
+  https://lattice-demo-wss.fly.dev/demo/admit
+```
+
+It returns 200 with a `demo-key-…` realm. Do not post to the shared thread without the
+operator's go-ahead.
+
+## 6. Rollback
+
+```sh
+fly deploy -a lattice-demo-wss \
+  --image registry.fly.io/lattice-demo-wss:deployment-01M872JPSH4SGMSFTRFWZFR3RQ \
+  -e DEMO_ADMISSION=0
+```
+
+This can run from any checkout:
+- the old entrypoint ignores the variable;
+- the old image does not serve `/demo/admit`, so it answers 405;
+- the rest of `fly.toml` is byte-identical to `91f68015a`.
+
+The rehearsal's R6 boots the old image on a volume that holds the completion marker and a
+demo-key op, and checks that the boot leaves every fixture file byte-identical.
+
+Rollback does not undo ops that admitted keys relayed: they stay in the logs. To remove them,
+restore the step 1 snapshot (step 8).
+
+## 7. Off switch without a rollback
+
+```sh
+fly deploy -a lattice-demo-wss --image <new ref> -e DEMO_ADMISSION=0
+```
+
+Afterwards `/demo/admit` answers 404, and admitted keys are unauthenticated when they
+reconnect.
+
+The `-e` override is temporary. A later plain `fly deploy` from `fly.toml` turns admission back
+on, so also commit `DEMO_ADMISSION = "0"` to `fly.toml`.
+
+## 8. Snapshot restore (operator only, not rehearsed)
+
+```sh
+fly volumes create lattice_demo_data --snapshot-id <id> -r iad -s 1 -a lattice-demo-wss
+```
+
+A Fly machine keeps the volume it was created with, so the restored volume cannot be swapped
+onto machine `85762e9f022508`. Replace the machine instead.
+
+1. Fence the old machine. `fly.toml` sets `auto_start_machines = true`, so a stopped machine
+   alone is not enough: the next public request would start it again on the old volume, and
+   anything it acknowledged would vanish with that volume. Cordon it first so Fly Proxy neither
+   routes to it nor starts it, then stop it and confirm it stays stopped:
+
+   ```sh
+   fly machine cordon 85762e9f022508 -a lattice-demo-wss
+   fly machine stop 85762e9f022508 -a lattice-demo-wss
+   fly machine status 85762e9f022508 -a lattice-demo-wss
+   ```
+
+2. Clone it onto the restored volume and record the new machine id:
+
+   ```sh
+   fly machine clone 85762e9f022508 --attach-volume <new volume id>:/data -r iad -a lattice-demo-wss
+   ```
+
+   The clone runs the old machine's image: the new image after step 3, the pre-admission image
+   after step 6.
+
+3. Validate the new machine from inside, naming it on every command so nothing lands on the old
+   machine. Two volumes now share the name `lattice_demo_data`; `fly volumes list` must show the
+   restored volume attached to the new machine.
+   - Re-run the step 0 op-count one-liner with `--machine <new machine id>` added after
+     `fly ssh console`. The counts must equal those recorded in step 1, not step 0 or today's.
+   - The checks that depend on the image:
+
+     | Clone runs | Check |
+     |---|---|
+     | New image (after step 3) | `fly logs -a lattice-demo-wss --machine <new machine id>` shows "Demo admission ON" or "Demo admission off." as set; `.prepared.json` exists (the entrypoint adopts the snapshot's fixture and writes it on this boot); run the step 5 in-VM smoke with `--machine <new machine id>` if admission is on. |
+     | Pre-admission image (after step 6) | No admission lines, no marker check and no step 5 smoke: that image has neither the smoke script nor the admit endpoint, and a pre-deploy snapshot has no `.prepared.json`. The op counts are the whole check. |
+
+4. Let the new machine serve. A clone may carry the cordon over; uncordoning a machine that is
+   not cordoned changes nothing:
+
+   ```sh
+   fly machine uncordon <new machine id> -a lattice-demo-wss
+   ```
+
+   Then run the step 4 public health loop (expect 200, 204, 200, 200) and the public
+   `POST /demo/admit` check. Its answer must match the image table at the top: 200 or 404 on the
+   new image, 405 on the pre-admission image. With the old machine cordoned, every public answer
+   comes from the new machine.
+
+5. Only then destroy the old machine and then the old volume:
+
+   ```sh
+   fly machine destroy 85762e9f022508 -a lattice-demo-wss
+   fly volumes destroy vol_vly3o1jlg856jxp4 -a lattice-demo-wss
+   ```
+
+The machine and volume ids in this runbook then change; record the new ones from
+`fly status` and `fly volumes list`.
+
+## 9. Wipe (operator only, not rehearsed)
+
+The brief this row was built from points the wipe at an earlier brief that is not in this
+repository, so this procedure is written fresh for this runbook and has not been rehearsed.
+
+A wipe resets the logs to the fixture's initial ops; it does not rotate anything. The prepare
+script derives the service keys, role seeds and replica ids deterministically, so after a wipe
+the endpoints, `peer_pubkey` values and demo seeds are the same as before, and any client
+holding the old demo seeds is still trusted. Ops relayed since the last prepare are gone.
+
+1. Take a snapshot (step 1).
+2. Remove the fixture:
+
+   ```sh
+   fly ssh console -a lattice-demo-wss -C 'rm -rf /data/demo_ecosystem'
+   ```
+
+3. Restart the machine with `fly machine restart 85762e9f022508 -a lattice-demo-wss`. The
+   entrypoint then prepares a fresh fixture and writes its completion marker.

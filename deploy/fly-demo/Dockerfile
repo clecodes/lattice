@@ -49,7 +49,7 @@ COPY apps/lattice_web_socket ./apps/lattice_web_socket
 COPY apps/lattice_carrier_server ./apps/lattice_carrier_server
 COPY apps/township_web ./apps/township_web
 COPY artifacts ./artifacts
-COPY scripts/demo_ecosystem_prepare.exs scripts/demo_ecosystem_township_live.exs ./scripts/
+COPY scripts/demo_ecosystem_prepare.exs scripts/demo_ecosystem_township_live.exs scripts/demo_relay_node.exs scripts/demo_admit_smoke.exs ./scripts/
 COPY deploy/fly-demo/Caddyfile ./Caddyfile
 COPY deploy/fly-demo/entrypoint.sh ./entrypoint.sh
 COPY --from=web-builder /src/clients/lattice-browser-starter/dist ./web

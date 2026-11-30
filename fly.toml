@@ -7,6 +7,8 @@ primary_region = "iad"
 [env]
   DEMO_ECOSYSTEM_DIR = "/data/demo_ecosystem"
   PHX_HOST = "lattice-demo-wss.fly.dev"
+  # demo scaffolding (row 621); "0" turns the admit path off
+  DEMO_ADMISSION = "1"
 
 [mounts]
   source = "lattice_demo_data"
