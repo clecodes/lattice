@@ -165,6 +165,17 @@ Welcome. What remains for M1, plainly:
 
 Newest first.
 
+### 2026-11-30 · feat(treehouse-mobile): People tab with invitations in progress and revoke (row 624)
+
+Replaces the People placeholder with a pure `peopleScreen()` (`src/ui/people_view.ts`) over Roster,
+InvitationDesk, Abilities and the admin ceremonies: rows (You, petname or key check; Admin and Moderator pills;
+Started this group; Removing…), Invite and Invitations in progress (step label, Resume, Revoke) only when
+`issue_invitation` is allowed on the Space (the demo roles share one LocalStore, so another role's records stay
+hidden), and invitations not yet used that have no ceremony on this phone (deduped by id, revoked ones hidden,
+Revoke only with `revoke_invitation`). "Just you so far." plus Invite when alone. Invite pushes `/invite`, Resume
+`/invite?recipient=`, Revoke confirms first; a row opens the Person screen. Run: `people_tab.test.mts` 5/5 over a
+`buildGroup` projection, `tsc --noEmit` 0 errors. Simulator: not run in this commit. Tier: Core.
+
 ### 2026-11-30 · test(treehouse-mobile): local relay script for the M2 exit run (row 624)
 
 Demo scaffolding under `test/support` only. `startLoopbackDemo({admit, observer})` adds keys to the relay
