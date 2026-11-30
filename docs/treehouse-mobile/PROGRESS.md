@@ -150,6 +150,31 @@ plainly:
 
 Newest first.
 
+### 2026-11-30 · feat(treehouse-mobile): enrollment commands, ceremony refusals and the InvitationDesk (row 624)
+
+- `src/session/commands/enrollment.ts`: `issueInvitation` (the Tauri reuse rule first: an honored,
+  unrevoked invitation for the same recipient with a current scope is reused, so nothing is signed again),
+  `admitAndGrant` (retry-safe through lattice-client; a bounded `#authority:` Thread whose grant is not
+  already complete refuses `thread_key_unavailable`, since mobile custody holds no Thread root key),
+  `reviewInvitation` and `signAcceptance` (joiner), and `admissionFacts` (admin: invitation, admit and grant
+  ids and whether the relay acknowledged them, found again from held frames on resume). All authoring goes
+  through lattice-client's helpers and `appendAuthored`, then a nudge; no LocalStore is reachable from it.
+- `outcomes.ts`: the closed `CeremonyRefusal` union (03's reasons, the artifact errors, plus
+  `invalid_route`, `invalid_local_realm` and `thread_not_available` from the shell's validators and the
+  scope check); an unknown thrown string becomes `quarantined`.
+- The session wires the commands through `signed()` (now generic over the value type) and adds
+  `ReadModels.invitations` (`projectInvitationDesk`: ceremonies in progress by step, outstanding
+  invitations with their revoked flag). LocalStore ceremony changes recompute it.
+- `strings.ts`: one line per `CeremonyRefusal` (`ceremonyRefusalCopy`, an exhaustive Record), the
+  onboarding and join copy, and `NO_GROUP_YET` no longer says joining comes later. 04's trust-card point
+  "there is no account" is said without the word "account" (01 never uses it): the card reuses the Safety
+  card's lost-phone line.
+- `LocalStore`: the memory backend is exported as `memoryLocalBackend` so the ceremony harness can wrap it.
+
+Run: `tsc --noEmit` 0 errors; full Core suite 207/207 (before the backend export); `invitation_desk.test.mts`
+1/1, `strings.test.mts` passes with the new copy; `local_store` and `local_commands` rerun after the backend
+export, pass. Tier: Core.
+
 ### 2026-11-30 · feat(treehouse-mobile): ceremony and group records, offer routes and explicit key custody (row 624)
 
 Row 624 (M2.1 and M2.2), first commit, stacked on `claude/treehouse-mobile-m1`:

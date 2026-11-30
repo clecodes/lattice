@@ -236,9 +236,9 @@ export class MemoryLocalDisk {
   snapshot: LocalSnapshot = { petnames: {}, drafts: {}, read: {}, settings: {}, ceremonies: {}, group: null };
 }
 
-/** The in-memory adapter, used by Core tests. */
-export async function openMemoryLocalStore(disk: MemoryLocalDisk = new MemoryLocalDisk()): Promise<LocalStore> {
-  const backend: LocalBackend = {
+/** The in-memory backend over a disk: each write replaces the disk's snapshot, so a reopen sees it. */
+export function memoryLocalBackend(disk: MemoryLocalDisk): LocalBackend {
+  return {
     async putPetname(pubkey, name) {
       const petnames = { ...disk.snapshot.petnames };
       if (name === null) delete petnames[pubkey];
@@ -268,5 +268,9 @@ export async function openMemoryLocalStore(disk: MemoryLocalDisk = new MemoryLoc
       disk.snapshot = { ...disk.snapshot, group: group === null ? null : copy(group) };
     },
   };
-  return createCachedLocalStore(copy(disk.snapshot), backend);
+}
+
+/** The in-memory adapter, used by Core tests. */
+export async function openMemoryLocalStore(disk: MemoryLocalDisk = new MemoryLocalDisk()): Promise<LocalStore> {
+  return createCachedLocalStore(copy(disk.snapshot), memoryLocalBackend(disk));
 }

@@ -9,6 +9,8 @@ import { MAX_ROUTES, sessionRouteValidators } from "./route_validators";
 import { archiveThread as archiveThreadCommand } from "./commands/archive_thread";
 import { deleteMessage as deleteMessageCommand } from "./commands/delete_message";
 import { editMessage as editMessageCommand } from "./commands/edit_message";
+import * as enrollment from "./commands/enrollment";
+import type { AdmissionFacts, InvitationReview, IssuedInvitation } from "./commands/enrollment";
 import { exportSpaceFrames as exportSpaceFramesCommand } from "./commands/export_space";
 import type { SpaceExport } from "./commands/export_space";
 import * as linkCommands from "./commands/link_commands";
@@ -20,6 +22,7 @@ import type { CommandContext } from "./commands/pipeline";
 import { refuse } from "./outcomes";
 import type {
   ArchiveRefusal,
+  CeremonyRefusal,
   DeleteRefusal,
   EditRefusal,
   ExportRefusal,
@@ -37,6 +40,8 @@ import type { Abilities } from "./projections/abilities";
 import { projectAuditView } from "./projections/audit_view";
 import type { AuditView } from "./projections/audit_view";
 import { projectGroupSummary } from "./projections/group_summary";
+import { projectInvitationDesk } from "./projections/invitation_desk";
+import type { InvitationDesk } from "./projections/invitation_desk";
 import type { GroupSummary } from "./projections/group_summary";
 import { projectLinkStatus } from "./projections/link_status";
 import type { LinkStatus } from "./projections/link_status";
@@ -69,6 +74,8 @@ export interface ReadModels {
   abilities: Abilities;
   roster: Roster;
   audit: AuditView;
+  /** Ceremonies in progress (LocalStore) and the Space's outstanding invitations (M2.2). */
+  invitations: InvitationDesk;
   /** One timeline per held Thread replica. An unchanged thread keeps the identical object. */
   timelines: Readonly<Record<string, ThreadTimeline>>;
   /**
@@ -119,9 +126,22 @@ export interface TreehouseSession {
    * and identity_mismatch; nothing is signed or written.
    */
   exportSpaceFrames(): Promise<Outcome<SpaceExport, ExportRefusal>>;
+  /**
+   * Enrollment (M2.2, admin): an invitation for `recipient`, reusing an honored one with a current scope.
+   * `routed` lists the replicas this phone has routes for.
+   */
+  issueInvitation(recipient: string, routed: readonly string[]): Promise<Outcome<IssuedInvitation, CeremonyRefusal>>;
+  /** Enrollment (admin): admit and grant from an acceptance text. Retry-safe; parts already held are skipped. */
+  admitAndGrant(acceptanceText: string): Promise<Outcome<{ admit: string | null; grants: string[] }, CeremonyRefusal>>;
+  /** Enrollment (joiner): review in the held Space, then sign the acceptance. Returns its text. */
+  signAcceptance(invitationId: string, offerThreads: readonly string[]): Promise<Outcome<string, CeremonyRefusal>>;
+  /** Enrollment (joiner): review the invitation in the held Space; nothing is signed. */
+  reviewInvitation(invitationId: string, offerThreads?: readonly string[]): Promise<Outcome<InvitationReview, CeremonyRefusal>>;
+  /** Enrollment (admin): what the held frames say about `recipient`'s invitation and admission. */
+  admissionFacts(recipient: string): AdmissionFacts | null;
 }
 
-export type { SpaceExport };
+export type { AdmissionFacts, InvitationReview, IssuedInvitation, SpaceExport };
 
 /**
  * Everything of ShellHost except the route book's saved routes, which the RelayLink owns. Its validators
@@ -360,6 +380,10 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
         waitingIds: spaceWaiting,
       }),
       audit: projectAuditView({ views: heldViews, feed: state }),
+      invitations: projectInvitationDesk({
+        ceremonies: local.ceremonies().map((c) => ({ id: c.side === "admin" ? `admin:${c.recipient}` : "joiner", ...c })),
+        space,
+      }),
       timelines: sameTimelines ? previous!.timelines : timelines,
       drafts,
       link: state,
@@ -414,7 +438,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
   const linkCtx: LinkContext = { link, local, historyOk: () => history.ok, identityOk: () => !mismatched() };
 
   /** Every signed command: refused before open, with history_invalid, and with identity_mismatch. */
-  const signed = <R extends string>(run: () => Promise<Outcome<{ id: string }, R>>) => {
+  const signed = <T, R extends string>(run: () => Promise<Outcome<T, R>>) => {
     if (!opened) return Promise.resolve(refuse("identity_unavailable" as const));
     if (!history.ok) return Promise.resolve(refuse("history_invalid" as const));
     if (mismatched())
@@ -505,6 +529,12 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
         return outcome;
       }),
     exportSpaceFrames: () => whenOpen(() => exportSpaceFramesCommand(store)),
+    issueInvitation: (recipient, routed) => signed(() => enrollment.issueInvitation(ctx, recipient, routed)),
+    admitAndGrant: (text) => signed(() => enrollment.admitAndGrant(ctx, text)),
+    signAcceptance: (invitationId, offerThreads) => signed(() => enrollment.signAcceptance(ctx, invitationId, offerThreads)),
+    reviewInvitation: (invitationId, offerThreads) =>
+      whenOpen(async () => (history.ok ? enrollment.reviewInvitation(ctx, invitationId, offerThreads) : refuse("history_invalid" as const))),
+    admissionFacts: (recipient) => (opened && history.ok ? enrollment.admissionFacts(ctx, recipient) : null),
   };
 }
 
