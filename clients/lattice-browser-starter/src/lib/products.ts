@@ -9,6 +9,7 @@ import {
   carrierDelegationsFromFrames,
   carrierOpsToSemanticOps,
   custodyConsentPayload,
+  delegationFrontierRefusal,
   frontier,
   index,
   materialize,
@@ -103,6 +104,16 @@ function currentBeaconEpoch(analysis: AuthorityAnalysis): number | null {
     if (Number.isSafeInteger(n) && (max === null || n > max)) {
       max = n;
     }
+  }
+  return max;
+}
+
+/** The highest valid beacon epoch, exact: a legacy beacon above 2^53 is kept as a decimal string. */
+function exactBeaconEpoch(analysis: AuthorityAnalysis): bigint | null {
+  let max: bigint | null = null;
+  for (const b of analysis.security.validBeacons) {
+    const n = BigInt(b.epoch);
+    if (max === null || n > max) max = n;
   }
   return max;
 }
@@ -592,6 +603,16 @@ function honoredDelegations(
   const schema = schemaForProduct(product);
   const quarantined = materialize(schema, ops).quarantineReasons;
   const { orderedOps, analysis } = runAuthority(schema, ops);
+  return { entries: honoredDelegationsIn(frames, orderedOps, quarantined, analysis), analysis };
+}
+
+/** `honoredDelegations` over a projection the caller already holds. */
+function honoredDelegationsIn(
+  frames: CarrierOpFrame[],
+  orderedOps: Op[],
+  quarantined: ReadonlyMap<string, string>,
+  analysis: AuthorityAnalysis,
+): { delegation: CarrierDelegation; op: Op }[] {
   const frameById = new Map(frames.map((frame) => [frame.id, frame]));
   const entries: { delegation: CarrierDelegation; op: Op }[] = [];
   for (const op of orderedOps) {
@@ -609,7 +630,7 @@ function honoredDelegations(
       }
     }
   }
-  return { entries, analysis };
+  return entries;
 }
 
 /** Pick the best currently valid delegation id authorizing `commandName` for `pubkeyBase64`. */
@@ -621,17 +642,13 @@ export function pickCapabilityForCommand(
   realmByPubkey: Record<string, string>,
 ): string | null {
   const { entries, analysis } = honoredDelegations(product, frames, realmByPubkey);
-  const revoked = effectiveRevokedIds(analysis);
-  const epoch = currentBeaconEpoch(analysis);
 
   let chosen: CarrierDelegation | null = null;
   for (const { delegation: d } of entries) {
     if (d.audience !== pubkeyBase64) continue;
     if (!d.ops.includes(commandName)) continue;
-    if (revoked.has(d.id)) continue;
-    if (d.expires_epoch !== undefined && epoch !== null && epoch > d.expires_epoch) {
-      continue;
-    }
+    // The command judge checks the whole chain: a revoked or lapsed ancestor refuses the child too.
+    if (delegationFrontierRefusal(d.id, analysis.security) !== null) continue;
     chosen = d;
   }
   return chosen?.id ?? null;
@@ -648,6 +665,34 @@ export function pickRootDelegationId(
     ({ delegation }) => delegation.parent_id === null && delegation.audience === pubkeyBase64,
   );
   return root?.delegation.id ?? null;
+}
+
+/**
+ * The quarantine reason `frameId` would get once `frames` (which hold it) are judged, or null when it
+ * is honored. Lets a caller refuse a batch whose first frame the log would not honor, before storing.
+ */
+export function quarantineReasonFor(
+  product: DemoProduct,
+  frames: CarrierOpFrame[],
+  frameId: string,
+  realmByPubkey: Record<string, string>,
+): string | null {
+  const ops = framesToOps(product, frames, realmByPubkey);
+  return materialize(schemaForProduct(product), ops).quarantineReasons.get(frameId) ?? null;
+}
+
+/**
+ * A lease due epoch the borrower can still use: a whole number no lower than the current beacon
+ * epoch (a lease lapses only once a beacon passes it, so the current epoch itself is still valid).
+ */
+export function validLeaseDueEpoch(value: unknown, currentEpoch: number | null): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error("The due epoch must be a whole number.");
+  }
+  if (currentEpoch !== null && value < currentEpoch) {
+    throw new Error(`The due epoch ${value} has already passed: the current epoch is ${currentEpoch}.`);
+  }
+  return value;
 }
 
 export interface TownshipMatterView {
@@ -802,6 +847,7 @@ export function observeToolshedTool(
   const { orderedOps, analysis } = runAuthority(toolshedToolSchema, ops);
   const frameById = new Map(frames.map((f) => [f.id, f]));
   const epoch = currentBeaconEpoch(analysis);
+  const exactEpoch = exactBeaconEpoch(analysis);
 
   const custodyRole = currentRoleHolder(analysis, "custody");
   const homeHolder = custodyRole.holder;
@@ -844,13 +890,18 @@ export function observeToolshedTool(
   let loan: ToolshedToolView["loan"] = null;
   if (!available && holderPubkey) {
     let borrowCap: CarrierDelegation | null = null;
-    for (const { delegation, op } of honoredDelegations("Toolshed.Tool", frames, realmByPubkey).entries) {
+    for (const { delegation, op } of honoredDelegationsIn(
+      frames,
+      orderedOps,
+      projection.quarantineReasons,
+      analysis,
+    )) {
       if (op.authority?.type !== "grant") continue;
       if (delegation.audience !== holderPubkey || delegation.expires_epoch === undefined) continue;
       borrowCap = delegation;
     }
     const dueEpoch = borrowCap?.expires_epoch ?? null;
-    const overdue = dueEpoch !== null && epoch !== null && epoch > dueEpoch;
+    const overdue = dueEpoch !== null && exactEpoch !== null && exactEpoch > BigInt(dueEpoch);
     loan = {
       borrower: holder ?? pubkeyFingerprint(holderPubkey),
       borrowerPubkey: holderPubkey,

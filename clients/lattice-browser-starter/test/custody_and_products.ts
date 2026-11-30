@@ -30,7 +30,9 @@ import {
   observeTownshipMatter,
   pickCapabilityForCommand,
   pickRootDelegationId,
+  quarantineReasonFor,
   signToolshedCustodyConsent,
+  validLeaseDueEpoch,
 } from "../src/lib/products";
 
 const FOUNDER_SEED = "11".repeat(32);
@@ -803,6 +805,132 @@ async function testCapabilityAndLeaseSelection() {
     assert.equal(cap(neighbor, "note_condition", held), cap(neighbor, "note_condition"));
   }
   assert.ok(cap(neighbor, "note_condition"), "an unexpired lease is still picked");
+
+  // A lease whose every grant has lapsed is not picked.
+  const lapsed = [
+    ...frames,
+    await authorToolshedBeacon({ replica, deps: frontierIds(frames), epoch: 9, signer: founder.signer }),
+  ];
+  assert.equal(cap(neighbor, "note_condition", lapsed), null);
+
+  // A legacy beacon epoch above 2^53 is kept exactly and still makes the loan overdue.
+  const high = [
+    ...frames,
+    await authorCarrierOp({
+      replica,
+      deps: frontierIds(frames),
+      signer: founder.signer,
+      kind: "authority",
+      cap: ["nil"],
+      body: ["tuple", [["atom", "beacon"], ["int", "9007199254740992"]]],
+    }),
+  ];
+  const highView = observeToolshedTool(high, realmByPubkey);
+  assert.equal(highView.loan?.dueEpoch, 8);
+  assert.equal(highView.loan?.overdue, true, "an exact high epoch is past the due epoch");
+}
+
+async function testRevokedParentAndHandoffChecks() {
+  const founder = createIdentityFromSeedHex("demo-founder", FOUNDER_SEED);
+  const neighbor = createIdentityFromSeedHex("demo-neighbor", NEIGHBOR_SEED);
+  const third = createIdentityFromSeedHex("demo-observer", "44".repeat(32));
+  const realmByPubkey = {
+    [founder.publicKeyBase64]: founder.realm,
+    [neighbor.publicKeyBase64]: neighbor.realm,
+    [third.publicKeyBase64]: third.realm,
+  };
+  const replica = TOOL_REPLICA;
+  const frames = await toolFrames(founder);
+  const rootId = pickRootDelegationId("Toolshed.Tool", frames, founder.publicKeyBase64, realmByPubkey)!;
+  const grant = async (issuer: DemoIdentity, audience: DemoIdentity, parentId: string) => {
+    const delegation = await authorCarrierDelegation({
+      replica,
+      audiencePubkey: audience.publicKeyBase64,
+      parentId,
+      ops: ["note_condition"],
+      roles: [],
+      live: false,
+      signer: issuer.signer,
+    });
+    frames.push(
+      await authorCarrierOp({
+        replica,
+        deps: frontierIds(frames),
+        signer: issuer.signer,
+        kind: "authority",
+        cap: ["nil"],
+        body: ["tuple", [["atom", "grant"], ["delegation", delegation]]],
+      }),
+    );
+    return delegation.id;
+  };
+  const a = await grant(founder, neighbor, rootId);
+  const b = await grant(neighbor, third, a);
+  const cap = (held: CarrierOpFrame[]) =>
+    pickCapabilityForCommand("Toolshed.Tool", held, third.publicKeyBase64, "note_condition", realmByPubkey);
+  assert.equal(cap(frames), b, "the child grant is picked while its parent stands");
+  const revoked = [
+    ...frames,
+    await authorCarrierOp({
+      replica,
+      deps: frontierIds(frames),
+      signer: founder.signer,
+      kind: "authority",
+      cap: ["nil"],
+      body: ["tuple", [["atom", "revoke"], ["bin", Buffer.from(a).toString("base64")]]],
+    }),
+  ];
+  assert.equal(cap(revoked), null, "a child of a revoked delegation is not picked");
+
+  // A handoff whose consent is malformed or was signed for another request is judged before it is
+  // stored, so its lease is never issued without the transfer.
+  const borrowReq = await authorToolshedRequest({
+    replica,
+    deps: frontierIds(frames),
+    signer: neighbor.signer,
+    requestKind: "borrow",
+  });
+  const otherReq = await authorToolshedRequest({
+    replica,
+    deps: frontierIds(frames),
+    signer: third.signer,
+    requestKind: "borrow",
+  });
+  const held = [...frames, borrowReq, otherReq];
+  const consentFor = (requestOpId: string) =>
+    signToolshedCustodyConsent({
+      replica,
+      requestOpId,
+      fromPubkeyBase64: founder.publicKeyBase64,
+      recipientSigner: neighbor.signer,
+    });
+  const transfer = async (consentSigBase64: string) =>
+    authorToolshedToolCommand({
+      replica,
+      deps: frontierIds(held),
+      signer: founder.signer,
+      capId: rootId,
+      command: {
+        command: "custody_transfer",
+        toPubkeyBase64: neighbor.publicKeyBase64,
+        requestOpId: borrowReq.id,
+        consentSigBase64,
+      },
+    });
+  const judged = async (consent: string) => {
+    const frame = await transfer(consent);
+    return quarantineReasonFor("Toolshed.Tool", [...held, frame], frame.id, realmByPubkey);
+  };
+  assert.equal(await judged(await consentFor(borrowReq.id)), null);
+  assert.notEqual(await judged(await consentFor(otherReq.id)), null, "consent for another request");
+  assert.notEqual(await judged(Buffer.alloc(64, 7).toString("base64")), null, "malformed consent");
+
+  // The due epoch is checked before anything is authored; the current epoch itself is still valid.
+  assert.equal(validLeaseDueEpoch(5, 5), 5);
+  assert.equal(validLeaseDueEpoch(4, null), 4);
+  assert.throws(() => validLeaseDueEpoch(4, 5), /already passed/);
+  assert.throws(() => validLeaseDueEpoch("", 0), /whole number/);
+  assert.throws(() => validLeaseDueEpoch(2.5, 0), /whole number/);
 }
 
 await testCustodyAndStorage();
@@ -813,4 +941,5 @@ await testHostSwitchFences();
 await testHostDurability();
 await testStoredFramesAreVerified();
 await testCapabilityAndLeaseSelection();
+await testRevokedParentAndHandoffChecks();
 console.log("PASS: custody_and_products unit checks green.");

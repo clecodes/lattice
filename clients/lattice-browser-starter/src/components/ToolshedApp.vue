@@ -14,7 +14,9 @@ import {
   observeToolshedTool,
   pickCapabilityForCommand,
   pickRootDelegationId,
+  quarantineReasonFor,
   signToolshedCustodyConsent,
+  validLeaseDueEpoch,
 } from "../lib/products";
 
 const props = defineProps<{
@@ -188,15 +190,28 @@ async function signRecipientConsent(requestOpId: string) {
 
 async function completeBorrowTransfer(requestOpId: string, borrowerPubkey: string, unconsented: boolean) {
   if (!props.identity || !props.toolEndpoint) return;
+  // Captured once: a role switch while the frames are hashed must not mix two identities' work.
+  const identity = props.identity;
+  const replica = props.toolEndpoint.replica;
+  const toolFrames = props.toolFrames;
   const sig = unconsented ? null : consentInput.value.trim();
   if (!unconsented && !sig) {
     error.value = "Paste the borrower's ADR 0007 consent signature first.";
     return;
   }
+  let due = 0;
+  if (!unconsented) {
+    try {
+      due = validLeaseDueEpoch(dueEpoch.value, toolView.value?.currentEpoch ?? null);
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : String(err);
+      return;
+    }
+  }
   await run(
     unconsented
       ? "Authored unconsented custody_transfer (check ADR 0007 missing_consent quarantine)."
-      : `Completed dual-signed handoff with leased borrow cap (due epoch ${dueEpoch.value}).`,
+      : `Completed dual-signed handoff with leased borrow cap (due epoch ${due}).`,
     async () => {
       // Both frames are authored before either is stored, and stored in one write: a transfer
       // without its lease would resolve the request and leave no way to issue the lease.
@@ -204,18 +219,24 @@ async function completeBorrowTransfer(requestOpId: string, borrowerPubkey: strin
         ? null
         : pickRootDelegationId(
             "Toolshed.Tool",
-            props.toolFrames,
-            props.identity!.publicKeyBase64,
+            toolFrames,
+            identity.publicKeyBase64,
             props.realmByPubkey,
           );
       if (!unconsented && rootCapId === null) {
         throw new Error("No root capability held for this tool: the borrow lease cannot be issued.");
       }
       const transferFrame = await authorToolshedToolCommand({
-        replica: props.toolEndpoint!.replica,
-        deps: frontierIds(props.toolFrames),
-        signer: props.identity!.signer,
-        capId: toolCap("custody_transfer"),
+        replica,
+        deps: frontierIds(toolFrames),
+        signer: identity.signer,
+        capId: pickCapabilityForCommand(
+          "Toolshed.Tool",
+          toolFrames,
+          identity.publicKeyBase64,
+          "custody_transfer",
+          props.realmByPubkey,
+        ),
         command: {
           command: "custody_transfer",
           toPubkeyBase64: borrowerPubkey,
@@ -224,18 +245,29 @@ async function completeBorrowTransfer(requestOpId: string, borrowerPubkey: strin
         },
       });
       if (rootCapId === null) {
-        await props.onAppendFrame(props.toolEndpoint!.replica, transferFrame);
+        await props.onAppendFrame(replica, transferFrame);
         return;
       }
+      // The lease is issued only with a transfer the log will honor: a consent that is malformed or
+      // signed for another request would leave the tool home while the borrower holds a lease.
+      const refused = quarantineReasonFor(
+        "Toolshed.Tool",
+        [...toolFrames, transferFrame],
+        transferFrame.id,
+        props.realmByPubkey,
+      );
+      if (refused !== null) {
+        throw new Error(`The handoff would be quarantined (${refused}); nothing was stored.`);
+      }
       const leaseFrame = await authorToolshedBorrowGrant({
-        replica: props.toolEndpoint!.replica,
+        replica,
         deps: [transferFrame.id],
         parentDelegationId: rootCapId,
         borrowerPubkeyBase64: borrowerPubkey,
-        expiresEpoch: dueEpoch.value,
-        signer: props.identity!.signer,
+        expiresEpoch: due,
+        signer: identity.signer,
       });
-      await props.onAppendFrames(props.toolEndpoint!.replica, [transferFrame, leaseFrame]);
+      await props.onAppendFrames(replica, [transferFrame, leaseFrame]);
       consentInput.value = "";
     },
   );
