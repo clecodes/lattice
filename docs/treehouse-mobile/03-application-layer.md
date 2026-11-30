@@ -292,6 +292,47 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
 | Verify failure on launch | `history_invalid`; offer export of held frames; never auto-delete |
 | Key missing with history present | `identity_mismatch`; never auto-create a key |
 
+### As built at M2.1 and M2.2 (row 624)
+
+- **Ceremony location.** `src/session/ceremony/` (types, offer routes, joiner saga, admin saga), inside the
+  session as the layer diagram shows; 07's earlier `src/ceremony/` is superseded. The enrollment commands
+  are `src/session/commands/enrollment.ts`; the sagas call them through the session.
+- **Ports as built.** `Handoff` is text only (`share`, `paste`, `src/ui/handoff.ts`); `showQr` and `scan` come
+  with M2.3 and `incomingLinks` later. `KeyCustody` still holds one key: `createThreadKey`, `threadPublicKey`
+  and `signThread` are not built (O-11), so a bounded Thread in scope refuses `thread_key_unavailable`.
+  The device key is created only by `keychainCustody.create()` from the Trust card.
+- **LocalStore as built.** Ceremony records (`ceremonies`, `ceremony`, `saveCeremony`; one per recipient on
+  the admin side, one `joiner` record) and the saved Group (`group`, `saveGroup`: Space, routes with product,
+  and the realm the admin assigned). Records hold only public artifacts.
+- **Read model.** `ReadModels.invitations` is the `InvitationDesk`.
+- **Refusals.** `CeremonyRefusal` adds `invalid_route`, `invalid_local_realm` and `thread_not_available` to the
+  list above; any other thrown string becomes `quarantined`.
+- **Resume rules.** Joiner: no record with a key held is `key_ready`; `routes_saved` rewrites the saved Group
+  if missing, opens the group and verifies again; `acceptance_shown` re-shows the saved text. Admin:
+  `request_scanned` reuses an invitation already held; `acceptance_scanned` re-runs admit, which skips parts
+  already held; the offer is handed out only once the relay acknowledged the invitation.
+- **Review round 1 (row 624).** A joiner record at `routes_saved` or later, or a saved Group, is bound to the
+  key that confirmed it: with no key, or another key, the launch stage is `key_mismatch` (a problem card with
+  Retry), every saga write refuses `identity_mismatch`, and `createKey` refuses before any key is written.
+  `createKey` Retry loads a key already in custody (a failed read-back) instead of stranding onboarding. After
+  the acceptance, a paste is reviewed only when the held frames say the saved invitation is `revoked` or
+  `stale_scope`; confirming it drops the old acceptance. At `admitted`, `checkAdmitted`, `finish` and resume
+  check current membership (`SessionStatus` member) rather than trusting the saved step. Enrollment frames are
+  judged against the frames held after custody signed, `admissionFacts` counts only honored admits and treats
+  pulled frames as on the relay, and the admin saga asks about the invitation id it saved. Lifecycle targets
+  the installed app session, else the ceremony's session before Open, and reconciles when the ceremony opens
+  one. Not changed: an unverified Group from a wrong offer cannot be replaced by another Group's offer
+  (`wrong_replica`), because the replica store is per key and epoch, not per Group (follow-up).
+- **Review round 2 (row 624).** Key creation is exclusive per key store (every custody over it), so a second
+  overlapping Create key reads the first key and refuses `key_exists` instead of overwriting it. The provider
+  watches the ceremony's session with `watchCeremonySession`, which also reconciles a session already open
+  when watching starts (resume opens it during connect). An admin rescan corrects the joiner's realm only at
+  `request_scanned`; once the invitation and its offer text are saved a different realm refuses `not_open`,
+  so the realm returned is always the offer's. A rescan of a ceremony at `admission_on_relay` starts a fresh
+  record (realm and petname kept), so a removed member gets a new invitation. A removal after admission
+  (`member_removed`) lets the joiner paste a replacement offer for the same Group at `acceptance_shown` or
+  `admitted` (not at `ready`, which launches into the Group).
+
 ### Decisions recorded at M1a.7
 
 - **Composition root.** `src/composition.tsx` wires the real adapters and is the only file that

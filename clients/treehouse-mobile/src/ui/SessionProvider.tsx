@@ -5,9 +5,12 @@ import type { AppSession } from "../native/app_session";
 import { pubkeyFingerprint } from "../native/custody";
 import type { MobileIdentity } from "../native/custody";
 import { writeExportFile } from "../native/export_file";
-import { bindLifecycle } from "../native/lifecycle";
+import { bindLifecycle, openSessionTarget, watchCeremonySession } from "../native/lifecycle";
 import type { LifecycleBinding } from "../native/lifecycle";
 import type { TreehouseSession } from "../session/session";
+import type { JoinerCeremony } from "../session/ceremony/joiner_saga";
+import type { KeyCustody } from "../session/ports";
+import type { LaunchStage } from "./onboarding_view";
 import { exportFile, recovery, refusalCopy, threadsTab } from "./strings";
 import { HISTORY_INVALID } from "./trust_card";
 import type { Palette } from "./theme";
@@ -19,11 +22,16 @@ import type { Palette } from "./theme";
 
 /** What a connect produced: the identity and, when this phone holds a group's routes, its app session. */
 export interface Connected {
-  identity: MobileIdentity;
-  /** Null when there is no group to open (a build without the demo has no routes yet). */
+  /** Null before this phone has a key, or when its key cannot be read. */
+  identity: MobileIdentity | null;
+  /** Null when there is no group to open yet (onboarding, or a join ceremony still in progress). */
   app: AppSession | null;
   /** One dev line about the routes, or null. */
   detail: string | null;
+  /** Where the launch goes (04 Navigation map, M2.1). The demo is always "group". */
+  stage: LaunchStage;
+  /** The join ceremony, without the demo. `app()` is the session it opened for the saved Group, if any. */
+  joiner: { ceremony: JoinerCeremony; custody: KeyCustody & { identity(realm: string): MobileIdentity | null }; app(): AppSession | null } | null;
 }
 
 /** The demo bar's props, structurally (the composition root adapts src/demo's DemoBar to it). */
@@ -82,6 +90,16 @@ export interface SessionContextValue {
   /** 04 recovery: re-sync from the relay into a fresh store, after confirmation. history_invalid only. */
   confirmResync(): void;
   demo: DemoControls | null;
+  /** The launch stage (M2.1). Null while the first connect runs. */
+  stage: LaunchStage | null;
+  /** The join ceremony in a build without the demo; null in the demo. */
+  joiner: JoinerCeremony | null;
+  /** Rerun connect: the problem card's Retry, after the key store did not answer. */
+  retry(): void;
+  /** After Create key: read the new key's identity (the key check shows from now on). */
+  keyCreated(): void;
+  /** The joiner's "Open": finish the ceremony and install the session it opened as the app session. */
+  finishJoin(): Promise<boolean>;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -103,6 +121,10 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
   const [attempt, setAttempt] = useState(0);
   const [originDraft, setOriginDraft] = useState(boot.demo?.initialOrigin ?? "");
   const [role, setRole] = useState(boot.demo?.defaultRole ?? "");
+  // The demo is always the group stage, so its first render goes to the tabs as before M2.1, even if connect fails.
+  const [stage, setStage] = useState<LaunchStage | null>(boot.demo ? "group" : null);
+  const joinerRef = useRef<Connected["joiner"]>(null);
+  const [joiner, setJoiner] = useState<JoinerCeremony | null>(null);
 
   /** Swap in a new app session and close the previous one. */
   const install = useCallback(async (next: AppSession | null) => {
@@ -139,15 +161,25 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
       }
       try {
         await install(null);
+        // A join ceremony's session that was never installed (still joining) is closed by a reconnect too.
+        const previousJoiner = joinerRef.current;
+        joinerRef.current = null;
+        setJoiner(null);
+        await previousJoiner?.ceremony.close();
         if (stale()) return;
         const connected = await boot.connect(targetOrigin, targetRole);
         if (stale()) {
           await connected.app?.close();
+          await connected.joiner?.ceremony.close();
           return;
         }
         setIdentity(connected.identity);
         setDetail(connected.detail);
+        joinerRef.current = connected.joiner;
+        setJoiner(connected.joiner?.ceremony ?? null);
+        setStage(connected.stage);
         await install(connected.app);
+        if (connected.stage === "key_unavailable" && connected.detail) setError(connected.detail);
       } catch (err) {
         if (!stale()) setError(errorText(err));
       } finally {
@@ -171,16 +203,29 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
 
   // Lifecycle (03): through a ref, because a re-sync or a role switch replaces the session.
   useEffect(() => {
-    const binding = bindLifecycle(AppState, {
-      foreground: async () => appRef.current?.session.foreground(),
-      background: async () => appRef.current?.session.background(),
-    });
+    // The installed app session, else the join ceremony's session before Open installs it (M2.2).
+    const binding = bindLifecycle(
+      AppState,
+      openSessionTarget(() => [appRef.current?.session, joinerRef.current?.app()?.session]),
+    );
     lifecycleRef.current = binding;
     return () => {
       lifecycleRef.current = null;
       binding();
     };
   }, []);
+
+  // A join ceremony opens its session on Confirm (or on resume, before this effect runs): one that opened while
+  // the app was already in the background is stopped, as install() does for the app session (03 Lifecycle).
+  useEffect(() => {
+    if (!joiner) return;
+    return watchCeremonySession({
+      subscribe: (listener) => joiner.subscribe(listener),
+      opened: () => joinerRef.current?.app() ?? null,
+      installed: () => appRef.current,
+      reconcile: () => lifecycleRef.current?.reconcile(),
+    });
+  }, [joiner]);
 
   const exportHeld = useCallback(async (): Promise<string | null> => {
     const session = appRef.current?.session;
@@ -243,6 +288,28 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
     ]);
   }, [install]);
 
+  const retry = useCallback(() => {
+    setError(null);
+    setAttempt((n) => n + 1);
+  }, []);
+
+  const keyCreated = useCallback(() => {
+    const id = joinerRef.current?.custody.identity("mobile-device") ?? null;
+    if (id) setIdentity(id);
+  }, []);
+
+  const finishJoin = useCallback(async (): Promise<boolean> => {
+    const current = joinerRef.current;
+    if (!current) return false;
+    const finished = await current.ceremony.finish();
+    const opened = current.app();
+    if (!finished.ok || !opened) return false;
+    // The one session the ceremony opened becomes the app session; lifecycle binds to it through install.
+    await install(opened);
+    setStage("group");
+    return true;
+  }, [install]);
+
   const displayName = useCallback(
     (pubkey: string, petname?: string | null) => {
       if (identity && pubkey === identity.publicKeyBase64) return threadsTab.you;
@@ -285,8 +352,13 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
       exportHeld,
       confirmResync,
       demo,
+      stage,
+      joiner,
+      retry,
+      keyCreated,
+      finishJoin,
     }),
-    [app, identity, detail, loading, error, notice, displayName, exportHeld, confirmResync, demo],
+    [app, identity, detail, loading, error, notice, displayName, exportHeld, confirmResync, demo, stage, joiner, retry, keyCreated, finishJoin],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

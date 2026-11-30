@@ -27,7 +27,46 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({ syncEnabled: true, replicaStoreEpochs: Object.freeze({}) });
 
-export type LocalKind = "petname" | "draft" | "read" | "setting";
+export type LocalKind = "petname" | "draft" | "read" | "setting" | "ceremony" | "group";
+
+/** One relay route plus the product it carries, as the joiner saved it from an offer (plain JSON). */
+export interface SavedRoute {
+  replica: string;
+  url: string;
+  expectedPeerRealm: string;
+  expectedPeerPubkey: string;
+  product: "Treehouse.Space" | "Treehouse.Thread";
+}
+
+/** The Group this phone joined (M2.2): its Space, its routes and the transport realm the admin assigned. */
+export interface SavedGroup {
+  localRealm: string;
+  space: string;
+  routes: SavedRoute[];
+}
+
+/**
+ * One enrollment ceremony's saved step (03, Enrollment ceremony). Plain JSON, defined here so src/local imports
+ * nothing from the session. Artifacts saved here are public texts (a join request, an offer, an acceptance);
+ * no key material is ever part of a record.
+ */
+export interface CeremonyRecord {
+  side: "joiner" | "admin";
+  step: string;
+  /** Joiner: this phone's key. Admin: the joiner's key (the ceremony id). */
+  recipient: string;
+  petname?: string;
+  joinerRealm?: string;
+  invitationId?: string;
+  threads?: string[];
+  /** Joiner: the confirmed offer text. Admin: the offer text handed out. */
+  offer?: string;
+  acceptance?: string;
+  admitId?: string | null;
+  grantIds?: string[];
+  /** The last refusal, kept so a relaunch can say why the ceremony stopped. */
+  refusal?: string;
+}
 
 export interface LocalStore {
   petname(pubkey: string): string | null;
@@ -38,6 +77,12 @@ export interface LocalStore {
   markRead(thread: string, ids: readonly string[]): Promise<void>;
   setting<K extends keyof Settings>(key: K): Settings[K];
   setSetting<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void>;
+  ceremonies(): CeremonyRecord[];
+  ceremony(id: string): CeremonyRecord | null;
+  /** Null deletes the record. Resolves only once the write is durable. */
+  saveCeremony(id: string, record: CeremonyRecord | null): Promise<void>;
+  group(): SavedGroup | null;
+  saveGroup(group: SavedGroup | null): Promise<void>;
   onChange(listener: (kind: LocalKind) => void): () => void;
 }
 
@@ -59,6 +104,8 @@ function normalizeDraft(draft: Draft | null): Draft | null {
   return out;
 }
 
+const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
 const sameDraft = (a: Draft | null, b: Draft | null) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Everything a LocalStore holds, as loaded from its durable backend on open. */
@@ -67,6 +114,8 @@ export interface LocalSnapshot {
   drafts: Record<string, Draft>;
   read: Record<string, string[]>;
   settings: Partial<Settings>;
+  ceremonies?: Record<string, CeremonyRecord>;
+  group?: SavedGroup | null;
 }
 
 /** The durable side of a LocalStore. Each method is one write; it resolves only once the write is durable. */
@@ -76,6 +125,8 @@ export interface LocalBackend {
   /** Adds ids (all new to this thread) to its read marker. */
   addRead(thread: string, ids: string[]): Promise<void>;
   putSetting(key: keyof Settings, value: Settings[keyof Settings]): Promise<void>;
+  putCeremony(id: string, record: CeremonyRecord | null): Promise<void>;
+  putGroup(group: SavedGroup | null): Promise<void>;
 }
 
 /**
@@ -88,6 +139,8 @@ export function createCachedLocalStore(snapshot: LocalSnapshot, backend: LocalBa
   const drafts = new Map(Object.entries(snapshot.drafts).map(([t, d]) => [t, normalizeDraft(d)!]));
   const read = new Map<string, ReadonlySet<string>>(Object.entries(snapshot.read).map(([t, ids]) => [t, new Set(ids)]));
   const settings: Settings = { ...DEFAULT_SETTINGS, ...snapshot.settings };
+  const ceremonies = new Map(Object.entries(snapshot.ceremonies ?? {}).map(([id, r]) => [id, copy(r)]));
+  let group: SavedGroup | null = snapshot.group ? copy(snapshot.group) : null;
   const listeners = new Set<(kind: LocalKind) => void>();
   const EMPTY: ReadonlySet<string> = new Set();
   let queue: Promise<unknown> = Promise.resolve();
@@ -146,6 +199,31 @@ export function createCachedLocalStore(snapshot: LocalSnapshot, backend: LocalBa
         return true;
       });
     },
+    ceremonies: () => [...ceremonies.values()].map(copy),
+    ceremony: (id) => {
+      const record = ceremonies.get(id);
+      return record ? copy(record) : null;
+    },
+    saveCeremony(id, record) {
+      return write("ceremony", async () => {
+        const next = record === null ? null : copy(record);
+        if (JSON.stringify(ceremonies.get(id) ?? null) === JSON.stringify(next)) return false;
+        await backend.putCeremony(id, next);
+        if (next === null) ceremonies.delete(id);
+        else ceremonies.set(id, next);
+        return true;
+      });
+    },
+    group: () => (group ? copy(group) : null),
+    saveGroup(next) {
+      return write("group", async () => {
+        const value = next === null ? null : copy(next);
+        if (JSON.stringify(group) === JSON.stringify(value)) return false;
+        await backend.putGroup(value);
+        group = value;
+        return true;
+      });
+    },
     onChange(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -155,14 +233,12 @@ export function createCachedLocalStore(snapshot: LocalSnapshot, backend: LocalBa
 
 /** Durable state shared by every memory LocalStore opened on it, so a test can reopen over the same "disk". */
 export class MemoryLocalDisk {
-  snapshot: LocalSnapshot = { petnames: {}, drafts: {}, read: {}, settings: {} };
+  snapshot: LocalSnapshot = { petnames: {}, drafts: {}, read: {}, settings: {}, ceremonies: {}, group: null };
 }
 
-const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
-
-/** The in-memory adapter, used by Core tests. */
-export async function openMemoryLocalStore(disk: MemoryLocalDisk = new MemoryLocalDisk()): Promise<LocalStore> {
-  const backend: LocalBackend = {
+/** The in-memory backend over a disk: each write replaces the disk's snapshot, so a reopen sees it. */
+export function memoryLocalBackend(disk: MemoryLocalDisk): LocalBackend {
+  return {
     async putPetname(pubkey, name) {
       const petnames = { ...disk.snapshot.petnames };
       if (name === null) delete petnames[pubkey];
@@ -182,6 +258,19 @@ export async function openMemoryLocalStore(disk: MemoryLocalDisk = new MemoryLoc
     async putSetting(key, value) {
       disk.snapshot = { ...disk.snapshot, settings: { ...disk.snapshot.settings, [key]: value } };
     },
+    async putCeremony(id, record) {
+      const ceremonies = { ...(disk.snapshot.ceremonies ?? {}) };
+      if (record === null) delete ceremonies[id];
+      else ceremonies[id] = copy(record);
+      disk.snapshot = { ...disk.snapshot, ceremonies };
+    },
+    async putGroup(group) {
+      disk.snapshot = { ...disk.snapshot, group: group === null ? null : copy(group) };
+    },
   };
-  return createCachedLocalStore(copy(disk.snapshot), backend);
+}
+
+/** The in-memory adapter, used by Core tests. */
+export async function openMemoryLocalStore(disk: MemoryLocalDisk = new MemoryLocalDisk()): Promise<LocalStore> {
+  return createCachedLocalStore(copy(disk.snapshot), memoryLocalBackend(disk));
 }

@@ -101,3 +101,60 @@ export type AnyCommandRefusal =
 
 /** App rule O-10: 4,000 characters (code points), well under the relay's 64,000-byte socket frame. */
 export const MESSAGE_MAX_CHARS = 4_000;
+
+/** lattice-client's artifact codec errors (treehouse_enrollment.ts `TreehouseArtifactError`). */
+export const ARTIFACT_ERRORS = [
+  "wrong_product",
+  "invalid_artifact_format",
+  "unsupported_artifact_version",
+  "invalid_artifact_payload",
+  "artifact_too_large",
+  "secret_field",
+] as const;
+
+export type ArtifactError = (typeof ARTIFACT_ERRORS)[number];
+
+/**
+ * Every way an enrollment ceremony step can stop (03, Enrollment ceremony). The review reasons and the
+ * admit-and-grant reasons are lattice-client's thrown strings; the rest are the app's. `invalid_route` and
+ * `invalid_local_realm` come from the shell's route validators, `thread_not_available` from a scoped Thread this
+ * phone does not hold. Any other string becomes `quarantined`, so the union stays closed.
+ */
+export const CEREMONY_REFUSALS = [
+  "wrong_recipient",
+  "revoked",
+  "stale_scope",
+  "offer_scope_mismatch",
+  "invitation_not_found",
+  "invitation_not_honored",
+  "member_removed",
+  "grant_revoked",
+  "grant_expired",
+  "invalid_acceptance",
+  "thread_key_unavailable",
+  "thread_scope_exceeds_routes",
+  "thread_not_available",
+  "route_replica_mismatch",
+  "routes_not_configured",
+  "invalid_route",
+  "invalid_local_realm",
+  "wrong_replica",
+  "no_capability",
+  "identity_unavailable",
+  "identity_mismatch",
+  "history_invalid",
+  "storage_failed",
+  "relay_refused",
+  "not_open",
+  "quarantined",
+  ...ARTIFACT_ERRORS,
+] as const;
+
+export type CeremonyRefusal = (typeof CEREMONY_REFUSALS)[number];
+
+/** A thrown lattice-client or validator string, as a CeremonyRefusal. Unknown strings are `quarantined`. */
+export function ceremonyRefusal(raw: unknown): CeremonyRefusal {
+  const text = raw instanceof Error ? raw.message : String(raw);
+  if (text === "invalid_recipient") return "invalid_artifact_payload";
+  return (CEREMONY_REFUSALS as readonly string[]).includes(text) ? (text as CeremonyRefusal) : "quarantined";
+}

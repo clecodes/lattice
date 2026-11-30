@@ -217,6 +217,37 @@ test("the per-key replica store pointer survives a reopen (M1a.7 re-sync)", asyn
   }
 });
 
+test("ceremony and group records round-trip on memory and node:sqlite", async () => {
+  for (const adapter of adapters) {
+    const disk = await adapter.disk();
+    try {
+      const store = await disk.open();
+      const kinds: string[] = [];
+      store.onChange((kind) => kinds.push(kind));
+      assert.deepEqual(store.ceremonies(), [], `${adapter.name}: no ceremony at first`);
+      assert.equal(store.group(), null, `${adapter.name}: no group at first`);
+      const record = { side: "admin" as const, step: "invitation_saved", recipient: "pk-joiner", petname: "Bo", joinerRealm: "m-0123", invitationId: "inv-1", threads: ["t-1"] };
+      await store.saveCeremony("admin:pk-joiner", record);
+      await store.saveCeremony("admin:pk-joiner", record);
+      const group = {
+        localRealm: "j-00",
+        space: "replica:treehouse:space:x",
+        routes: [{ replica: "replica:treehouse:space:x", url: "ws://127.0.0.1:1/carrier", expectedPeerRealm: "relay-space", expectedPeerPubkey: "pk", product: "Treehouse.Space" as const }],
+      };
+      await store.saveGroup(group);
+      assert.deepEqual(kinds, ["ceremony", "group"], `${adapter.name}: an unchanged record writes and emits nothing`);
+      const reopened = await disk.open();
+      assert.deepEqual(reopened.ceremony("admin:pk-joiner"), record, `${adapter.name}: ceremony durable`);
+      assert.deepEqual(reopened.ceremonies().length, 1);
+      assert.deepEqual(reopened.group(), group, `${adapter.name}: group durable`);
+      await reopened.saveCeremony("admin:pk-joiner", null);
+      assert.equal((await disk.open()).ceremony("admin:pk-joiner"), null, `${adapter.name}: delete durable`);
+    } finally {
+      disk.close();
+    }
+  }
+});
+
 // --- import scan -------------------------------------------------------------------------------------
 
 function sourceFiles(dir: string): string[] {

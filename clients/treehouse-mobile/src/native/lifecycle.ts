@@ -59,3 +59,39 @@ export function bindLifecycle(appState: AppStateLike, target: LifecycleTarget): 
     },
   });
 }
+
+/**
+ * The target over whichever session is open now, in order: the installed app session, else the session a join
+ * ceremony opened before Open installs it (M2.2). Leaving the app to share the acceptance must stop that
+ * session's feed and sockets too (03 Lifecycle); with neither open a transition does nothing.
+ */
+export function openSessionTarget(sessions: () => readonly (LifecycleTarget | null | undefined)[]): LifecycleTarget {
+  const current = () => sessions().find((s): s is LifecycleTarget => s !== null && s !== undefined) ?? null;
+  return {
+    foreground: async () => current()?.foreground(),
+    background: async () => current()?.background(),
+  };
+}
+
+/**
+ * Watches a join ceremony's session before Open installs it, and calls `reconcile` (a LifecycleBinding's)
+ * whenever a session other than the installed one becomes open, so one that opened while the app was in the
+ * background is stopped (03 Lifecycle). The session already open when watching starts counts as new: connect's
+ * resume opens the saved Group's session before the provider watches it (row 624 review round 2). Returns the
+ * unsubscriber.
+ */
+export function watchCeremonySession(opts: {
+  subscribe(listener: () => void): () => void;
+  opened(): unknown;
+  installed(): unknown;
+  reconcile(): void;
+}): () => void {
+  let seen: unknown = null;
+  const check = () => {
+    const now = opts.opened() ?? null;
+    if (now !== null && now !== seen && now !== opts.installed()) opts.reconcile();
+    seen = now;
+  };
+  check();
+  return opts.subscribe(check);
+}

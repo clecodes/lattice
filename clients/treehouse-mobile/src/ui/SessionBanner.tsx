@@ -13,7 +13,7 @@ import { NO_GROUP_YET, NO_RELAY_ACCESS, relayAccess } from "./trust_card";
 
 export function SessionBanner({ compact = false }: { compact?: boolean }): React.JSX.Element {
   const c = usePalette();
-  const { session, loading, error, notice, exportHeld, confirmResync, demo, identity } = useSession();
+  const { session, loading, error, notice, exportHeld, confirmResync, identity } = useSession();
   const status = useReadModel((m) => m.status);
   const linkStatus = useReadModel((m) => m.linkStatus);
   const feed = useReadModel((m) => m.link);
@@ -23,11 +23,14 @@ export function SessionBanner({ compact = false }: { compact?: boolean }): React
   const phase = status?.phase ?? null;
   const problem = phase === "history_invalid" || phase === "identity_mismatch" || phase === "removed";
 
-  const pill = !demo
-    ? NO_GROUP_YET
-    : loading || !linkStatus
-      ? linkPillLabel.connecting
-      : `${linkPillLabel[linkStatus.pill]}${linkStatus.waiting > 0 ? ` ${waitingSuffix(linkStatus.waiting)}` : ""}`;
+  // M2.1: the build without the demo now holds a group once joined, so "no group" follows the session, not the demo.
+  const pill = loading
+    ? linkPillLabel.connecting
+    : !session
+      ? NO_GROUP_YET
+      : !linkStatus
+        ? linkPillLabel.connecting
+        : `${linkPillLabel[linkStatus.pill]}${linkStatus.waiting > 0 ? ` ${waitingSuffix(linkStatus.waiting)}` : ""}`;
 
   return (
     <View>

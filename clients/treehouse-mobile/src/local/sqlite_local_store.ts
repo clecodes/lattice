@@ -2,9 +2,11 @@ import type { SQLiteDatabase } from "expo-sqlite";
 import {
   createCachedLocalStore,
   DEFAULT_SETTINGS,
+  type CeremonyRecord,
   type Draft,
   type LocalSnapshot,
   type LocalStore,
+  type SavedGroup,
   type Settings,
 } from "./local_store";
 
@@ -38,13 +40,38 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS draft       (thread TEXT PRIMARY KEY NOT NULL, json TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS read_marker (thread TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (thread, id));
   CREATE TABLE IF NOT EXISTS setting     (key TEXT PRIMARY KEY NOT NULL, json TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS ceremony    (id TEXT PRIMARY KEY NOT NULL, json TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS group_config (key TEXT PRIMARY KEY NOT NULL, json TEXT NOT NULL);
 `;
+// M2.2 added the ceremony and group_config tables. The change only adds tables, so schema_version stays "1":
+// an M1 file opens unchanged and gains two empty tables.
 
 function parseDraft(thread: string, json: string): Draft {
   const value = JSON.parse(json) as Draft;
   if (!value || typeof value.text !== "string") throw new Error(`local_store: unreadable draft for ${thread}`);
   if (value.editOf && (typeof value.editOf.root !== "string" || typeof value.editOf.latest !== "string"))
     throw new Error(`local_store: unreadable draft target for ${thread}`);
+  return value;
+}
+
+const isText = (value: unknown) => typeof value === "string" && value.length > 0;
+
+function parseCeremony(id: string, json: string): CeremonyRecord {
+  const value = JSON.parse(json) as CeremonyRecord;
+  if (!value || (value.side !== "joiner" && value.side !== "admin") || !isText(value.step) || !isText(value.recipient))
+    throw new Error(`local_store: unreadable ceremony ${id}`);
+  if (value.threads !== undefined && (!Array.isArray(value.threads) || !value.threads.every(isText)))
+    throw new Error(`local_store: unreadable ceremony threads ${id}`);
+  return value;
+}
+
+function parseGroup(json: string): SavedGroup {
+  const value = JSON.parse(json) as SavedGroup;
+  const routeOk = (r: SavedGroup["routes"][number]) =>
+    r && isText(r.replica) && isText(r.url) && isText(r.expectedPeerRealm) && isText(r.expectedPeerPubkey) &&
+    (r.product === "Treehouse.Space" || r.product === "Treehouse.Thread");
+  if (!value || !isText(value.localRealm) || !isText(value.space) || !Array.isArray(value.routes) || !value.routes.every(routeOk))
+    throw new Error("local_store: unreadable saved group");
   return value;
 }
 
@@ -56,7 +83,7 @@ export async function openSqliteLocalStore(db: LocalSqliteDb): Promise<LocalStor
   else if (version[0]!.value !== SCHEMA_VERSION)
     throw new Error(`local_store: unsupported schema_version ${version[0]!.value}`);
 
-  const snapshot: LocalSnapshot = { petnames: {}, drafts: {}, read: {}, settings: {} };
+  const snapshot: LocalSnapshot = { petnames: {}, drafts: {}, read: {}, settings: {}, ceremonies: {}, group: null };
   for (const row of await db.getAllAsync<{ pubkey: string; name: string }>("SELECT pubkey, name FROM petname"))
     snapshot.petnames[row.pubkey] = row.name;
   for (const row of await db.getAllAsync<{ thread: string; json: string }>("SELECT thread, json FROM draft"))
@@ -71,6 +98,11 @@ export async function openSqliteLocalStore(db: LocalSqliteDb): Promise<LocalStor
       throw new Error(`local_store: unreadable setting ${row.key}`);
     (snapshot.settings as Record<string, unknown>)[key] = value;
   }
+
+  for (const row of await db.getAllAsync<{ id: string; json: string }>("SELECT id, json FROM ceremony"))
+    snapshot.ceremonies![row.id] = parseCeremony(row.id, row.json);
+  for (const row of await db.getAllAsync<{ key: string; json: string }>("SELECT key, json FROM group_config WHERE key = 'group'"))
+    snapshot.group = parseGroup(row.json);
 
   return createCachedLocalStore(snapshot, {
     async putPetname(pubkey, name) {
@@ -102,6 +134,23 @@ export async function openSqliteLocalStore(db: LocalSqliteDb): Promise<LocalStor
         key,
         JSON.stringify(value),
       );
+    },
+    async putCeremony(id, record) {
+      if (record === null) await db.runAsync("DELETE FROM ceremony WHERE id = ?", id);
+      else
+        await db.runAsync(
+          "INSERT INTO ceremony (id, json) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json",
+          id,
+          JSON.stringify(record),
+        );
+    },
+    async putGroup(group) {
+      if (group === null) await db.runAsync("DELETE FROM group_config WHERE key = 'group'");
+      else
+        await db.runAsync(
+          "INSERT INTO group_config (key, json) VALUES ('group', ?) ON CONFLICT(key) DO UPDATE SET json = excluded.json",
+          JSON.stringify(group),
+        );
     },
   });
 }
