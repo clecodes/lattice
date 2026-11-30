@@ -182,6 +182,20 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-11-30 · feat(treehouse-mobile): Start a group on Choose in the demo's own-key choice (row 641)
+
+Demo composition only. `composition.tsx` requires `src/demo/start_group` and `src/demo/slots` inside the demo
+guard; `connectDemoOwnKey` alone sets `chainedThreadGrants`, builds the start port and passes the start record's
+launch facts. `SessionProvider` carries `startGroup` (null in release and in the public-role paths). Choose offers
+Start a group with the disclosure when a port exists and hides Join while a start is saved; the new
+`onboarding/start` route (name, disclosure, Start or Continue, Cancel before the Space claim, a progress line per
+step, the refusal line) redirects without a port and reconnects once the run it started saves the Group, so the app
+opens the Group. `demo_fence.test.mts` gains a test: the claim path, slot realms and URLs and every start-copy line
+appear only in src/demo, and only the composition root sets `chainedThreadGrants: true`. Ran: `tsc --noEmit` 0;
+demo_fence 9/9, onboarding, import_boundaries, app_session and navigation 23/23. The screens were not rendered:
+no simulator or device step ran, and nothing in this slice was seen on a simulator. Release `expo export` was not
+run. Evidence tier: Core.
+
 ### 2026-11-30 · test(treehouse-mobile): Start a group against a local demo relay with slots (row 641)
 
 `demo_start_group.test.mts` 8/8 against real `scripts/demo_relay_node.exs` relays (loopback): the one shared group

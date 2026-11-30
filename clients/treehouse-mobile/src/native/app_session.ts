@@ -177,7 +177,7 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     local: deps.local,
     link: (host) => (link = createFeedRelayLink(host, deps.link)),
     blockedHistory: blocked,
-    ...(deps.chainedThreadGrants === true ? { chainedThreadGrants: true } : {}),
+    chainedThreadGrants: deps.chainedThreadGrants === true,
   });
   await session.open();
   const routeConfig: RouteConfig = {
