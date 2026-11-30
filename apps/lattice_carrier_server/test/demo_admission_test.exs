@@ -801,6 +801,18 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
       space: space
     } do
       boot!(manifest, demo_config(@scope, key_budget_bytes: 4_000))
+      handler = {__MODULE__, make_ref()}
+
+      :ok =
+        Telemetry.attach_many(
+          handler,
+          [[:lattice, :carrier, :demo_admission]],
+          &__MODULE__.handle_telemetry/4,
+          self()
+        )
+
+      on_exit(fn -> Telemetry.detach(handler) end)
+
       key = disposable()
       realm = DemoAdmission.realm_for(key.pub)
       assert {200, _, _} = post_admit(key.pub)
@@ -810,6 +822,7 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
       assert {:error, {:peer_error, "read_only"}} =
                WebSocket.relay(demo, post_op(space, key, String.duplicate("x", 6_000)))
 
+      assert_receive {:carrier_telemetry, _event, _m, %{stage: :relay, outcome: :key_budget}}
       assert File.stat!(space.log_path).size == before
       assert used(realm) == 0
       :ok = WebSocket.close(demo)

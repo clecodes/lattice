@@ -54,8 +54,7 @@ defmodule LatticeCarrierServer.DemoAdmission do
       its realm, is refused `read_only` once the log file is at least 8 MiB
       or holds at least 2,000 entries (served operations plus structurally
       quarantined ones). This check runs before the write only, so a
-      manifest realm may pass the ceiling by one op, whose durable growth is
-      not bounded by its frame size.
+      manifest realm may pass the ceiling by one op's durable growth.
 
   Both log bounds are measured from the log itself, so they survive restarts;
   once one is reached the reset is an operator snapshot restore or wipe. The
