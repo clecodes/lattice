@@ -24,7 +24,8 @@ import { connectAs } from "../support/local_relay";
 
 // Row 641 (demo scaffolding; Core evidence): Start a group against a real local `scripts/demo_relay_node.exs` with
 // demo admission and the demo slot pool. Tests 10, 11, 12, 16 and 17 share one relay and one group, built once
-// through the crash ladder (decision: a lazy shared fixture, so no test depends on declaration order); tests 13, 14
+// through the crash ladder, and the founder posts once through a shared helper (decision: lazy shared fixtures, so
+// no test depends on declaration order, review round 3); tests 13, 14
 // and 15 boot their own relays. References: the relay's own claims.json, the relay's refusals, and a freshly
 // admitted observer's own pull judged by lattice-client's observeTreehouse. No relay restarts: base port 0 moves
 // the slot ports on every boot.
@@ -99,6 +100,21 @@ function startGroup(): Promise<Started> {
 
 const observer = freshObserver();
 
+const FOUNDER_TEXT = "hello from the founder";
+let founderPost: Promise<void> | null = null;
+/** The founder's one post, once the Group is pulled; shared, so tests 10 and 11 run alone or in any order. */
+function founderPosted(s: Started): Promise<void> {
+  return (founderPost ??= (async () => {
+    const thread = s.founder.local.provision()!.threadReplica!;
+    await until("the Group pulled", async () => {
+      await s.app.session.syncNow();
+      const m = s.app.session.read();
+      return m.group && m.threads.threads.some((t) => t.replica === thread && t.held) ? m : null;
+    });
+    await postAndAwait(s.app.session, thread, FOUNDER_TEXT);
+  })());
+}
+
 test("a fresh key starts a group, lands in the Group with its first Thread and posts; an independent observer counts the post honored", { timeout: 600_000 }, async () => {
   const s = await startGroup();
   const record = s.founder.local.provision()!;
@@ -117,17 +133,17 @@ test("a fresh key starts a group, lands in the Group with its first Thread and p
   );
   assert.equal(models.abilities.replicas[thread]?.post?.allowed, true, "can post");
   assert.equal(models.abilities.replicas[record.spaceReplica!]?.issue_invitation?.allowed, true, "can invite");
-  const text = "hello from the founder";
-  await postAndAwait(s.app.session, thread, text);
+  await founderPosted(s);
   const seen = await observeSlots(s.env, s.routes, observer);
   assert.equal(seen.quarantined, 0);
-  assert.deepEqual(seen.posts.filter((p) => p.author === s.disks.publicKey).map((p) => p.text), [text]);
+  assert.deepEqual(seen.posts.filter((p) => p.author === s.disks.publicKey).map((p) => p.text), [FOUNDER_TEXT]);
   assert.ok(seen.members.includes(s.disks.publicKey), "the founder is the Space root");
 });
 
 test("a second fresh key joins through the invitation ceremony over demo admission and posts; the observer counts 2 members, both posts honored, and the founder's grant chained from its own Thread delegation", { timeout: 600_000 }, async () => {
   const s = await startGroup();
   const thread = s.founder.local.provision()!.threadReplica!;
+  await founderPosted(s);
   const joiner = await startOwnKeyJoiner(s.env, 1, { readmitIntervalMs: 0 });
   cleanups.push(() => joiner.close());
   const admin = await adminFromApp(s.founder, s.app);

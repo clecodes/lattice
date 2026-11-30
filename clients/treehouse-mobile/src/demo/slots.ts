@@ -23,7 +23,7 @@ export type DemoClaimFailure = "no_slots" | "full" | "unavailable" | "rate_limit
 
 export type DemoClaimResult =
   | { ok: true; route: SavedRoute; slot: number }
-  | { ok: false; reason: DemoClaimFailure; retryAfterS?: number };
+  | { ok: false; reason: DemoClaimFailure; retryAfterS?: number; maybeClaimed?: true };
 
 export type ClaimProduct = "Treehouse.Space" | "Treehouse.Thread";
 
@@ -58,7 +58,8 @@ export function claimRoute(origin: string, genesis: Pick<CarrierOpFrame, "replic
  * rate_limited with its retry-after (capped at an hour); 503 `full` and `unavailable` are themselves; 403 is
  * not_admitted (the caller admits again once); 409 `key_claimed` is this key's earlier claim; 409
  * `replica_claimed`, every 400 and 413, and a reply that fails its checks are refused. A timeout, a network
- * failure or another 5xx is unreachable.
+ * failure or another 5xx is unreachable. A 2xx that fails its checks also carries `maybeClaimed`: the relay said
+ * yes, so the claim may be committed there although this reply is refused (review round 3).
  */
 export async function requestDemoSlotClaim(
   origin: string,
@@ -93,6 +94,11 @@ export async function requestDemoSlotClaim(
     clearTimeout(timer);
     signal?.removeEventListener("abort", onAbort);
   }
+  const result = claimAnswer(origin, genesis, product, status, retryAfter, text);
+  return !result.ok && status >= 200 && status <= 299 ? { ...result, maybeClaimed: true } : result;
+}
+
+function claimAnswer(origin: string, genesis: CarrierOpFrame, product: ClaimProduct, status: number, retryAfter: string | null, text: string | null): DemoClaimResult {
   let json: Record<string, unknown> | null = null;
   try {
     const parsed: unknown = text === null ? null : JSON.parse(text);

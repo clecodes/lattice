@@ -476,7 +476,9 @@ The phone side of the G-2 demo shortcut. It ships in no release build: only the 
   that the only action is Continue, because demo slots are never given back. The record marks `spaceClaimSent`
   before the Space claim's POST and clears it only on an answer that claimed nothing; a lost reply or a 503
   `unavailable` (which the relay also gives for a claim it committed but could not sync) keeps Cancel away and
-  binds the key, and Continue re-claims the same genesis (review round 1).
+  binds the key, and Continue re-claims the same genesis (review round 1). So does any 2xx reply the phone
+  refuses (a route on another host, a body that is not the scaffolding's): the relay said yes, so the claim may be
+  committed (`maybeClaimed`, review round 3).
 - **Resume guards** (review round 1): a record is continued only against its own origin (`other_relay`
   otherwise), and before `on_relay` any saved Group or a join past `key_ready` stops it with `group_exists`, so a
   stale start never claims or relays again. The pull after relaying counts a frame only when it is of this replica,

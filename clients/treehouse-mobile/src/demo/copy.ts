@@ -195,6 +195,8 @@ export const START_GROUP_COPY: StartGroupCopy = {
   start: "Start",
   continue: "Continue",
   cancel: "Cancel",
+  back: "Back",
+  openFailed: "Your group is saved on this phone, but it did not open. Try again.",
   chooseButton: "Start a group",
   chooseLine: START_GROUP_DISCLOSURE,
   progress: {

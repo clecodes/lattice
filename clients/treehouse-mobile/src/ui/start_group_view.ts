@@ -45,6 +45,10 @@ export interface StartGroupCopy {
   start: string;
   continue: string;
   cancel: string;
+  /** The finished run's reconnect ended without opening the Group (the Group stays saved). */
+  openFailed: string;
+  /** Back to Choose: never deletes the saved run. */
+  back: string;
   /** Choose's button and the line under it. */
   chooseButton: string;
   chooseLine: string;
@@ -85,6 +89,8 @@ export interface StartScreen {
   nameLabel: string;
   primary: { label: string; disabled: boolean };
   cancel: { label: string; disabled: boolean } | null;
+  /** Back to Choose, always offered (review round 3): leaving keeps the saved run, and Choose offers Continue. */
+  back: { label: string; disabled: boolean };
   progress: string | null;
   refusal: string | null;
 }
@@ -104,6 +110,7 @@ export function startScreen(view: StartGroupView, copy: StartGroupCopy): StartSc
     nameLabel: copy.nameLabel,
     primary: { label: view.step === null ? copy.start : copy.continue, disabled: view.busy || view.done },
     cancel: view.canCancel ? { label: copy.cancel, disabled: view.busy } : null,
+    back: { label: copy.back, disabled: view.busy },
     progress: view.step === null ? null : copy.progress[view.step],
     refusal: refusalLine(view, copy),
   };
@@ -111,11 +118,22 @@ export function startScreen(view: StartGroupView, copy: StartGroupCopy): StartSc
 
 /**
  * Where the Start route goes (row 641): the Group once the launch says so; a waiting page while the reconnect that
- * a finished run fired is under way (the port is gone and the stage still the old one); back to `/` without a port;
- * else the screen.
+ * a finished run fired is under way; once that reconnect has ended without the Group (review round 3), `/` for a key
+ * problem stage (its card), else a failure page with Retry; back to `/` without a port; else the screen.
  */
-export function startRoute(facts: { stage: string | null; hasPort: boolean; finished: boolean }): "group" | "wait" | "home" | "screen" {
+export function startRoute(facts: {
+  stage: string | null;
+  hasPort: boolean;
+  finished: boolean;
+  /** The reconnect fired by the finished run has run and is no longer loading. */
+  settled?: boolean;
+}): "group" | "wait" | "failed" | "home" | "screen" {
   if (facts.stage === "group") return "group";
-  if (facts.finished) return "wait";
+  if (facts.finished) {
+    if (facts.settled !== true) return "wait";
+    // Any other end without the Group stays here with Retry, error or not: going home would land on Choose with no
+    // port while the Group is saved (fail closed).
+    return facts.stage === "key_unavailable" || facts.stage === "key_mismatch" ? "home" : "failed";
+  }
   return facts.hasPort ? "screen" : "home";
 }

@@ -179,7 +179,8 @@ test("claim reply is validated: wrong replica, product, url host or peer realm i
     { slot: 0 },
   ]) {
     const result = await requestDemoSlotClaim(ORIGIN, genesis, answer(bad));
-    assert.deepEqual(result, { ok: false, reason: "refused" }, JSON.stringify(bad));
+    // A 200 the phone refuses may still be a claim the relay committed (review round 3).
+    assert.deepEqual(result, { ok: false, reason: "refused", maybeClaimed: true }, JSON.stringify(bad));
   }
   // Behind an https origin the relay answers wss on the same host, any path.
   const hosted = await requestDemoSlotClaim("https://demo.example", genesis, answer({ url: "wss://demo.example/ws/slot/03" }));
@@ -188,11 +189,12 @@ test("claim reply is validated: wrong replica, product, url host or peer realm i
 
 test("404, 405 and a non-JSON reply mean this relay offers no slots", async () => {
   const genesis = genesisOf({});
-  for (const answer of [reply(404, ""), reply(405, ""), reply(200, "<html>"), reply(400, "not json"), reply(200, { hello: "world" })])
+  for (const answer of [reply(404, ""), reply(405, ""), reply(400, "not json")])
     assert.deepEqual(await requestDemoSlotClaim(ORIGIN, genesis, async () => answer), { ok: false, reason: "no_slots" });
-  // An over-bound body is not the scaffolding's either.
-  const big = reply(200, "x".repeat(20_000));
-  assert.deepEqual(await requestDemoSlotClaim(ORIGIN, genesis, async () => big), { ok: false, reason: "no_slots" });
+  // A 200 that is not the scaffolding's answer (non-JSON, another JSON, an over-bound body) offers no slot, and may
+  // still be a committed claim (review round 3).
+  for (const answer of [reply(200, "<html>"), reply(200, { hello: "world" }), reply(200, "x".repeat(20_000))])
+    assert.deepEqual(await requestDemoSlotClaim(ORIGIN, genesis, async () => answer), { ok: false, reason: "no_slots", maybeClaimed: true });
   assert.deepEqual(await requestDemoSlotClaim(ORIGIN, genesis, async () => Promise.reject(new Error("down"))), { ok: false, reason: "unreachable" });
 });
 
@@ -567,7 +569,61 @@ test("review round 2: a claim flag set by a lost reply survives a later plain re
 
   // The Start route: the Group once the launch says so, a wait while the reconnect runs, home without a port.
   assert.equal(startRoute({ stage: "group", hasPort: false, finished: true }), "group");
-  assert.equal(startRoute({ stage: "onboarding", hasPort: false, finished: true }), "wait");
+  assert.equal(startRoute({ stage: "onboarding", hasPort: false, finished: true, settled: false }), "wait");
   assert.equal(startRoute({ stage: "onboarding", hasPort: false, finished: false }), "home");
   assert.equal(startRoute({ stage: "onboarding", hasPort: true, finished: false }), "screen");
+});
+
+test("review round 3: a 200 whose route fails its checks keeps the Space claim bound; the Start route after a reconnect that did not open the Group; Back", async () => {
+  // The relay commits the claim, but its 200 names a route on another host: the phone refuses the route, and the
+  // claim may be held, so Cancel stays away and a Continue re-claims the same Space.
+  const relay = fakeRelay();
+  const inner = relay.fetch;
+  let first = true;
+  relay.fetch = async (url, init) => {
+    if (url.endsWith(CLAIM_PATH) && first) {
+      first = false;
+      const committed = await inner(url, init);
+      const body = JSON.parse(await committed.text()) as Record<string, unknown>;
+      return reply(200, { ...body, url: "wss://elsewhere.example/ws/slot/01" });
+    }
+    return inner(url, init);
+  };
+  const a = await phone({ relay });
+  let view = await a.port.start("Garden");
+  assert.equal(view.step, "frames_saved");
+  assert.equal(view.refusal, "refused");
+  assert.equal(view.canCancel, false, "the relay said yes: the claim may be held");
+  assert.equal(startScreen(view, START_GROUP_COPY).cancel, null);
+  assert.equal(startBinds(a.local.provision()), true);
+  const space = a.local.provision()!.spaceReplica;
+  assert.equal((await a.port.cancel()).step, "frames_saved", "cancel deletes nothing");
+  view = await a.port.resume();
+  assert.equal(view.step, "group_saved");
+  assert.equal(a.local.provision()!.spaceReplica, space, "the same Space");
+  assert.equal(relay.claims.length, 2);
+
+  // A plain refusal (409 replica_claimed) still brings Cancel back.
+  const b = await phone();
+  b.relay.nextClaims.push(reply(409, { error: "replica_claimed" }));
+  view = await b.port.start("Garden");
+  assert.equal(view.refusal, "refused");
+  assert.equal(view.canCancel, true);
+
+  // After a finished run: wait while the reconnect runs; once it ended without the Group, a key problem stage goes
+  // home (its card) and anything else stays on a failure page with Retry, error or not (the render right after a
+  // Retry tap has no error and no loading yet, and must not drop the person on Choose).
+  assert.equal(startRoute({ stage: "onboarding", hasPort: false, finished: true, settled: false }), "wait");
+  assert.equal(startRoute({ stage: "key_unavailable", hasPort: false, finished: true, settled: true }), "home");
+  assert.equal(startRoute({ stage: "key_mismatch", hasPort: false, finished: true, settled: true }), "home");
+  assert.equal(startRoute({ stage: "onboarding", hasPort: false, finished: true, settled: true }), "failed");
+  assert.equal(startRoute({ stage: "onboarding", hasPort: true, finished: true, settled: true }), "failed");
+  assert.equal(startRoute({ stage: null, hasPort: false, finished: true, settled: true }), "failed");
+  assert.equal(startRoute({ stage: "group", hasPort: false, finished: true, settled: true }), "group");
+
+  // Back to Choose is always on the screen, before and after a saved step; disabled only while a call runs.
+  const fresh0 = await phone();
+  assert.deepEqual(startScreen(fresh0.port.view(), START_GROUP_COPY).back, { label: START_GROUP_COPY.back, disabled: false });
+  assert.deepEqual(startScreen(view, START_GROUP_COPY).back, { label: START_GROUP_COPY.back, disabled: false });
+  assert.equal(startScreen({ ...view, busy: true }, START_GROUP_COPY).back.disabled, true);
 });

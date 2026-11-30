@@ -55,9 +55,11 @@ Row 641 (demo builds only, the demo's "This phone's key" choice on a demo relay 
 Anyone can read it by letting a key onto the relay, and the relay's operator can read everything and can hold
 messages back. Demo slots are never given back: this group keeps two of the relay's few slots. It has one
 thread." Then the group name (1 to 60 characters), Start, and once anything is saved, the name, one progress
-line for the saved step, and Continue. Cancel appears only before the group is reserved on the relay. When the
-group is saved the app reconnects and opens it at Group > Threads with "General". New thread is not offered
-anywhere (05).
+line for the saved step, and Continue. Cancel appears only before the group is reserved on the relay, and a
+Cancel that deletes the record goes back to Choose. Back (always shown, disabled while a step runs) goes to Choose
+and keeps whatever is saved. When the group is saved the app reconnects on its current relay address and opens it
+at Group > Threads with "General"; if that reconnect ends on a key problem the problem card shows, and if it fails
+otherwise the page shows the error with Retry. New thread is not offered anywhere (05).
 
 | State | Shown |
 |---|---|

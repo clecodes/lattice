@@ -106,6 +106,8 @@ class Stop extends Error {
     readonly retryAfterS?: number,
     /** With read_only: frames the relay accepted in this run before it stopped. */
     readonly accepted?: number,
+    /** A claim the relay may have committed although its answer was not a usable route (review round 3). */
+    readonly maybeClaimed = false,
   ) {
     super(refusal);
   }
@@ -194,7 +196,7 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
     }
     if (!result.ok) {
       const stop = claimRefusal(result, afterSpace);
-      throw new Stop(stop.refusal, stop.retryAfterS);
+      throw new Stop(stop.refusal, stop.retryAfterS, undefined, result.maybeClaimed === true);
     }
     return result;
   }
@@ -303,8 +305,9 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
           claimed = await claim(framesOf(record.spaceFrames)[0]!, key, false);
         } catch (error) {
           // Unreachable or unavailable may have committed the claim (the relay answers unavailable when it cannot
-          // sync a committed claim); every other answer claimed nothing, so Cancel comes back.
-          if (setHere && error instanceof Stop && error.refusal !== "unreachable" && error.refusal !== "unavailable") {
+          // sync a committed claim), and so may a 2xx whose route failed its checks (review round 3); every other
+          // answer claimed nothing, so Cancel comes back. Anything that is not a Stop keeps the flag too.
+          if (setHere && error instanceof Stop && !error.maybeClaimed && error.refusal !== "unreachable" && error.refusal !== "unavailable") {
             const { spaceClaimSent: _sent, ...rest } = record;
             await save(rest);
           }
