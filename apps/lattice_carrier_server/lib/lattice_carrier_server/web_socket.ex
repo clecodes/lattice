@@ -227,6 +227,10 @@ defmodule LatticeCarrierServer.WebSocket do
     Map.delete(state, :demo_timer)
   end
 
+  # Only a demo session names an admission row for the Holder to check.
+  defp session_admission(%{demo?: true, demo_admission: admission}), do: admission
+  defp session_admission(_state), do: nil
+
   defp demo_session_lapsed?(%{authenticated?: true, demo?: true} = state),
     do: not DemoAdmission.live?(state.instance, state.peer_realm, state.demo_admission)
 
@@ -385,7 +389,8 @@ defmodule LatticeCarrierServer.WebSocket do
 
   defp handle_message("relay", %{"op" => encoded_op}, state) do
     with {:ok, op} <- Wire.decode_op(encoded_op),
-         {:ok, report} <- Holder.relay(state.holder, state.peer_realm, op) do
+         {:ok, report} <-
+           Holder.relay(state.holder, state.peer_realm, op, session_admission(state)) do
       report |> Wire.encode_report() |> Map.put("type", "relay_result")
     else
       {:error, :read_only} ->

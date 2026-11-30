@@ -80,10 +80,15 @@ defmodule LatticeCarrierServer.Holder do
     GenServer.call(holder, {:read_page, kind, have_ids, cursor})
   end
 
-  @spec relay(GenServer.server(), String.t(), Lattice.Op.t()) ::
+  @doc """
+  Relay one signed op. `admission` is the demo admission row the caller's
+  session authenticated against (row 621, demo scaffolding), or nil; a demo
+  realm's relay is checked against that exact row, never a replacement.
+  """
+  @spec relay(GenServer.server(), String.t(), Lattice.Op.t(), integer() | nil) ::
           {:ok, Sync.report()} | {:error, term()}
-  def relay(holder, peer_realm, op) do
-    GenServer.call(holder, {:relay, peer_realm, op}, relay_call_timeout_ms())
+  def relay(holder, peer_realm, op, admission \\ nil) do
+    GenServer.call(holder, {:relay, peer_realm, op, admission}, relay_call_timeout_ms())
   end
 
   @doc "Prove the local courier's persistence path without replacing the served log."
@@ -337,15 +342,15 @@ defmodule LatticeCarrierServer.Holder do
       else: {:reply, {:error, :release_closed}, state}
   end
 
-  def handle_call({:relay, peer_realm, op}, _from, %{release_owner: owner} = state)
+  def handle_call({:relay, peer_realm, op, admission}, _from, %{release_owner: owner} = state)
       when owner != nil do
     if ReleaseGate.accepting?(owner),
-      do: relay_owned(peer_realm, op, state),
+      do: relay_owned(peer_realm, op, admission, state),
       else: {:reply, {:error, :release_closed}, state}
   end
 
-  def handle_call({:relay, peer_realm, op}, _from, state),
-    do: relay_owned(peer_realm, op, state)
+  def handle_call({:relay, peer_realm, op, admission}, _from, state),
+    do: relay_owned(peer_realm, op, admission, state)
 
   defp courier_write_proven(_state, :present), do: :ok
   defp courier_write_proven(%{courier_durability_proven: true}, :delivered), do: :ok
@@ -442,13 +447,13 @@ defmodule LatticeCarrierServer.Holder do
     end
   end
 
-  defp relay_owned(_realm, _op, %{persistence_fenced: true} = state),
+  defp relay_owned(_realm, _op, _admission, %{persistence_fenced: true} = state),
     do: {:reply, {:error, :persistence_ambiguous}, state}
 
-  defp relay_owned(peer_realm, op, state) do
+  defp relay_owned(peer_realm, op, admission, state) do
     cond do
       DemoAdmission.scoped?(elem(state.release_key, 1)) ->
-        relay_scoped(peer_realm, op, state)
+        relay_scoped(peer_realm, op, admission, state)
 
       MapSet.member?(state.relay_realms, peer_realm) ->
         {log, report} = Sync.deliver(state.log, [op])
@@ -462,8 +467,11 @@ defmodule LatticeCarrierServer.Holder do
   # Demo admission (row 621, demo scaffolding) covers this instance. Every realm
   # meets the durable ceiling measured from the log itself; an admitted demo
   # key also needs a live row with budget left, and is charged the accepted
-  # growth of the file. Anything else stays read_only, as without admission.
-  defp relay_scoped(peer_realm, op, state) do
+  # growth of the file. The row must be the one the caller's session
+  # authenticated against: a relay queued here while that row lapsed and the
+  # key was re-admitted is refused, not charged to the replacement. Anything
+  # else stays read_only, as without admission.
+  defp relay_scoped(peer_realm, op, session_admission, state) do
     instance = elem(state.release_key, 1)
     manifest? = MapSet.member?(state.relay_realms, peer_realm)
 
@@ -473,6 +481,7 @@ defmodule LatticeCarrierServer.Holder do
              instance,
              peer_realm,
              manifest?,
+             session_admission,
              {before, map_size(state.log.ops) + length(state.log.quarantine)}
            ) do
       {log, report} = Sync.deliver(state.log, [op])

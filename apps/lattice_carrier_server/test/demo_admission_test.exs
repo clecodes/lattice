@@ -475,9 +475,10 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
       realm = DemoAdmission.realm_for(key.pub)
       assert {200, _, _} = post_admit(key.pub)
 
-      assert {:ok, first} = DemoAdmission.relay_check(space.name, realm, false, {0, 0})
-      assert is_integer(first)
-      assert {:ok, nil} = DemoAdmission.relay_check(space.name, realm, true, {0, 0})
+      [{^realm, _pub, _expires_at, 0, first}] = :ets.lookup(DemoAdmission.table(), realm)
+      assert {:ok, ^first} = DemoAdmission.relay_check(space.name, realm, false, first, {0, 0})
+      assert {:error, :expired} = DemoAdmission.relay_check(space.name, realm, false, nil, {0, 0})
+      assert {:ok, nil} = DemoAdmission.relay_check(space.name, realm, true, nil, {0, 0})
 
       :ok = DemoAdmission.charge(realm, first, 100)
       assert used(realm) == 100
@@ -488,14 +489,49 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
       Process.exit(old_owner, :kill)
       await(fn -> owner_restarted?(old_owner) and DemoAdmission.port() != nil end)
       assert {200, _, _} = post_admit(key.pub)
-      assert {:ok, second} = DemoAdmission.relay_check(space.name, realm, false, {0, 0})
+      [{^realm, _pub, _expires_at, 0, second}] = :ets.lookup(DemoAdmission.table(), realm)
       assert second != first
+
+      assert {:error, :expired} =
+               DemoAdmission.relay_check(space.name, realm, false, first, {0, 0})
+
+      assert {:ok, ^second} = DemoAdmission.relay_check(space.name, realm, false, second, {0, 0})
 
       :ok = DemoAdmission.charge(realm, first, 40_000)
       assert used(realm) == 0
 
       :ok = DemoAdmission.charge(realm, second, 7)
       assert used(realm) == 7
+    end
+
+    test "a relay queued at the Holder is checked against the admission its socket authenticated",
+         %{manifest: manifest, space: space} do
+      boot!(manifest, demo_config())
+      key = disposable()
+      realm = DemoAdmission.realm_for(key.pub)
+      assert {200, _, _} = post_admit(key.pub)
+      assert {:ok, conn} = connect_demo(space, key)
+      holder = GenServer.whereis(Holder.via(space.name))
+      before = File.stat!(space.log_path).size
+
+      # The socket passes its own liveness check while the row is live, then
+      # blocks in the Holder call, so its expiry timer cannot run.
+      :ok = :sys.suspend(holder)
+      relay = Task.async(fn -> WebSocket.relay(conn, post_op(space, key, "queued")) end)
+
+      await(fn ->
+        match?({:message_queue_len, n} when n >= 1, Process.info(holder, :message_queue_len))
+      end)
+
+      expire(realm)
+      assert {200, _, _} = post_admit(key.pub)
+      :ok = :sys.resume(holder)
+
+      assert {:error, {:peer_error, "read_only"}} =
+               Task.await(relay, Holder.relay_call_timeout_ms() + 5_000)
+
+      assert used(realm) == 0
+      assert File.stat!(space.log_path).size == before
     end
 
     test "relay telemetry reports :accepted only when an op was accepted", %{

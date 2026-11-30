@@ -144,13 +144,21 @@ defmodule LatticeCarrierServer.DemoAdmission do
   @doc """
   Decide one relay on a scoped instance before it is delivered. The ceiling
   applies to every realm; a non-manifest realm must also hold a live row with
-  budget left. A demo realm's success carries the admission it was checked
-  against, so the growth is charged to that row only (`charge/3`); a manifest
-  realm's success carries `nil`.
+  budget left, and that row must be `session_admission`, the exact row the
+  relaying session authenticated against; a replacement row (re-admission
+  after expiry, or an owner restart) is `:expired`. A demo realm's success
+  carries that admission, so the growth is charged to that row only
+  (`charge/3`); a manifest realm's success carries `nil`.
   """
-  @spec relay_check(term(), term(), boolean(), {non_neg_integer(), non_neg_integer()}) ::
+  @spec relay_check(
+          term(),
+          term(),
+          boolean(),
+          integer() | nil,
+          {non_neg_integer(), non_neg_integer()}
+        ) ::
           {:ok, integer() | nil} | {:error, :ceiling | :expired | :key_budget | :not_admitted}
-  def relay_check(instance, realm, manifest_relay?, {log_bytes, op_count}) do
+  def relay_check(instance, realm, manifest_relay?, session_admission, {log_bytes, op_count}) do
     limits = limits()
 
     cond do
@@ -166,13 +174,16 @@ defmodule LatticeCarrierServer.DemoAdmission do
       not (is_binary(realm) and String.starts_with?(realm, @prefix)) ->
         {:error, :not_admitted}
 
+      not is_integer(session_admission) ->
+        {:error, :expired}
+
       true ->
-        demo_relay_check(instance, realm, limits)
+        demo_relay_check(instance, realm, session_admission, limits)
     end
   end
 
-  defp demo_relay_check(instance, realm, limits) do
-    with {:ok, _pubkey, _expires_at, admission} <- lookup(instance, realm),
+  defp demo_relay_check(instance, realm, admission, limits) do
+    with {:ok, _pubkey, _expires_at, ^admission} <- lookup(instance, realm),
          [{^realm, _pubkey, _expires_at, used, ^admission}] <-
            safe(fn -> :ets.lookup(@table, realm) end) do
       if used >= limits.key_budget_bytes, do: {:error, :key_budget}, else: {:ok, admission}
