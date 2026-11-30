@@ -18,7 +18,8 @@ quarantine its uncapable posts as `no_capability`.
 **Bounds.** None of these numbers has been measured on the Fly machine.
 
 Held in memory and reset on every machine restart (admitted keys too):
-- 32 KiB of log growth per key; one op of up to 64,000 bytes may overshoot it;
+- 32 KiB of log growth per key; concurrent relays may overshoot it by one op of up to 64,000
+  bytes per Treehouse log (two in all);
 - a 1,024-row admission table;
 - 10 new keys per minute, burst 10;
 - 24 h per key.

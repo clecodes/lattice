@@ -37,8 +37,10 @@ defmodule LatticeCarrierServer.DemoAdmission do
       a live key is idempotent and free. These rows live in memory only.
     * 32 KiB of accepted durable log growth per row; exhaustion is
       `read_only`, never `rate_limited`. The check runs before the write
-      (`used >= budget`), so one accepted op of up to one frame may overshoot
-      it: the worst case per row is the budget plus one op.
+      (`used >= budget`) and each scoped Holder checks it independently
+      before charging after persistence, so concurrent relays may overshoot
+      it by one op of up to one frame per scoped log: the worst case per row
+      is the budget plus one op per scoped instance.
     * Admitted cutoff: every admitted (non-manifest) realm is refused
       `read_only` once a scoped log is at least 4 MiB or holds at least
       1,000 entries. Configuration may only lower the cutoff, and it is
