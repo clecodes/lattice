@@ -1,5 +1,5 @@
-//! Full public-owner requests for the native retained resolver workstream.
-//! Native coverage here is the authenticated union stage, not a retained verdict.
+//! Full public-owner requests checked against the native authenticated union stage.
+//! Native full retained decisions are compared in the lib tests (retained_tests.rs).
 //! Missing prerequisites fail; no saved result or shape-only fallback is used.
 use serde_json::{json, Value};
 use treehouse_tauri_shell::catalog_eval::histories::AuthenticatedHistories;
