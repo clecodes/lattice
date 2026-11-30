@@ -290,3 +290,17 @@ One read-only review of this draft raised the points below. None is resolved; ea
 - **P3.** The plan says it does not depend on the paused catalog-trust work, but step 4 changes the staging and journal twins. This Python owner's journal phases are carrier_pending, activated, ready, catalogued and listed, and it stores signed catalog envelopes. The branch and origin/main differ by about 2,581 lines in carrier operator catalog code (catalog_ceremony, release_catalog, signing_package, initial_provisioning.ex, which calls Manifest.review_bytes).
 - **P3.** The step 1 parity check (vector submit set equals the key set projectRoster shows) will disagree by construction. projectRoster adds keys from locally pending remove_member, has no notion of invitees, root-by-commitment or non-admin holders, and the observation ignores attest_member_key_v1 continuity. STOP 4 will fire on correct code.
 - **P3.** The boundary amendment is disclosed and gated (STOP 1), so this is an operator decision that blocks steps 2 to 4, not a hidden violation. As written, though, a relay that reads the Space with the judge to gate sessions conflicts with CLAUDE.md's 'decides no semantic authority' and with Plan 177 D1. The CLAUDE.md wording, not only the moduledoc, would also need the amendment.
+
+### Raised on the ledger pull request (2026-11-30)
+
+Review comments on the pull request that added this plan. None is resolved; each must be answered before step 1.
+
+- **P1. A removed moderator stays admitted.** `remove_member` takes a key out of `state.members` but does not end its authority role, so the union of members and current holders keeps a removed moderator in `submit`. Decide whether removal overrides a held role for transport.
+- **P1. Removal does not override a static peer.** A removed member whose key is also in `trusted_peers` still authenticates through the static lookup, and still relays if its realm is in `relay_realms`. State what a log removal does to such a key.
+- **P2. The caps can drop a current authority holder.** With 64 member keys already in `submit`, a later transfer to a new admin or moderator is truncated out. Reserve capacity for current holders.
+- **P2. The parity property ignores the caps.** The test expects relay admission to equal `TransportAdmission.observe/1`, which is uncapped, while the relay applies 64 submit and 32 read keys.
+- **P2. The four-socket limit has no step.** The carrier has no per-key connection cap today and no step builds one.
+- **P2. Thread preflight is prefix-only.** A legacy unbound replica with the Thread prefix passes the check although the plan says legacy replicas get no derived admission. Require the bounded Thread family.
+- **P2. The Thread-to-Space binding is not authenticated.** `create_thread` accepts any nonempty replica string, so an unrelated Space admin can reference a known Thread id. A signed Space reference alone does not prove the Thread belongs to that Space.
+- **P2. A Thread binding may name a non-Space instance.** A `space` value naming a legacy replica or another Thread is accepted, leaving the Thread with no valid admission source.
+
