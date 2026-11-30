@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import type { AdminCeremonyView } from "../../session/ceremony/admin_saga";
 import { Button } from "../../ui/OnboardingParts";
 import { peopleScreen } from "../../ui/people_view";
+import { keyToParam } from "../../ui/route_param";
 import { SessionBanner } from "../../ui/SessionBanner";
 import { useSession } from "../../ui/SessionProvider";
 import { ceremonyRefusalCopy, inviteFlow, people as peopleCopy, refusalCopy } from "../../ui/strings";
@@ -56,7 +57,7 @@ export default function PeopleScreen(): React.JSX.Element {
             key={row.pubkey}
             testID={`person-${row.pubkey.slice(0, 8)}`}
             accessibilityRole="button"
-            onPress={() => router.push({ pathname: "/person/[pubkey]", params: { pubkey: row.pubkey } })}
+            onPress={() => router.push({ pathname: "/person/[pubkey]", params: { pubkey: keyToParam(row.pubkey) } })}
             style={[styles.row, { backgroundColor: c.surface, borderColor: c.border }]}
           >
             <Text style={[styles.title, { color: c.text }]}>{row.name}</Text>
@@ -72,7 +73,7 @@ export default function PeopleScreen(): React.JSX.Element {
             <Text style={[styles.title, { color: c.text }]}>{row.name}</Text>
             <Text style={{ color: c.muted }}>{row.step}</Text>
             <View style={styles.actions}>
-              <Button label={peopleCopy.resume} testID="in-progress-resume" onPress={() => router.push({ pathname: "/invite", params: { recipient: row.recipient } })} />
+              <Button label={peopleCopy.resume} testID="in-progress-resume" onPress={() => router.push({ pathname: "/invite", params: { recipient: keyToParam(row.recipient) } })} />
               {row.revoke && admin ? (
                 <Button label={peopleCopy.revoke} testID="in-progress-revoke" onPress={() => confirmRevoke(row.name, () => admin.revoke(row.recipient))} />
               ) : null}

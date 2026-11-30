@@ -7,14 +7,14 @@ import { startLoopbackDemo } from "./loopback_demo";
 // `MIX_ENV=test ~/.asdf/shims/mix compile` at the repo root):
 //
 //   node_modules/.bin/tsx --preserve-symlinks test/support/loopback_demo_server.mts [port]
-//   npm run ceremony:relay -- [port] --join-request '<text>' --watch <public key>
+//   npm run ceremony:relay -- [port] --join-request '<text>' --watch [public key]
 //
 // then start Metro with EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN=<origin> and --clear. Keep this one process alive
 // across app relaunches: its relay logs and demo keys exist only for its lifetime.
 //
 // Row 624 (M2 exit, demo scaffolding): `--join-request` decodes a join request (a public key only), admits that
 // key with its default transport realm in the relay manifest, which is fixed at start, so the phone can join this
-// relay through the app. `--watch <key>` prints once a second, when they change, the honored issue_invitation,
+// relay through the app. `--watch [key]` (the join request's key when none is given) prints once a second, when they change, the honored issue_invitation,
 // revoke, admit and grant counts for that key and the Space's revoke count, then each of its posts, all from an
 // observer's own pull judged by observeTreehouse. Nothing here prints a seed.
 
@@ -25,10 +25,13 @@ const flag = (name: string) => {
 };
 const port = Number(args[0] && !args[0].startsWith("--") ? args[0] : 4100);
 const request = flag("join-request");
-const watch = flag("watch");
+const requestKey = request ? decodeTreehouseJoinRequest(request).publicKey : undefined;
+// `--watch` with no key (or a key check only) watches the join request's key: the app shows only its key check.
+const watchArg = flag("watch");
+const watch = args.includes("--watch") ? (watchArg && !watchArg.startsWith("--") && watchArg.length > 10 ? watchArg : requestKey) : undefined;
 const admit: { realm: string; pubkey: string }[] = [];
-if (request) {
-  const pubkey = decodeTreehouseJoinRequest(request).publicKey;
+if (request && requestKey) {
+  const pubkey = requestKey;
   const realm = defaultJoinerRealm(pubkey);
   admit.push({ realm, pubkey });
   console.log(`joiner realm ${realm} in the relay manifest`);

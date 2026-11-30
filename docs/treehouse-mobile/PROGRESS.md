@@ -174,6 +174,19 @@ Welcome. What remains for M1, plainly:
 
 Newest first.
 
+### 2026-11-30 · fix(treehouse-mobile): keys as base64url route parameters and a usable relay watch (row 624)
+
+Keys travel to the Person and Invite routes as base64url (`src/ui/route_param.ts`): a standard base64 key's
+`+`, `/` and `=` are not safe in a path segment or query, and no route had carried one before. `npm run
+ceremony:relay -- <port> --join-request '<text>' --watch` now watches the join request's key when no key is
+given (the app shows only a 10-character key check). 03 records the review fixes, including that Cancel at Is
+this them? signs a revoke without a confirmation (a departure from the brief's "cancel unchanged"). Run: `tsc
+--noEmit` 0 errors; `people_tab.test.mts` 6/6 with a new round-trip case over keys holding `+`, `/` and `=`;
+smoke of the scaffolding in Node: `test/support/join_request.mts` printed a 173-character request, and
+`ceremony:relay -- 4177 --join-request <it> --watch` printed "joiner realm m-… in the relay manifest", the
+origin and "watch …: invitations 0, revokes 0, admits 0, grants 0; space revokes 0", then stopped by its pid
+(relay child gone, port 4177 free). Simulator: not run. Tier: Core.
+
 ### 2026-11-30 · fix(treehouse-mobile): agy review fixes for the admin screens (row 624)
 
 agy review (medium) of the row 624 commits, five findings: the saga now normalizes a petname as the
@@ -262,8 +275,8 @@ syncs before Create invitation and polls the relay waits every 2 s, skipping a t
 acceptance from another person says so and the screen stays. `Connected.openAdmin` builds the saga over the app
 session's LocalStore and `routeConfig`; the provider rebuilds `admin` whenever the app session changes. Run:
 `tsc --noEmit` 0 errors; `invite_screen.test.mts` 6/6; `strings`, `import_boundaries`, `demo_fence`,
-`group_tab`, `navigation`, `invitation_desk`, `onboarding` pass. Simulator: not run in this commit (see the exit
-run entry). Tier: Core.
+`group_tab`, `navigation`, `invitation_desk`, `onboarding` pass. Simulator: not run in this commit (see the M2
+exit record entry). Tier: Core.
 
 ### 2026-11-30 · feat(treehouse-mobile): revoke an invitation and close the admin saga's gaps (row 624)
 
@@ -279,7 +292,7 @@ and `scanAcceptance` keep a refusal under the recipient once the text decoded. `
 with. `pubkeyFingerprint` moved to pure `src/ui/key_check.ts` (custody re-exports it). The harness tags a record
 deletion `deleted` and counts honored revokes. Run: `tsc --noEmit` 0 errors; `revoke_invitation.test.mts` 4/4,
 `ceremony_saga.test.mts` + `ceremony_refusals.test.mts` 16/16, `app_session.test.mts` 13/13 over the local
-relay; the crash file's new revoke case is recorded with the full run (Log entry for the exit run). Red: the new
+relay; the crash file's new revoke case is recorded in the M2 exit record entry. Red: the new
 tests fail on the base (no `revokeInvitation`, `name`, `routeConfig`). Simulator: not run. Tier: Core.
 
 ### 2026-11-30 · test(treehouse-mobile): re-enrollment after a removal reaches Open and a counted post (row 624)

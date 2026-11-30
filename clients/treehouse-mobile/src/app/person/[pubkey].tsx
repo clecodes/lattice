@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, TextInput } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { pubkeyFingerprint } from "../../ui/key_check";
+import { keyFromParam } from "../../ui/route_param";
 import { Body, Button, ErrorLine, Page } from "../../ui/OnboardingParts";
 import { useSession } from "../../ui/SessionProvider";
 import { people as peopleCopy, refusalCopy } from "../../ui/strings";
@@ -14,7 +15,7 @@ import { useReadModel } from "../../ui/useReadModel";
 export default function Person(): React.JSX.Element {
   const c = usePalette();
   const { pubkey } = useLocalSearchParams<{ pubkey: string }>();
-  const key = typeof pubkey === "string" ? pubkey : "";
+  const key = typeof pubkey === "string" ? keyFromParam(pubkey) : "";
   const { session, displayName } = useSession();
   const entry = useReadModel((m) => m.roster.members.find((member) => member.pubkey === key) ?? null, [key]);
   const [draft, setDraft] = useState(entry?.petname ?? "");

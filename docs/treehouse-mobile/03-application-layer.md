@@ -348,10 +348,17 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   any step and as the petname (empty clears it); a rescan with a new name saves it too. `revoke(recipient)` signs
   `revoke_invitation` first (durable in the outbox), then deletes the record; with no invitation saved it deletes
   the record and signs nothing; an `already_revoked` answer still deletes it; refused `not_open` once the admit
-  is saved. A crash between the revoke and the deletion leaves a record whose invitation is revoked: `offer`
+  is saved or an admit is held for the invitation (a crash before `admission_saved`). A crash between the revoke and the deletion leaves a record whose invitation is revoked: `offer`
   and `waitOnRelay` refuse `revoked` and Cancel clears it. `scanRequest` and `scanAcceptance` keep a refusal
   on the recipient's record once the text decoded; text that never decodes has no record, so the screen keeps
   that refusal. `close()` stops listening to the session.
+- **Review fixes (row 624).** `cancel()` at `request_scanned` revokes a usable, unadmitted invitation already held
+  for the recipient (signed before a crash stopped `invitation_saved`), so Cancel on "Is this them?" never leaves
+  one behind; this departs from the brief's "cancel unchanged" and signs without a confirmation. `name()` saves
+  the petname before the record, and both `name()` and `scanRequest` normalize it as the LocalStore does
+  (trimmed, at most 40 code points). The Admit panel offers Paste after a refusal, so a damaged acceptance can
+  be replaced. Keys travel in routes as base64url (`src/ui/route_param.ts`), since a standard base64 key's `+`,
+  `/` and `=` are not safe in a path segment or query.
 - **Composition.** `AppSession.routeConfig` is the realm and routes passed to `RelayLink.configure`; the offer's
   routes are taken from it. `Connected.openAdmin(app)` builds the saga over the app session's LocalStore and
   `routeConfig`, and the provider rebuilds `admin` (context) whenever the app session changes. The demo roles

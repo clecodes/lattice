@@ -7,6 +7,7 @@ import { copyText, pasteText, shareText } from "../ui/handoff";
 import { inviteScreen } from "../ui/invite_view";
 import type { InviteActionId } from "../ui/invite_view";
 import { pubkeyFingerprint } from "../ui/key_check";
+import { keyFromParam } from "../ui/route_param";
 import { ArtifactBox, Body, Button, ErrorLine, Page } from "../ui/OnboardingParts";
 import { useSession } from "../ui/SessionProvider";
 import { inviteFlow, NO_GROUP_YET } from "../ui/strings";
@@ -26,7 +27,7 @@ export default function Invite(): React.JSX.Element {
   const c = usePalette();
   const { admin, session, displayName } = useSession();
   const params = useLocalSearchParams<{ recipient?: string }>();
-  const [recipient, setRecipient] = useState<string | null>(typeof params.recipient === "string" ? params.recipient : null);
+  const [recipient, setRecipient] = useState<string | null>(typeof params.recipient === "string" && params.recipient ? keyFromParam(params.recipient) : null);
   const subscribe = useCallback((cb: () => void) => admin?.subscribe(() => cb()) ?? (() => undefined), [admin]);
   const views = useSyncExternalStore(subscribe, () => admin?.state() ?? NONE);
   const view = recipient ? (views.find((v) => v.recipient === recipient) ?? null) : null;

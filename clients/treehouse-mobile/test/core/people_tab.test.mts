@@ -131,3 +131,16 @@ test("Revoke is hidden without revoke_invitation", async () => {
   assert.equal(screen.inProgress[0]?.revoke, false);
   assert.ok(screen.outstanding.length > 0 && screen.outstanding.every((o) => !o.revoke));
 });
+
+test("a key survives the route parameter round trip, with + / and = in it", async () => {
+  const { keyFromParam, keyToParam } = await import("../../src/ui/route_param");
+  const { testIdentity } = await import("../support/group_fixture");
+  const keys = ["ab+/cd+/ef+/gh+/ij+/kl+/mn+/op+/qr+/st+/uvw=", "+++/", ...Array.from({ length: 50 }, (_, i) => testIdentity(`k${i}`).pubkey)];
+  assert.ok(keys.some((k) => /[+/=]/.test(k)));
+  for (const key of keys) {
+    const param = keyToParam(key);
+    assert.match(param, /^[A-Za-z0-9_-]*$/, "URL-safe");
+    assert.equal(keyFromParam(param), key);
+    assert.equal(keyFromParam(encodeURIComponent(param)), key, "unchanged by URL encoding");
+  }
+});
