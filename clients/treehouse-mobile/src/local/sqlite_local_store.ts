@@ -102,7 +102,8 @@ function parseProvision(json: string): ProvisionRecord {
     (value.spaceRoute !== undefined && !routeOk(value.spaceRoute)) ||
     (value.threadRoute !== undefined && !routeOk(value.threadRoute)) ||
     !optionalSlot(value.spaceSlot) ||
-    !optionalSlot(value.threadSlot)
+    !optionalSlot(value.threadSlot) ||
+    (value.spaceClaimSent !== undefined && typeof value.spaceClaimSent !== "boolean")
   )
     throw new Error("local_store: unreadable start record");
   return value;

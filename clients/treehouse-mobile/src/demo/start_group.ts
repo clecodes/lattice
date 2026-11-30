@@ -1,4 +1,4 @@
-import { base64ToBytes, carrierPeerErrorReason, connectCarrierWebSocket, decodeCarrierOpFrame, verifyEd25519 } from "@treetopdevs/lattice-client";
+import { base64ToBytes, carrierPeerErrorReason, connectCarrierWebSocket, decodeCarrierOpFrame, verifyCarrierOp, verifyEd25519 } from "@treetopdevs/lattice-client";
 import type { CarrierOpFrame, CarrierWebSocketClient, ConnectCarrierWebSocketOptions } from "@treetopdevs/lattice-client";
 import type { LocalStore, ProvisionRecord, SavedGroup, SavedRoute } from "../local/local_store";
 import { bytesToBase64 } from "../native/custody";
@@ -34,9 +34,12 @@ const ORDER: readonly StartStep[] = ["intent_saved", "frames_saved", "space_clai
 
 const at = (step: string | null | undefined): number => (step ? ORDER.indexOf(step as StartStep) : -1);
 
-/** A saved start past frames_saved names slots claimed for its key: losing that key is a problem, not a new key. */
+/**
+ * A saved start past frames_saved names slots claimed for its key, and so does one whose Space claim was sent with
+ * no clear answer (the relay may have committed it): losing that key is a problem, not a new key.
+ */
 export function startBinds(record: ProvisionRecord | null): boolean {
-  return record !== null && at(record.step) > at("frames_saved");
+  return record !== null && (at(record.step) > at("frames_saved") || record.spaceClaimSent === true);
 }
 
 export type SlotClient = Pick<CarrierWebSocketClient, "relay" | "pull" | "close">;
@@ -60,6 +63,7 @@ function defaultRandom(n: number): Uint8Array {
 const base64Url = (bytes: Uint8Array) => bytesToBase64(bytes).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
 
 const verifier = { verify: (pubkey: Uint8Array, bytes: Uint8Array, sig: Uint8Array) => verifyEd25519(sig, bytes, pubkey) };
+const opVerifier = { verify: async (pubkey: string, bytes: Uint8Array, sig: Uint8Array) => verifyEd25519(sig, bytes, base64ToBytes(pubkey)) };
 
 /** An admit answer as a start refusal, or null when admitted. */
 function admitRefusal(result: DemoAdmitResult, full: StartRefusal): { refusal: StartRefusal; retryAfterS?: number } | null {
@@ -117,18 +121,22 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
   let inflight: Promise<StartGroupView> | null = null;
   let closed = false;
 
+  // One object per distinct view, so useSyncExternalStore sees a stable snapshot between changes (review round 1).
+  let cached: StartGroupView | null = null;
   const view = (): StartGroupView => {
     const record = local.provision();
     const step = record && at(record.step) >= 0 ? (record.step as StartStep) : null;
-    return {
+    const next: StartGroupView = {
       step,
       name: record?.name ?? "",
       busy,
       refusal,
       retryInS,
-      canCancel: step !== null && at(step) < at("space_claimed") && !busy,
+      canCancel: step !== null && at(step) < at("space_claimed") && record?.spaceClaimSent !== true && !busy,
       done: step === "group_saved",
     };
+    if (cached === null || JSON.stringify(cached) !== JSON.stringify(next)) cached = next;
+    return cached;
   };
   const notify = () => {
     const current = view();
@@ -235,7 +243,17 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
       } catch {
         throw new Stop("unreachable");
       }
-      const held = new Set(pulled.map((f) => (f && typeof f === "object" ? (f as { id?: unknown }).id : null)));
+      // Every saved frame must come back whole: a frame of this replica whose content hash is its id and whose
+      // author's signature verifies, not only the id (review round 1).
+      const held = new Set<string>();
+      for (const raw of pulled) {
+        try {
+          const frame = decodeCarrierOpFrame(raw);
+          if (frame.replica === route.replica && (await verifyCarrierOp(frame, opVerifier)).valid) held.add(frame.id);
+        } catch {
+          // Not a frame: it proves nothing.
+        }
+      }
       if (frames.some((f) => !held.has(f.id))) throw new Stop("unavailable");
     } finally {
       client.close();
@@ -265,7 +283,24 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
       }
       case "frames_saved": {
         await ensureAdmitted();
-        const claimed = await claim(framesOf(record.spaceFrames)[0]!, key, false);
+        // Saved before the POST: a claim whose answer is lost may be committed on the relay, so Cancel is gone until
+        // the relay answers plainly that it claimed nothing (review round 1).
+        if (record.spaceClaimSent !== true) {
+          record = { ...record, spaceClaimSent: true };
+          await save(record);
+        }
+        let claimed;
+        try {
+          claimed = await claim(framesOf(record.spaceFrames)[0]!, key, false);
+        } catch (error) {
+          // Unreachable or unavailable may have committed the claim (the relay answers unavailable when it cannot
+          // sync a committed claim); every other answer claimed nothing, so Cancel comes back.
+          if (error instanceof Stop && error.refusal !== "unreachable" && error.refusal !== "unavailable") {
+            const { spaceClaimSent: _sent, ...rest } = record;
+            await save(rest);
+          }
+          throw error;
+        }
         return { ...record, step: "space_claimed", spaceRoute: claimed.route, spaceSlot: claimed.slot };
       }
       case "space_claimed": {
@@ -298,6 +333,11 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
     const key = await myKey();
     for (let record = local.provision(); record !== null && !closed; ) {
       if (record.founder !== key) throw new Stop("key_mismatch");
+      // The slots and the routes are this record's origin's: never continue it against another relay (review round 1).
+      if (record.origin !== origin) throw new Stop("other_relay");
+      // Before the Group is saved, any saved Group or a join under way is another one: a stale start never claims or
+      // relays again over it (review round 1).
+      if (at(record.step) < at("on_relay") && groupExists(null)) throw new Stop("group_exists");
       const next = await step(record, key);
       if (next === null || closed) return;
       await save(next);
@@ -361,7 +401,7 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
       return single(async () => {
         const record = local.provision();
         if (record === null) return;
-        if (at(record.step) >= at("space_claimed")) throw new Stop("refused");
+        if (at(record.step) >= at("space_claimed") || record.spaceClaimSent === true) throw new Stop("refused");
         await local.saveProvision(null);
       });
     },

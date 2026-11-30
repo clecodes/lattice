@@ -18,6 +18,7 @@ export type StartRefusal =
   | "group_exists"
   | "no_key"
   | "key_mismatch"
+  | "other_relay"
   | "invalid_name";
 
 export interface StartGroupView {

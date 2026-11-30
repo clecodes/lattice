@@ -315,15 +315,41 @@ test("read_only while relaying stops at thread_claimed and Continue finishes wit
 
 test("cancel is offered only before the Space claim", async () => {
   const a = await phone();
-  a.relay.nextClaims.push(reply(503, { error: "unavailable" }));
+  a.relay.nextClaims.push(reply(503, { error: "full" }));
   let view = await a.port.start("Garden");
   assert.equal(view.step, "frames_saved");
-  assert.equal(view.refusal, "unavailable");
-  assert.equal(view.canCancel, true);
+  assert.equal(view.refusal, "full");
+  assert.equal(view.canCancel, true, "the relay said plainly it claimed nothing");
   assert.ok(startScreen(view, START_GROUP_COPY).cancel);
   view = await a.port.cancel();
   assert.equal(view.step, null);
   assert.equal(a.local.provision(), null);
+  // A Space claim with no plain answer (lost reply, or 503 unavailable, which the relay also gives for a committed
+  // claim it could not sync) may be held by the relay: no Cancel, and the record binds this key (review round 1).
+  for (const lost of [async () => Promise.reject(new Error("reply lost")), async () => reply(503, { error: "unavailable" })]) {
+    const relay = fakeRelay();
+    const inner = relay.fetch;
+    let first = true;
+    relay.fetch = async (url, init) => {
+      if (url.endsWith(CLAIM_PATH) && first) {
+        first = false;
+        await inner(url, init); // the relay commits the claim
+        return lost();
+      }
+      return inner(url, init);
+    };
+    const u = await phone({ relay });
+    view = await u.port.start("Garden");
+    assert.equal(view.step, "frames_saved");
+    assert.ok(view.refusal === "unreachable" || view.refusal === "unavailable");
+    assert.equal(view.canCancel, false);
+    assert.equal(startBinds(u.local.provision()), true);
+    assert.equal((await u.port.cancel()).step, "frames_saved", "cancel deletes nothing");
+    // Continue re-claims the same genesis: the relay answers with the slot it already holds.
+    view = await u.port.resume();
+    assert.equal(view.step, "group_saved");
+    assert.equal(relay.claims.length, 2);
+  }
   // Past the Space claim: no Cancel, and a cancel call changes nothing.
   const b = await phone();
   b.slots.failNext = "unavailable";
@@ -432,4 +458,65 @@ test("chooseView offers Start only with a start port; launchStage maps a record 
   assert.equal(launchStage({ custody: "available", ceremonyStep: "key_ready", groupSaved: false, startBound: true }), "onboarding", "the key is here: Continue");
   assert.equal(launchStage({ custody: "available", ceremonyStep: null, groupSaved: false, startBound: true, startOwnKey: false }), "key_mismatch");
   assert.equal(launchStage({ custody: "none", ceremonyStep: null, groupSaved: false }), "onboarding", "unset in release");
+});
+
+test("review round 1: another origin, a pull of ids only, a stale start under a saved Group, and a stable view", async () => {
+  // A record started on one relay never continues against another.
+  const a = await phone();
+  a.relay.nextClaims.push(reply(503, { error: "full" }));
+  await a.port.start("Garden");
+  const elsewhere = createDemoStartGroup({
+    origin: "http://localhost:4999",
+    local: a.local,
+    custody: MemoryKeyCustody.holding(a.who.signer),
+    ownKey: { admission: { ensure: async () => ({ ok: true as const, realm: "r", budgetLeftBytes: 1, expiresInS: 1 }) } },
+    fetch: a.relay.fetch,
+    connect: (o) => a.slots.connect(o),
+  });
+  const claims = a.relay.claimPosts;
+  assert.equal((await elsewhere.resume()).refusal, "other_relay");
+  assert.equal(a.relay.claimPosts, claims, "nothing claimed on the other relay");
+
+  // A relay whose pull returns ids without the signed frames does not count as holding them.
+  const b = await phone();
+  const real = b.slots.connect.bind(b.slots);
+  b.slots.connect = async (o) => {
+    const client = await real(o);
+    return { ...client, pull: async () => (await client.pull([])).map((f) => ({ id: (f as CarrierOpFrame).id })) };
+  };
+  const stopped = await b.port.start("Garden");
+  assert.equal(stopped.step, "thread_claimed");
+  assert.equal(stopped.refusal, "unavailable");
+
+  // A pre-claim start left behind under a saved Group never claims or relays again.
+  const c = await phone();
+  c.relay.nextClaims.push(reply(503, { error: "full" }));
+  await c.port.start("Garden");
+  await c.local.saveGroup({ localRealm: "j-00", space: "replica:treehouse:space:z", routes: [] });
+  const posts = c.relay.claimPosts;
+  assert.equal((await c.port.resume()).refusal, "group_exists");
+  assert.equal(c.relay.claimPosts, posts);
+
+  // The view is one object until something changes (useSyncExternalStore's snapshot).
+  const d = await phone();
+  assert.equal(d.port.view(), d.port.view());
+  const before = d.port.view();
+  await d.port.start("Garden");
+  assert.notEqual(d.port.view(), before);
+  assert.equal(d.port.view(), d.port.view());
+
+  // T's drawn seed buffer is wiped once it is copied.
+  const drawn: Uint8Array[] = [];
+  await authorDemoGroupFrames({
+    founder: d.who.signer,
+    name: "x",
+    spaceNonce: randomBytes(32).toString("base64url"),
+    threadNonce: randomBytes(32).toString("base64url"),
+    random: (n) => {
+      const out = Uint8Array.from(randomBytes(n));
+      drawn.push(out);
+      return out;
+    },
+  });
+  assert.ok(drawn.length === 1 && drawn[0]!.every((byte) => byte === 0));
 });

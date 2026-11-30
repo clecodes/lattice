@@ -217,6 +217,7 @@ export const START_GROUP_COPY: StartGroupCopy = {
     group_exists: "This phone already has a group or is joining one.",
     no_key: "This phone has no key yet. Create one first.",
     key_mismatch: "This start belongs to a key this phone does not hold now.",
+    other_relay: "This group was started on another demo relay. Reconnect to that relay to continue.",
     invalid_name: "Give the group a name of 1 to 60 characters.",
   },
   rateLimited: (minutes) => `The demo relay is busy. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`,

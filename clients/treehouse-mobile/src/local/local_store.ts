@@ -97,6 +97,8 @@ export interface ProvisionRecord {
   threadRoute?: SavedRoute;
   spaceSlot?: number;
   threadSlot?: number;
+  /** The Space claim was sent and no plain answer came back yet: the relay may hold it, so Cancel is not offered. */
+  spaceClaimSent?: boolean;
 }
 
 export interface LocalStore {

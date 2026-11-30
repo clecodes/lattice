@@ -470,10 +470,18 @@ The phone side of the G-2 demo shortcut. It ships in no release build: only the 
 - **Refusals** (`StartRefusal`): `no_slots` (404, 405, or a non-JSON or over-bound reply below 500), `full`,
   `full_after_space` (the Thread found no slot after the Space was reserved), `rate_limited` (with retry-after),
   `unavailable`, `key_claimed` (409), `read_only`, `unreachable`, `refused` (409 `replica_claimed`, 400, 413, a
-  reply that fails its checks), `group_exists`, `no_key`, `key_mismatch` and `invalid_name` (1 to 60 code
+  reply that fails its checks), `group_exists`, `no_key`, `key_mismatch`, `other_relay` and `invalid_name` (1 to 60 code
   points after trimming). Refusals are kept in memory, not in the record.
 - **Cancel** deletes the record and is offered only before `space_claimed`, while nothing is on any relay. After
-  that the only action is Continue, because demo slots are never given back.
+  that the only action is Continue, because demo slots are never given back. The record marks `spaceClaimSent`
+  before the Space claim's POST and clears it only on an answer that claimed nothing; a lost reply or a 503
+  `unavailable` (which the relay also gives for a claim it committed but could not sync) keeps Cancel away and
+  binds the key, and Continue re-claims the same genesis (review round 1).
+- **Resume guards** (review round 1): a record is continued only against its own origin (`other_relay`
+  otherwise), and before `on_relay` any saved Group or a join past `key_ready` stops it with `group_exists`, so a
+  stale start never claims or relays again. The pull after relaying counts a frame only when it is of this replica,
+  its content hash is its id and its author's signature verifies. The start port's view is one object until it
+  changes, as `useSyncExternalStore` needs, and T's drawn seed buffer is wiped as soon as it is copied.
 - **Launch.** A record past `frames_saved` binds its key, as a saved Group does: with no key in custody the launch
   is `key_mismatch`, never Create key; a record naming another key is `key_mismatch` too
   (`launchStage`'s `startBound` and `startOwnKey`, set only by the demo).

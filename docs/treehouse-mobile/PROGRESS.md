@@ -193,6 +193,19 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-11-30 · fix(treehouse-mobile): start-group review round 1, a lost Space claim reply keeps Cancel away, own origin only, whole frames on the pull (row 641)
+
+Codex (Sol 6.1 high) and agy (medium) reviewed the branch. Fixed: Cancel after a Space claim whose reply was lost
+could drop a committed claim and leave the key `key_claimed` for good (now `spaceClaimSent` is saved before the
+POST, kept on a lost reply or 503 unavailable, and binds the key at launch); a resume against another demo origin
+could claim the Thread on a second relay (now `other_relay`); the post-relay pull accepted bare ids (now each frame
+must be of the replica with a verified hash and signature); the start port's view was a new object per read, a
+render loop under `useSyncExternalStore` (now stable); T's drawn seed buffer was not wiped (now wiped on copy); a
+pre-claim start left under a saved Group could claim again on a later launch (now `group_exists` before
+`on_relay`). Ran: `tsc --noEmit` 0; `demo_start_group_unit.test.mts` 9/9 (one new test for the round); the loopback
+`demo_start_group.test.mts`, demo_fence, enrollment_commands, local_store and onboarding 48/48 together;
+`npm run demo:start-group` START_GROUP_DEMO OK. Evidence tier: Core. Nothing in this slice was seen on a simulator.
+
 ### 2026-11-30 · docs(treehouse-mobile): the start saga, the Start screen and the G-2 demo shortcut (row 641)
 
 03 records the start saga, its record, steps, refusals, the chained-grant option and the decisions taken under

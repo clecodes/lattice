@@ -71,8 +71,11 @@ export async function authorDemoGroupFrames(input: AuthorDemoGroupFramesInput): 
   const space = [...prepared.pending];
   const spaceCap = carrierDelegationsFromFrames([space[0]!])[0]!.id;
 
-  // T: a seed copied into this closure only, zeroed in `finally` whatever happens.
-  const seed = Uint8Array.from((input.random ?? defaultRandom)(32));
+  // T: a seed copied into this closure only (the drawn buffer wiped at once), zeroed in `finally` whatever happens.
+  const drawn = (input.random ?? defaultRandom)(32);
+  const seed = Uint8Array.from(drawn);
+  // The drawn buffer is wiped too, so no copy outlives this call (review round 1).
+  drawn.fill(0);
   if (seed.length !== 32) throw new Error("bad_random");
   try {
     const root: CarrierOpSigner = { publicKey: ed25519.getPublicKey(seed), sign: (bytes) => ed25519.sign(bytes, seed) };
