@@ -203,7 +203,8 @@ simulator or a device; nothing in this slice was seen on a simulator. Release fe
 also showed 0 for each, but its `.hbc` showed 0 for the positive control too, so a grep of the `.hbc` is not
 evidence for long strings; earlier fence counts taken from the `.hbc` should be read with that in mind.
 `mix test apps/lattice_carrier_server/test/demo_relay_node_test.exs` 3/3, `mix format --check-formatted` clean
-(no Elixir changed).
+(no Elixir changed). `npm run demo:own-key` rerun at this tip after the review fixes: exit 0, same lines
+(`RELAY RESTARTED; re-admitted 1; live` under the default one-minute window); full Core suite at this tip 318/318.
 Tier: Core.
 
 ### 2026-11-30 · docs(treehouse-mobile): G-1 option (b) status and the demo own-key lines (row 632)
@@ -230,9 +231,11 @@ session, and shows `read_only` as a plain state with no POST. `AppSessionConfig.
 admit port and `restart()`; `loopback_demo` and `ceremony:relay --demo-admission` forward POST `/demo/admit`
 (405 without it); `demo_ceremony_env.ts`; `npm run demo:own-key`; `test/smoke/demo_admit.mts`
 (`npm run test:smoke:admit`, read only, outside CI and the Core glob).
-Run, one file at a time unless noted: `tsc --noEmit` 0 errors; `demo_admission` 6/6; `demo_own_key` 4/4 (8 runs,
-one early run failed the restart test once before the redial-after-admit fix, its log not kept; 7 later runs
-passed); `loopback_demo` 4/4; `app_session` 13/13; `demo_fence` 7/7; `strings` 3/3; full Core suite before the
+Run, one file at a time unless noted: `tsc --noEmit` 0 errors; `demo_admission` 6/6; `demo_own_key` 4/4 (the restart
+test failed once in 5 runs before the redial-after-admit change; its log was not kept, so the cause is
+unconfirmed: a second POST after a late refusal, or an admit counted while the restarted relay's endpoint was
+not yet answering (`posts` counts attempts) are both possible; 12 of 12 runs passed after the change, an open
+risk for the hosted job); `loopback_demo` 4/4; `app_session` 13/13; `demo_fence` 7/7; `strings` 3/3; full Core suite before the
 review fixes 318/318. `npm run demo:own-key` exit 0 (`ADMITTED demo-key-… budget_left_bytes 32768 expires_in_s
 86400`, `JOINER dials demo-key-…; saved Group realm j-00 kept`, `OBSERVER admits 1 grants 1 posts ["hello from
 this phone's own key"]`, `RELAY RESTARTED; re-admitted 1; live`, `SECOND POST on relay; OBSERVER posts 2`,
