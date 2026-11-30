@@ -151,7 +151,8 @@ admitted =
          :post,
          {String.to_charlist(admit_url), [], ~c"application/json",
           Jason.encode!(%{pubkey: Base.encode64(pub)})},
-         [timeout: 5_000],
+         # No redirects: a loopback proxy must not bounce the admit POST to another host.
+         [timeout: 5_000, autoredirect: false],
          body_format: :binary
        ) do
     {:ok, {{_http, 200, _reason}, _headers, body}} -> Jason.decode!(body)

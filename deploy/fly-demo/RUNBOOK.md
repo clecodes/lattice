@@ -210,8 +210,10 @@ op counts before destroying the old volume.
 The brief this row was built from points the wipe at an earlier brief that is not in this
 repository, so this procedure is written fresh for this runbook and has not been rehearsed.
 
-A wipe regenerates the fixture. That means new service keys, new role seeds and new endpoints,
-and every client pinned to the old `peer_pubkey` must refetch `/demo-endpoints.json`.
+A wipe resets the logs to the fixture's initial ops; it does not rotate anything. The prepare
+script derives the service keys, role seeds and replica ids deterministically, so after a wipe
+the endpoints, `peer_pubkey` values and demo seeds are the same as before, and any client
+holding the old demo seeds is still trusted. Ops relayed since the last prepare are gone.
 
 1. Take a snapshot (step 1).
 2. Remove the fixture:
