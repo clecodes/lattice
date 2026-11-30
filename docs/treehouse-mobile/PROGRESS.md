@@ -169,6 +169,13 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-11-30 · fix(treehouse-mobile): a button tap is not swallowed by the open keyboard (row 624)
+
+The M2 exit run observed that the first tap on Create invitation only closed the keyboard. The
+shared `Page` scroll view now sets `keyboardShouldPersistTaps="handled"`, which covers the Invite,
+Person and onboarding pages. Ran: `tsc --noEmit`, 0 errors. Not run: any simulator step, so the fix
+has not been seen on a device and the Known gaps row stays until it is. Tier: Core (typecheck only).
+
 ### 2026-11-30 · docs(treehouse-mobile): M2 exit record corrected to what the files show (row 624)
 
 An independent check of the M2 exit evidence found claims with no file behind them. Rerunning was not cheap (the
