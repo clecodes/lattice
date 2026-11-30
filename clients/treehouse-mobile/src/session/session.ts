@@ -193,6 +193,8 @@ export interface SessionPorts {
   verify?: (held: readonly HeldEntry[], verifier: Verifier) => Promise<VerifyHeldResult>;
   /** Row 625: the wait between rate-limited retries of a held-copy send. Defaults to a real timer. */
   sleep?: (ms: number) => Promise<void>;
+  /** Row 641: see CommandContext.chainedThreadGrants. Default false. */
+  chainedThreadGrants?: boolean;
 }
 
 /**
@@ -457,6 +459,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     nudge() {
       if (linkActive()) link.syncNow().catch(() => undefined);
     },
+    chainedThreadGrants: ports.chainedThreadGrants === true,
   };
 
   /**

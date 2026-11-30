@@ -182,6 +182,21 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-11-30 · feat(treehouse-mobile): the demo start-group saga, its record and the chained-grant option (row 641)
+
+Demo composition only (row 641, phone side of the G-2 demo shortcut). Adds `src/demo/start_group_frames.ts` (the
+group's signed frames: this key roots the bounded Space, a one-shot key T roots a bounded Thread with no
+continuation pin and grants this key all Thread ops as moderator, then T's seed is zeroed), `src/demo/slots.ts`
+(`POST /demo/slots/claim` and its reply checks), `src/demo/start_group.ts` (the saga over one durable
+`ProvisionRecord`), `src/ui/start_group_view.ts` (pure screen view; no copy, the port supplies it), the start copy in
+`src/demo/copy.ts`, `ProvisionRecord` in the LocalStore (SQLite `group_config` key `provision`, no schema change),
+`launchStage`'s optional `startBound`/`startOwnKey` facts and `chooseView(start?)`. Release code gains one option,
+`chainedThreadGrants` (default false): only with it may a key holding a live member-ops delegation in a bounded
+Thread admit and grant there. Ran: `tsc --noEmit` 0; `demo_start_group_unit.test.mts` 8/8 (fake relay and
+connector); `enrollment_commands.test.mts` 7/7 (the new test both ways); onboarding, local_store, local_commands,
+import_boundaries, demo_fence, demo_admission and ceremony_saga 47/47. The full `test:core` was not run at this
+commit. Evidence tier: Core. Nothing in this slice was seen on a simulator.
+
 ### 2026-11-30 · fix(treehouse-mobile): relay-loss review round 2, a held thread with no route limits the completeness line (row 625)
 
 Demo scaffolding and Core only. Nothing in this slice was seen on a simulator, and R16 stays open.

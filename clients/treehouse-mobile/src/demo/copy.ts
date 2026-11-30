@@ -1,3 +1,4 @@
+import type { StartGroupCopy } from "../ui/start_group_view";
 import type { DemoAdmissionState } from "./admission";
 
 // Demo only (row 632): the copy for the demo relay's open admission and this phone's own key on it. It lives
@@ -175,3 +176,48 @@ export function relayCopyRefusalLine(reason: string, unrouted = 0): string {
       return "Not ready yet. Try again in a moment.";
   }
 }
+
+// ---- Row 641: Start a group on the demo relay (demo builds only) ----------------------------------------------
+// Plan 177 D1: the disclosure names who can read (anyone who lets a key onto the relay, and its operator) and who
+// can withhold (the operator), and says that demo slots are never given back. New thread is offered nowhere (05).
+
+/** Shown before Start, on Choose and on the Start screen. */
+export const START_GROUP_DISCLOSURE =
+  "This group lives on a public demo relay. Anyone can read it by letting a key onto the relay, and the relay's operator can read everything and can hold messages back. Demo slots are never given back: this group keeps two of the relay's few slots. It has one thread.";
+
+/** The relay-loss card's read_only line (row 625), reused for a start that the relay stopped taking. */
+const START_READ_ONLY = relayCopyResultLine(0, false, { reason: "read_only", acceptedBeforeStop: 0 });
+
+export const START_GROUP_COPY: StartGroupCopy = {
+  title: "Start a group",
+  disclosure: START_GROUP_DISCLOSURE,
+  nameLabel: "Group name",
+  start: "Start",
+  continue: "Continue",
+  cancel: "Cancel",
+  chooseButton: "Start a group",
+  chooseLine: START_GROUP_DISCLOSURE,
+  progress: {
+    intent_saved: "Getting ready on this phone.",
+    frames_saved: "Signed on this phone. Reserving a place on the demo relay.",
+    space_claimed: "Your group is reserved. Reserving its first thread.",
+    thread_claimed: "Reserved. Sending the group to the demo relay.",
+    on_relay: "On the demo relay. Saving the group on this phone.",
+    group_saved: "Your group is ready.",
+  },
+  refusal: {
+    no_slots: "This relay does not offer new groups.",
+    full: "The demo relay has no room for another group right now.",
+    full_after_space: "Your group is reserved, but the relay has no room for its first thread yet. Try again later.",
+    unavailable: "The demo relay could not save this right now. Your progress is saved. Try again later.",
+    key_claimed: "This key already started a group on this relay. Demo slots are never given back.",
+    read_only: START_READ_ONLY,
+    unreachable: "Could not reach the demo relay. Your progress is saved.",
+    refused: "The demo relay turned this request away.",
+    group_exists: "This phone already has a group or is joining one.",
+    no_key: "This phone has no key yet. Create one first.",
+    key_mismatch: "This start belongs to a key this phone does not hold now.",
+    invalid_name: "Give the group a name of 1 to 60 characters.",
+  },
+  rateLimited: (minutes) => `The demo relay is busy. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`,
+};

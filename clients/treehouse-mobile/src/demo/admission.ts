@@ -42,7 +42,7 @@ interface BodyReader {
   cancel(): Promise<void>;
 }
 
-interface FetchReply {
+export interface FetchReply {
   status: number;
   headers: { get(name: string): string | null };
   text(): Promise<string>;
@@ -50,7 +50,7 @@ interface FetchReply {
   body?: { getReader(): BodyReader } | null;
 }
 
-type FetchLike = (input: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal; cache?: string }) => Promise<FetchReply>;
+export type FetchLike = (input: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal; cache?: string }) => Promise<FetchReply>;
 
 /**
  * The reply text, read only up to MAX_REPLY_BYTES; null when it is larger, or when its size cannot be bounded.
@@ -60,7 +60,7 @@ type FetchLike = (input: string, init?: { method?: string; headers?: Record<stri
  * Native's fetch (whatwg-fetch over XHR) resolves only after the whole body has downloaded, so there this skips
  * the copy into JS and the parse, not the download; the 10 s abort is the only bound on the download itself.
  */
-async function boundedText(res: FetchReply): Promise<string | null> {
+export async function boundedText(res: FetchReply): Promise<string | null> {
   const length = res.headers.get("content-length");
   const announced = length !== null && /^\d+$/.test(length.trim()) ? Number(length.trim()) : null;
   if (announced !== null && announced > MAX_REPLY_BYTES) return null;
