@@ -72,7 +72,7 @@ pub(super) const UNPAIRED_SURROGATE_MESSAGES: [&str; 2] = [
     "unexpected end of hex escape",
 ];
 // Callers must first reject other escape faults: serde also reports "unexpected
-// end of hex escape" for an invalid escape after a leading surrogate (`\\ud800\\x`).
+// end of hex escape" for an invalid escape after a leading surrogate (`\ud800\x`).
 // The page reader pre-scans with RawValue, so that input never reaches this mapping.
 pub(super) fn unpaired_surrogate(failure: &serde_json::Error) -> bool {
     let message = failure.to_string();
