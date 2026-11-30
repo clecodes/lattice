@@ -6,8 +6,15 @@ set -euo pipefail
 #
 # Usage:
 #   scripts/demo_ecosystem_relay.sh [--reset] [--dir <path>] [--base-port <port>]
+#                                   [--demo-admission [--admit-port <port>]]
 #
 # Assisted demo only: plaintext loopback WebSocket, static routes, deterministic demo keys.
+#
+# --demo-admission (row 621, demo scaffolding) also serves a loopback admit endpoint
+# (POST http://127.0.0.1:<admit-port>/demo/admit, default port 4210) through which any
+# local caller can admit a fresh public key to the two Treehouse routes. The relay
+# operator can read every stored operation and can withhold any of them; an admitted key
+# gains no semantic authority. Without the flag the relay starts exactly as before.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
@@ -17,6 +24,21 @@ source "$ROOT_DIR/scripts/demo_ecosystem_env.sh"
 
 DEMO_DIR="${DEMO_ECOSYSTEM_DIR:-output/demo_ecosystem}"
 PREPARE_ARGS=()
+DEMO_ADMISSION=0
+ADMIT_PORT=4210
+ADMIT_PORT_SET=0
+
+usage() {
+  echo "usage: $0 [--reset] [--dir <path>] [--base-port <port>] [--demo-admission [--admit-port <port>]]" >&2
+  exit 64
+}
+
+# An option that takes a value must have one; a missing value is a usage error.
+need_value() {
+  if [[ $# -lt 2 || -z "$2" ]]; then
+    usage
+  fi
+}
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -25,20 +47,38 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --dir)
+      need_value "$@"
       DEMO_DIR="$2"
       PREPARE_ARGS+=("--dir" "$2")
       shift 2
       ;;
     --base-port)
+      need_value "$@"
       PREPARE_ARGS+=("--base-port" "$2")
       shift 2
       ;;
+    --demo-admission)
+      DEMO_ADMISSION=1
+      shift
+      ;;
+    --admit-port)
+      need_value "$@"
+      ADMIT_PORT="$2"
+      ADMIT_PORT_SET=1
+      shift 2
+      ;;
     *)
-      echo "usage: $0 [--reset] [--dir <path>] [--base-port <port>]" >&2
-      exit 64
+      usage
       ;;
   esac
 done
+
+# --admit-port only configures the admit endpoint; without --demo-admission there is none,
+# so refuse instead of silently starting the ordinary relay.
+if [[ "$ADMIT_PORT_SET" == 1 && "$DEMO_ADMISSION" != 1 ]]; then
+  echo "--admit-port requires --demo-admission" >&2
+  usage
+fi
 
 "$MIX" run scripts/demo_ecosystem_prepare.exs ${PREPARE_ARGS[@]+"${PREPARE_ARGS[@]}"}
 
@@ -51,6 +91,13 @@ echo ""
 echo "Starting unified Lattice demo relay (Ctrl-C to stop)..."
 echo "Endpoints summary: ${MANIFEST_PATH%manifest.json}demo-endpoints.json"
 echo ""
+
+if [[ "$DEMO_ADMISSION" == 1 ]]; then
+  # scripts/demo_relay_node.exs preloads the same schemas, enables demo admission for the
+  # Treehouse instances only, then runs the unchanged pilot_node.exs.
+  exec "$MIX" run --no-compile --no-start scripts/demo_relay_node.exs "$MANIFEST_PATH" \
+    --admit-instances treehouse_space,treehouse_thread --admit-port "$ADMIT_PORT"
+fi
 
 # Preload all three product Replica schemas so their command/role atoms are interned
 # before `Log.restore/1` (`[:safe]`) and wire decoding run in this fresh BEAM VM.
