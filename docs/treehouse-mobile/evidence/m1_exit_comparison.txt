@@ -40,11 +40,21 @@ Three-way comparison after beat 7 (order, post id, author, text, state)
 4  VteIaATTnN6KnSKYdfER1HMNsNKRqfS1VO4EOwITkyQ  demo-founder   m1x-3 phone while paused, edited on phone       You. m1x-3 ..., edited on phone. edited. On relay     3DUp7...  VteIaATTnN…  m1x-3 phone while paused, edited on phone
    (honored author_edit WsnSsdWqxG7L… targets VteIaATTnN…)
 Not counted by the judge: 0 (Space and Thread). Archived: false.
-Result: order, ids (browser shows a 10-character prefix, the phone shows no ids), authors, text, the edit
-and the delete agree on all three. The phone keeps the deleted post's slot as a placeholder by design (04);
+Result: order, authors, text, the edit and the delete agree on all three. Ids: the browser shows a
+10-character prefix of each id and it matches the observer; the phone's thread screen shows no ids, so
+its posts are matched by their unique marker text. Id-level check on the phone: Verify & audit
+(m1_exit_11_phone_audit.png) shows Thread "Signed entries (ops): 10", frontier "BoUXAA9hs9uJ…" (the
+observer's author_tombstone op, the last op), "Matches relay: Yes", "Every entry counts"; Space 5 ops,
+Matches relay Yes, Every entry counts. That equals the observer's 10 and 5 ops with 0 not counted. The phone keeps the deleted post's slot as a placeholder by design (04);
 the observer and the browser list live posts only.
 
 Seen, not a defect of the check:
+- Member count: the phone says "2 members" and the browser says "Members 1". The observer's Space state
+  lists one admitted member (demo-neighbor) in `members` plus demo-founder as admin, so the phone counts
+  the admin and the starter does not.
+- The browser's final page text is in m1_exit_10_browser_snapshot.yml (Playwright accessibility snapshot).
+- m1_exit_09 does not exist: that phone screenshot failed silently; m1_exit_10_phone_after_edit_delete.png
+  shows the edit and the delete together.
 - The browser starter's Edit button is gated on `p.author === identity?.realm`, but observeTreehouse
   returns the author's public key, so the starter never offers Edit (clients/lattice-browser-starter/
   src/components/TreehouseApp.vue). Browser-originated edit and delete were therefore not exercised.
