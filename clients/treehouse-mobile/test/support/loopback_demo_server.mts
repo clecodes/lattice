@@ -9,6 +9,7 @@ import { startLoopbackDemo } from "./loopback_demo";
 //   node_modules/.bin/tsx --preserve-symlinks test/support/loopback_demo_server.mts [port]
 //   npm run ceremony:relay -- [port] --join-request '<text>' --watch [public key]
 //   npm run ceremony:relay -- [port] --demo-admission --watch <public key>
+//   npm run ceremony:relay -- [port] --allow-wipe
 //
 // then start Metro with EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN=<origin> and --clear. Keep this one process alive
 // across app relaunches: its relay logs and demo keys exist only for its lifetime.
@@ -18,6 +19,10 @@ import { startLoopbackDemo } from "./loopback_demo";
 // relay through the app. `--watch [key]` (the join request's key when none is given) prints once a second, when they change, the honored issue_invitation,
 // revoke, admit and grant counts for that key and the Space's revoke count, then each of its posts, all from an
 // observer's own pull judged by observeTreehouse. Nothing here prints a seed.
+//
+// Row 625 (relay loss, demo scaffolding): with `--allow-wipe`, a line `wipe` on stdin kills the relay, rewrites
+// both its logs empty and boots it again on the same ports and relay keys, then prints RELAY_WIPED (or
+// RELAY_WIPE_FAILED). Without the flag stdin is not read.
 
 const args = process.argv.slice(2);
 const flag = (name: string) => {
@@ -53,6 +58,22 @@ const stop = async () => {
 };
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
+
+if (args.includes("--allow-wipe")) {
+  console.log("wipe allowed: type `wipe` and Enter to empty the relay's logs and restart it on the same address and key");
+  const { createInterface } = await import("node:readline");
+  let wiping = false;
+  createInterface({ input: process.stdin }).on("line", (line) => {
+    if (line.trim() !== "wipe" || wiping) return;
+    wiping = true;
+    demo.wipeRelay().then(
+      () => console.log("RELAY_WIPED"),
+      (error: unknown) => console.log(`RELAY_WIPE_FAILED ${error instanceof Error ? error.message : String(error)}`),
+    ).finally(() => {
+      wiping = false;
+    });
+  });
+}
 
 if (watch) {
   let last = "";
