@@ -4976,6 +4976,36 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Reason</dt><dd>The failure was seen once in 159 runs at a load average above 400, fails closed, and is present on main apart from the native work. Further reproduction costs hours of machine time per attempt. Changing the evaluator to rethrow unexpected errors was proposed and not taken: it would change refusal reasons in a protected evaluator on a guess.</dd>
 <dt>Status</dt><dd>Assumed under operator delegation (2026-11-29), reversible.</dd>
 </dl></section>
+<section id="d992"><h2><span>D-992</span> Demo-first order: a demoable Treehouse app comes before further catalog-trust work</h2><dl>
+<dt>When</dt><dd>2026-11-30, big-picture review of the backlog run</dd>
+<dt>Decision</dt><dd>The run turns to work that produces demos a person can use: land the browser starter (PR #238) and the mobile app (PR #239) on main, run the mobile M1 exit check, give a phone's own key a way onto the demo relay (rows 621 to 623), build people and invitations in the app (row 624), then show one loss recovery in the app (row 625). Row 296 records Treehouse Mobile as a parallel demo track.</dd>
+<dt>Reason</dt><dd>The direction set on 2026-09-01 (a small antifragile group chat first) still holds, but since late October most merged work was catalog trust and ledger upkeep, and <code>Treehouse.CatalogTrust.resolve_route</code> still has no caller outside tests on main. The two surfaces a person can try were both off main. This is loop A3 of the October reorientation guide: the product loop comes first, hardening after.</dd>
+<dt>Status</dt><dd>Operator confirmed (2026-11-30: "for the decisions, go with your recommendations").</dd>
+</dl></section>
+<section id="d993"><h2><span>D-993</span> Catalog trust track paused at its current point</h2><dl>
+<dt>When</dt><dd>2026-11-30, big-picture review of the backlog run</dd>
+<dt>Decision</dt><dd>Plans 267 and 269 and row 381 are parked. Plan 245 PR 5 and the remaining plan 316 rows (PR 5 native, PR 7, rows 380, 392 to 396, 524 to 528) get no new slices. PR #264 (plan 267 native review findings) is already open and lands through the merge monitor; nothing follows it. The track resumes when row 624 reaches its exit, and in any case before the Android candidate (R22a), when a real change of relay operator becomes possible.</dd>
+<dt>Reason</dt><dd>Row 614 is fixed in all three evaluators and the native resolver is on main with no command wired to it, so stopping here leaves no half-applied trust change. No demo path evaluates a catalog. The cost is that R11c and R13 stay open and the saved Codex density-budget edits (row 615) wait.</dd>
+<dt>Status</dt><dd>Operator confirmed (2026-11-30: "for the decisions, go with your recommendations").</dd>
+</dl></section>
+<section id="d994"><h2><span>D-994</span> Public demo relay: go-ahead for the M1 exit check and a demo-only admit path</h2><dl>
+<dt>When</dt><dd>2026-11-30, big-picture review of the backlog run</dd>
+<dt>Decision</dt><dd>The mobile M1 exit check may write to the public demo relay with the demo identities. Row 621 builds G-1 option (b) from <code>docs/treehouse-mobile/05-capability-matrix.md</code>: a demo-only admit path on the Fly testbed, labelled demo scaffolding.</dd>
+<dt>Reason</dt><dd>It is the smallest change that makes the join flow real on a relay other people can reach. Accepted cost: anyone can join that demo relay, which holds plaintext; the copy says so and the pilot release cannot enable the path. The real answer, admission derived from the Space log, is row 622.</dd>
+<dt>Status</dt><dd>Operator confirmed (2026-11-30: "for the decisions, go with your recommendations").</dd>
+</dl></section>
+<section id="d995"><h2><span>D-995</span> No physical phone or signing identity is assumed; Simulator is the ceiling</h2><dl>
+<dt>When</dt><dd>2026-11-30, big-picture review of the backlog run</dd>
+<dt>Decision</dt><dd>Mobile work claims Simulator tier at most. The two-phone steps (M3.4, M4 exit) stay parked under rule 8 until the operator names an iPhone and an Apple signing identity. M2.3 (QR show and scan) is exercised between two simulators or by paste.</dd>
+<dt>Reason</dt><dd>The question was put to the operator without a recommendation and has no answer yet, so no plan may have an exit that needs the device.</dd>
+<dt>Status</dt><dd>Assumed under operator delegation (2026-11-30), reversible; an answer from the operator replaces it.</dd>
+</dl></section>
+<section id="d996"><h2><span>D-996</span> A demo-tier enrollment row beside R13 that does not depend on R11c</h2><dl>
+<dt>When</dt><dd>2026-11-30, big-picture review of the backlog run</dd>
+<dt>Decision</dt><dd>The unified roadmap gains row R13-demo and the index gains row 624. R13 itself keeps its R11c dependency and its packaged evidence bar; R13-demo evidence does not close it.</dd>
+<dt>Reason</dt><dd>R13-lite (plan 181) set the precedent: a labelled route set that waives the catalog edge for one named purpose. Without a row of this kind the ledger forces catalog replacement trust ahead of any enrollment a person can try.</dd>
+<dt>Status</dt><dd>Operator confirmed (2026-11-30: "for the decisions, go with your recommendations").</dd>
+</dl></section>
 </main>
 </body>
 </html>
