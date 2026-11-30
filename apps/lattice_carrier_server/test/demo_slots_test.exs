@@ -719,13 +719,20 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
     test "a failed directory sync after the claims rename answers 503 and fences new claims until the next boot",
          %{manifest: manifest, slots_dir: slots_dir} do
       Application.put_env(:lattice_carrier_server, :demo_slots_durability, __MODULE__.UnsyncedDir)
-      on_exit(fn -> Application.delete_env(:lattice_carrier_server, :demo_slots_durability) end)
+
+      on_exit(fn ->
+        __MODULE__.UnsyncedDir.fail(false)
+        Application.delete_env(:lattice_carrier_server, :demo_slots_durability)
+      end)
+
+      __MODULE__.UnsyncedDir.fail(false)
       boot!(manifest, admission_config(), slots_config(slots_dir))
 
       [a, b] = for _ <- 1..2, do: disposable()
       for key <- [a, b], do: assert({200, _, _} = post_admit(key.pub))
       prepared = space_genesis(a)
 
+      __MODULE__.UnsyncedDir.fail(true)
       assert {503, %{"error" => "unavailable"}, _} = post_claim(prepared.genesis)
       # The rename landed, so the claim is held claimed and down, never handed out.
       assert File.read!(Path.join(slots_dir, "claims.json")) =~ prepared.replica
@@ -740,8 +747,18 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       assert File.ls!(slots_dir) |> Enum.sort() == before
       assert DemoSlots.status() == {1, 16}
 
-      # The next boot re-reads claims.json: the claim held, so slot 1 restores.
-      Application.delete_env(:lattice_carrier_server, :demo_slots_durability)
+      # A boot (the same Owner.init an owner restart runs) whose directory sync
+      # still fails is refused, so the unsynced claim is never restored and
+      # handed out; the claims file is left as it is.
+      claims = File.read!(Path.join(slots_dir, "claims.json"))
+
+      assert refused_boot(manifest, admission_config(), slots_config(slots_dir)) =~
+               "{:demo_slots_refused, :slots_dir_unsynced}"
+
+      assert File.read!(Path.join(slots_dir, "claims.json")) == claims
+
+      # Once the sync succeeds, the boot re-reads claims.json and slot 1 restores.
+      __MODULE__.UnsyncedDir.fail(false)
       boot!(manifest, admission_config(), slots_config(slots_dir))
       for key <- [a, b], do: assert({200, _, _} = post_admit(key.pub))
       assert {200, %{"slot" => 1}, _} = post_claim(prepared.genesis)
@@ -840,7 +857,13 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
     @impl true
     def rename(temp, path), do: Posix.rename(temp, path)
     @impl true
-    def sync_directory(_dir), do: {:error, :injected_directory_sync_failure}
+    def sync_directory(dir) do
+      if :persistent_term.get({__MODULE__, :fail}, false),
+        do: {:error, :injected_directory_sync_failure},
+        else: Posix.sync_directory(dir)
+    end
+
+    def fail(on?), do: :persistent_term.put({__MODULE__, :fail}, on?)
   end
 
   # --- builders -------------------------------------------------------------------------

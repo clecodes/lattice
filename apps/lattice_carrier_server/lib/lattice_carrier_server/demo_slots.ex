@@ -55,7 +55,9 @@ defmodule LatticeCarrierServer.DemoSlots do
   count is below a claimed slot number is refused and leaves the claims as
   they are. If the slots directory cannot be synced after `claims.json` is
   renamed, that claim answers unavailable, its slot stays claimed and down,
-  and the owner refuses every further new claim until the next boot.
+  and the owner refuses every further new claim until the next boot. Every
+  boot syncs the slots directory before reading `claims.json` and refuses
+  (`:slots_dir_unsynced`) when it cannot.
 
   Boundary: the claim reads the genesis frame's hash and signature, the
   replica id string's root commitment, and whether that key holds a live
@@ -316,8 +318,14 @@ defmodule LatticeCarrierServer.DemoSlots do
     def init(config) do
       Enum.each([Treehouse.Space, Treehouse.Thread], &Code.ensure_loaded!/1)
 
+      # Test seam only: a `LatticeCarrierServer.Durability` module for the
+      # slots directory. Nothing outside the tests sets it.
+      durability =
+        Application.get_env(:lattice_carrier_server, :demo_slots_durability, Durability.Posix)
+
       with {:ok, parsed} <- parse(config),
            :ok <- private_dir(parsed.dir),
+           :ok <- synced_dir(durability, parsed.dir),
            {:ok, claims} <- read_claims(parsed.dir),
            :ok <- within_limit(claims, parsed.limits.slots) do
         stop_running_slots()
@@ -329,14 +337,7 @@ defmodule LatticeCarrierServer.DemoSlots do
             tokens: parsed.limits.claims_per_hour * 1.0,
             refilled_at: DemoAdmission.now(),
             fenced: false,
-            # Test seam only: a `LatticeCarrierServer.Durability` module for
-            # the claims commit. Nothing outside the tests sets it.
-            durability:
-              Application.get_env(
-                :lattice_carrier_server,
-                :demo_slots_durability,
-                Durability.Posix
-              )
+            durability: durability
           })
 
         {:ok, Enum.reduce(Enum.sort(claims), state, &restore_slot/2)}
@@ -363,6 +364,17 @@ defmodule LatticeCarrierServer.DemoSlots do
         :ok
       else
         _other -> {:error, :slots_dir}
+      end
+    end
+
+    # Every boot (and owner restart) syncs the slots directory before it
+    # reads claims.json, so a claim whose rename was never synced is not
+    # restored and handed out unless this sync now succeeds; a directory
+    # that cannot be synced refuses boot.
+    defp synced_dir(durability, dir) do
+      case durability.sync_directory(dir) do
+        :ok -> :ok
+        {:error, _reason} -> {:error, :slots_dir_unsynced}
       end
     end
 

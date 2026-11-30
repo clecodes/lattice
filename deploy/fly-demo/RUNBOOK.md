@@ -364,7 +364,12 @@ relay logs `DEMO_SLOT_DOWN NN <reason>`, the slot still counts as claimed, and i
 recreated or reassigned. A crashed slot stays down until the next boot. `/readyz` does not
 cover slots; only the log reports a down slot. Boot prints `DEMO_SLOTS_READY <claimed>/16`.
 An unreadable `slots/claims.json` refuses the whole relay boot (`demo_slots_refused`), main
-demo included; recover with the slot-only reset below, or turn `DEMO_SLOTS` off.
+demo included; recover with the slot-only reset below, or turn `DEMO_SLOTS` off. Boot is also
+refused when the slots directory cannot be synced (`slots_dir_unsynced`) or when a claimed slot
+number is above the configured slot count (`claims_exceed_slots`); the claims are left as they
+are. If the directory sync fails after a claim is recorded, that claim answers 503, its slot
+stays claimed and down (`DEMO_SLOTS_FENCED NN <reason>`), and every new claim answers 503 until
+the next boot.
 
 **Slot-only reset** (operator only, not rehearsed on Fly). It leaves the main demo logs alone:
 
