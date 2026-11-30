@@ -156,7 +156,7 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
     const saved = local.group();
     if (saved !== null && JSON.stringify(saved) !== JSON.stringify(ours)) return true;
     const joining = local.ceremony(JOINER_CEREMONY_ID);
-    return ours === null && joining !== null && joining.step !== "key_ready";
+    return joining !== null && joining.step !== "key_ready";
   }
 
   const framesOf = (list: unknown[] | undefined): CarrierOpFrame[] => (list ?? []).map((frame) => decodeCarrierOpFrame(frame));
