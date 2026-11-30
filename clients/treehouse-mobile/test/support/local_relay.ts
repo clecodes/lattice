@@ -32,6 +32,8 @@ export interface LocalRelay {
    * origin survives `restart()`.
    */
   admitOrigin: string | null;
+  /** Row 641: the relay's `DEMO_SLOTS_READY <claimed>/<total>` line at boot, with `demoSlots`; else null. */
+  slotsReady: string | null;
   /** kill -9, then the same manifest, logs and ports again (no cleanup between). Admission rows are forgotten. */
   restart(): Promise<void>;
   /**
@@ -56,6 +58,11 @@ export interface LocalRelayOptions {
    * `relay` they send is refused `read_only`.
    */
   readOnly?: TestIdentity[];
+  /**
+   * Row 641: with `demoAdmission`, also the demo slot pool under `dir` (`--slots-dir`, ephemeral slot ports). The
+   * caller owns `dir`. No restart is offered with slots: base port 0 moves the slot ports on every boot.
+   */
+  demoSlots?: { dir: string };
 }
 
 export async function startLocalRelay(group: Group, admit: TestIdentity[], opts: LocalRelayOptions = {}): Promise<LocalRelay> {
@@ -85,7 +92,9 @@ export async function startLocalRelay(group: Group, admit: TestIdentity[], opts:
       })),
     });
     const admitPort = opts.demoAdmission ? await freeTcpPort() : null;
-    const boot = () => (admitPort === null ? spawnPilotManifestServer(manifest, PILOT_SCRIPT) : spawnDemoRelayNode(manifest, admitPort));
+    if (opts.demoSlots && admitPort === null) throw new Error("demo slots need demo admission");
+    const slots = opts.demoSlots ? { slotsDir: opts.demoSlots.dir } : null;
+    const boot = () => (admitPort === null ? spawnPilotManifestServer(manifest, PILOT_SCRIPT) : spawnDemoRelayNode(manifest, admitPort, undefined, slots));
     relay = await boot();
     const routes: CarrierRoute[] = logs.map((log) => {
       const instance = relay!.instances[log.label];
@@ -135,6 +144,7 @@ export async function startLocalRelay(group: Group, admit: TestIdentity[], opts:
     return {
       routes,
       admitOrigin: admitPort === null ? null : `http://127.0.0.1:${admitPort}`,
+      slotsReady: (relay as { slotsReady?: string | null }).slotsReady ?? null,
       async restart() {
         await running.kill();
         await reboot();

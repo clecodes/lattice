@@ -182,6 +182,19 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-11-30 · test(treehouse-mobile): the demo slots environment and `npm run demo:start-group` (row 641)
+
+Demo scaffolding, loopback only. `test/support/demo_slots_env.ts` boots `scripts/demo_relay_node.exs` with demo
+admission and `--slots-dir` (only the fixture admin in its manifest; optional preclaimed claims), and builds a
+founder phone as the demo's own-key composition would (custody wrapped by the own key, `chainedThreadGrants`,
+node:sqlite replica files, a fault plan on local writes). `demo_relay_node.ts` and `local_relay.ts` gain the slot
+options. `npm run demo:start-group` ran once on loopback: DEMO_SLOTS_READY 0/16; STARTED space 01 thread 02; the
+founder opened "Demo group" with thread General, can post yes, can invite yes, and posted on the relay; a second
+fresh key joined through the ceremony and posted; a freshly admitted observer counted 2 members, 1 post each, all
+honored (lattice-client `observeTreehouse` over its own pull); the manifest's listed key was refused on both slots
+under all three realms and its admit was 409 key_in_use; START_GROUP_DEMO OK. Evidence tier: Core. The public
+demo relay was not contacted. Nothing in this slice was seen on a simulator.
+
 ### 2026-11-30 · feat(treehouse-mobile): the demo start-group saga, its record and the chained-grant option (row 641)
 
 Demo composition only (row 641, phone side of the G-2 demo shortcut). Adds `src/demo/start_group_frames.ts` (the

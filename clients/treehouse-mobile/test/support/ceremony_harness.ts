@@ -91,7 +91,7 @@ export class PhoneDisks {
   }
 }
 
-function faultyKeys(keys: KeyStore, fault: FaultPlan): KeyStore {
+export function faultyKeys(keys: KeyStore, fault: FaultPlan): KeyStore {
   return {
     async getItem(key) {
       fault.check();
@@ -102,7 +102,7 @@ function faultyKeys(keys: KeyStore, fault: FaultPlan): KeyStore {
   };
 }
 
-function faultyLocal(disk: MemoryLocalDisk, fault: FaultPlan): LocalStore {
+export function faultyLocal(disk: MemoryLocalDisk, fault: FaultPlan): LocalStore {
   const inner = memoryLocalBackend(disk);
   const backend: LocalBackend = {
     putPetname: (...a) => fault.guard(null, () => inner.putPetname(...a)),

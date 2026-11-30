@@ -62,7 +62,7 @@ export interface OwnKeyJoiner {
  * device-key custody wrapped by ownKey.custody, and the saved Group opened by ownKey.openGroup over SQLite files
  * (node:sqlite) and an in-memory LocalStore. The seed is the pool slot's, held only in this closure.
  */
-export async function startOwnKeyJoiner(env: DemoCeremonyEnv, slot: number, opts: { readmitIntervalMs?: number } = {}): Promise<OwnKeyJoiner> {
+export async function startOwnKeyJoiner(env: Pick<DemoCeremonyEnv, "admitOrigin">, slot: number, opts: { readmitIntervalMs?: number } = {}): Promise<OwnKeyJoiner> {
   const root = mkdtempSync(join(tmpdir(), "treehouse-own-key-"));
   const handles: { close(): void }[] = [];
   const local = await openMemoryLocalStore();
