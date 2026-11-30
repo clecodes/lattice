@@ -15,7 +15,7 @@ defmodule LatticeCarrierServer.Holder do
 
   alias Lattice.Carrier.Wire
   alias Lattice.{Identity, Log, Op, Sync}
-  alias LatticeCarrierServer.{Durability, Secret}
+  alias LatticeCarrierServer.{DemoAdmission, Durability, Secret}
 
   @frontier_limit 64
   @default_persistence_timeout_ms 4_000
@@ -446,11 +446,66 @@ defmodule LatticeCarrierServer.Holder do
     do: {:reply, {:error, :persistence_ambiguous}, state}
 
   defp relay_owned(peer_realm, op, state) do
-    if MapSet.member?(state.relay_realms, peer_realm) do
+    cond do
+      DemoAdmission.scoped?(elem(state.release_key, 1)) ->
+        relay_scoped(peer_realm, op, state)
+
+      MapSet.member?(state.relay_realms, peer_realm) ->
+        {log, report} = Sync.deliver(state.log, [op])
+        persist_relay(log, report, state)
+
+      true ->
+        {:reply, {:error, :read_only}, state}
+    end
+  end
+
+  # Demo admission (row 621, demo scaffolding) covers this instance. Every realm
+  # meets the durable ceiling measured from the log itself; an admitted demo
+  # key also needs a live row with budget left, and is charged the accepted
+  # growth of the file. Anything else stays read_only, as without admission.
+  defp relay_scoped(peer_realm, op, state) do
+    instance = elem(state.release_key, 1)
+    manifest? = MapSet.member?(state.relay_realms, peer_realm)
+
+    with {:ok, before} <- log_bytes(state.source),
+         :ok <-
+           DemoAdmission.relay_check(
+             instance,
+             peer_realm,
+             manifest?,
+             {before, map_size(state.log.ops) + length(state.log.quarantine)}
+           ) do
       {log, report} = Sync.deliver(state.log, [op])
-      persist_relay(log, report, state)
+
+      case persist_relay(log, report, state) do
+        {:reply, {:ok, _report}, _next} = accepted when not manifest? ->
+          charge_growth(peer_realm, before, state.source)
+          DemoAdmission.telemetry(:relay, :accepted)
+          accepted
+
+        result ->
+          result
+      end
     else
-      {:reply, {:error, :read_only}, state}
+      {:error, reason} ->
+        DemoAdmission.telemetry(:relay, reason)
+        {:reply, {:error, :read_only}, state}
+    end
+  end
+
+  defp log_bytes({:path, path}) do
+    case File.stat(path) do
+      {:ok, %File.Stat{size: size}} -> {:ok, size}
+      {:error, _reason} -> {:error, :unmeasured}
+    end
+  end
+
+  defp log_bytes(_source), do: {:error, :unmeasured}
+
+  defp charge_growth(peer_realm, before, source) do
+    case log_bytes(source) do
+      {:ok, size} -> DemoAdmission.charge(peer_realm, max(size - before, 0))
+      {:error, _reason} -> :ok
     end
   end
 

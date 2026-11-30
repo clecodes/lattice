@@ -10,7 +10,7 @@ defmodule LatticeCarrierServer.WebSocket do
   @behaviour :cowboy_websocket
 
   alias Lattice.Carrier.{Session, Telemetry, Wire}
-  alias LatticeCarrierServer.{Holder, ProbeRealm}
+  alias LatticeCarrierServer.{DemoAdmission, Holder, ProbeRealm}
 
   @max_frame_size 64_000
   @availability_coalesce_ms 50
@@ -84,7 +84,12 @@ defmodule LatticeCarrierServer.WebSocket do
         {:lattice_carrier_ops_available, holder, availability},
         %{subscribed?: true, subscription_holder: holder} = state
       ) do
-    {:ok, queue_availability(state, acknowledge_availability(holder, availability))}
+    if demo_session_lapsed?(state) do
+      {_reply, state} = expire_demo_session(state)
+      {:ok, state}
+    else
+      {:ok, queue_availability(state, acknowledge_availability(holder, availability))}
+    end
   end
 
   def websocket_info(:flush_ops_available, state) do
@@ -103,6 +108,21 @@ defmodule LatticeCarrierServer.WebSocket do
   end
 
   def websocket_info(:probe_deadline, %{probe?: true} = state), do: {:stop, state}
+
+  # A demo session closes when the admission row it authenticated against
+  # lapses or is replaced (re-admission after expiry, or an owner restart).
+  def websocket_info(:demo_expiry, %{demo?: true, demo_admission: admission} = state) do
+    case DemoAdmission.lookup(state.instance, state.peer_realm) do
+      {:ok, _pubkey, expires_at, ^admission} ->
+        {:ok, schedule_demo_expiry(state, expires_at)}
+
+      _lapsed ->
+        DemoAdmission.telemetry(:session, :expired)
+        {:stop, state}
+    end
+  end
+
+  def websocket_info(:demo_expiry, state), do: {:ok, state}
   def websocket_info(:probe_deadline, state), do: {:ok, state}
 
   def websocket_info(:authentication_deadline, %{authenticated?: false} = state) do
@@ -143,7 +163,9 @@ defmodule LatticeCarrierServer.WebSocket do
   end
 
   # Trusted peers first and unchanged; only a miss for the reserved probe realm
-  # consults the instance's live single-use grant.
+  # consults the instance's live single-use grant. Only then, and only for a
+  # live demo admission row on a scoped instance (row 621, demo scaffolding),
+  # does a derived "demo-key-" realm name its admitted key.
   defp peer_key(state, peer_realm) do
     case Map.fetch(state.trusted_peers, peer_realm) do
       {:ok, pubkey} ->
@@ -154,12 +176,20 @@ defmodule LatticeCarrierServer.WebSocket do
              {ref, pubkey} <- ProbeRealm.live_grant(Map.get(state, :instance)) do
           {:ok, pubkey, ref}
         else
-          _miss -> :error
+          _miss -> demo_key(state, peer_realm)
         end
     end
   end
 
+  defp demo_key(state, peer_realm) do
+    case DemoAdmission.lookup(Map.get(state, :instance), peer_realm) do
+      {:ok, pubkey, expires_at, admission} -> {:ok, pubkey, {:demo, expires_at, admission}}
+      :error -> :error
+    end
+  end
+
   defp consume_grant(_state, nil), do: :ok
+  defp consume_grant(_state, {:demo, _expires_at, _admission}), do: :ok
 
   defp consume_grant(state, ref) do
     case ProbeRealm.consume(Map.get(state, :instance), ref) do
@@ -168,12 +198,57 @@ defmodule LatticeCarrierServer.WebSocket do
     end
   end
 
-  # Every successful authentication sets probe? explicitly.
-  defp start_probe_session(state, nil), do: Map.put(state, :probe?, false)
+  # Every successful authentication sets probe? and demo? explicitly.
+  defp start_probe_session(state, nil) do
+    state |> cancel_demo_expiry() |> Map.merge(%{probe?: false, demo?: false})
+  end
+
+  defp start_probe_session(state, {:demo, expires_at, admission}) do
+    DemoAdmission.telemetry(:session, :authenticated)
+
+    state
+    |> Map.merge(%{probe?: false, demo?: true, demo_admission: admission})
+    |> schedule_demo_expiry(expires_at)
+  end
 
   defp start_probe_session(state, _ref) do
     Process.send_after(self(), :probe_deadline, @probe_session_ms)
-    Map.put(state, :probe?, true)
+    state |> cancel_demo_expiry() |> Map.merge(%{probe?: true, demo?: false})
+  end
+
+  defp schedule_demo_expiry(state, expires_at) do
+    state = cancel_demo_expiry(state)
+    delay = max(expires_at - DemoAdmission.now(), 0)
+    Map.put(state, :demo_timer, Process.send_after(self(), :demo_expiry, delay))
+  end
+
+  defp cancel_demo_expiry(state) do
+    if timer = Map.get(state, :demo_timer) do
+      Process.cancel_timer(timer)
+    end
+
+    Map.delete(state, :demo_timer)
+  end
+
+  defp demo_session_lapsed?(%{authenticated?: true, demo?: true} = state),
+    do: not DemoAdmission.live?(state.instance, state.peer_realm, state.demo_admission)
+
+  defp demo_session_lapsed?(_state), do: false
+
+  # A lapsed or vanished admission row ends the session's authentication before
+  # any Holder call: the request answers unauthenticated, which clients treat
+  # as terminal, and the socket must authenticate again within the deadline.
+  defp expire_demo_session(state) do
+    DemoAdmission.telemetry(:session, :expired)
+
+    timer = Process.send_after(self(), :authentication_deadline, @authentication_timeout_ms)
+
+    {%{type: "error", reason: "unauthenticated"},
+     state
+     |> reset_subscription()
+     |> cancel_demo_expiry()
+     |> Map.delete(:demo_admission)
+     |> Map.merge(%{authenticated?: false, demo?: false, authentication_timer: timer})}
   end
 
   # A probe session answers read_only before any Holder call or relay token.
@@ -198,8 +273,8 @@ defmodule LatticeCarrierServer.WebSocket do
       %{},
       %{
         reason: auth_failure_reason(reason),
-        expected_realm: peer_realm,
-        peer_realm: peer_realm,
+        expected_realm: telemetry_realm(peer_realm),
+        peer_realm: telemetry_realm(peer_realm),
         side: :server
       }
     )
@@ -215,6 +290,12 @@ defmodule LatticeCarrierServer.WebSocket do
   defp authenticated_message(type, _message, %{authenticated?: true, probe?: true} = state)
        when type not in @probe_types do
     refuse_probe(type, state)
+  end
+
+  defp authenticated_message(type, message, %{authenticated?: true, demo?: true} = state) do
+    if demo_session_lapsed?(state),
+      do: expire_demo_session(state),
+      else: authenticated_request(type, message, state)
   end
 
   defp authenticated_message(type, message, %{authenticated?: true} = state) do
@@ -253,7 +334,7 @@ defmodule LatticeCarrierServer.WebSocket do
         Telemetry.execute(
           [:lattice, :carrier, :rate_limited],
           %{},
-          %{peer_realm: state.peer_realm, side: :server}
+          %{peer_realm: telemetry_realm(state.peer_realm), side: :server}
         )
 
         {%{type: "error", reason: "rate_limited"}, state}
@@ -317,13 +398,12 @@ defmodule LatticeCarrierServer.WebSocket do
         %{type: "error", reason: "malformed"}
 
       {:error, {:persistence_failed, _reason} = reason} ->
-        Telemetry.execute(
-          [:lattice, :carrier, :relay_failure],
-          %{},
-          %{reason: reason, peer_realm: state.peer_realm, side: :server}
-        )
+        relay_unavailable(reason, state)
 
-        %{type: "error", reason: "unavailable"}
+      # A fenced holder and a closed release refuse every relay; answer
+      # unavailable rather than crash the socket on an unmatched error.
+      {:error, reason} when reason in [:persistence_ambiguous, :release_closed] ->
+        relay_unavailable(reason, state)
     end
   end
 
@@ -333,6 +413,16 @@ defmodule LatticeCarrierServer.WebSocket do
 
   defp handle_message(_type, _message, _state) do
     %{type: "error", reason: "read_only"}
+  end
+
+  defp relay_unavailable(reason, state) do
+    Telemetry.execute(
+      [:lattice, :carrier, :relay_failure],
+      %{},
+      %{reason: reason, peer_realm: telemetry_realm(state.peer_realm), side: :server}
+    )
+
+    %{type: "error", reason: "unavailable"}
   end
 
   defp read_page(holder, kind, have, cursor) do
@@ -411,7 +501,7 @@ defmodule LatticeCarrierServer.WebSocket do
         %{},
         %{
           realm: state.realm,
-          peer_realm: state.peer_realm,
+          peer_realm: telemetry_realm(state.peer_realm),
           reason: disconnect_reason(reason),
           side: :server
         }
@@ -428,6 +518,14 @@ defmodule LatticeCarrierServer.WebSocket do
   end
 
   defp unsubscribe_on_terminate(_state), do: :ok
+
+  # A derived demo realm encodes the admitted public key; server telemetry
+  # names only its class. Every other realm is reported unchanged.
+  defp telemetry_realm(realm) when is_binary(realm) do
+    if String.starts_with?(realm, DemoAdmission.prefix()), do: "demo-key", else: realm
+  end
+
+  defp telemetry_realm(realm), do: realm
 
   defp disconnect_reason({:remote, code, _payload}), do: {:remote, code}
   defp disconnect_reason({:error, reason}), do: {:error, reason}

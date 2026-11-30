@@ -57,6 +57,38 @@ defmodule LatticeCarrierServer.ReleaseTest do
     refute String.contains?(bounded_renamed_output, "SHOULD_NOT_BOOT")
   end
 
+  # Row 621: demo admission is dev-script scaffolding. Nothing the release reads
+  # enables it, the release ships no script that does, and setting it by hand
+  # inside the release VM refuses boot before the manifest is read. Code run
+  # inside the release VM can still do anything; this pins only those claims.
+  test "the pilot release ships no demo relay script and refuses demo admission set by hand", %{
+    release_bin: release_bin
+  } do
+    release_dir = release_bin |> Path.dirname() |> Path.dirname()
+    assert Path.wildcard(Path.join(release_dir, "**/demo_relay_node.exs")) == []
+    assert Path.wildcard(Path.join(release_dir, "**/demo_ecosystem_relay.sh")) == []
+
+    code =
+      ~s|Application.put_env(:lattice_carrier_server, :demo_admission, | <>
+        ~s|instances: ["treehouse_space"], port: 0); | <>
+        ~s|IO.inspect(Application.ensure_all_started(:lattice_carrier_server))|
+
+    {output, _status} =
+      System.cmd(release_bin, ["eval", code],
+        stderr_to_stdout: true,
+        env: [
+          {"LATTICE_CARRIER_MANIFEST", "/nonexistent"},
+          {"RELEASE_DISTRIBUTION", "none"},
+          {"SECRET_KEY_BASE", String.duplicate("s", 64)}
+        ]
+      )
+
+    bounded = bounded_binary_tail(output)
+    assert String.contains?(bounded, "demo_admission_in_release")
+    refute String.contains?(bounded, "DEMO_ADMIT_READY")
+    refute String.contains?(bounded, "nonexistent")
+  end
+
   if :os.type() == {:unix, :linux} do
     alias Lattice.Carrier.WebSocket
     alias Lattice.{Identity, Log, Sim}
