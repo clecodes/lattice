@@ -30,7 +30,7 @@ defmodule DemoEcosystemPrepare do
     dir = Path.expand(opts.dir)
 
     if opts.reset and File.exists?(dir) do
-      File.rm_rf!(dir)
+      reset!(dir)
     end
 
     case prepared_base_port(dir) do
@@ -53,6 +53,27 @@ defmodule DemoEcosystemPrepare do
 
       :absent ->
         prepare_fresh(dir, opts.base_port || @default_base_port)
+    end
+  end
+
+  # --reset deletes recursively, so it only ever deletes a directory this script recognizes as its
+  # own: one holding the completion marker or the fixture's own entries, or an empty one. A mistaken
+  # --dir (the checkout, a home directory) is refused untouched.
+  defp reset!(dir) do
+    entries = if File.dir?(dir), do: File.ls!(dir), else: :not_a_directory
+
+    cond do
+      entries == :not_a_directory ->
+        Mix.raise("#{dir} exists and is not a directory; --reset will not delete it.")
+
+      entries == [] or @marker in entries or Enum.all?(@fixture_entries, &(&1 in entries)) ->
+        File.rm_rf!(dir)
+
+      true ->
+        Mix.raise(
+          "#{dir} does not look like a demo fixture directory (no #{@marker} and not the " <>
+            "fixture's own files); --reset will not delete it. Remove it yourself or use another --dir."
+        )
     end
   end
 
