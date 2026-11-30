@@ -150,6 +150,8 @@ export class BrowserEcosystemHost implements ShellHost {
     this.online = false;
     await this.stopFeed();
     this.feed = null;
+    // Disposed while the feed stopped: publish nothing and claim nothing for a host that is gone.
+    if (this.disposed) throw new Error("host_disposed");
     // The stopped feed's routes are no longer live, whether or not the switch then succeeds.
     this.publishFeedState({ configured: false, routes: [] });
 

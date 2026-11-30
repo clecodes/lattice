@@ -20,11 +20,13 @@ import {
 import {
   authorToolshedBeacon,
   authorToolshedBorrowGrant,
+  authorToolshedBorrowHandoff,
   authorToolshedRequest,
   authorToolshedShedCommand,
   authorToolshedToolCommand,
   frontierIds,
   inspectReplicaLog,
+  nextBeaconEpoch,
   observeToolshedShed,
   observeToolshedTool,
   observeTownshipMatter,
@@ -187,7 +189,7 @@ async function testToolshedDualSignedCustodyAndOverdue() {
   );
   view = observeToolshedTool(frames, realmByPubkey);
   assert.equal(view.loan?.overdue, true);
-  assert.equal(view.currentEpoch, 5);
+  assert.equal(view.currentEpoch, 5n);
 
   // Neighbor requests return, founder resolves return
   const returnReq = await authorToolshedRequest({
@@ -554,6 +556,21 @@ async function testHostSwitchFences() {
   assert.equal(disposing.getIdentity(), founder);
   await assert.rejects(disposing.configure(HOST_ENDPOINTS, neighbor, "ns-neighbor"), /host_disposed/);
   assert.deepEqual([...pending.heldBy], []);
+
+  // Disposed while a switch is stopping the feed: the switch publishes no feed state and claims
+  // nothing, so a namespace another tab holds answers host_disposed, not namespace_in_use.
+  const racing = new ControlledStorage();
+  const raceStates: FeedState[] = [];
+  const raced = new BrowserEcosystemHost({ storage: racing, onFeedState: (state) => raceStates.push(state) });
+  await raced.configure(HOST_ENDPOINTS, founder, "ns-founder");
+  racing.claimedElsewhere.add("ns-neighbor");
+  raceStates.length = 0;
+  const raceSwitch = raced.configure(HOST_ENDPOINTS, neighbor, "ns-neighbor");
+  const raceDispose = raced.dispose();
+  await assert.rejects(raceSwitch, /host_disposed/);
+  await raceDispose;
+  assert.deepEqual(raceStates, [], "no feed state is published after dispose");
+  assert.deepEqual([...racing.heldBy], []);
 }
 
 async function testHostDurability() {
@@ -828,6 +845,21 @@ async function testCapabilityAndLeaseSelection() {
   const highView = observeToolshedTool(high, realmByPubkey);
   assert.equal(highView.loan?.dueEpoch, 8);
   assert.equal(highView.loan?.overdue, true, "an exact high epoch is past the due epoch");
+
+  // The due-date check uses that same exact epoch: beacons 5 and 2^53 make due epoch 8 already past,
+  // and the next beacon is one past 2^53, not 6.
+  assert.equal(highView.currentEpoch, 9007199254740992n);
+  assert.throws(() => validLeaseDueEpoch(8, highView.currentEpoch), /already passed/);
+  assert.equal(nextBeaconEpoch(highView.currentEpoch), 9007199254740993n);
+  assert.equal(inspectReplicaLog("Toolshed.Tool", high, realmByPubkey).currentEpoch, 9007199254740992n);
+  const next = await authorToolshedBeacon({
+    replica,
+    deps: frontierIds(high),
+    epoch: nextBeaconEpoch(highView.currentEpoch),
+    signer: founder.signer,
+  });
+  assert.equal(observeToolshedTool([...high, next], realmByPubkey).currentEpoch, 9007199254740993n);
+  assert.throws(() => nextBeaconEpoch(2n ** 64n - 1n), /cannot advance/);
 }
 
 async function testRevokedParentAndHandoffChecks() {
@@ -926,11 +958,102 @@ async function testRevokedParentAndHandoffChecks() {
   assert.notEqual(await judged(Buffer.alloc(64, 7).toString("base64")), null, "malformed consent");
 
   // The due epoch is checked before anything is authored; the current epoch itself is still valid.
-  assert.equal(validLeaseDueEpoch(5, 5), 5);
+  assert.equal(validLeaseDueEpoch(5, 5n), 5);
   assert.equal(validLeaseDueEpoch(4, null), 4);
-  assert.throws(() => validLeaseDueEpoch(4, 5), /already passed/);
-  assert.throws(() => validLeaseDueEpoch("", 0), /whole number/);
-  assert.throws(() => validLeaseDueEpoch(2.5, 0), /whole number/);
+  assert.throws(() => validLeaseDueEpoch(4, 5n), /already passed/);
+  assert.throws(() => validLeaseDueEpoch("", 0n), /whole number/);
+  assert.throws(() => validLeaseDueEpoch(2.5, 0n), /whole number/);
+}
+
+async function testBorrowHandoff() {
+  const founder = createIdentityFromSeedHex("demo-founder", FOUNDER_SEED);
+  const neighbor = createIdentityFromSeedHex("demo-neighbor", NEIGHBOR_SEED);
+  const realmByPubkey = {
+    [founder.publicKeyBase64]: founder.realm,
+    [neighbor.publicKeyBase64]: neighbor.realm,
+  };
+  const replica = TOOL_REPLICA;
+  const logWithRequest = async (ops: string[]) => {
+    const root = await authorCarrierDelegation({
+      replica,
+      audiencePubkey: founder.publicKeyBase64,
+      parentId: null,
+      ops,
+      roles: ["custody"],
+      live: true,
+      signer: founder.signer,
+    });
+    const frames = [
+      await authorCarrierOp({
+        replica,
+        deps: [],
+        signer: founder.signer,
+        kind: "authority",
+        cap: ["nil"],
+        body: ["tuple", [["atom", "genesis"], ["delegation", root], ["map", []]]],
+      }),
+    ];
+    const request = await authorToolshedRequest({
+      replica,
+      deps: frontierIds(frames),
+      signer: neighbor.signer,
+      requestKind: "borrow",
+    });
+    frames.push(request);
+    const consent = await signToolshedCustodyConsent({
+      replica,
+      requestOpId: request.id,
+      fromPubkeyBase64: founder.publicKeyBase64,
+      recipientSigner: neighbor.signer,
+    });
+    return { frames, request, consent };
+  };
+  const handoff = (
+    held: { frames: CarrierOpFrame[]; request: CarrierOpFrame; consent: string },
+    dueEpoch: unknown,
+  ) =>
+    authorToolshedBorrowHandoff({
+      replica,
+      frames: held.frames,
+      signer: founder.signer,
+      publicKeyBase64: founder.publicKeyBase64,
+      realmByPubkey,
+      requestOpId: held.request.id,
+      borrowerPubkeyBase64: neighbor.publicKeyBase64,
+      consentSigBase64: held.consent,
+      dueEpoch,
+    });
+
+  // A full root: both frames are honored and the borrower holds the lease.
+  const full = await logWithRequest(["describe", "note_condition", "custody_transfer"]);
+  const [transfer, lease] = await handoff(full, 4);
+  const after = [...full.frames, transfer, lease];
+  assert.equal(quarantineReasonFor("Toolshed.Tool", after, transfer.id, realmByPubkey), null);
+  assert.equal(quarantineReasonFor("Toolshed.Tool", after, lease.id, realmByPubkey), null);
+  assert.equal(observeToolshedTool(after, realmByPubkey).loan?.dueEpoch, 4);
+
+  // A root without note_condition can transfer custody but cannot attenuate to the lease: the lease
+  // alone would be quarantined, so the handoff is refused before anything is stored.
+  const narrow = await logWithRequest(["describe", "custody_transfer"]);
+  await assert.rejects(handoff(narrow, 4), /borrow lease would be quarantined \(not_attenuated\)/);
+
+  // A consent for another request refuses the handoff itself.
+  await assert.rejects(handoff({ ...full, consent: narrow.consent }, 4), /handoff would be quarantined/);
+
+  // A log whose only beacon is above 2^53 makes due epoch 4 already past.
+  const high = [
+    ...full.frames,
+    await authorCarrierOp({
+      replica,
+      deps: frontierIds(full.frames),
+      signer: founder.signer,
+      kind: "authority",
+      cap: ["nil"],
+      body: ["tuple", [["atom", "beacon"], ["int", "9007199254740992"]]],
+    }),
+  ];
+  assert.equal(observeToolshedTool(high, realmByPubkey).currentEpoch, 9007199254740992n);
+  await assert.rejects(handoff({ ...full, frames: high }, 4), /already passed/);
 }
 
 await testCustodyAndStorage();
@@ -942,4 +1065,5 @@ await testHostDurability();
 await testStoredFramesAreVerified();
 await testCapabilityAndLeaseSelection();
 await testRevokedParentAndHandoffChecks();
+await testBorrowHandoff();
 console.log("PASS: custody_and_products unit checks green.");

@@ -103,6 +103,39 @@ async function waitUntil(
   throw new Error(`Timed out waiting for condition: ${msg}`);
 }
 
+
+/**
+ * A `ws` socket that can hold the relay's first `frontier_result` (the first reply after the
+ * authenticated hello) until the test releases it, so a sync can be paused mid-round.
+ */
+const syncGate = {
+  holding: false,
+  held: [] as (() => void)[],
+  onHeld: null as (() => void) | null,
+  release() {
+    this.holding = false;
+    for (const deliver of this.held.splice(0)) deliver();
+  },
+};
+class GatedWebSocket extends WebSocket {
+  override addEventListener(type: string, listener: (...args: unknown[]) => void, options?: unknown): void {
+    if (type !== "message") {
+      (super.addEventListener as (t: string, l: unknown, o?: unknown) => void)(type, listener, options);
+      return;
+    }
+    const gated = (event: { data: unknown }) => {
+      const text = typeof event.data === "string" ? event.data : String(event.data);
+      if (syncGate.holding && text.includes('"frontier_result"')) {
+        syncGate.held.push(() => listener.call(this, event));
+        syncGate.onHeld?.();
+        return;
+      }
+      listener.call(this, event);
+    };
+    (super.addEventListener as (t: string, l: unknown, o?: unknown) => void)("message", gated, options);
+  }
+}
+
 const relayProc = spawnLines("scripts/demo_ecosystem_relay.sh", [
   "--reset",
   "--dir",
@@ -120,6 +153,12 @@ const founderHost = new BrowserEcosystemHost({
 const neighborHost = new BrowserEcosystemHost({
   storage: new MemoryDemoStorage(),
   webSocket: WebSocket as unknown as typeof globalThis.WebSocket,
+  pollMs: 60_000,
+});
+const fenceStorage = new MemoryDemoStorage();
+const fenceHost = new BrowserEcosystemHost({
+  storage: fenceStorage,
+  webSocket: GatedWebSocket as unknown as typeof globalThis.WebSocket,
   pollMs: 60_000,
 });
 
@@ -469,6 +508,44 @@ try {
     return view.custody.available && view.requests.every((r) => r.resolved);
   }, "neighbor observes tool returned home");
 
+  // ── 3b. An offline sync paused after authentication does not land in the next profile ──
+  // syncNow() runs through the production connector over a real socket. The relay's first reply after
+  // the authenticated hello is held, the host switches from founder to neighbor, then the reply is
+  // released: the stale round must neither pull frames into nor acknowledge anything in the
+  // neighbor's profile.
+  const fenceSeed = await fenceStorage.load("fence-founder");
+  assert.deepEqual(fenceSeed.profiles, {}, "the fence host starts from an empty store");
+  await fenceHost.configure(manifest.endpoints, founder, "fence-founder");
+  const heldReply = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("the paused sync never reached the relay's reply")), 15_000);
+    syncGate.onHeld = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+  });
+  syncGate.holding = true;
+  const pausedSync = fenceHost.syncNow();
+  await heldReply;
+  await fenceHost.configure(manifest.endpoints, neighbor, "fence-neighbor");
+  // Released well inside the request timeout, so the round fails on the fence, not on a timeout.
+  syncGate.release();
+  syncGate.onHeld = null;
+  await pausedSync;
+  const fenceNeighbor = await fenceStorage.load("fence-neighbor");
+  for (const endpoint of manifest.endpoints) {
+    assert.deepEqual(fenceHost.getFrames(endpoint.replica), [], `no stale frames in ${endpoint.name}`);
+    const stored = fenceNeighbor.profiles[endpoint.replica];
+    assert.deepEqual(stored?.frames ?? [], [], `no stale frames stored for ${endpoint.name}`);
+    assert.deepEqual(stored?.acked ?? [], [], `no stale acknowledgements for ${endpoint.name}`);
+  }
+  // A sync started under the neighbor's own profile still pulls normally, so the empty profile above
+  // is the fence at work and not a dead route.
+  await fenceHost.syncNow();
+  assert.ok(
+    fenceHost.getFrames(toolEp.replica).length > 0,
+    "a sync under the current profile still pulls",
+  );
+
   // ── 4. Cross-runtime BEAM Oracle Verification on persisted relay logs ──────
   // Same resolution as scripts/demo_ecosystem_env.sh: $MIX, else the asdf shim when this machine
   // has one, else whatever `mix` is on PATH.
@@ -505,6 +582,7 @@ try {
 } finally {
   await founderHost.dispose();
   await neighborHost.dispose();
+  await fenceHost.dispose();
   liveViewProc?.child.kill("SIGTERM");
   relayProc.child.stdin?.end();
   relayProc.child.kill("SIGTERM");

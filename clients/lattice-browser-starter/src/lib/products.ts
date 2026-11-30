@@ -42,6 +42,7 @@ export type DemoProduct =
   | "Toolshed.Tool";
 
 const textEncoder = new TextEncoder();
+const MAX_UINT64 = 2n ** 64n - 1n;
 const textDecoder = new TextDecoder("utf-8", { fatal: false });
 
 function textBin(text: string): CarrierTerm {
@@ -97,18 +98,10 @@ function runAuthority(schema: ReplicaSchema, ops: Op[]): {
   return { byId, order, orderedOps, analysis };
 }
 
-function currentBeaconEpoch(analysis: AuthorityAnalysis): number | null {
-  let max: number | null = null;
-  for (const b of analysis.security.validBeacons) {
-    const n = typeof b.epoch === "number" ? b.epoch : Number(b.epoch);
-    if (Number.isSafeInteger(n) && (max === null || n > max)) {
-      max = n;
-    }
-  }
-  return max;
-}
-
-/** The highest valid beacon epoch, exact: a legacy beacon above 2^53 is kept as a decimal string. */
+/**
+ * The highest valid beacon epoch, exact: a legacy beacon above 2^53 arrives as a decimal string and is
+ * compared as a bigint, never skipped or rounded, so a due-date check cannot pass against a stale epoch.
+ */
 function exactBeaconEpoch(analysis: AuthorityAnalysis): bigint | null {
   let max: bigint | null = null;
   for (const b of analysis.security.validBeacons) {
@@ -527,16 +520,20 @@ export async function authorToolshedBorrowGrant(input: {
 export async function authorToolshedBeacon(input: {
   replica: string;
   deps: string[];
-  epoch: number;
+  epoch: number | bigint;
   signer: CarrierOpSigner;
 }): Promise<CarrierOpFrame> {
+  // A safe epoch is a JSON number on the wire; one above 2^53 is canonical decimal text.
+  const epoch = BigInt(input.epoch);
+  if (epoch < 0n || epoch > MAX_UINT64) throw new Error("The beacon epoch must be a uint64.");
+  const wireEpoch = epoch <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(epoch) : epoch.toString();
   return authorCarrierOp({
     replica: input.replica,
     deps: input.deps,
     signer: input.signer,
     kind: "authority",
     cap: ["nil"],
-    body: ["tuple", [["atom", "beacon"], ["int", input.epoch]]],
+    body: ["tuple", [["atom", "beacon"], ["int", wireEpoch]]],
   });
 }
 
@@ -684,15 +681,82 @@ export function quarantineReasonFor(
 /**
  * A lease due epoch the borrower can still use: a whole number no lower than the current beacon
  * epoch (a lease lapses only once a beacon passes it, so the current epoch itself is still valid).
+ * The current epoch is compared exactly, so a beacon above 2^53 is not lost to rounding.
  */
-export function validLeaseDueEpoch(value: unknown, currentEpoch: number | null): number {
+export function validLeaseDueEpoch(value: unknown, currentEpoch: bigint | null): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
     throw new Error("The due epoch must be a whole number.");
   }
-  if (currentEpoch !== null && value < currentEpoch) {
+  if (currentEpoch !== null && BigInt(value) < currentEpoch) {
     throw new Error(`The due epoch ${value} has already passed: the current epoch is ${currentEpoch}.`);
   }
   return value;
+}
+
+/** The epoch one past `currentEpoch`, refused once it would leave the uint64 range a beacon carries. */
+export function nextBeaconEpoch(currentEpoch: bigint | null): bigint {
+  const next = (currentEpoch ?? 0n) + 1n;
+  if (next > MAX_UINT64) throw new Error("The beacon epoch cannot advance past 2^64 - 1.");
+  return next;
+}
+
+/**
+ * Author the borrow handoff: the dual-signed `custody_transfer` and the borrower's leased cap, both
+ * judged against `frames` before either is returned, so the caller stores both or neither. A
+ * transfer with a consent for another request, or a lease the holder's root cannot attenuate to
+ * (a root without `note_condition`), would otherwise resolve the request without a usable loan.
+ */
+export async function authorToolshedBorrowHandoff(input: {
+  replica: string;
+  frames: CarrierOpFrame[];
+  signer: CarrierOpSigner;
+  publicKeyBase64: string;
+  realmByPubkey: Record<string, string>;
+  requestOpId: string;
+  borrowerPubkeyBase64: string;
+  consentSigBase64: string;
+  dueEpoch: unknown;
+}): Promise<[CarrierOpFrame, CarrierOpFrame]> {
+  const { replica, frames, realmByPubkey } = input;
+  const due = validLeaseDueEpoch(input.dueEpoch, observeToolshedTool(frames, realmByPubkey).currentEpoch);
+  const rootCapId = pickRootDelegationId("Toolshed.Tool", frames, input.publicKeyBase64, realmByPubkey);
+  if (rootCapId === null) {
+    throw new Error("No root capability held for this tool: the borrow lease cannot be issued.");
+  }
+  const transferFrame = await authorToolshedToolCommand({
+    replica,
+    deps: frontierIds(frames),
+    signer: input.signer,
+    capId: pickCapabilityForCommand(
+      "Toolshed.Tool",
+      frames,
+      input.publicKeyBase64,
+      "custody_transfer",
+      realmByPubkey,
+    ),
+    command: {
+      command: "custody_transfer",
+      toPubkeyBase64: input.borrowerPubkeyBase64,
+      requestOpId: input.requestOpId,
+      consentSigBase64: input.consentSigBase64,
+    },
+  });
+  const leaseFrame = await authorToolshedBorrowGrant({
+    replica,
+    deps: [transferFrame.id],
+    parentDelegationId: rootCapId,
+    borrowerPubkeyBase64: input.borrowerPubkeyBase64,
+    expiresEpoch: due,
+    signer: input.signer,
+  });
+  const batch = [...frames, transferFrame, leaseFrame];
+  for (const [label, frame] of [["handoff", transferFrame], ["borrow lease", leaseFrame]] as const) {
+    const refused = quarantineReasonFor("Toolshed.Tool", batch, frame.id, realmByPubkey);
+    if (refused !== null) {
+      throw new Error(`The ${label} would be quarantined (${refused}); nothing was stored.`);
+    }
+  }
+  return [transferFrame, leaseFrame];
 }
 
 export interface TownshipMatterView {
@@ -792,7 +856,8 @@ export interface ToolshedToolView {
     dueEpoch: number | null;
     overdue: boolean;
   } | null;
-  currentEpoch: number | null;
+  /** Exact: a legacy beacon above 2^53 is kept, not dropped from the comparison. */
+  currentEpoch: bigint | null;
   requests: ToolshedToolRequest[];
   quarantinedCount: number;
 }
@@ -846,8 +911,7 @@ export function observeToolshedTool(
   const projection = materialize(toolshedToolSchema, ops);
   const { orderedOps, analysis } = runAuthority(toolshedToolSchema, ops);
   const frameById = new Map(frames.map((f) => [f.id, f]));
-  const epoch = currentBeaconEpoch(analysis);
-  const exactEpoch = exactBeaconEpoch(analysis);
+  const epoch = exactBeaconEpoch(analysis);
 
   const custodyRole = currentRoleHolder(analysis, "custody");
   const homeHolder = custodyRole.holder;
@@ -901,7 +965,7 @@ export function observeToolshedTool(
       borrowCap = delegation;
     }
     const dueEpoch = borrowCap?.expires_epoch ?? null;
-    const overdue = dueEpoch !== null && exactEpoch !== null && exactEpoch > BigInt(dueEpoch);
+    const overdue = dueEpoch !== null && epoch !== null && epoch > BigInt(dueEpoch);
     loan = {
       borrower: holder ?? pubkeyFingerprint(holderPubkey),
       borrowerPubkey: holderPubkey,
@@ -960,7 +1024,7 @@ export interface ReplicaInspection {
   opCount: number;
   honoredCount: number;
   quarantinedCount: number;
-  currentEpoch: number | null;
+  currentEpoch: bigint | null;
   holders: Record<string, string>;
   delegations: {
     id: string;
@@ -985,7 +1049,7 @@ export function inspectReplicaLog(
   const { orderedOps, analysis } = runAuthority(schema, ops);
   const rawDelegations = carrierDelegationsFromFrames(frames);
   const revoked = effectiveRevokedIds(analysis);
-  const epoch = currentBeaconEpoch(analysis);
+  const epoch = exactBeaconEpoch(analysis);
 
   const holders: Record<string, string> = {};
   for (const [role, acquires] of analysis.acquiresByRole.entries()) {

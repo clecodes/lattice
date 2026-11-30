@@ -5,16 +5,15 @@ import type { DemoIdentity } from "../lib/custody";
 import type { DemoEndpoint } from "../lib/browser_host";
 import {
   authorToolshedBeacon,
-  authorToolshedBorrowGrant,
+  authorToolshedBorrowHandoff,
   authorToolshedRequest,
   authorToolshedShedCommand,
   authorToolshedToolCommand,
   frontierIds,
   observeToolshedShed,
   observeToolshedTool,
+  nextBeaconEpoch,
   pickCapabilityForCommand,
-  pickRootDelegationId,
-  quarantineReasonFor,
   signToolshedCustodyConsent,
   validLeaseDueEpoch,
 } from "../lib/products";
@@ -213,61 +212,42 @@ async function completeBorrowTransfer(requestOpId: string, borrowerPubkey: strin
       ? "Authored unconsented custody_transfer (check ADR 0007 missing_consent quarantine)."
       : `Completed dual-signed handoff with leased borrow cap (due epoch ${due}).`,
     async () => {
-      // Both frames are authored before either is stored, and stored in one write: a transfer
-      // without its lease would resolve the request and leave no way to issue the lease.
-      const rootCapId = unconsented
-        ? null
-        : pickRootDelegationId(
+      if (unconsented) {
+        const transferFrame = await authorToolshedToolCommand({
+          replica,
+          deps: frontierIds(toolFrames),
+          signer: identity.signer,
+          capId: pickCapabilityForCommand(
             "Toolshed.Tool",
             toolFrames,
             identity.publicKeyBase64,
+            "custody_transfer",
             props.realmByPubkey,
-          );
-      if (!unconsented && rootCapId === null) {
-        throw new Error("No root capability held for this tool: the borrow lease cannot be issued.");
-      }
-      const transferFrame = await authorToolshedToolCommand({
-        replica,
-        deps: frontierIds(toolFrames),
-        signer: identity.signer,
-        capId: pickCapabilityForCommand(
-          "Toolshed.Tool",
-          toolFrames,
-          identity.publicKeyBase64,
-          "custody_transfer",
-          props.realmByPubkey,
-        ),
-        command: {
-          command: "custody_transfer",
-          toPubkeyBase64: borrowerPubkey,
-          requestOpId,
-          consentSigBase64: sig,
-        },
-      });
-      if (rootCapId === null) {
+          ),
+          command: {
+            command: "custody_transfer",
+            toPubkeyBase64: borrowerPubkey,
+            requestOpId,
+            consentSigBase64: null,
+          },
+        });
         await props.onAppendFrame(replica, transferFrame);
         return;
       }
-      // The lease is issued only with a transfer the log will honor: a consent that is malformed or
-      // signed for another request would leave the tool home while the borrower holds a lease.
-      const refused = quarantineReasonFor(
-        "Toolshed.Tool",
-        [...toolFrames, transferFrame],
-        transferFrame.id,
-        props.realmByPubkey,
-      );
-      if (refused !== null) {
-        throw new Error(`The handoff would be quarantined (${refused}); nothing was stored.`);
-      }
-      const leaseFrame = await authorToolshedBorrowGrant({
+      // Both frames are authored and judged before either is stored, and stored in one write: a
+      // transfer without a usable lease would resolve the request and leave no way to issue one.
+      const frames = await authorToolshedBorrowHandoff({
         replica,
-        deps: [transferFrame.id],
-        parentDelegationId: rootCapId,
-        borrowerPubkeyBase64: borrowerPubkey,
-        expiresEpoch: due,
+        frames: toolFrames,
         signer: identity.signer,
+        publicKeyBase64: identity.publicKeyBase64,
+        realmByPubkey: props.realmByPubkey,
+        requestOpId,
+        borrowerPubkeyBase64: borrowerPubkey,
+        consentSigBase64: sig!,
+        dueEpoch: due,
       });
-      await props.onAppendFrames(replica, [transferFrame, leaseFrame]);
+      await props.onAppendFrames(replica, frames);
       consentInput.value = "";
     },
   );
@@ -300,7 +280,13 @@ async function resolveReturnTransfer(requestOpId: string) {
 
 async function advanceBeaconEpoch() {
   if (!props.identity || !props.toolEndpoint) return;
-  const nextEpoch = (toolView.value?.currentEpoch ?? 0) + 1;
+  let nextEpoch: bigint;
+  try {
+    nextEpoch = nextBeaconEpoch(toolView.value?.currentEpoch ?? null);
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err);
+    return;
+  }
   await run(`Published root beacon for epoch ${nextEpoch}.`, async () => {
     const frame = await authorToolshedBeacon({
       replica: props.toolEndpoint!.replica,
