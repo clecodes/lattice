@@ -581,6 +581,31 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       assert :ok = Holder.ready?(Holder.via("space"))
     end
 
+    test "an owner restart restores every running slot and keeps its claim" do
+      a = disposable()
+      prepared = space_genesis(a)
+      assert {200, _, _} = post_admit(a.pub)
+      assert {200, first, _} = post_claim(prepared.genesis)
+      relay_all!(first, a, "demo-slot-root", prepared.pending)
+
+      old = Process.whereis(DemoSlots.Owner)
+      ref = Process.monitor(old)
+      Process.exit(old, :kill)
+      assert_receive {:DOWN, ^ref, :process, ^old, :killed}
+
+      await(fn ->
+        owner = Process.whereis(DemoSlots.Owner)
+        is_pid(owner) and owner != old and DemoSlots.route(1) != nil
+      end)
+
+      assert DemoSlots.status() == {1, 16}
+      assert {200, again, _} = post_claim(prepared.genesis)
+      assert Map.delete(again, "url") == Map.delete(first, "url")
+
+      assert Enum.sort(Enum.map(pull!(again, a, "demo-slot-root"), & &1.id)) ==
+               Enum.sort(Enum.map(prepared.pending, & &1.id))
+    end
+
     test "a crashed slot instance stays down without restarting the application supervisor" do
       a = disposable()
       b = disposable()
@@ -634,6 +659,22 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       assert File.ls!(slots_dir) |> Enum.sort() == before
       assert File.read!(Path.join(slots_dir, "claims.json")) == claims
       assert DemoSlots.status() == {2, 2}
+    end
+
+    test "with a public origin the claim reply names the wss slot route", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      boot!(
+        manifest,
+        admission_config(),
+        slots_config(slots_dir, public_origin: "https://demo.example")
+      )
+
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+      assert {200, reply, _} = post_claim(space_genesis(a).genesis)
+      assert reply["url"] == "wss://demo.example/ws/slot/01"
     end
 
     test "a replica claimed by a different root answers 409 replica_claimed (hand-edited claims file)",

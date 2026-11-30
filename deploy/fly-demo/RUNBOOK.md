@@ -363,6 +363,8 @@ is `{scaffolding: "demo", slot, product, replica, url, peer_realm, peer_pubkey, 
 relay logs `DEMO_SLOT_DOWN NN <reason>`, the slot still counts as claimed, and it is never
 recreated or reassigned. A crashed slot stays down until the next boot. `/readyz` does not
 cover slots; only the log reports a down slot. Boot prints `DEMO_SLOTS_READY <claimed>/16`.
+An unreadable `slots/claims.json` refuses the whole relay boot (`demo_slots_refused`), main
+demo included; recover with the slot-only reset below, or turn `DEMO_SLOTS` off.
 
 **Slot-only reset** (operator only, not rehearsed on Fly). It leaves the main demo logs alone:
 

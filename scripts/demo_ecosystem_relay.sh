@@ -23,7 +23,8 @@ set -euo pipefail
 # genesis and gets its own loopback carrier route (127.0.0.1:<slot-base-port + n>, default
 # base 4220). Claims and slot logs live in <dir>/slots and survive restarts; to reset the
 # slots only, stop the relay and remove that directory. The relay operator can read every
-# stored operation in every slot and can withhold any of them.
+# stored operation in every slot and can withhold any of them; every admitted key (anyone
+# can admit one) can read every slot.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"

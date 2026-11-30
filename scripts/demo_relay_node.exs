@@ -23,7 +23,8 @@
 # genesis. Each claimed slot is its own loopback carrier instance (port base + slot number,
 # or an ephemeral port when the base is 0). Slot claims and logs live under the directory
 # and survive restarts. The relay operator can read every stored operation in every slot
-# and can withhold any of them. Prints `DEMO_SLOTS_READY <claimed>/<total>` once the slot
+# and can withhold any of them; every admitted key (anyone can admit one) can read every
+# slot. Prints `DEMO_SLOTS_READY <claimed>/<total>` once the slot
 # owner runs. `--slot-*` without `--slots-dir` is a usage error.
 
 usage = fn ->

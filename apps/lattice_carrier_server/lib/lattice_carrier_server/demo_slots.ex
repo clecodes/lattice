@@ -61,9 +61,10 @@ defmodule LatticeCarrierServer.DemoSlots do
   which public key may dial a slot as `"demo-slot-root"`, the same kind of
   fact an operator writes into a manifest's trusted peers. Whether any op in
   a slot is honored is decided by readers alone. The relay operator can read
-  every stored operation in every slot and can withhold any of them; the
-  relay holds no participant key, and slot carrier seeds are the relay's own
-  transport identities.
+  every stored operation in every slot and can withhold any of them. Every
+  demo-admitted key (and anyone can admit a key) can read every slot, so slot
+  contents are public demo data. The relay holds no participant key, and slot
+  carrier seeds are the relay's own transport identities.
   """
 
   alias Lattice.{Authority, Log, Op, Sync}
