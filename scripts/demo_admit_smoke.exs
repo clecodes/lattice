@@ -2,16 +2,23 @@
 #
 # Usage (with `scripts/demo_ecosystem_relay.sh --demo-admission` running):
 #   mix run --no-compile --no-start scripts/demo_admit_smoke.exs \
-#     [--dir output/demo_ecosystem] [--admit-port 4210] [--no-post]
+#     [--dir output/demo_ecosystem] [--admit-port 4210] [--no-post] \
+#     [--admit-url http://127.0.0.1:8080/demo/admit] [--routes-origin http://127.0.0.1:8080]
 #
 # Generates a fresh disposable Ed25519 key, admits it through the loopback admit
 # endpoint, then reads the Treehouse Space and Thread routes under the derived realm.
 # Unless --no-post, it relays one Thread `post` without a capability and prints the
 # verdict judged over the pulled log: the relay stores the op, and readers quarantine it
 # (`no_capability`). That writes one junk op into the local Thread log;
-# `scripts/demo_ecosystem_relay.sh --reset` clears it. It refuses any endpoint that is
-# not loopback, so it never targets a hosted relay.
-
+# `scripts/demo_ecosystem_relay.sh --reset` clears it.
+#
+# --admit-url replaces the default `http://127.0.0.1:<admit-port>/demo/admit`, for example
+# to go through the Fly testbed's Caddy proxy. --routes-origin replaces each route with
+# `ws://<host>:<port>/ws/<name>`, the Caddy path. Both must be loopback `http://` URLs, so
+# the smoke never targets a hosted relay over the network; inside the Fly VM it reaches the
+# hosted fixture through its own loopback proxy. A fixture whose Treehouse routes are not
+# loopback (the hosted one) needs --routes-origin and is smoked read-only: posting is
+# refused unless --no-post is given. Argument errors exit 64 before any network I/O.
 alias Lattice.{Authority, Identity, Log, Op, Sync}
 alias Lattice.Carrier.WebSocket
 
@@ -25,17 +32,59 @@ fail = fn message ->
   System.halt(1)
 end
 
+usage_fail = fn message ->
+  IO.puts(:stderr, "DEMO_ADMIT_SMOKE_REFUSED #{message}")
+  System.halt(64)
+end
+
 {opts, rest, invalid} =
-  OptionParser.parse(System.argv(), strict: [dir: :string, admit_port: :integer, post: :boolean])
+  OptionParser.parse(System.argv(),
+    strict: [
+      dir: :string,
+      admit_port: :integer,
+      post: :boolean,
+      admit_url: :string,
+      routes_origin: :string
+    ]
+  )
 
 if rest != [] or invalid != [] do
-  IO.puts(:stderr, "usage: demo_admit_smoke.exs [--dir <path>] [--admit-port <port>] [--no-post]")
+  IO.puts(
+    :stderr,
+    "usage: demo_admit_smoke.exs [--dir <path>] [--admit-port <port>] [--no-post] " <>
+      "[--admit-url <loopback http url>] [--routes-origin <loopback http origin>]"
+  )
+
   System.halt(64)
+end
+
+loopback? = fn host -> host in ["127.0.0.1", "localhost", "::1", "[::1]"] end
+
+loopback_http = fn flag, url ->
+  uri = URI.parse(url)
+
+  if uri.scheme == "http" and loopback?.(uri.host) and is_integer(uri.port) do
+    uri
+  else
+    usage_fail.("#{flag} must be a loopback http:// URL (got #{inspect(url)})")
+  end
 end
 
 dir = Keyword.get(opts, :dir, System.get_env("DEMO_ECOSYSTEM_DIR") || "output/demo_ecosystem")
 admit_port = Keyword.get(opts, :admit_port, 4210)
 post? = Keyword.get(opts, :post, true)
+
+admit_url =
+  case Keyword.fetch(opts, :admit_url) do
+    {:ok, url} -> url |> then(&loopback_http.("--admit-url", &1)) |> URI.to_string()
+    :error -> "http://127.0.0.1:#{admit_port}/demo/admit"
+  end
+
+routes_origin =
+  case Keyword.fetch(opts, :routes_origin) do
+    {:ok, url} -> loopback_http.("--routes-origin", url)
+    :error -> nil
+  end
 
 summary =
   case File.read(Path.join(dir, "demo-endpoints.json")) do
@@ -43,20 +92,48 @@ summary =
     {:error, reason} -> fail.("cannot read #{dir}/demo-endpoints.json: #{inspect(reason)}")
   end
 
-loopback? = fn host -> host in ["127.0.0.1", "localhost", "::1", "[::1]"] end
+treehouse = ["treehouse_space", "treehouse_thread"]
+
+find_endpoint = fn name ->
+  Enum.find(summary["endpoints"], &(&1["name"] == name)) || fail.("no #{name} endpoint")
+end
+
+hosted? =
+  Enum.any?(treehouse, fn name ->
+    uri = URI.parse(find_endpoint.(name)["ws_url"] || "")
+    not (uri.scheme == "ws" and loopback?.(uri.host) and is_integer(uri.port))
+  end)
+
+cond do
+  hosted? and routes_origin == nil ->
+    usage_fail.(
+      "the fixture's Treehouse routes are not loopback; a hosted fixture needs --routes-origin"
+    )
+
+  hosted? and post? ->
+    usage_fail.("a hosted fixture is smoked read-only; pass --no-post")
+
+  true ->
+    :ok
+end
 
 endpoint = fn name ->
-  ep = Enum.find(summary["endpoints"], &(&1["name"] == name)) || fail.("no #{name} endpoint")
-  uri = URI.parse(ep["ws_url"])
+  ep = find_endpoint.(name)
 
-  unless uri.scheme == "ws" and loopback?.(uri.host) and is_integer(uri.port) do
-    fail.("#{name} ws_url is not a loopback ws:// URL; this smoke never targets a hosted relay")
-  end
+  {host, port, path} =
+    case routes_origin do
+      %URI{host: host, port: port} ->
+        {host, port, "/ws/#{name}"}
+
+      nil ->
+        uri = URI.parse(ep["ws_url"])
+        {uri.host, uri.port, uri.path || "/carrier"}
+    end
 
   %{
-    host: uri.host,
-    port: uri.port,
-    path: uri.path || "/carrier",
+    host: host,
+    port: port,
+    path: path,
     replica: ep["replica"],
     peer_realm: ep["peer_realm"],
     peer_pubkey: Base.decode64!(ep["peer_pubkey"])
@@ -72,7 +149,7 @@ thread = endpoint.("treehouse_thread")
 admitted =
   case :httpc.request(
          :post,
-         {~c"http://127.0.0.1:#{admit_port}/demo/admit", [], ~c"application/json",
+         {String.to_charlist(admit_url), [], ~c"application/json",
           Jason.encode!(%{pubkey: Base.encode64(pub)})},
          [timeout: 5_000],
          body_format: :binary
@@ -114,6 +191,10 @@ for {label, ep} <- [{"SPACE", space}, {"THREAD", thread}] do
   {:ok, ids, conn} = WebSocket.advertise(conn, nil)
   :ok = WebSocket.close(conn)
   IO.puts("#{label} frontier #{length(Enum.to_list(ids))} ops")
+end
+
+for {label, ep} <- [{"SPACE", space}, {"THREAD", thread}] do
+  IO.puts("#{label} pulled #{MapSet.size(Log.op_ids(pull_log.(ep)))} ops")
 end
 
 if post? do
