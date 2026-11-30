@@ -292,6 +292,26 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
 | Verify failure on launch | `history_invalid`; offer export of held frames; never auto-delete |
 | Key missing with history present | `identity_mismatch`; never auto-create a key |
 
+### As built at M2.1 and M2.2 (row 624)
+
+- **Ceremony location.** `src/session/ceremony/` (types, offer routes, joiner saga, admin saga), inside the
+  session as the layer diagram shows; 07's earlier `src/ceremony/` is superseded. The enrollment commands
+  are `src/session/commands/enrollment.ts`; the sagas call them through the session.
+- **Ports as built.** `Handoff` is text only (`share`, `paste`, `src/ui/handoff.ts`); `showQr` and `scan` come
+  with M2.3 and `incomingLinks` later. `KeyCustody` still holds one key: `createThreadKey`, `threadPublicKey`
+  and `signThread` are not built (O-11), so a bounded Thread in scope refuses `thread_key_unavailable`.
+  The device key is created only by `keychainCustody.create()` from the Trust card.
+- **LocalStore as built.** Ceremony records (`ceremonies`, `ceremony`, `saveCeremony`; one per recipient on
+  the admin side, one `joiner` record) and the saved Group (`group`, `saveGroup`: Space, routes with product,
+  and the realm the admin assigned). Records hold only public artifacts.
+- **Read model.** `ReadModels.invitations` is the `InvitationDesk`.
+- **Refusals.** `CeremonyRefusal` adds `invalid_route`, `invalid_local_realm` and `thread_not_available` to the
+  list above; any other thrown string becomes `quarantined`.
+- **Resume rules.** Joiner: no record with a key held is `key_ready`; `routes_saved` rewrites the saved Group
+  if missing, opens the group and verifies again; `acceptance_shown` re-shows the saved text. Admin:
+  `request_scanned` reuses an invitation already held; `acceptance_scanned` re-runs admit, which skips parts
+  already held; the offer is handed out only once the relay acknowledged the invitation.
+
 ### Decisions recorded at M1a.7
 
 - **Composition root.** `src/composition.tsx` wires the real adapters and is the only file that

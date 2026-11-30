@@ -160,6 +160,14 @@ plainly:
 
 Newest first.
 
+### 2026-11-30 · docs(treehouse-mobile): as-built notes for M2.1 and M2.2 in 03, 06 and 07 (row 624)
+
+03 gains "As built at M2.1 and M2.2": the ceremony lives in `src/session/ceremony/`, `Handoff` is text only,
+`KeyCustody` still holds one key, LocalStore holds ceremony records and the saved Group,
+`ReadModels.invitations`, the three added refusals and the resume rules. 07's M2 outline names
+`src/session/ceremony/` and the explicit key creation; 06 records what M2.1 and M2.2 covered. Docs only; no
+test reads them. Tier: none (docs).
+
 ### 2026-11-30 · feat(treehouse-mobile): M2.1 simulator run of onboarding and the join ceremony (row 624)
 
 Simulator, iPhone 17 Pro, iOS 26.5, the existing dev build (built from the main checkout; no native module
