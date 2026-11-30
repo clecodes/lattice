@@ -1,0 +1,773 @@
+defmodule LatticeCarrierServer.DemoSlots do
+  @moduledoc """
+  Demo scaffolding only (row 623): a labelled pool of demo slots, so a phone
+  holding a demo-admitted key can start its own bounded Treehouse Space or
+  Thread on a local or testbed demo relay.
+
+  It is off unless `:lattice_carrier_server, :demo_slots` is set, and the only
+  thing that sets it is `scripts/demo_relay_node.exs --slots-dir`. Nothing in
+  `lib`, `config` or the manifest enables it, and
+  `LatticeCarrierServer.Application` refuses to boot with it inside a release
+  or without demo admission (`LatticeCarrierServer.DemoAdmission`), whose own
+  refusals then apply.
+
+  A claim is `POST /demo/slots/claim` on the loopback admit listener with
+  `{"genesis": <carrier op frame>}`. The handler checks, without any state,
+  that the frame decodes, that its content hash and author signature verify
+  (`Lattice.Op.valid?/1`), that it is a structural genesis (no deps,
+  `:authority`, `{:genesis, _, _}`), that its replica is in the bounded Space
+  or Thread family (`Lattice.Authority.Continuation.family/1`), that the
+  replica's root commitment binds the author's key, and that it delivers into
+  an empty log. The owner then checks that the author holds a live demo
+  admission row, that it holds no other claim, and that a slot and a claim
+  token are free. A claim writes a fresh random transport identity and an
+  empty `Lattice.Log.new(replica)` dump for the slot, commits `claims.json`,
+  then starts one `LatticeCarrierServer` instance `{:demo_slot, n}` on
+  loopback. The genesis itself is discarded; the relay authors nothing.
+
+  On a slot the claimant dials as `"demo-slot-root"` (its trusted peer and
+  only relay realm), so it is in the manifest-realm class: it keeps the
+  reserve up to the scoped ceiling and does not lapse with its admission row.
+  Every other key must be demo-admitted and dials under its `"demo-key-"`
+  realm, with the per-row budget and the admitted cutoff. Slot instances are
+  scoped by `DemoAdmission.scoped?/1`, so the same bounds apply as on the
+  manifest's scoped instances.
+
+  Bounds (unmeasured on any hosted machine; configuration may only lower
+  them):
+
+    * 16 slots, one listener port each; no automatic reclaim.
+    * One claim per key, persisted in `claims.json`, so it survives restarts.
+    * 6 new claims per hour; the bucket starts full. An idempotent re-claim
+      of the same replica by the same key is free.
+    * 8 KiB claim body.
+    * Per-slot log ceiling (8 MiB / 2,000 entries) and admitted cutoff
+      (4 MiB / 1,000 entries) and the 32 KiB per-row budget are
+      DemoAdmission's own. The ceiling check runs before the write, so each
+      log may pass it by one op's growth.
+
+  Slot claims, identities and logs survive restarts; admission rows do not.
+  A claimed slot whose identity or log fails to restore stays down, is
+  printed as `DEMO_SLOT_DOWN NN <reason>`, and is never recreated or
+  reassigned. A crashed slot instance also stays down until the next boot
+  (`restart: :temporary`). The reset is an operator one: stop the relay,
+  remove the slots directory, start it again.
+
+  Boundary: the claim reads the genesis frame's hash and signature, the
+  replica id string's root commitment, and whether that key holds a live
+  admission row. It never calls `Lattice.Authority.root/1` or
+  `Lattice.Authority.analyze/2` and never reads a delegation, capability,
+  role or membership. The result is a transport-admission record naming
+  which public key may dial a slot as `"demo-slot-root"`, the same kind of
+  fact an operator writes into a manifest's trusted peers. Whether any op in
+  a slot is honored is decided by readers alone. The relay operator can read
+  every stored operation in every slot and can withhold any of them; the
+  relay holds no participant key, and slot carrier seeds are the relay's own
+  transport identities.
+  """
+
+  alias Lattice.{Authority, Log, Op, Sync}
+  alias Lattice.Authority.Continuation
+  alias Lattice.Carrier.Wire
+
+  @root_realm "demo-slot-root"
+  @owner __MODULE__.Owner
+  @body_limit 8 * 1_024
+  @max_slots 16
+
+  @defaults %{slots: @max_slots, claims_per_hour: 6}
+
+  @type product :: :space | :thread
+  @type claim_error ::
+          :not_admitted
+          | :key_claimed
+          | :replica_claimed
+          | :full
+          | :unavailable
+          | {:rate_limited, pos_integer()}
+
+  @doc "The realm a slot's claimant dials under."
+  @spec root_realm() :: String.t()
+  def root_realm, do: @root_realm
+
+  @doc "The claim body limit in bytes."
+  @spec body_limit() :: pos_integer()
+  def body_limit, do: @body_limit
+
+  @doc "The defaults; configuration may only lower them."
+  @spec defaults() :: map()
+  def defaults, do: @defaults
+
+  @doc "The instance term of slot `n`."
+  @spec instance(pos_integer()) :: {:demo_slot, pos_integer()}
+  def instance(n) when is_integer(n), do: {:demo_slot, n}
+
+  @doc "True when demo slots are configured. Reads the application env only."
+  @spec enabled?() :: boolean()
+  def enabled?, do: Application.get_env(:lattice_carrier_server, :demo_slots) != nil
+
+  @doc "Child specs for the application supervisor; [] unless slots are configured."
+  @spec child_specs() :: [Elixir.Supervisor.child_spec()]
+  def child_specs do
+    case Application.get_env(:lattice_carrier_server, :demo_slots) do
+      nil -> []
+      config -> [{__MODULE__.Supervisor, config}]
+    end
+  end
+
+  @doc false
+  @spec parse_config(term()) :: {:ok, map()} | :error
+  def parse_config(config) when is_list(config) do
+    allowed = [:dir, :base_port, :public_origin | Map.keys(@defaults)]
+
+    with true <- Keyword.keyword?(config),
+         true <- Enum.all?(Keyword.keys(config), &(&1 in allowed)),
+         {:ok, dir} <- Keyword.fetch(config, :dir),
+         true <- is_binary(dir) and dir != "",
+         base_port = Keyword.get(config, :base_port, 0),
+         true <-
+           base_port == 0 or (is_integer(base_port) and base_port in 1..(65_535 - @max_slots)),
+         {:ok, origin} <- parse_origin(Keyword.get(config, :public_origin)),
+         {:ok, limits} <- parse_limits(config) do
+      {:ok, %{dir: Path.expand(dir), base_port: base_port, public_origin: origin, limits: limits}}
+    else
+      _invalid -> :error
+    end
+  end
+
+  def parse_config(_config), do: :error
+
+  defp parse_origin(nil), do: {:ok, nil}
+
+  defp parse_origin(origin) when is_binary(origin) do
+    case URI.parse(origin) do
+      %URI{scheme: "https", host: host, path: path, query: nil, fragment: nil, userinfo: nil}
+      when is_binary(host) and host != "" and path in [nil, "", "/"] ->
+        {:ok, origin |> String.trim_trailing("/")}
+
+      _other ->
+        :error
+    end
+  end
+
+  defp parse_origin(_origin), do: :error
+
+  defp parse_limits(config) do
+    Enum.reduce_while(@defaults, {:ok, %{}}, fn {key, default}, {:ok, acc} ->
+      case Keyword.get(config, key, default) do
+        value when is_integer(value) and value >= 0 ->
+          {:cont, {:ok, Map.put(acc, key, min(value, default))}}
+
+        _invalid ->
+          {:halt, :error}
+      end
+    end)
+  end
+
+  @doc """
+  The stateless claim checks on one carrier op frame: it decodes, its hash and
+  author signature verify, it is a structural genesis, its replica is in the
+  bounded Space or Thread family, the replica's root commitment binds the
+  author, and it delivers into an empty log. Pure; nothing is stored.
+  """
+  @spec check_genesis(term()) ::
+          {:ok, Op.t(), product()}
+          | {:error, :malformed | :bad_genesis | :not_bound | :unsupported_family}
+  def check_genesis(frame) do
+    with {:ok, op} <- decode(frame),
+         :ok <- signed(op),
+         :ok <- structural(op),
+         {:ok, product} <- family(op.replica),
+         :ok <- bound(op),
+         :ok <- deliverable(op) do
+      {:ok, op, product}
+    end
+  end
+
+  defp decode(frame) when is_map(frame) do
+    case Wire.decode_op(frame) do
+      {:ok, %Op{} = op} -> {:ok, op}
+      _error -> {:error, :malformed}
+    end
+  rescue
+    _error -> {:error, :malformed}
+  end
+
+  defp decode(_frame), do: {:error, :malformed}
+
+  defp signed(%Op{author: <<_::256>>} = op) do
+    if Op.valid?(op), do: :ok, else: {:error, :bad_genesis}
+  rescue
+    _error -> {:error, :bad_genesis}
+  end
+
+  defp signed(_op), do: {:error, :bad_genesis}
+
+  defp structural(%Op{deps: [], kind: :authority, body: {:genesis, _delegation, _policies}}),
+    do: :ok
+
+  defp structural(_op), do: {:error, :bad_genesis}
+
+  defp family(replica) do
+    case Continuation.family(replica) do
+      {:bounded, product} when product in [:space, :thread] -> {:ok, product}
+      _other -> {:error, :unsupported_family}
+    end
+  rescue
+    _error -> {:error, :unsupported_family}
+  end
+
+  defp bound(%Op{replica: replica, author: author}) do
+    with [name, _tag] <- String.split(replica, "#root:", parts: 2),
+         ^replica <- Authority.bind_replica(name, author) do
+      :ok
+    else
+      _other -> {:error, :not_bound}
+    end
+  rescue
+    _error -> {:error, :not_bound}
+  end
+
+  defp deliverable(%Op{id: id, replica: replica} = op) do
+    case Sync.deliver(Log.new(replica), [op]) do
+      {_log, %{accepted: [^id]}} -> :ok
+      _other -> {:error, :bad_genesis}
+    end
+  rescue
+    _error -> {:error, :bad_genesis}
+  end
+
+  @doc """
+  The stateful claim for a genesis that passed `check_genesis/1`. Only the
+  replica id and the author's public key reach the owner.
+  """
+  @spec claim(Op.t(), product()) :: {:ok, map()} | {:error, claim_error()}
+  def claim(%Op{replica: replica, author: <<_::256>> = root}, product)
+      when product in [:space, :thread] do
+    GenServer.call(@owner, {:claim, replica, root, product}, 60_000)
+  catch
+    :exit, _reason -> {:error, :unavailable}
+  end
+
+  @doc "The claim reply of a claimed, running slot, or nil."
+  @spec route(pos_integer()) :: map() | nil
+  def route(n) when is_integer(n) do
+    GenServer.call(@owner, {:route, n})
+  catch
+    :exit, _reason -> nil
+  end
+
+  @doc "`{claimed, total}` once the owner runs, or nil. Down slots count as claimed."
+  @spec status() :: {non_neg_integer(), non_neg_integer()} | nil
+  def status do
+    GenServer.call(@owner, :status)
+  catch
+    :exit, _reason -> nil
+  end
+
+  @doc false
+  @spec label(pos_integer()) :: String.t()
+  def label(n), do: n |> Integer.to_string() |> String.pad_leading(2, "0")
+
+  defmodule Supervisor do
+    @moduledoc false
+    use Elixir.Supervisor
+
+    alias LatticeCarrierServer.DemoSlots
+
+    @spec start_link(term()) :: Elixir.Supervisor.on_start()
+    def start_link(config),
+      do: Elixir.Supervisor.start_link(__MODULE__, config, name: __MODULE__)
+
+    @impl Elixir.Supervisor
+    def init(config) do
+      # rest_for_one: an instances-supervisor restart also restarts the owner,
+      # which restores every claimed slot from its log.
+      Elixir.Supervisor.init(
+        [
+          {DynamicSupervisor, name: DemoSlots.Instances, strategy: :one_for_one},
+          {DemoSlots.Owner, config}
+        ],
+        strategy: :rest_for_one
+      )
+    end
+  end
+
+  defmodule Owner do
+    @moduledoc false
+    use GenServer
+
+    require Logger
+
+    alias Lattice.Log
+    alias LatticeCarrierServer.{DemoAdmission, DemoSlots, Durability, Holder, Manifest}
+
+    @claims "claims.json"
+
+    @spec start_link(term()) :: GenServer.on_start()
+    def start_link(config), do: GenServer.start_link(__MODULE__, config, name: __MODULE__)
+
+    @impl GenServer
+    def init(config) do
+      Enum.each([Treehouse.Space, Treehouse.Thread], &Code.ensure_loaded!/1)
+
+      with {:ok, parsed} <- parse(config),
+           :ok <- private_dir(parsed.dir),
+           {:ok, claims} <- read_claims(parsed.dir) do
+        stop_running_slots()
+
+        state =
+          Map.merge(parsed, %{
+            claims: claims,
+            pubs: %{},
+            tokens: parsed.limits.claims_per_hour * 1.0,
+            refilled_at: DemoAdmission.now()
+          })
+
+        {:ok, Enum.reduce(Enum.sort(claims), state, &restore_slot/2)}
+      else
+        {:error, reason} -> {:stop, {:demo_slots_refused, reason}}
+      end
+    end
+
+    defp parse(config) do
+      case DemoSlots.parse_config(config) do
+        {:ok, parsed} -> {:ok, parsed}
+        :error -> {:error, :invalid_config}
+      end
+    end
+
+    defp private_dir(dir) do
+      with :ok <- File.mkdir_p(dir),
+           :ok <- File.chmod(dir, 0o700),
+           {:ok, %File.Stat{type: :directory, mode: mode}} <- File.lstat(dir),
+           0o700 <- Bitwise.band(mode, 0o777) do
+        :ok
+      else
+        _other -> {:error, :slots_dir}
+      end
+    end
+
+    defp read_claims(dir) do
+      case File.read(Path.join(dir, @claims)) do
+        {:ok, json} -> decode_claims(json)
+        {:error, :enoent} -> {:ok, %{}}
+        {:error, _reason} -> {:error, :claims_unreadable}
+      end
+    end
+
+    defp decode_claims(json) do
+      with {:ok, %{"version" => 1, "claims" => entries}} when is_list(entries) <-
+             Jason.decode(json),
+           {:ok, claims} <- decode_entries(entries) do
+        {:ok, claims}
+      else
+        _invalid -> {:error, :claims_unreadable}
+      end
+    end
+
+    defp decode_entries(entries) do
+      Enum.reduce_while(entries, {:ok, %{}}, fn entry, {:ok, acc} ->
+        case decode_entry(entry) do
+          {:ok, n, claim} when not is_map_key(acc, n) -> {:cont, {:ok, Map.put(acc, n, claim)}}
+          _invalid -> {:halt, :error}
+        end
+      end)
+    end
+
+    defp decode_entry(%{"slot" => n, "replica" => replica, "root" => root, "product" => product})
+         when is_integer(n) and n in 1..16 and is_binary(replica) and is_binary(root) and
+                product in ["space", "thread"] do
+      case Base.decode64(root) do
+        {:ok, <<_::256>> = pub} ->
+          {:ok, n, %{replica: replica, root: pub, product: String.to_existing_atom(product)}}
+
+        _invalid ->
+          :error
+      end
+    end
+
+    defp decode_entry(_entry), do: :error
+
+    # An owner restart under the slots supervisor finds the previous owner's
+    # instances still running; stop them so every claimed slot is restored
+    # from its log the same way as at boot.
+    defp stop_running_slots do
+      for {_id, pid, _type, _modules} <- DynamicSupervisor.which_children(DemoSlots.Instances),
+          is_pid(pid) do
+        _ = DynamicSupervisor.terminate_child(DemoSlots.Instances, pid)
+      end
+
+      :ok
+    end
+
+    defp restore_slot({n, claim}, state) do
+      case start_slot(n, claim, state) do
+        {:ok, pub} ->
+          %{state | pubs: Map.put(state.pubs, n, pub)}
+
+        {:error, reason} ->
+          down(n, reason)
+          state
+      end
+    end
+
+    defp down(n, reason) do
+      line = "DEMO_SLOT_DOWN #{DemoSlots.label(n)} #{inspect(reason)}"
+      Logger.error(line)
+      IO.puts(line)
+      DemoAdmission.telemetry(:slot, :down)
+    end
+
+    defp slot_dir(state, n), do: Path.join(state.dir, "slot_" <> DemoSlots.label(n))
+    defp realm(n), do: "relay-demo-slot-" <> DemoSlots.label(n)
+
+    defp start_slot(n, claim, state) do
+      dir = slot_dir(state, n)
+      log_path = Path.join(dir, "log")
+
+      with :ok <- await_unregistered(n, 40),
+           {:ok, identity, pub} <-
+             Manifest.read_identity_file(Path.join(dir, "identity"), realm(n)),
+           {:ok, %Log{replica: replica}} when replica == claim.replica <- restore(log_path),
+           {:ok, _pid} <- start_instance(n, identity, log_path, claim.root, state) do
+        {:ok, pub}
+      else
+        {:ok, %Log{}} -> {:error, :replica_mismatch}
+        {:error, reason} -> {:error, reason}
+        other -> {:error, other}
+      end
+    end
+
+    defp restore(path) do
+      case Holder.restore_path(path) do
+        {:ok, %Log{} = log} -> {:ok, log}
+        {:error, reason} -> {:error, {:log, reason}}
+      end
+    end
+
+    defp start_instance(n, identity, log_path, root, state) do
+      opts = [
+        instance: DemoSlots.instance(n),
+        identity: identity,
+        source: {:path, log_path},
+        trusted_peers: %{DemoSlots.root_realm() => root},
+        relay_realms: [DemoSlots.root_realm()],
+        listener: [
+          ip: {127, 0, 0, 1},
+          port: if(state.base_port == 0, do: 0, else: state.base_port + n)
+        ]
+      ]
+
+      spec = Elixir.Supervisor.child_spec({LatticeCarrierServer, opts}, restart: :temporary)
+
+      case DynamicSupervisor.start_child(DemoSlots.Instances, spec) do
+        {:ok, pid} -> {:ok, pid}
+        {:error, reason} -> {:error, {:start, reason}}
+      end
+    end
+
+    # A slot's holder name is released by the Registry shortly after its
+    # process exits; a restore waits for it instead of failing as taken.
+    defp await_unregistered(n, attempts) do
+      cond do
+        GenServer.whereis(Holder.via(DemoSlots.instance(n))) == nil ->
+          :ok
+
+        attempts == 0 ->
+          {:error, :name_taken}
+
+        true ->
+          Process.sleep(25)
+          await_unregistered(n, attempts - 1)
+      end
+    end
+
+    @impl GenServer
+    def handle_call({:claim, replica, root, product}, _from, state) do
+      {reply, state} = claim(replica, root, product, state)
+      DemoAdmission.telemetry(:claim, outcome(reply))
+      {:reply, reply, state}
+    end
+
+    def handle_call({:route, n}, _from, state) do
+      {:reply, route(n, state), state}
+    end
+
+    def handle_call(:status, _from, state) do
+      {:reply, {map_size(state.claims), state.limits.slots}, state}
+    end
+
+    defp outcome({:ok, _reply}), do: :claimed
+    defp outcome({:error, {:rate_limited, _seconds}}), do: :rate_limited
+    defp outcome({:error, reason}), do: reason
+
+    defp claim(replica, root, product, state) do
+      existing =
+        Enum.find(state.claims, fn {_n, c} -> c.replica == replica and c.root == root end)
+
+      cond do
+        not DemoAdmission.admitted?(root) ->
+          {{:error, :not_admitted}, state}
+
+        existing != nil ->
+          {n, _claim} = existing
+          {idempotent(n, state), state}
+
+        Enum.any?(state.claims, fn {_n, c} -> c.root == root end) ->
+          {{:error, :key_claimed}, state}
+
+        Enum.any?(state.claims, fn {_n, c} -> c.replica == replica end) ->
+          {{:error, :replica_claimed}, state}
+
+        true ->
+          fresh(%{replica: replica, root: root, product: product}, state)
+      end
+    end
+
+    defp idempotent(n, state) do
+      case route(n, state) do
+        nil -> {:error, :unavailable}
+        reply -> {:ok, reply}
+      end
+    end
+
+    defp fresh(claim, state) do
+      state = refill(state, DemoAdmission.now())
+
+      cond do
+        free_slot(state) == nil ->
+          {{:error, :full}, state}
+
+        state.tokens < 1 ->
+          {{:error, {:rate_limited, retry_after_s(state)}}, state}
+
+        true ->
+          commit(free_slot(state), claim, state)
+      end
+    end
+
+    defp free_slot(state),
+      do: Enum.find(1..state.limits.slots//1, &(not Map.has_key?(state.claims, &1)))
+
+    # Files first, then the claims commit, then the instance. A crash before
+    # the commit leaves an uncommitted slot directory, which the next claim of
+    # that slot overwrites; a failed start after the commit leaves the slot
+    # claimed and down.
+    defp commit(n, claim, state) do
+      claims = Map.put(state.claims, n, claim)
+
+      with :ok <- write_slot(n, claim, state),
+           :ok <- write_claims(state.dir, claims) do
+        state = %{state | claims: claims, tokens: state.tokens - 1}
+
+        case start_slot(n, claim, state) do
+          {:ok, pub} ->
+            state = %{state | pubs: Map.put(state.pubs, n, pub)}
+            {{:ok, route(n, state)}, state}
+
+          {:error, reason} ->
+            down(n, reason)
+            {{:error, :unavailable}, state}
+        end
+      else
+        {:error, reason} ->
+          Logger.error("demo slot #{DemoSlots.label(n)} not written: #{inspect(reason)}")
+          {{:error, :unavailable}, state}
+      end
+    end
+
+    defp write_slot(n, claim, state) do
+      dir = slot_dir(state, n)
+      seed = :crypto.strong_rand_bytes(32)
+
+      with :ok <- remove_uncommitted(dir),
+           :ok <- File.mkdir(dir),
+           :ok <- File.chmod(dir, 0o700),
+           :ok <- private_write(Path.join(dir, "identity"), Base.encode16(seed, case: :lower)),
+           :ok <- private_write(Path.join(dir, "log"), Log.dump_bytes(Log.new(claim.replica))) do
+        :ok
+      end
+    end
+
+    defp remove_uncommitted(dir) do
+      case File.rm_rf(dir) do
+        {:ok, _removed} -> :ok
+        {:error, reason, _path} -> {:error, reason}
+      end
+    end
+
+    defp private_write(path, bytes) do
+      with {:ok, io} <- File.open(path, [:write, :exclusive, :binary, :raw]),
+           :ok <- File.chmod(path, 0o600),
+           :ok <- write_sync(io, bytes) do
+        :ok
+      end
+    end
+
+    defp write_sync(io, bytes) do
+      with :ok <- :file.write(io, bytes), do: :file.sync(io)
+    after
+      :file.close(io)
+    end
+
+    defp write_claims(dir, claims) do
+      path = Path.join(dir, @claims)
+
+      entries =
+        claims
+        |> Enum.sort()
+        |> Enum.map(fn {n, c} ->
+          %{
+            "slot" => n,
+            "replica" => c.replica,
+            "root" => Base.encode64(c.root),
+            "product" => Atom.to_string(c.product)
+          }
+        end)
+
+      json = Jason.encode!(%{"version" => 1, "claims" => entries})
+
+      with {:ok, temp} <- Durability.secure_temp(path),
+           :ok <- File.write(temp, json),
+           :ok <- Durability.Posix.sync_file(temp),
+           :ok <- File.chmod(temp, 0o600),
+           :ok <- Durability.Posix.rename(temp, path) do
+        # The rename is the commit; a directory sync failure is logged only
+        # (macOS has no directory fsync here, the dev-only stance).
+        case Durability.Posix.sync_directory(dir) do
+          :ok -> :ok
+          {:error, reason} -> Logger.warning("demo slots dir not synced: #{inspect(reason)}")
+        end
+
+        :ok
+      else
+        {:error, reason} ->
+          _ = Durability.cleanup_orphaned_temps(path)
+          {:error, reason}
+      end
+    end
+
+    defp route(n, state) do
+      with %{replica: replica, product: product} <- Map.get(state.claims, n),
+           {:ok, pub} <- Map.fetch(state.pubs, n),
+           pid when is_pid(pid) <- GenServer.whereis(Holder.via(DemoSlots.instance(n))),
+           {:ok, url} <- url(n, state) do
+        %{
+          scaffolding: "demo",
+          slot: n,
+          product: Atom.to_string(product),
+          replica: replica,
+          url: url,
+          peer_realm: realm(n),
+          peer_pubkey: Base.encode64(pub),
+          root_realm: DemoSlots.root_realm()
+        }
+      else
+        _down -> nil
+      end
+    end
+
+    defp url(n, %{public_origin: "https://" <> host}),
+      do: {:ok, "wss://#{host}/ws/slot/#{DemoSlots.label(n)}"}
+
+    defp url(n, _state) do
+      {:ok, "ws://127.0.0.1:#{LatticeCarrierServer.port(DemoSlots.instance(n))}/carrier"}
+    catch
+      _kind, _reason -> :error
+    end
+
+    defp refill(%{limits: %{claims_per_hour: rate}} = state, now) do
+      elapsed = max(now - state.refilled_at, 0)
+      tokens = min(rate * 1.0, state.tokens + elapsed * rate / 3_600_000)
+      %{state | tokens: tokens, refilled_at: now}
+    end
+
+    defp retry_after_s(%{limits: %{claims_per_hour: 0}}), do: 3_600
+
+    defp retry_after_s(%{limits: %{claims_per_hour: rate}, tokens: tokens}) do
+      max(ceil((1 - tokens) * 3_600 / rate), 1)
+    end
+  end
+
+  defmodule Http do
+    @moduledoc false
+
+    alias LatticeCarrierServer.{DemoAdmission, DemoSlots}
+
+    @doc false
+    def init(req, :claim) do
+      req =
+        if :cowboy_req.method(req) == "POST",
+          do: post(req),
+          else: :cowboy_req.reply(405, %{"allow" => "POST"}, "", req)
+
+      {:ok, req, :claim}
+    end
+
+    defp post(req) do
+      limit = DemoSlots.body_limit()
+
+      case :cowboy_req.body_length(req) do
+        length when is_integer(length) and length > limit ->
+          refuse(req, 413, :too_large)
+
+        _length ->
+          case :cowboy_req.read_body(req, %{length: limit, period: 2_000}) do
+            {:ok, body, req} when byte_size(body) <= limit -> decide(body, req)
+            {_ok_or_more, _body, req} -> refuse(req, 413, :too_large)
+          end
+      end
+    end
+
+    defp decide(body, req) do
+      with {:ok, %{"genesis" => frame} = decoded} when map_size(decoded) == 1 <-
+             Jason.decode(body),
+           {:ok, op, product} <- DemoSlots.check_genesis(frame) do
+        claim(op, product, req)
+      else
+        {:error, reason} when reason in [:bad_genesis, :not_bound, :unsupported_family] ->
+          refuse(req, 400, reason)
+
+        _malformed ->
+          refuse(req, 400, :malformed)
+      end
+    end
+
+    defp claim(op, product, req) do
+      case DemoSlots.claim(op, product) do
+        {:ok, reply} ->
+          reply(req, 200, reply)
+
+        {:error, :not_admitted} ->
+          reply(req, 403, %{error: "not_admitted"})
+
+        {:error, reason} when reason in [:key_claimed, :replica_claimed] ->
+          reply(req, 409, %{error: Atom.to_string(reason)})
+
+        {:error, {:rate_limited, seconds}} ->
+          reply(req, 429, %{error: "rate_limited"}, %{"retry-after" => Integer.to_string(seconds)})
+
+        {:error, reason} when reason in [:full, :unavailable] ->
+          reply(req, 503, %{error: Atom.to_string(reason)})
+      end
+    end
+
+    defp refuse(req, status, reason) do
+      DemoAdmission.telemetry(:claim, reason)
+      reply(req, status, %{error: Atom.to_string(reason)})
+    end
+
+    defp reply(req, status, body, headers \\ %{}) do
+      :cowboy_req.reply(
+        status,
+        Map.merge(
+          %{"content-type" => "application/json", "cache-control" => "no-store"},
+          headers
+        ),
+        Jason.encode!(body),
+        req
+      )
+    end
+  end
+end
