@@ -165,6 +165,20 @@ Welcome. What remains for M1, plainly:
 
 Newest first.
 
+### 2026-11-30 · test(treehouse-mobile): local relay script for the M2 exit run (row 624)
+
+Demo scaffolding under `test/support` only. `startLoopbackDemo({admit, observer})` adds keys to the relay
+manifest (fixed at start, G-1) and, with `observer`, admits an observer and exposes `observe(recipient)`
+(ceremony_harness `observeRelay`, judged by `observeTreehouse` over its own pull). `npm run ceremony:relay --
+<port> --join-request '<text>' --watch <key>` admits the request's key with its default realm and prints, when
+they change, the honored invitation, revoke, admit and grant counts for the watched key and the Space's revoke
+count, then each of its posts. `test/support/join_request.mts` prints a join request for a throwaway key (the
+revoke beat). No seed is printed. Run: `loopback_demo.test.mts` 3/3 (an admitted request key dials with its
+default realm, an absent key is refused), `admin_app_ceremony.test.mts` 1/1 (the Core twin of the exit run: the
+saga built from an AppSession's `routeConfig` as the loopback founder, a joiner saga verifies, is admitted and
+posts; the observer counts 1 invitation, 1 admit, 1 grant and the post), `tsc --noEmit` 0 errors. Simulator: not
+run in this commit. Tier: Core.
+
 ### 2026-11-30 · feat(treehouse-mobile): the admin's Invite screens over the admin saga (row 624)
 
 Adds the Invite route (`src/app/invite.tsx`, optional `?recipient=` to resume) over a pure `inviteScreen()`

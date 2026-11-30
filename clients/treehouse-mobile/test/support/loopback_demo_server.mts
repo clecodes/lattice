@@ -1,3 +1,5 @@
+import { decodeTreehouseJoinRequest } from "@treetopdevs/lattice-client";
+import { defaultJoinerRealm } from "../../src/session/ceremony/offer_routes";
 import { startLoopbackDemo } from "./loopback_demo";
 
 // Runs the loopback demo server until stdin closes or SIGINT/SIGTERM. Prints the origin and the relay ids it
@@ -5,12 +7,33 @@ import { startLoopbackDemo } from "./loopback_demo";
 // `MIX_ENV=test ~/.asdf/shims/mix compile` at the repo root):
 //
 //   node_modules/.bin/tsx --preserve-symlinks test/support/loopback_demo_server.mts [port]
+//   npm run ceremony:relay -- [port] --join-request '<text>' --watch <public key>
 //
 // then start Metro with EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN=<origin> and --clear. Keep this one process alive
 // across app relaunches: its relay logs and demo keys exist only for its lifetime.
+//
+// Row 624 (M2 exit, demo scaffolding): `--join-request` decodes a join request (a public key only), admits that
+// key with its default transport realm in the relay manifest, which is fixed at start, so the phone can join this
+// relay through the app. `--watch <key>` prints once a second, when they change, the honored issue_invitation,
+// revoke, admit and grant counts for that key and the Space's revoke count, then each of its posts, all from an
+// observer's own pull judged by observeTreehouse. Nothing here prints a seed.
 
-const port = Number(process.argv[2] ?? 4100);
-const demo = await startLoopbackDemo({ port });
+const args = process.argv.slice(2);
+const flag = (name: string) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 ? args[i + 1] : undefined;
+};
+const port = Number(args[0] && !args[0].startsWith("--") ? args[0] : 4100);
+const request = flag("join-request");
+const watch = flag("watch");
+const admit: { realm: string; pubkey: string }[] = [];
+if (request) {
+  const pubkey = decodeTreehouseJoinRequest(request).publicKey;
+  const realm = defaultJoinerRealm(pubkey);
+  admit.push({ realm, pubkey });
+  console.log(`joiner realm ${realm} in the relay manifest`);
+}
+const demo = await startLoopbackDemo({ port, admit, observer: watch !== undefined });
 console.log(`LOOPBACK_DEMO_ORIGIN=${demo.origin}`);
 console.log(`relay ids: ${demo.origin}/relay-ids/space ${demo.origin}/relay-ids/thread`);
 let stopping = false;
@@ -22,3 +45,27 @@ const stop = async () => {
 };
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
+
+if (watch) {
+  let last = "";
+  const posts = new Set<string>();
+  const tick = async () => {
+    try {
+      const seen = await demo.observe(watch);
+      const line = `watch ${watch.slice(0, 10)}: invitations ${seen.honoredInvitations}, revokes ${seen.revokes}, admits ${seen.admits}, grants ${seen.grants}; space revokes ${seen.spaceRevokes}`;
+      if (line !== last) {
+        last = line;
+        console.log(`${new Date().toISOString()} ${line}`);
+      }
+      for (const post of seen.posts)
+        if (!posts.has(post)) {
+          posts.add(post);
+          console.log(`${new Date().toISOString()} post seen on relay (observer pull, judged by observeTreehouse): ${JSON.stringify(post)}`);
+        }
+    } catch (error) {
+      console.log(`watch error: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!stopping) setTimeout(() => void tick(), 1000);
+  };
+  void tick();
+}

@@ -96,3 +96,40 @@ test("the demo origin pointer is loopback only, and is read only inside src/demo
   assert.match(readFileSync(join(SRC, "demo", "manifest.ts"), "utf8"), /process\.env\.EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN\b/);
   assert.ok(existsSync(join(APP, "test", "support", "loopback_demo_server.mts")), "the runnable server script exists");
 });
+
+test("a join request's key in admit can dial the loopback relay with its default realm, and an absent key is refused", { timeout: 120_000 }, async (t) => {
+  const { startLoopbackDemo } = await import("../support/loopback_demo");
+  const { fetchDemoEndpoints } = await import("../../src/demo/manifest");
+  const { decodeTreehouseJoinRequest, encodeTreehouseJoinRequest } = await import("@treetopdevs/lattice-client");
+  const { defaultJoinerRealm } = await import("../../src/session/ceremony/offer_routes");
+  const { testIdentity } = await import("../support/group_fixture");
+  const { connectAs } = await import("../support/local_relay");
+  const joiner = testIdentity("ignored");
+  const absent = testIdentity("absent");
+  const request = encodeTreehouseJoinRequest({ publicKey: joiner.pubkey });
+  const pubkey = decodeTreehouseJoinRequest(request).publicKey;
+  const realm = defaultJoinerRealm(pubkey);
+  const server = await startLoopbackDemo({ port: 0, admit: [{ realm, pubkey }], observer: true });
+  t.after(() => server.stop());
+  const manifest = await fetchDemoEndpoints(server.origin);
+  const space = manifest.endpoints.find((e) => e.product === "Treehouse.Space")!;
+  const route = { replica: space.replica, url: space.ws_url, expectedPeerRealm: space.peer_realm, expectedPeerPubkey: space.peer_pubkey };
+  const client = await connectAs({ ...joiner, realm }, route);
+  try {
+    assert.ok([...(await client.advertise())].length > 0, "the admitted key completes the hello and sees the seeded Space");
+  } finally {
+    client.close();
+  }
+  await assert.rejects(async () => {
+    const refused = await connectAs({ ...absent, realm: defaultJoinerRealm(absent.pubkey) }, route);
+    try {
+      await refused.advertise();
+    } finally {
+      refused.close();
+    }
+  }, "a key absent from the manifest is refused");
+  // The observer is admitted too, and judges the log over its own pull.
+  const seen = await server.observe(pubkey);
+  assert.equal(seen.honoredInvitations, 0);
+  assert.ok(seen.spaceFrames.length > 0);
+});
