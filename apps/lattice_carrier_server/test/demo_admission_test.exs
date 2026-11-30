@@ -478,13 +478,20 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
       assert {:ok, %{rejected: [_]}, conn} = WebSocket.relay(conn, wrong)
       assert used(realm) == grown
 
-      assert {:ok, %{accepted: [_]}, conn} =
-               WebSocket.relay(conn, post_op(space, key, String.duplicate("b", 3_000)))
-
-      assert used(realm) > 4_000
+      # The check counts the candidate's own durable growth, so an op that
+      # would take the row past its budget is refused before it is written.
+      at_budget_check = File.stat!(space.log_path).size
 
       assert {:error, {:peer_error, "read_only"}} =
-               WebSocket.relay(conn, post_op(space, key, "over budget"))
+               WebSocket.relay(conn, post_op(space, key, String.duplicate("b", 3_000)))
+
+      assert used(realm) == grown
+      assert File.stat!(space.log_path).size == at_budget_check
+
+      assert {:ok, %{accepted: [_]}, conn} =
+               WebSocket.relay(conn, post_op(space, key, "small"))
+
+      assert used(realm) <= 4_000
 
       # Read access and the manifest realms are untouched.
       assert {:ok, _ids, conn} = WebSocket.advertise(conn, nil)
@@ -740,6 +747,72 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
       assert_receive {:carrier_telemetry, _event, _m, %{stage: :relay, outcome: :ceiling}}
       refute holder_state(space).persistence_fenced
       :ok = WebSocket.close(resident)
+    end
+
+    test "a single admitted op that would cross the lowered byte cutoff is refused before it is written",
+         %{manifest: manifest, space: space} do
+      # The byte cutoff is clamped to 5,000; the per-key budget stays at 32 KiB.
+      config = demo_config(@scope, ceiling_bytes: 10_000)
+      boot!(manifest, config)
+      assert DemoAdmission.limits().admitted_cutoff_bytes == 5_000
+      handler = {__MODULE__, make_ref()}
+
+      :ok =
+        Telemetry.attach_many(
+          handler,
+          [[:lattice, :carrier, :demo_admission]],
+          &__MODULE__.handle_telemetry/4,
+          self()
+        )
+
+      on_exit(fn -> Telemetry.detach(handler) end)
+
+      key = disposable()
+      realm = DemoAdmission.realm_for(key.pub)
+      assert {200, _, _} = post_admit(key.pub)
+      assert {:ok, demo} = connect_demo(space, key)
+      before = File.stat!(space.log_path).size
+      assert before < 5_000
+
+      assert {:error, {:peer_error, "read_only"}} =
+               WebSocket.relay(demo, post_op(space, key, String.duplicate("x", 12_000)))
+
+      assert_receive {:carrier_telemetry, _event, _m, %{stage: :relay, outcome: :admitted_cutoff}}
+      assert File.stat!(space.log_path).size == before
+      assert used(realm) == 0
+
+      # A small admitted op still fits under the cutoff.
+      assert {:ok, %{accepted: [_]}, demo} = WebSocket.relay(demo, post_op(space, key, "small"))
+      assert File.stat!(space.log_path).size <= 5_000
+      :ok = WebSocket.close(demo)
+
+      # The manifest realm keeps the reserve, including after a restart.
+      boot!(manifest, config)
+      assert {:ok, resident} = connect(space, space.relay_identity)
+
+      assert {:ok, %{accepted: [_]}, resident} =
+               WebSocket.relay(resident, post_op(space, space.relay_identity, "reserve"))
+
+      :ok = WebSocket.close(resident)
+    end
+
+    test "a single admitted op whose durable growth exceeds the key budget is refused", %{
+      manifest: manifest,
+      space: space
+    } do
+      boot!(manifest, demo_config(@scope, key_budget_bytes: 4_000))
+      key = disposable()
+      realm = DemoAdmission.realm_for(key.pub)
+      assert {200, _, _} = post_admit(key.pub)
+      assert {:ok, demo} = connect_demo(space, key)
+      before = File.stat!(space.log_path).size
+
+      assert {:error, {:peer_error, "read_only"}} =
+               WebSocket.relay(demo, post_op(space, key, String.duplicate("x", 6_000)))
+
+      assert File.stat!(space.log_path).size == before
+      assert used(realm) == 0
+      :ok = WebSocket.close(demo)
     end
 
     test "relay_check applies the admitted cutoff to bytes and entries but never to manifest realms",

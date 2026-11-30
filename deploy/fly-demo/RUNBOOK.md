@@ -18,16 +18,19 @@ quarantine its uncapable posts as `no_capability`.
 **Bounds.** None of these numbers has been measured on the Fly machine.
 
 Held in memory and reset on every machine restart (admitted keys too):
-- 32 KiB of log growth per key; concurrent relays may overshoot it by one op of up to 64,000
-  bytes per Treehouse log (two in all);
+- 32 KiB of log growth per key, measured as the exact bytes each op would add to the log
+  before it is written; relays on the two Treehouse logs at once may each spend up to the
+  budget, so one key can add at most 64 KiB in all;
 - a 1,024-row admission table;
 - 10 new keys per minute, burst 10;
 - 24 h per key.
 
 Persistent, measured from each Treehouse log on `/data`:
-- Admitted keys go `read_only` once a log reaches 1,000 entries or 4 MiB.
+- Admitted keys go `read_only` when an op would take a log past 1,000 entries or 4 MiB, so
+  they never pass that cutoff.
 - The manifest's founder and neighbor keep relaying until 2,000 entries or 8 MiB, after which
-  every relay is `read_only`.
+  every relay is `read_only`. That check runs before the write, so their last op may pass the
+  ceiling by its own growth.
 - Only a snapshot restore (step 8) or a wipe (step 9) clears either bound.
 
 **What abuse can and cannot do.**
@@ -39,8 +42,8 @@ Persistent, measured from each Treehouse log on `/data`:
   reserve and every relay-enabled demo log, Township and Toolshed included. That is
   pre-existing and not fixed here.
 - Admitted keys cannot lock the founder and neighbor out of the Treehouse logs, and cannot grow
-  either Treehouse log past the 2,000-entry / 8 MiB ceiling plus one op, so the volume growth
-  from admission is bounded.
+  either Treehouse log past the 1,000-entry / 4 MiB cutoff, so the volume growth from
+  admission is bounded.
 
 **Evidence tier.** The rehearsal below runs the real images in local Docker containers. That
 is Simulator-tier evidence of the wiring and log compatibility, not a Fly run. It runs arm64
