@@ -47,21 +47,26 @@ export default function Invite(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipient]);
 
+  const offerStep = step === "invitation_on_relay" || step === "offer_shown";
   // Show the offer: the saga hands it out only once the invitation is on the relay (and never once revoked).
   useEffect(() => {
-    if (!admin || !recipient || revoked || offer || (step !== "invitation_on_relay" && step !== "offer_shown")) return;
+    if (!admin || !recipient || revoked || offer || !offerStep) return;
     void admin.offer(recipient).then((r) => r.ok && setOffer(r.value));
-  }, [admin, recipient, step, revoked, offer]);
+  }, [admin, recipient, offerStep, revoked, offer]);
 
-  // While a waiting step is shown, ask the relay every 2 s; a tap in progress is never interleaved.
+  // While a waiting step is shown, ask the relay every 2 s (and retry an offer that could not be handed out); a
+  // tap in progress is never interleaved.
   useEffect(() => {
-    if (!admin || !recipient || revoked || (step !== "invitation_saved" && step !== "admission_saved")) return;
+    const waiting = step === "invitation_saved" || step === "admission_saved" || (offerStep && offer === null);
+    if (!admin || !recipient || revoked || !waiting) return;
     const timer = setInterval(() => {
       if (admin.state().some((v) => v.busy)) return;
-      void (step === "invitation_saved" ? admin.waitOnRelay(recipient) : admin.waitAdmissionOnRelay(recipient));
+      if (step === "invitation_saved") void admin.waitOnRelay(recipient);
+      else if (step === "admission_saved") void admin.waitAdmissionOnRelay(recipient);
+      else void admin.offer(recipient).then((r) => r.ok && setOffer(r.value));
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, [admin, recipient, step, revoked]);
+  }, [admin, recipient, step, offerStep, offer, revoked]);
 
   useEffect(() => {
     if (notice) AccessibilityInfo.announceForAccessibility(notice);
@@ -97,7 +102,8 @@ export default function Invite(): React.JSX.Element {
         setNext(false);
         setRecipient(scanned.value.recipient);
       } else if (id === "create" && recipient) {
-        if (nameDraft.trim() !== (view?.petname ?? "")) await admin.name(recipient, nameDraft);
+        // A name that could not be saved stops here, with its reason on the screen.
+        if (nameDraft.trim() !== (view?.petname ?? "") && !(await admin.name(recipient, nameDraft)).ok) return;
         // The Space must be current before an invitation is signed (its scope is the Space's threads).
         await session?.syncNow();
         await admin.createInvitation(recipient);

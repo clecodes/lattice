@@ -188,3 +188,66 @@ test("admin: crash after the revoke is appended and before the record is deleted
     await resumed.close();
   }
 });
+
+test("admin: a crash between signing and saving the step never strands a usable invitation or revokes a spent one", { timeout: 300_000 }, async (t) => {
+  // Before invitation_saved: the invitation is appended but the record still says request_scanned, so the screen
+  // offers Cancel; Cancel revokes the held invitation first.
+  await t.test("cancel at request_scanned revokes an invitation signed before the step was saved", async () => {
+    const slot = env.takeSlot();
+    const adminDisks = new PhoneDisks();
+    const run: CeremonyRun = {
+      joiner: await launchJoiner(new PhoneDisks(), slotSeed(slot)),
+      admin: await launchAdmin(env, adminDisks, new FaultPlan({ tag: "invitation_saved", mode: "before" })),
+      slot,
+      artifacts: {},
+    };
+    let recipient = "";
+    try {
+      assert.equal(await drive(run), "crashed");
+      recipient = run.joiner.ceremony.state().publicKey!;
+    } finally {
+      await run.joiner.close();
+      await run.admin.close();
+    }
+    const resumed = await launchAdmin(env, adminDisks);
+    try {
+      assert.equal(resumed.ceremony.state().find((c) => c.recipient === recipient)?.step, "request_scanned");
+      const held = resumed.session.admissionFacts(recipient);
+      assert.ok(held, "the invitation signed before the crash is held");
+      assert.ok((await resumed.ceremony.cancel(recipient)).ok);
+      assert.equal(resumed.session.admissionFacts(recipient), null, "no usable invitation is left");
+      assert.equal(resumed.session.read().invitations.outstandingInvitations.find((i) => i.id === held!.invitationId)?.revoked, true);
+    } finally {
+      await resumed.close();
+    }
+  });
+  // Before admission_saved: the admit is appended but the record still says acceptance_scanned; Revoke is refused.
+  await t.test("revoke refuses not_open once an admit is held for the invitation", async () => {
+    const slot = env.takeSlot();
+    const adminDisks = new PhoneDisks();
+    const run: CeremonyRun = {
+      joiner: await launchJoiner(new PhoneDisks(), slotSeed(slot)),
+      admin: await launchAdmin(env, adminDisks, new FaultPlan({ tag: "admission_saved", mode: "before" })),
+      slot,
+      artifacts: {},
+    };
+    let recipient = "";
+    try {
+      assert.equal(await drive(run), "crashed");
+      recipient = run.joiner.ceremony.state().publicKey!;
+    } finally {
+      await run.joiner.close();
+      await run.admin.close();
+    }
+    const resumed = await launchAdmin(env, adminDisks);
+    try {
+      assert.equal(resumed.ceremony.state().find((c) => c.recipient === recipient)?.step, "acceptance_scanned");
+      const signs = resumed.signs.count;
+      assert.deepEqual(await resumed.ceremony.revoke(recipient), { ok: false, reason: "not_open" });
+      assert.equal(resumed.signs.count, signs, "nothing signed");
+      assert.ok(resumed.ceremony.state().some((c) => c.recipient === recipient), "the record stays");
+    } finally {
+      await resumed.close();
+    }
+  });
+});

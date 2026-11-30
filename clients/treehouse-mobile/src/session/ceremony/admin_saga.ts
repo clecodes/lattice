@@ -230,14 +230,16 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         const rec = record(recipient);
         if (!rec) return refuse("not_open");
         const name = petname.trim();
+        // The petname first: a failure after it leaves the record's older name, never a name the roster lacks.
+        const named = await session.setPetname(recipient, name || null);
+        if (!named.ok) return refuse(named.reason);
         const { petname: _old, ...rest } = rec;
         try {
           await local.saveCeremony(adminCeremonyId(recipient), name ? { ...rest, petname: name } : rest);
         } catch {
           return refuse("storage_failed");
         }
-        const named = await session.setPetname(recipient, name || null);
-        return named.ok ? ok(null) : refuse(named.reason);
+        return ok(null);
       }),
     createInvitation: (recipient) =>
       run(recipient, async () => {
@@ -330,6 +332,15 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
       run(recipient, async () => {
         const rec = record(recipient);
         if (!rec) return ok({ revokeOffered: false });
+        if (rec.step === "request_scanned") {
+          // A crash after the invitation was appended and before invitation_saved leaves this step with a usable
+          // invitation held: Cancel revokes it first, so Cancel on "Is this them?" never leaves one behind.
+          const held = session.admissionFacts(recipient);
+          if (held && held.admitId === null) {
+            const revoked = await session.revokeInvitation(held.invitationId);
+            if (!revoked.ok && revoked.reason !== "already_revoked") return refuse(ceremonyRefusal(revoked.reason));
+          }
+        }
         try {
           await local.saveCeremony(adminCeremonyId(recipient), null);
         } catch {
@@ -344,6 +355,8 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         if (!rec) return ok({ revokeId: null });
         // Once the admit is signed the invitation is spent: removing the member is M2.5's action, not a revoke.
         if (atOrAfter(ADMIN_STEPS, rec.step as AdminStep, "admission_saved")) return refuse("not_open");
+        // An admit already held (signed, then a crash before admission_saved) spent the invitation too.
+        if (rec.invitationId !== undefined && (session.admissionFacts(recipient, rec.invitationId)?.admitId ?? null) !== null) return refuse("not_open");
         let revokeId: string | null = null;
         if (rec.invitationId !== undefined) {
           // First the revoke, durable in the outbox; only then is the record deleted.

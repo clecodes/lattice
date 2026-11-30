@@ -124,7 +124,8 @@ export function inviteScreen(view: AdminCeremonyView | null, ctx: InviteContext)
         body: `${inviteFlow.admitBody(name)}\n${inviteFlow.levelMember}`,
         refusal,
         nameField: false,
-        actions: [act("admit", inviteFlow.admit)],
+        // After a refusal (a damaged acceptance), a corrected acceptance can be pasted over the saved one.
+        actions: [act("admit", inviteFlow.admit), ...(view.refusal ? [act("paste_acceptance", inviteFlow.paste)] : [])],
       };
     case "admission_saved":
       return { panel: "done", title: inviteFlow.doneTitle, body: inviteFlow.doneSaved, refusal, nameField: false, actions: [act("close", inviteFlow.close)] };

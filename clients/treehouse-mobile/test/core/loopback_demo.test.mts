@@ -121,7 +121,8 @@ test("a join request's key in admit can dial the loopback relay with its default
     client.close();
   }
   await assert.rejects(async () => {
-    const refused = await connectAs({ ...absent, realm: defaultJoinerRealm(absent.pubkey) }, route);
+    // The admitted realm with a key the manifest does not name: the relay checks the key, not only the realm.
+    const refused = await connectAs({ ...absent, realm }, route);
     try {
       await refused.advertise();
     } finally {

@@ -165,6 +165,19 @@ Welcome. What remains for M1, plainly:
 
 Newest first.
 
+### 2026-11-30 · fix(treehouse-mobile): review fixes for the admin screens (row 624)
+
+Codex review (Sol 6.1 high) of the row 624 commits, seven findings, all fixed: Revoke is refused `not_open`
+when an admit is already held for the invitation (a crash before `admission_saved`); Cancel at Is this them?
+revokes an invitation signed before `invitation_saved` was saved, so it never leaves one usable; the Admit
+panel offers Paste after a refusal so a damaged acceptance can be replaced; the Invite screen retries an offer
+that could not be handed out; Create invitation stops when the name could not be saved, and `name()` saves the
+petname before the record; Person Clear empties the field; the loopback absent-key case keeps the admitted realm
+so only the key differs. Run: `tsc --noEmit` 0 errors; `invite_screen.test.mts` 6/6; the two new crash cases and
+the revoke crash case 4/4 (`--test-name-pattern`; a first attempt under load average about 300 failed both and
+the rerun passed); `loopback_demo`, `revoke_invitation`, `admin_app_ceremony` 8/8. The agy review did not run
+(the CLI took `--mode` as the prompt). Simulator: not run. Tier: Core.
+
 ### 2026-11-30 · feat(treehouse-mobile): Person screen with the name you gave (row 624)
 
 Adds `src/app/person/[pubkey].tsx`, pushed from a People row: the key check to compare aloud, Admin and

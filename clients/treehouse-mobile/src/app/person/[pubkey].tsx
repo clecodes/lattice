@@ -28,9 +28,12 @@ export default function Person(): React.JSX.Element {
   const save = async (name: string | null) => {
     if (!session) return;
     setNotice(null);
-    const saved = await session.setPetname(key, name && name.trim() ? name.trim() : null);
-    if (saved.ok) setNotice(peopleCopy.saved);
-    else setError(refusalCopy[saved.reason]);
+    const value = name && name.trim() ? name.trim() : null;
+    const saved = await session.setPetname(key, value);
+    if (saved.ok) {
+      setDraft(value ?? "");
+      setNotice(peopleCopy.saved);
+    } else setError(refusalCopy[saved.reason]);
   };
 
   const roles = [
