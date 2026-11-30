@@ -1,4 +1,4 @@
-import { REPLACEABLE_INVITATION } from "../session/ceremony/joiner_saga";
+import { ADMISSION_LOST, REPLACEABLE_INVITATION } from "../session/ceremony/joiner_saga";
 import type { JoinerView } from "../session/ceremony/joiner_saga";
 import { ceremonyRefusalCopy, HOSTING_SENTENCE, joinFlow } from "./strings";
 
@@ -84,7 +84,7 @@ export function joinScreen(view: JoinerView): JoinScreen {
     case "admitted":
     case "ready":
       // Current membership decides: after a removal (or a key or history problem) there is no "You're in".
-      if (view.refusal)
+      if (view.refusal && ADMISSION_LOST.has(view.refusal))
         return { ...base, panel: "none", title: joinFlow.screenTitle, body: "", actions: [{ id: "sync", label: joinFlow.syncNow, disabled: busy }] };
       return { ...base, panel: "ready", title: joinFlow.readyTitle, body: joinFlow.readyBody, actions: [{ id: "open", label: joinFlow.open, disabled: busy }] };
     default:

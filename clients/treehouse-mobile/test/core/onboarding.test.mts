@@ -65,6 +65,10 @@ test("every CeremonyRefusal has one line of copy", async () => {
   assert.notEqual(removed.panel, "ready");
   assert.equal(removed.actions.some((a) => a.id === "open"), false);
   assert.equal(removed.refusal, ceremonyRefusalCopy.member_removed);
+  // A failed save or sync is not a lost admission: Open stays, with the reason shown.
+  const unsaved = at("admitted", "storage_failed");
+  assert.equal(unsaved.panel, "ready");
+  assert.ok(unsaved.actions.some((a) => a.id === "open"));
 });
 
 test("Choose explains group setup without a Start action", async () => {

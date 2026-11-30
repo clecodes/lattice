@@ -256,6 +256,15 @@ test("a removal after the saved admitted step refuses checkAdmitted and Open", {
   } finally {
     await joiner.close();
   }
+  // With the removal held, a relaunch says so on resume, from the held frames, before any action.
+  const relaunched = await launchJoiner(joinerDisks, slotSeed(slot));
+  try {
+    assert.equal(relaunched.ceremony.state().step, "admitted");
+    assert.equal(relaunched.ceremony.state().refusal, "member_removed");
+    assert.notEqual(joinScreen(relaunched.ceremony.state()).panel, "ready");
+  } finally {
+    await relaunched.close();
+  }
 });
 
 // Last: it adds a Thread to the Space, so no later invitation in this file could cover the scope.

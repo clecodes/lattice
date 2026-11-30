@@ -80,6 +80,9 @@ export interface JoinerCeremony {
  */
 export const REPLACEABLE_INVITATION: ReadonlySet<CeremonyRefusal> = new Set<CeremonyRefusal>(["revoked", "stale_scope"]);
 
+/** Refusals that say an admitted key is no longer a member (or its key or history failed): no "You're in". */
+export const ADMISSION_LOST: ReadonlySet<CeremonyRefusal> = new Set<CeremonyRefusal>(["member_removed", "identity_mismatch", "history_invalid"]);
+
 /** The distinct `scheme://host[:port]` of each URL, in order. */
 const origins = (urls: readonly string[]) => [...new Set(urls.map((u) => /^[a-z][a-z0-9+.-]*:\/\/[^/?#]+/i.exec(u)?.[0] ?? u))];
 
