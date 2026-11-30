@@ -24,11 +24,13 @@ export function SessionBanner({ compact = false }: { compact?: boolean }): React
   const problem = phase === "history_invalid" || phase === "identity_mismatch" || phase === "removed";
 
   // M2.1: the build without the demo now holds a group once joined, so "no group" follows the session, not the demo.
-  const pill = !session
-    ? NO_GROUP_YET
-    : loading || !linkStatus
-      ? linkPillLabel.connecting
-      : `${linkPillLabel[linkStatus.pill]}${linkStatus.waiting > 0 ? ` ${waitingSuffix(linkStatus.waiting)}` : ""}`;
+  const pill = loading
+    ? linkPillLabel.connecting
+    : !session
+      ? NO_GROUP_YET
+      : !linkStatus
+        ? linkPillLabel.connecting
+        : `${linkPillLabel[linkStatus.pill]}${linkStatus.waiting > 0 ? ` ${waitingSuffix(linkStatus.waiting)}` : ""}`;
 
   return (
     <View>

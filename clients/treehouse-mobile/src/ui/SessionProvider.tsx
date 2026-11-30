@@ -121,7 +121,8 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
   const [attempt, setAttempt] = useState(0);
   const [originDraft, setOriginDraft] = useState(boot.demo?.initialOrigin ?? "");
   const [role, setRole] = useState(boot.demo?.defaultRole ?? "");
-  const [stage, setStage] = useState<LaunchStage | null>(null);
+  // The demo is always the group stage, so its first render goes to the tabs as before M2.1, even if connect fails.
+  const [stage, setStage] = useState<LaunchStage | null>(boot.demo ? "group" : null);
   const joinerRef = useRef<Connected["joiner"]>(null);
   const [joiner, setJoiner] = useState<JoinerCeremony | null>(null);
 
