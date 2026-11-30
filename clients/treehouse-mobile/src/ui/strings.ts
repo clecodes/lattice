@@ -191,6 +191,7 @@ export const relay = {
     live: "Connected",
     reconnecting: "Reconnecting",
     refused: "Relay refused this phone",
+    full: "Paused: this phone could not hold more. Sync now to try again",
   } satisfies Record<LinkRouteStatus["connection"], string>,
   row: (label: string | number, connection: string | number, waiting: number) =>
     waiting > 0 ? `${label}: ${connection} · ${waiting} waiting` : `${label}: ${connection}`,

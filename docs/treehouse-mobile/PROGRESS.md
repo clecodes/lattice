@@ -150,6 +150,14 @@ plainly:
 
 Newest first.
 
+### 2026-11-30 · fix(treehouse-mobile): name the shell kit's "full" route state
+
+The merge of the PR #238 branch brought in the shell kit's new route state `full` (the local store
+could not hold the last merge; paused until a manual sync). The strings table had no entry, so the
+hosted `Treehouse mobile core` job failed at typecheck (run 46428700463), after `npm ci` had passed
+for the first time. Added the line. Ran: `tsc --noEmit` in `clients/treehouse-mobile`, result below
+in the commit's gate. Not run: the Core suite, the simulator. Tier: Core (typecheck only).
+
 ### 2026-11-30 · docs(treehouse-mobile): downgrade the M1 exit record after an independent check
 
 An independent check of the M1 exit evidence found claims without evidence. Corrections:
