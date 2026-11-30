@@ -144,10 +144,12 @@ defmodule LatticeCarrierServer.DemoAdmission do
   @doc """
   Decide one relay on a scoped instance before it is delivered. The ceiling
   applies to every realm; a non-manifest realm must also hold a live row with
-  budget left.
+  budget left. A demo realm's success carries the admission it was checked
+  against, so the growth is charged to that row only (`charge/3`); a manifest
+  realm's success carries `nil`.
   """
   @spec relay_check(term(), term(), boolean(), {non_neg_integer(), non_neg_integer()}) ::
-          :ok | {:error, :ceiling | :expired | :key_budget | :not_admitted}
+          {:ok, integer() | nil} | {:error, :ceiling | :expired | :key_budget | :not_admitted}
   def relay_check(instance, realm, manifest_relay?, {log_bytes, op_count}) do
     limits = limits()
 
@@ -159,7 +161,7 @@ defmodule LatticeCarrierServer.DemoAdmission do
         {:error, :ceiling}
 
       manifest_relay? ->
-        :ok
+        {:ok, nil}
 
       not (is_binary(realm) and String.starts_with?(realm, @prefix)) ->
         {:error, :not_admitted}
@@ -170,22 +172,36 @@ defmodule LatticeCarrierServer.DemoAdmission do
   end
 
   defp demo_relay_check(instance, realm, limits) do
-    with {:ok, _pubkey, _expires_at, _admission} <- lookup(instance, realm),
-         [{^realm, _pubkey, _expires_at, used, _id}] <- safe(fn -> :ets.lookup(@table, realm) end) do
-      if used >= limits.key_budget_bytes, do: {:error, :key_budget}, else: :ok
+    with {:ok, _pubkey, _expires_at, admission} <- lookup(instance, realm),
+         [{^realm, _pubkey, _expires_at, used, ^admission}] <-
+           safe(fn -> :ets.lookup(@table, realm) end) do
+      if used >= limits.key_budget_bytes, do: {:error, :key_budget}, else: {:ok, admission}
     else
       _miss -> {:error, :expired}
     end
   end
 
-  @doc "Charge accepted durable growth to a row. A vanished row or table is ignored."
-  @spec charge(term(), non_neg_integer()) :: :ok
-  def charge(realm, bytes) when is_binary(realm) and is_integer(bytes) and bytes >= 0 do
-    _ = safe(fn -> :ets.update_counter(@table, realm, {4, bytes}) end)
+  @doc """
+  Charge accepted durable growth to the exact row a relay was checked against.
+  A vanished table, a vanished row, or a row replaced by a later admission (an
+  owner restart or a re-admission while the write was in flight) is not
+  charged: the growth is never carried over to a fresh row.
+  """
+  @spec charge(term(), term(), non_neg_integer()) :: :ok
+  def charge(realm, admission, bytes)
+      when is_binary(realm) and is_integer(admission) and is_integer(bytes) and bytes >= 0 do
+    # select_replace is atomic per object, so concurrent charges from the
+    # holders of two scoped instances never lose an update.
+    spec = [
+      {{realm, :"$1", :"$2", :"$3", admission}, [],
+       [{{realm, :"$1", :"$2", {:+, :"$3", bytes}, admission}}]}
+    ]
+
+    _ = safe(fn -> :ets.select_replace(@table, spec) end)
     :ok
   end
 
-  def charge(_realm, _bytes), do: :ok
+  def charge(_realm, _admission, _bytes), do: :ok
 
   @doc "Admit a public key, or return the live row for it unchanged."
   @spec admit(binary()) ::

@@ -359,6 +359,40 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
       :ok = WebSocket.close(resident)
     end
 
+    test "a hint queued before the row lapses is discarded at flush with the subscription",
+         %{space: space} do
+      key = disposable()
+      assert {200, _, _} = post_admit(key.pub)
+      assert {:ok, conn} = connect_demo(space, key)
+      assert {:ok, %{ref: ref}, conn} = WebSocket.subscribe(conn, self())
+      [socket] = Map.keys(holder_state(space).subscribers)
+      assert {:ok, resident} = connect(space, space.relay_identity)
+
+      # Hold the socket so the hint is queued while the row is live, then let
+      # it run exactly until the queue is drained: the flush timer is pending.
+      true = :erlang.suspend_process(socket)
+
+      assert {:ok, %{accepted: [_]}, resident} =
+               WebSocket.relay(resident, post_op(space, space.relay_identity, "hint"))
+
+      await(fn -> Process.info(socket, :message_queue_len) == {:message_queue_len, 1} end)
+      true = :erlang.resume_process(socket)
+      drained(socket)
+      true = :erlang.suspend_process(socket)
+      assert Map.has_key?(:sys.get_state(Holder.via(space.name)).subscribers, socket)
+
+      expire(DemoAdmission.realm_for(key.pub))
+      true = :erlang.resume_process(socket)
+
+      refute_receive {:lattice_carrier, ^ref, _hint}, 300
+      await(fn -> map_size(holder_state(space).subscribers) == 0 end)
+
+      assert {:ok, %{"type" => "error", "reason" => "unauthenticated"}} =
+               Client.request_envelope(conn.client, %{type: "frontier"})
+
+      :ok = WebSocket.close(resident)
+    end
+
     test "an owner restart empties the table: live demo sockets answer unauthenticated and re-admission works",
          %{space: space} do
       key = disposable()
@@ -427,6 +461,67 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
                WebSocket.relay(resident, post_op(space, space.relay_identity, "still open"))
 
       :ok = WebSocket.close(resident)
+    end
+
+    test "growth is charged only to the admission a relay was checked against", %{
+      manifest: manifest,
+      space: space
+    } do
+      boot!(manifest, demo_config())
+      key = disposable()
+      realm = DemoAdmission.realm_for(key.pub)
+      assert {200, _, _} = post_admit(key.pub)
+
+      assert {:ok, first} = DemoAdmission.relay_check(space.name, realm, false, {0, 0})
+      assert is_integer(first)
+      assert {:ok, nil} = DemoAdmission.relay_check(space.name, realm, true, {0, 0})
+
+      :ok = DemoAdmission.charge(realm, first, 100)
+      assert used(realm) == 100
+
+      # The write was in flight when the owner restarted and the key was
+      # re-admitted: its growth must not land on the replacement row.
+      old_owner = Process.whereis(DemoAdmission.Owner)
+      Process.exit(old_owner, :kill)
+      await(fn -> owner_restarted?(old_owner) and DemoAdmission.port() != nil end)
+      assert {200, _, _} = post_admit(key.pub)
+      assert {:ok, second} = DemoAdmission.relay_check(space.name, realm, false, {0, 0})
+      assert second != first
+
+      :ok = DemoAdmission.charge(realm, first, 40_000)
+      assert used(realm) == 0
+
+      :ok = DemoAdmission.charge(realm, second, 7)
+      assert used(realm) == 7
+    end
+
+    test "relay telemetry reports :accepted only when an op was accepted", %{
+      manifest: manifest,
+      space: space,
+      thread: thread
+    } do
+      boot!(manifest, demo_config())
+      handler = {__MODULE__, make_ref()}
+
+      :ok =
+        Telemetry.attach_many(
+          handler,
+          [[:lattice, :carrier, :demo_admission]],
+          &__MODULE__.handle_telemetry/4,
+          self()
+        )
+
+      on_exit(fn -> Telemetry.detach(handler) end)
+
+      key = disposable()
+      assert {200, _, _} = post_admit(key.pub)
+      assert {:ok, conn} = connect_demo(space, key)
+      assert {:ok, %{rejected: [_]}, conn} = WebSocket.relay(conn, post_op(thread, key, "wrong"))
+      assert_receive {:carrier_telemetry, _event, _m, %{stage: :relay, outcome: :not_accepted}}
+
+      assert {:ok, %{accepted: [_]}, conn} = WebSocket.relay(conn, post_op(space, key, "ok"))
+      assert_receive {:carrier_telemetry, _event, _m, %{stage: :relay, outcome: :accepted}}
+      :ok = WebSocket.close(conn)
     end
 
     test "the scoped ceiling refuses every realm with read_only, holds across restart, and a relay at the ceiling does not fence",
@@ -685,6 +780,15 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
       fun.() -> :ok
       attempts == 0 -> flunk("condition never held")
       true -> retry(fun, attempts)
+    end
+  end
+
+  # Spin without sleeping: the caller must suspend the process well inside
+  # the 50 ms availability coalescing window.
+  defp drained(pid) do
+    case Process.info(pid, [:message_queue_len, :status]) do
+      [message_queue_len: 0, status: :waiting] -> :ok
+      _busy -> drained(pid)
     end
   end
 

@@ -26,6 +26,19 @@ DEMO_DIR="${DEMO_ECOSYSTEM_DIR:-output/demo_ecosystem}"
 PREPARE_ARGS=()
 DEMO_ADMISSION=0
 ADMIT_PORT=4210
+ADMIT_PORT_SET=0
+
+usage() {
+  echo "usage: $0 [--reset] [--dir <path>] [--base-port <port>] [--demo-admission [--admit-port <port>]]" >&2
+  exit 64
+}
+
+# An option that takes a value must have one; a missing value is a usage error.
+need_value() {
+  if [[ $# -lt 2 || -z "$2" ]]; then
+    usage
+  fi
+}
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -34,11 +47,13 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --dir)
+      need_value "$@"
       DEMO_DIR="$2"
       PREPARE_ARGS+=("--dir" "$2")
       shift 2
       ;;
     --base-port)
+      need_value "$@"
       PREPARE_ARGS+=("--base-port" "$2")
       shift 2
       ;;
@@ -47,15 +62,23 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --admit-port)
+      need_value "$@"
       ADMIT_PORT="$2"
+      ADMIT_PORT_SET=1
       shift 2
       ;;
     *)
-      echo "usage: $0 [--reset] [--dir <path>] [--base-port <port>] [--demo-admission [--admit-port <port>]]" >&2
-      exit 64
+      usage
       ;;
   esac
 done
+
+# --admit-port only configures the admit endpoint; without --demo-admission there is none,
+# so refuse instead of silently starting the ordinary relay.
+if [[ "$ADMIT_PORT_SET" == 1 && "$DEMO_ADMISSION" != 1 ]]; then
+  echo "--admit-port requires --demo-admission" >&2
+  usage
+fi
 
 "$MIX" run scripts/demo_ecosystem_prepare.exs ${PREPARE_ARGS[@]+"${PREPARE_ARGS[@]}"}
 

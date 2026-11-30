@@ -468,7 +468,7 @@ defmodule LatticeCarrierServer.Holder do
     manifest? = MapSet.member?(state.relay_realms, peer_realm)
 
     with {:ok, before} <- log_bytes(state.source),
-         :ok <-
+         {:ok, admission} <-
            DemoAdmission.relay_check(
              instance,
              peer_realm,
@@ -478,10 +478,10 @@ defmodule LatticeCarrierServer.Holder do
       {log, report} = Sync.deliver(state.log, [op])
 
       case persist_relay(log, report, state) do
-        {:reply, {:ok, _report}, _next} = accepted when not manifest? ->
-          charge_growth(peer_realm, before, state.source)
-          DemoAdmission.telemetry(:relay, :accepted)
-          accepted
+        {:reply, {:ok, report}, _next} = persisted when not manifest? ->
+          charge_growth(peer_realm, admission, before, state.source)
+          DemoAdmission.telemetry(:relay, relay_outcome(report))
+          persisted
 
         result ->
           result
@@ -502,12 +502,19 @@ defmodule LatticeCarrierServer.Holder do
 
   defp log_bytes(_source), do: {:error, :unmeasured}
 
-  defp charge_growth(peer_realm, before, source) do
+  # The admission is the row relay_check passed; a row replaced while the
+  # write was in flight is not charged.
+  defp charge_growth(peer_realm, admission, before, source) do
     case log_bytes(source) do
-      {:ok, size} -> DemoAdmission.charge(peer_realm, max(size - before, 0))
+      {:ok, size} -> DemoAdmission.charge(peer_realm, admission, max(size - before, 0))
       {:error, _reason} -> :ok
     end
   end
+
+  # A persisted relay reply also covers duplicates and rejected, quarantined
+  # or pending ops; only a non-empty accepted list reports :accepted.
+  defp relay_outcome(%{accepted: [_ | _]}), do: :accepted
+  defp relay_outcome(_report), do: :not_accepted
 
   @impl GenServer
   def handle_info({:DOWN, monitor, :process, subscriber, _reason}, state) do

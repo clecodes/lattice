@@ -92,18 +92,15 @@ defmodule LatticeCarrierServer.WebSocket do
     end
   end
 
+  # A demo row can lapse or be replaced inside the coalescing window, so
+  # liveness is checked again at flush: a lapsed session discards the queued
+  # hint together with its authentication and subscription.
   def websocket_info(:flush_ops_available, state) do
-    case Map.get(state, :pending_availability) do
-      nil ->
-        {:ok, Map.delete(state, :availability_timer)}
-
-      availability ->
-        frame = availability |> Map.put(:type, "ops_available") |> Jason.encode!()
-
-        {:reply, {:text, frame},
-         state
-         |> Map.delete(:availability_timer)
-         |> Map.delete(:pending_availability)}
+    if demo_session_lapsed?(state) do
+      {_reply, state} = expire_demo_session(state)
+      {:ok, state}
+    else
+      flush_availability(state)
     end
   end
 
@@ -450,6 +447,21 @@ defmodule LatticeCarrierServer.WebSocket do
         :availability_timer,
         Process.send_after(self(), :flush_ops_available, @availability_coalesce_ms)
       )
+    end
+  end
+
+  defp flush_availability(state) do
+    case Map.get(state, :pending_availability) do
+      nil ->
+        {:ok, Map.delete(state, :availability_timer)}
+
+      availability ->
+        frame = availability |> Map.put(:type, "ops_available") |> Jason.encode!()
+
+        {:reply, {:text, frame},
+         state
+         |> Map.delete(:availability_timer)
+         |> Map.delete(:pending_availability)}
     end
   end
 
