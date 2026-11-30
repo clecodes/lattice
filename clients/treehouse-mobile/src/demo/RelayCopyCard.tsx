@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { RelayCopyCheck, TreehouseSession } from "../session/session";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -28,7 +28,9 @@ export function RelayCopyCard({ session, colors: c, addresses }: RelayCopyProps)
   const [owner, setOwner] = useState(session);
   // The session results belong to: a reply that arrives after a role switch or re-sync is dropped.
   const current = useRef(session);
-  current.current = session;
+  useEffect(() => {
+    current.current = session;
+  }, [session]);
   if (owner !== session) {
     setOwner(session);
     setPhase("idle");

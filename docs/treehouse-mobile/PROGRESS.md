@@ -188,6 +188,25 @@ Welcome. What remains for M1, plainly:
 
 Newest first.
 
+### 2026-11-30 · fix(treehouse-mobile): the relay-loss card updates its session ref in an effect, and the row-625 counts are corrected (row 625)
+
+Demo scaffolding, typecheck and Core only. Nothing was seen on a simulator, and R16 stays open.
+`RelayCopyCard` now updates the ref it uses to drop late replies inside an effect, not during render. Corrections
+to the entry below: `demo_fence.test.mts` is 8/8, not 9/9 (the run's 10 passes included `import_boundaries`).
+The final full `test:core` run had 21 failed and 2 cancelled, all in `ceremony_crash.test.mts`. Its lint and
+release-fence claims are superseded here.
+
+Run on this tree:
+- Typecheck 0.
+- The expo eslint ruleset, applied once through a temporary `.cjs` config that was then removed, gives 0
+  problems in `src/demo/RelayCopyCard.tsx`, `src/demo/copy.ts` and `src/session/*` changed files. The remaining
+  findings predate this row: the `group.tsx` and `SessionProvider.tsx` effect errors, the `require()`
+  warnings of the demo fence, and an unused import in `session.ts`.
+- Release `npx expo export --platform ios` without the demo flag exits 0. Its Hermes bundle holds 0 "Send this
+  phone's copy", 0 "the relay lost its copy", 0 "Check the relay's copy" and 1 "operator can read it".
+- `mix format --check-formatted` 0, `MIX_ENV=test mix compile --warnings-as-errors` 0 and `mix credo --strict`
+  0. No Elixir file changed.
+
 ### 2026-11-30 · feat(treehouse-mobile): "Demo: the relay lost its copy" on the Group tab's Relay card (row 625)
 
 Demo scaffolding, typecheck and Core only. Nothing in this slice was seen on a simulator, and R16 (a relay with
