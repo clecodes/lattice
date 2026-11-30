@@ -10,7 +10,8 @@ import type { AdminStep, CeremonyRefusal } from "./types";
 
 // The admin's half of the enrollment ceremony (03, M2.2), one saved record per recipient key. Every record is
 // durable before the next signature or artifact:
-//   request_scanned      recipient, petname and transport realm, saved before any signature
+//   request_scanned      recipient, petname and transport realm, saved before any signature (the realm can be
+//                        corrected by a rescan only at this step; a rescan after admission_on_relay starts afresh)
 //   invitation_saved     the invitation id and scope (and its offer text, not yet handed out)
 //   invitation_on_relay  the relay acknowledged the invitation; only now is the offer handed out (04 step 3)
 //   offer_shown          the offer was handed out
@@ -64,7 +65,6 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
     const saved = local.ceremony(adminCeremonyId(recipient));
     return saved && saved.side === "admin" ? saved : null;
   };
-  const stepOf = (recipient: string) => (record(recipient)?.step as AdminStep | undefined) ?? null;
 
   const views = (): AdminCeremonyView[] =>
     local
@@ -140,10 +140,24 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
     scanRequest: (text, opts = {}) =>
       run(null, async () => {
         const { publicKey: recipient } = decodeTreehouseJoinRequest(text);
-        const joinerRealm = validateJoinerRealm(opts.joinerRealm ?? record(recipient)?.joinerRealm ?? defaultJoinerRealm(recipient));
-        // One open ceremony per recipient: scanning the same request again keeps its saved step.
-        if (stepOf(recipient) === null) {
-          const failed = await save(recipient, "request_scanned", { joinerRealm, ...(opts.petname ? { petname: opts.petname } : {}) });
+        const prior = record(recipient);
+        const savedRealm = prior ? (prior.joinerRealm ?? defaultJoinerRealm(recipient)) : null;
+        const joinerRealm = validateJoinerRealm(opts.joinerRealm ?? savedRealm ?? defaultJoinerRealm(recipient));
+        if (prior === null || prior.step === "admission_on_relay") {
+          // A finished ceremony is never reused: scanning that key's request again (say, after a removal) starts
+          // a fresh record, keeping only the realm and the petname, so a new invitation is issued (row 624).
+          const petname = opts.petname ?? prior?.petname;
+          try {
+            await local.saveCeremony(adminCeremonyId(recipient), { side: "admin", step: "request_scanned", recipient, joinerRealm, ...(petname ? { petname } : {}) });
+          } catch {
+            return refuse("storage_failed");
+          }
+        } else if (joinerRealm !== savedRealm) {
+          // One open ceremony per recipient, and the realm goes into its offer: a different realm is saved only
+          // before the invitation (and its offer text) is; after that it refuses, so the returned realm is
+          // always the one the offer carries. Cancel and scan again to change it (row 624).
+          if (prior.step !== "request_scanned") return refuse("not_open");
+          const failed = await save(recipient, "request_scanned", { joinerRealm });
           if (failed) return refuse(failed);
         }
         if (opts.petname) await session.setPetname(recipient, opts.petname);

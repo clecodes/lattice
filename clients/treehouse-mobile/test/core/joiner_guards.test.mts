@@ -95,3 +95,50 @@ test("Retry after a failed key read-back loads the written key and the ceremony 
     await phone.close();
   }
 });
+
+test("overlapping Create key taps leave one key, and the join request already shown stays its key's (row 624 review round 2)", async () => {
+  const { keychainCustody } = await import("../../src/native/keychain_custody");
+  const { createIdentityFromSeedHex } = await import("../../src/native/custody");
+  const { openMemoryLocalStore } = await import("../../src/local/local_store");
+  const { createJoinerCeremony } = await import("../../src/session/ceremony/joiner_saga");
+  // The second tap's status read answers at once; its create's read of "none" is held (a stale read).
+  const inner = new MemoryKeyStore();
+  let holdAt = -1;
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let reads = 0;
+  let engaged = false;
+  const keys = {
+    async getItem(key: string) {
+      const value = await inner.getItem(key);
+      if (reads++ === holdAt) {
+        engaged = true;
+        await gate;
+      }
+      return value;
+    },
+    setItem: (k: string, v: string) => inner.setItem(k, v),
+    deleteItem: (k: string) => inner.deleteItem(k),
+  };
+  let n = 0;
+  const custody = keychainCustody(keys, { random: (k) => new Uint8Array(k).fill(++n) });
+  const local = await openMemoryLocalStore();
+  const ceremony = createJoinerCeremony({ custody, local, now: () => 0, openGroup: async () => assert.fail("no group in this test") });
+  await ceremony.resume();
+  holdAt = reads + 1; // the status read, then create's read
+  const second = ceremony.createKey();
+  while (!engaged) await new Promise((r) => setTimeout(r, 1));
+  const first = ceremony.createKey();
+  const firstDone = await Promise.race([first.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 30))]);
+  // Without exclusion the first tap finishes here and its request is shown before the held read is released.
+  if (firstDone) assert.ok((await ceremony.joinRequest()).ok);
+  release();
+  const outcomes = await Promise.all([second, first]);
+  assert.equal(outcomes.filter((o) => o.ok).length, 1, "one key is created");
+  if (!firstDone) assert.ok((await ceremony.joinRequest()).ok);
+  const stored = createIdentityFromSeedHex("m", (await inner.getItem(DEVICE_SEED_KEY))!, "keychain").publicKeyBase64;
+  assert.equal(ceremony.state().publicKey, stored, "the saga uses the key in custody");
+  const saved = local.ceremony(JOINER_CEREMONY_ID);
+  assert.equal(saved?.recipient, stored);
+  assert.equal(saved?.step, "request_shown", "the shown request's record is not replaced");
+});

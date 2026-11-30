@@ -74,3 +74,81 @@ test("write that does not read back is unavailable", async () => {
   await assert.rejects(custody.create(), /identity_unavailable/);
   assert.equal(custody.identity("m-x"), null, "no key that lives only in memory");
 });
+
+/** A store whose next read (after `skip` reads) takes its value now and answers only on release: a stale read. */
+class StaleReadStore {
+  private readonly inner = new Map<string, string>();
+  private held: { skip: number; gate: Promise<void> } | null = null;
+  engaged = false;
+  holdNext(skip = 0): () => void {
+    let release!: () => void;
+    this.held = { skip, gate: new Promise<void>((r) => (release = r)) };
+    return release;
+  }
+  async getItem(key: string): Promise<string | null> {
+    const value = this.inner.get(key) ?? null;
+    const held = this.held;
+    if (held) {
+      if (held.skip > 0) held.skip--;
+      else {
+        this.held = null;
+        this.engaged = true;
+        await held.gate;
+      }
+    }
+    return value;
+  }
+  async setItem(key: string, value: string): Promise<void> {
+    this.inner.set(key, value);
+  }
+  async deleteItem(key: string): Promise<void> {
+    this.inner.delete(key);
+  }
+}
+
+const countingRandom = () => {
+  let n = 0;
+  return (k: number) => new Uint8Array(k).fill(++n);
+};
+
+test("overlapping creates make one key: the second sees it and never overwrites (row 624 review round 2)", async () => {
+  const { keychainCustody, createIdentityFromSeedHex, DEVICE_SEED_KEY } = await modules();
+  const pubOfStored = async (store: StaleReadStore) => createIdentityFromSeedHex("m", (await store.getItem(DEVICE_SEED_KEY))!, "keychain").publicKeyBase64;
+  // One custody, and two custodies over the same store (a reconnect builds a new one).
+  for (const shared of [true, false]) {
+    const store = new StaleReadStore();
+    const random = countingRandom();
+    const first = keychainCustody(store, { random });
+    const second = shared ? first : keychainCustody(store, { random });
+    const release = store.holdNext();
+    const b = first.create(); // its read of "none" is held
+    while (!store.engaged) await new Promise((r) => setTimeout(r, 1));
+    const a = second.create();
+    await new Promise((r) => setTimeout(r, 20));
+    release();
+    const results = await Promise.allSettled([b, a]);
+    const created = results.filter((r): r is PromiseFulfilledResult<string> => r.status === "fulfilled");
+    assert.equal(created.length, 1, "exactly one create succeeds");
+    const refused = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    assert.match(String(refused.reason), /key_exists/);
+    assert.equal(await pubOfStored(store), created[0]!.value, "the stored key is the one returned");
+  }
+});
+
+test("a failed create does not block the next one", async () => {
+  const { keychainCustody } = await modules();
+  let failWrite = true;
+  const inner = new Map<string, string>();
+  const store = {
+    getItem: async (k: string) => inner.get(k) ?? null,
+    setItem: async (k: string, v: string) => {
+      if (failWrite) throw new Error("write failed");
+      inner.set(k, v);
+    },
+    deleteItem: async () => undefined,
+  };
+  const custody = keychainCustody(store, { random: countingRandom() });
+  await assert.rejects(custody.create(), /identity_unavailable/);
+  failWrite = false;
+  assert.equal(typeof (await custody.create()), "string");
+});

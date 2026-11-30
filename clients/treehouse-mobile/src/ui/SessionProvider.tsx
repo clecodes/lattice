@@ -5,7 +5,7 @@ import type { AppSession } from "../native/app_session";
 import { pubkeyFingerprint } from "../native/custody";
 import type { MobileIdentity } from "../native/custody";
 import { writeExportFile } from "../native/export_file";
-import { bindLifecycle, openSessionTarget } from "../native/lifecycle";
+import { bindLifecycle, openSessionTarget, watchCeremonySession } from "../native/lifecycle";
 import type { LifecycleBinding } from "../native/lifecycle";
 import type { TreehouseSession } from "../session/session";
 import type { JoinerCeremony } from "../session/ceremony/joiner_saga";
@@ -215,15 +215,15 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
     };
   }, []);
 
-  // A join ceremony opens its session on Confirm (or on resume): one that opened while the app was already in
-  // the background is stopped, as install() does for the app session (03 Lifecycle).
+  // A join ceremony opens its session on Confirm (or on resume, before this effect runs): one that opened while
+  // the app was already in the background is stopped, as install() does for the app session (03 Lifecycle).
   useEffect(() => {
     if (!joiner) return;
-    let seen = joinerRef.current?.app() ?? null;
-    return joiner.subscribe(() => {
-      const now = joinerRef.current?.app() ?? null;
-      if (now !== null && now !== seen && now !== appRef.current) lifecycleRef.current?.reconcile();
-      seen = now;
+    return watchCeremonySession({
+      subscribe: (listener) => joiner.subscribe(listener),
+      opened: () => joinerRef.current?.app() ?? null,
+      installed: () => appRef.current,
+      reconcile: () => lifecycleRef.current?.reconcile(),
     });
   }, [joiner]);
 

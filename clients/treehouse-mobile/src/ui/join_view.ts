@@ -85,7 +85,17 @@ export function joinScreen(view: JoinerView): JoinScreen {
     case "ready":
       // Current membership decides: after a removal (or a key or history problem) there is no "You're in".
       if (view.refusal && ADMISSION_LOST.has(view.refusal))
-        return { ...base, panel: "none", title: joinFlow.screenTitle, body: "", actions: [{ id: "sync", label: joinFlow.syncNow, disabled: busy }] };
+        return {
+          ...base,
+          panel: "none",
+          title: joinFlow.screenTitle,
+          body: "",
+          actions: [
+            { id: "sync", label: joinFlow.syncNow, disabled: busy },
+            // Removed after admission: a new invitation from the admin can be pasted, as the refusal copy says.
+            ...(REPLACEABLE_INVITATION.has(view.refusal) ? [{ id: "paste" as const, label: joinFlow.paste, disabled: busy }] : []),
+          ],
+        };
       return { ...base, panel: "ready", title: joinFlow.readyTitle, body: joinFlow.readyBody, actions: [{ id: "open", label: joinFlow.open, disabled: busy }] };
     default:
       return { ...base, panel: "none", title: joinFlow.screenTitle, body: "", actions: [] };

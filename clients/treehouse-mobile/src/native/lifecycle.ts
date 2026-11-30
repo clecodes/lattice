@@ -72,3 +72,26 @@ export function openSessionTarget(sessions: () => readonly (LifecycleTarget | nu
     background: async () => current()?.background(),
   };
 }
+
+/**
+ * Watches a join ceremony's session before Open installs it, and calls `reconcile` (a LifecycleBinding's)
+ * whenever a session other than the installed one becomes open, so one that opened while the app was in the
+ * background is stopped (03 Lifecycle). The session already open when watching starts counts as new: connect's
+ * resume opens the saved Group's session before the provider watches it (row 624 review round 2). Returns the
+ * unsubscriber.
+ */
+export function watchCeremonySession(opts: {
+  subscribe(listener: () => void): () => void;
+  opened(): unknown;
+  installed(): unknown;
+  reconcile(): void;
+}): () => void {
+  let seen: unknown = null;
+  const check = () => {
+    const now = opts.opened() ?? null;
+    if (now !== null && now !== seen && now !== opts.installed()) opts.reconcile();
+    seen = now;
+  };
+  check();
+  return opts.subscribe(check);
+}

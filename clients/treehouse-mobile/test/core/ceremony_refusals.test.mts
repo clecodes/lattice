@@ -5,6 +5,7 @@ import {
   authorTreehouseCommand,
   carrierOpsToSemanticOps,
   decodeTreehouseAcceptance,
+  decodeTreehouseOffer,
   encodeTreehouseAcceptance,
   frontier,
   memberCapability,
@@ -264,6 +265,85 @@ test("a removal after the saved admitted step refuses checkAdmitted and Open", {
     assert.notEqual(joinScreen(relaunched.ceremony.state()).panel, "ready");
   } finally {
     await relaunched.close();
+  }
+});
+
+test("a rescanned request corrects the realm only before the invitation; the returned realm is the offer's", { timeout: 120_000 }, async () => {
+  // Row 624 review round 2: a rescan with another realm returned it while the record and the offer kept the first.
+  const slot = env.takeSlot();
+  const p = await phones(slot);
+  try {
+    const request = await joinerRequest(p.joiner);
+    const realm = poolRealm(slot);
+    const other = `${realm}-x`;
+    const first = await p.admin.ceremony.scanRequest(request, { joinerRealm: other });
+    assert.ok(first.ok && first.value.joinerRealm === other);
+    const corrected = await p.admin.ceremony.scanRequest(request, { joinerRealm: realm });
+    assert.ok(corrected.ok && corrected.value.joinerRealm === realm, "corrected before the invitation");
+    assert.equal(p.admin.ceremony.state()[0]!.joinerRealm, realm, "the correction is saved");
+    const { recipient, offer } = await offerFor(p, request, realm);
+    assert.equal(decodeTreehouseOffer(offer).localRealm, realm, "the offer carries the saved realm");
+    assert.deepEqual(await p.admin.ceremony.scanRequest(request, { joinerRealm: other }), { ok: false, reason: "not_open" }, "no correction once the offer exists");
+    const again = await p.admin.ceremony.scanRequest(request);
+    assert.ok(again.ok && again.value.joinerRealm === realm, "a plain rescan returns the saved realm");
+    assert.equal(p.admin.ceremony.state().find((v) => v.recipient === recipient)!.joinerRealm, realm);
+  } finally {
+    await close(p);
+  }
+});
+
+test("a member removed after admission is enrolled again with a fresh invitation pasted as a replacement", { timeout: 240_000 }, async () => {
+  // Row 624 review round 2: the admin's rescan reused the finished record and handed out the dead offer, and the
+  // joiner's copy asked for a new invitation that could not be pasted.
+  const slot = env.takeSlot();
+  const p = await phones(slot);
+  const until = async (step: () => Promise<boolean>, what: string) => {
+    for (let i = 0; i < 150; i++) {
+      if (await step()) return;
+      await pause(100);
+    }
+    assert.fail(`timed out: ${what}`);
+  };
+  const enroll = async (offer: string, recipient: string) => {
+    assert.ok((await p.joiner.ceremony.reviewOffer(offer)).ok, "offer reviewed");
+    assert.ok((await p.joiner.ceremony.confirmOffer()).ok);
+    assert.ok((await p.joiner.ceremony.verify()).ok);
+    const acceptance = await p.joiner.ceremony.acceptance();
+    assert.ok(acceptance.ok);
+    assert.ok((await p.admin.ceremony.scanAcceptance(acceptance.value)).ok);
+    const admitted = await p.admin.ceremony.admit(recipient);
+    assert.ok(admitted.ok, `admit: ${admitted.ok ? "" : admitted.reason}`);
+    await until(async () => {
+      const w = await p.admin.ceremony.waitAdmissionOnRelay(recipient);
+      return w.ok && w.value;
+    }, "admission on the relay");
+    await until(async () => {
+      const c = await p.joiner.ceremony.checkAdmitted();
+      return c.ok && c.value;
+    }, "joiner admitted");
+    return decodeTreehouseAcceptance(acceptance.value).invitationId;
+  };
+  try {
+    const request = await joinerRequest(p.joiner);
+    const first = await offerFor(p, request, poolRealm(slot));
+    const firstId = await enroll(first.offer, first.recipient);
+    assert.equal(p.admin.ceremony.state()[0]!.step, "admission_on_relay");
+    await adminSpaceCommand({ command: "remove_member", recipient: first.recipient } as TreehouseCommand);
+    assert.deepEqual(await p.joiner.ceremony.checkAdmitted(), { ok: false, reason: "member_removed" });
+    assert.ok(joinScreen(p.joiner.ceremony.state()).actions.some((a) => a.id === "paste"), "Paste is offered after the removal");
+    assert.deepEqual(await p.joiner.ceremony.reviewOffer(first.offer), { ok: false, reason: "not_open" }, "the removed invitation is not pasted again");
+    // The admin, holding the removal, scans the same request again: a fresh ceremony and a new invitation.
+    assert.ok((await p.admin.session.syncNow()).ok);
+    const second = await offerFor(p, request, poolRealm(slot));
+    const view = p.admin.ceremony.state().find((v) => v.recipient === first.recipient)!;
+    assert.notEqual(view.invitationId, firstId, "a new invitation, not the finished one");
+    assert.notEqual(decodeTreehouseOffer(second.offer).invitationId, firstId);
+    const secondId = await enroll(second.offer, second.recipient);
+    assert.notEqual(secondId, firstId);
+    assert.equal(p.joiner.ceremony.state().step, "admitted");
+    assert.equal(joinScreen(p.joiner.ceremony.state()).panel, "ready", "\"You're in\" for the new admission");
+  } finally {
+    await close(p);
   }
 });
 

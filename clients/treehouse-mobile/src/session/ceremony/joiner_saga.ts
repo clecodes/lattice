@@ -16,7 +16,8 @@ import type { CeremonyRefusal, JoinerStep } from "./types";
 //   request_shown             the join request again (it is the public key, so it is the same text)
 //   routes_saved              the saved Group is (re)written, the group opened, then verify runs again
 //   acceptance_shown          the saved acceptance text (Ed25519 is deterministic, so re-signing agrees)
-//   admitted                  the group opens and current membership is checked again (a removal wins)
+//   admitted                  the group opens and current membership is checked again (a removal wins, and
+//                             a replacement offer for the same Group may then be pasted)
 //   ready                     the group opens
 // offer_reviewed is memory only: a relaunch there returns to request_shown with no Group saved.
 // Signing goes through the session (signAcceptance), which reaches custody; nothing here holds a key.
@@ -76,9 +77,10 @@ export interface JoinerCeremony {
 
 /**
  * Refusals, seen after the acceptance was shown, that say the saved invitation can no longer admit this key:
- * then a replacement offer (a new invitation from the admin) may be pasted, as the refusal copy asks.
+ * then a replacement offer (a new invitation from the admin) may be pasted, as the refusal copy asks. A
+ * removal after admission is one (lattice-client: re-enrolling a removed member needs a fresh invitation).
  */
-export const REPLACEABLE_INVITATION: ReadonlySet<CeremonyRefusal> = new Set<CeremonyRefusal>(["revoked", "stale_scope"]);
+export const REPLACEABLE_INVITATION: ReadonlySet<CeremonyRefusal> = new Set<CeremonyRefusal>(["revoked", "stale_scope", "member_removed"]);
 
 /** Refusals that say an admitted key is no longer a member (or its key or history failed): no "You're in". */
 export const ADMISSION_LOST: ReadonlySet<CeremonyRefusal> = new Set<CeremonyRefusal>(["member_removed", "identity_mismatch", "history_invalid"]);
@@ -299,11 +301,13 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
       step(async () => {
         if (publicKey === null) return refuse("identity_unavailable");
         const at = savedStep();
-        if (atOrAfter(JOINER_STEPS, at, "admitted")) return refuse("not_open");
-        // After the acceptance was shown, only a replacement for an invitation that can no longer admit.
-        if (at === "acceptance_shown" && !(await savedInvitationDead())) return refuse("not_open");
+        if (at === "ready") return refuse("not_open");
+        // After the acceptance was shown (or admission was saved), only a replacement for an invitation that can
+        // no longer admit this key: revoked, stale, or admitted and then removed (row 624 review round 2).
+        const replacing = atOrAfter(JOINER_STEPS, at, "acceptance_shown");
+        if (replacing && !(await savedInvitationDead())) return refuse("not_open");
         const read = readOffer(text);
-        if (at === "acceptance_shown" && read.review.invitationId === record()!.invitationId) return refuse("not_open");
+        if (replacing && read.review.invitationId === record()!.invitationId) return refuse("not_open");
         const held = local.group();
         if (held && atOrAfter(JOINER_STEPS, savedStep(), "routes_saved") && held.space !== read.group.space) return refuse("wrong_replica");
         pending = { text: text.trim(), ...read };

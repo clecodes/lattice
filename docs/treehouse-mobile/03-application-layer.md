@@ -323,6 +323,15 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   the installed app session, else the ceremony's session before Open, and reconciles when the ceremony opens
   one. Not changed: an unverified Group from a wrong offer cannot be replaced by another Group's offer
   (`wrong_replica`), because the replica store is per key and epoch, not per Group (follow-up).
+- **Review round 2 (row 624).** Key creation is exclusive per key store (every custody over it), so a second
+  overlapping Create key reads the first key and refuses `key_exists` instead of overwriting it. The provider
+  watches the ceremony's session with `watchCeremonySession`, which also reconciles a session already open
+  when watching starts (resume opens it during connect). An admin rescan corrects the joiner's realm only at
+  `request_scanned`; once the invitation and its offer text are saved a different realm refuses `not_open`,
+  so the realm returned is always the offer's. A rescan of a ceremony at `admission_on_relay` starts a fresh
+  record (realm and petname kept), so a removed member gets a new invitation. A removal after admission
+  (`member_removed`) lets the joiner paste a replacement offer for the same Group at `acceptance_shown` or
+  `admitted` (not at `ready`, which launches into the Group).
 
 ### Decisions recorded at M1a.7
 

@@ -28,6 +28,18 @@ export interface KeychainCustody extends KeyCustody {
   identity(realm: string): MobileIdentity | null;
 }
 
+// One create at a time per key store, across every custody over it (a reconnect builds a new custody): a second
+// create waits, then reads the key the first wrote and refuses key_exists, so an overlapping tap never
+// overwrites a key whose join request was already shown (row 624 review round 2). A failed create releases it.
+const creating = new WeakMap<KeyStore, Promise<unknown>>();
+
+function exclusive<T>(keyStore: KeyStore, body: () => Promise<T>): Promise<T> {
+  const previous = creating.get(keyStore) ?? Promise.resolve();
+  const next = previous.then(body, body);
+  creating.set(keyStore, next.catch(() => undefined));
+  return next;
+}
+
 function defaultRandom(n: number): Uint8Array {
   if (typeof globalThis.crypto === "undefined" || typeof globalThis.crypto.getRandomValues !== "function")
     throw new Error("crypto_getRandomValues_unavailable");
@@ -64,7 +76,7 @@ export function keychainCustody(keyStore: KeyStore, opts: { random?(n: number): 
     async publicKey() {
       return (await read()) === "available" ? current()!.publicKeyBase64 : null;
     },
-    async create() {
+    create: () => exclusive(keyStore, async () => {
       const status = await read();
       if (status === "available") throw new Error("key_exists");
       if (status !== "none") throw new Error("identity_unavailable");
@@ -80,7 +92,7 @@ export function keychainCustody(keyStore: KeyStore, opts: { random?(n: number): 
       }
       seedHex = fresh;
       return bytesToBase64(current()!.publicKey);
-    },
+    }),
     async sign(bytes) {
       if (seedHex === null && (await read()) !== "available") throw new Error("identity_unavailable");
       return current()!.signer.sign(bytes);
