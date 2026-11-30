@@ -6,7 +6,8 @@ defmodule Lattice.CanonicalEncodingTest do
   alias Lattice.{Canonical, Identity, Op}
   alias Lattice.Canonical.Atom, as: CanonicalAtom
 
-  @atoms [:admit, :clerk, :join, :leave, :moderator, :post, :set_summary, :set_title]
+  # Generators are shared with the Lean corpus (`formal/vectors`).
+  import Lattice.FormalCanonicalCorpus, only: [signable_term_gen: 0, signable_map_gen: 1]
 
   test "map insertion order does not change canonical bytes" do
     left = %{b: 2, a: 1, nested: %{z: "z", a: "a"}}
@@ -128,32 +129,5 @@ defmodule Lattice.CanonicalEncodingTest do
     check all(a <- signable_term_gen(), b <- signable_term_gen()) do
       assert a == b or Canonical.term(a) != Canonical.term(b)
     end
-  end
-
-  defp signable_term_gen do
-    tree(signable_leaf_gen(), fn child ->
-      one_of([
-        list_of(child, max_length: 6),
-        map(list_of(child, max_length: 4), &List.to_tuple/1),
-        signable_map_gen(child),
-        map(list_of(child, max_length: 6), &MapSet.new/1)
-      ])
-    end)
-  end
-
-  defp signable_map_gen(value_gen) do
-    # Mixed leaf keys frequently repeat nil/booleans. Constructing a map from
-    # bounded entries preserves every key type without uniqueness retries.
-    map(list_of(tuple({signable_leaf_gen(), value_gen}), max_length: 6), &Map.new/1)
-  end
-
-  defp signable_leaf_gen do
-    one_of([
-      constant(nil),
-      boolean(),
-      integer(0..1000),
-      binary(max_length: 12),
-      member_of(@atoms)
-    ])
   end
 end
