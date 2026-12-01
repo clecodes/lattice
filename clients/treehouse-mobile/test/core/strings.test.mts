@@ -133,5 +133,8 @@ test("row 638: each member-action confirmation says what can't be undone and nev
   const remove = people.confirmRemoveMember("Sam");
   assert.ok(!/receive new messages/i.test(remove), "relay admission is unchanged, so the copy does not say they stop receiving");
   assert.ok(/stop counting/i.test(remove), "it says their posts not yet received stop counting");
+  // Review round 2: posts in the revocation's causal past stay counted, so the copy does not say all of theirs stop.
+  assert.ok(/already on this phone keep counting/i.test(remove), "it says posts already here keep counting");
+  assert.ok(!/Their posts stop counting/i.test(remove), "it does not say every post of theirs stops counting");
   assert.ok(message.notCountedRemoved.length > 0 && refusalCopy.removed.length > 0);
 });

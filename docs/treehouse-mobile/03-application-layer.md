@@ -248,7 +248,11 @@ Decisions recorded for M2.5 (row 638):
   screen offers Remove only where it would pass. After signing, the plan is made again on the frames held then,
   in the same synchronous stretch as the pre-judge: a refusal stands (`grant_has_dependents` for a child grant
   merged meanwhile), and a changed plan (a new grant of theirs) is signed again, up to three rounds, then
-  `history_changed` with nothing saved. The target checks now run before the Ability, so a key that is not the
+  `history_changed` with nothing saved. The saves await, so a grant of theirs can also merge between them (review
+  round 2): after the last save the plan is made once more (this key's own `remove_member` keeps them plannable)
+  and anything it finds is signed and saved in another round, so success means no grant of theirs held on this
+  phone is left live; `removal_incomplete` when part was saved and the rest could not be finished (the Person
+  screen offers nothing for a pending removal, so finishing it is a follow-up). A grant that merges after the outcome is a later concurrent change. The target checks now run before the Ability, so a key that is not the
   admin holder can be told a target reason (`grant_not_revocable`, say) before `not_holder`; nothing is signed
   either way.
 - A revocation is retroactive: every op citing the revoked chain that is not in the revocation's causal past is
@@ -261,6 +265,11 @@ Decisions recorded for M2.5 (row 638):
   have to move. The parent of a transfer is `roleParent`: the delegation of the last honored acquisition of the
   role (genesis, transfer or succeed writing its holder field) in the judge's canonical order, when it names this
   key and is live. Arrival order never changes it, and a plain grant carrying the role is never the parent.
+  Review round 2: these checks, and `changeModerator`'s set of replicas to move, are made again on the frames held
+  after signing, in the same synchronous stretch as the pre-judge. The judge alone would count a handover to a key
+  removed meanwhile (an authority transfer does not need the recipient to be a member) and would leave a Thread
+  added meanwhile on the former moderator. A refusal then stands with nothing saved; a changed set is signed again,
+  up to three rounds, then `history_changed`.
 - `CommandContext.ability(replica, command)` is the session's current `models.abilities`, the snapshot the button
   used. `runCommand`, `issueInvitation` and `admitAndGrant` refuse `not_holder` before signing when that Ability
   is refused `not_holder`. Only the holder arm gates: the archive rule stays the pre-judge's, so Plan 178's denial

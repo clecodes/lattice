@@ -315,7 +315,7 @@ export const people = {
   transferAdminConfirm: "Transfer admin",
   actionDone: "Saved on this phone. It reaches the group when it reaches the relay.",
   confirmRemoveMember: (name: string | number) =>
-    `Remove ${name} from the group? Their posts stop counting, including any this phone has not received yet, for everyone. ` +
+    `Remove ${name} from the group? Their posts already on this phone keep counting. Any this phone has not received yet, and any they make later, stop counting for everyone. ` +
     `This can't be undone in this app: it can't admit their key again. They keep everything already on their phone, ` +
     `and the relay may still let their key connect.`,
   confirmMakeModerator: (name: string | number) =>
@@ -427,6 +427,7 @@ export const refusalCopy: Record<AllRefusalReasons, string> = {
   already_holds_role: "They already have that role.",
   thread_not_available: "A thread in this group is not on this phone yet. Sync and try again.",
   history_changed: "The group changed while this phone was signing. Nothing was saved. Try again.",
+  removal_incomplete: "The group changed while this phone was saving the removal. Part of it is saved, and access they were given meanwhile may still count.",
 };
 
 /** 04 Onboarding: key creation failed. No fallback to a weaker key; Retry only. */

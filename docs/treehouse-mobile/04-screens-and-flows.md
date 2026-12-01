@@ -272,7 +272,7 @@ ops, 8 MiB), Archive (moderator), Continue in a new thread (moderator and admin 
 
 | Action | Confirmation copy |
 |---|---|
-| Remove from group | "Remove {name} from the group? Their posts stop counting, including any this phone has not received yet, for everyone. This can't be undone in this app: it can't admit their key again. They keep everything already on their phone, and the relay may still let their key connect." |
+| Remove from group | "Remove {name} from the group? Their posts already on this phone keep counting. Any this phone has not received yet, and any they make later, stop counting for everyone. This can't be undone in this app: it can't admit their key again. They keep everything already on their phone, and the relay may still let their key connect." |
 | Make moderator | "Make {name} the moderator of the group and of every thread on this phone? You stop being moderator. This can't be undone by you: only {name} can hand it back." |
 | Transfer admin | "Make {name} the admin? You stop being admin and can no longer invite or remove people. This can't be undone by you: only {name} can hand it back." |
 

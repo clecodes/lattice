@@ -112,10 +112,26 @@ export type RemoveMemberRefusal =
   /** Review round 1: a Thread the Space references is not held with frames, so its grants can't be seen. */
   | "thread_not_available"
   /** Review round 1: held history kept changing while custody signed; nothing was saved. */
-  | "history_changed";
+  | "history_changed"
+  /**
+   * Review round 2: part of the removal was saved, then held history changed again (a grant of theirs merged while
+   * the frames were saved) and the rest could not be finished. The Person screen offers nothing for a pending
+   * removal, so finishing it is a follow-up (PROGRESS Known gaps).
+   */
+  | "removal_incomplete";
 
-/** changeModerator and transferAdmin (M2.5): the signed-command reasons and the target checks made before signing. */
-export type RoleTransferRefusal = ThreadCommandRefusal | "no_space" | "self" | "not_a_member" | "already_holds_role" | "thread_not_available";
+/**
+ * changeModerator and transferAdmin (M2.5): the signed-command reasons and the target checks made before signing.
+ * Review round 2: the checks run again after signing; `history_changed` when the replicas to move kept changing.
+ */
+export type RoleTransferRefusal =
+  | ThreadCommandRefusal
+  | "no_space"
+  | "self"
+  | "not_a_member"
+  | "already_holds_role"
+  | "thread_not_available"
+  | "history_changed";
 
 /** Device-local commands (petname, draft, read marker). `not_open` before the session has opened. */
 export type LocalRefusal = "storage_failed" | "not_open";

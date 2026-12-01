@@ -132,8 +132,8 @@ export function planRemoval(
 const planKey = (plan: RemovalPlan, capId: string | null) =>
   JSON.stringify([plan.targets.map((t) => [t.view.replica, t.delegation.id]), plan.removing, capId]);
 
-/** How many times removeMember re-signs when held history changes while custody signs, before it gives up. */
-const SIGNING_ROUNDS = 3;
+/** How many signing rounds a member command makes while held history keeps changing, before it gives up. */
+export const SIGNING_ROUNDS = 3;
 
 async function signerOf(ctx: CommandContext, key: string): Promise<CarrierOpSigner | null> {
   if ((await ctx.custody.status()) !== "available") return null;
@@ -156,13 +156,17 @@ export async function removeMember(
 
   let views = { ...first, space: first.space };
   let plan = checked.value;
+  const revocations: string[] = [];
+  let removal: string | null = null;
+  let saved = false;
   for (let round = 0; ; round++) {
     const spaceView = views.space;
+    if (plan.targets.length === 0 && !plan.removing) return ok({ revocations, removal });
     const capability = memberCapability(spaceView.frames, key, space, { product: SPACE, command: "remove_member" });
-    if (capability === null) return refuse("no_capability");
-    if (plan.targets.length === 0 && !plan.removing) return ok({ revocations: [], removal: null });
+    if (capability === null) return refuse(saved ? "removal_incomplete" : "no_capability");
+    if (round >= SIGNING_ROUNDS) return refuse(saved ? "removal_incomplete" : "history_changed");
     const signed = await signPlan(ctx, key, space, pubkey, views, plan, capability.id);
-    if (!signed.ok) return signed;
+    if (!signed.ok) return saved ? refuse("removal_incomplete") : signed;
 
     // Review round 1 (row 638): history merged while custody signed can add a grant of the member, or a grant of
     // another key descending from theirs. The plan is made again on the frames held now, in the same synchronous
@@ -170,22 +174,34 @@ export async function removeMember(
     const now = heldViews(ctx, space);
     if (now.space === null) return refuse("no_space");
     const replanned = planRemoval({ ...now, space: now.space }, key, pubkey);
-    if (!replanned.ok) return replanned;
+    if (!replanned.ok) return saved ? refuse("removal_incomplete") : replanned;
     const nowCap = memberCapability(now.space.frames, key, space, { product: SPACE, command: "remove_member" });
     if (planKey(replanned.value, nowCap?.id ?? null) !== planKey(plan, capability.id)) {
-      if (round + 1 >= SIGNING_ROUNDS) return refuse("history_changed");
       views = { ...now, space: now.space };
       plan = replanned.value;
       continue;
     }
     const candidates = signed.value;
     const verdict = prejudge(ctx, candidates);
-    if (verdict !== null) return refuse(verdict);
+    if (verdict !== null) return refuse(saved ? "removal_incomplete" : verdict);
     const failed = await saveInOrder(ctx, candidates.map((c) => c.frame));
-    if (failed !== null) return refuse(failed);
+    if (failed !== null) return refuse(saved ? "removal_incomplete" : failed);
+    saved = true;
     ctx.nudge();
-    const removal = plan.removing ? candidates[candidates.length - 1]!.frame.id : null;
-    return ok({ revocations: candidates.filter((c) => c.frame.id !== removal).map((c) => c.frame.id), removal });
+    const removed = plan.removing ? candidates[candidates.length - 1]!.frame.id : null;
+    if (removed !== null) removal = removed;
+    revocations.push(...candidates.filter((c) => c.frame.id !== removed).map((c) => c.frame.id));
+
+    // Review round 2 (row 638): the saves await, so a grant of the member can merge between them. The plan is made
+    // once more on the frames held after the last save (this key's own remove_member keeps the member plannable),
+    // and anything it finds is signed and saved in another round, so success means no grant of theirs that this
+    // phone holds is left live. A grant that arrives after the outcome is a later change, as any concurrent one.
+    const after = heldViews(ctx, space);
+    if (after.space === null) return refuse("removal_incomplete");
+    const leftover = planRemoval({ ...after, space: after.space }, key, pubkey);
+    if (!leftover.ok) return refuse("removal_incomplete");
+    views = { ...after, space: after.space };
+    plan = leftover.value;
   }
 }
 

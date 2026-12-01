@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   authorTownshipDelegation,
+  authorTownshipGenesis,
   authorTreehouseRoleTransfer,
   carrierDelegationsFromFrames,
   carrierOpsToSemanticOps,
@@ -18,7 +19,7 @@ import { openPhone } from "../support/command_session";
 import type { CommandPhone } from "../support/command_session";
 import { buildGroup, heads, testIdentity } from "../support/group_fixture";
 import type { Group, TestIdentity } from "../support/group_fixture";
-import { rootCap } from "../support/authoring";
+import { authorAs, rootCap } from "../support/authoring";
 
 // Row 638 (M2.5) member commands on memory phones over a Group built with lattice-client's own helpers. Frames one
 // phone authors reach another through `deliver`, the path a pull uses. Reference: lattice-client's materialize over
@@ -583,6 +584,158 @@ test("removeMember refuses history_changed with nothing saved when a new grant o
     const saves = recordSaves(phone);
     assert.deepEqual(await phone.session.removeMember(alice.pubkey), { ok: false, reason: "history_changed" });
     assert.deepEqual(saves, [], "nothing saved");
+  } finally {
+    await phone.close();
+  }
+});
+
+test("a grant of the member merged between removeMember's saves is revoked before it reports success", async () => {
+  const group = await buildGroup({ members: 1 });
+  const [alice] = group.members as [TestIdentity];
+  const phone = await openPhone({ group });
+  try {
+    // After the first save (the Thread revocation), another phone of the root's merges a fresh Space grant to alice.
+    const inner = phone.store.appendAuthored.bind(phone.store);
+    let late: CarrierOpFrame | null = null;
+    phone.store.appendAuthored = async (replica: string, frame: CarrierOpFrame) => {
+      await inner(replica, frame);
+      if (late !== null) return;
+      const frames = spaceOf(phone);
+      late = await authorTownshipDelegation({
+        replica: group.space.replica,
+        deps: heads(frames),
+        audiencePubkey: alice.signer.publicKey,
+        parentId: rootCap(frames),
+        ops: ["issue_invitation"],
+        roles: [],
+        live: false,
+        signer: group.admin.signer,
+      });
+      await phone.deliver(group.space.replica, [late]);
+    };
+    const removed = await phone.session.removeMember(alice.pubkey);
+    assert.ok(removed.ok, JSON.stringify(removed));
+    assert.ok(late !== null, "the grant arrived during the saves");
+    assert.ok(removed.value.removal !== null);
+    assert.ok(!(judge("Treehouse.Space", spaceOf(phone)).state.members as string[]).includes(alice.pubkey));
+    for (const [product, replica, frames] of [
+      ["Treehouse.Thread", group.thread.replica, threadOf(phone)],
+      ["Treehouse.Space", group.space.replica, spaceOf(phone)],
+    ] as const)
+      for (const s of treehouseDelegationStates(product, frames, replica).filter((s) => s.delegation.audience === alice.pubkey))
+        assert.equal(s.refusal, "revoked_capability", `alice's ${product} grant ${s.delegation.id} is revoked`);
+  } finally {
+    await phone.close();
+  }
+});
+
+/** Alice's removal as the admin's other phone authors it: its Space and Thread frames. */
+async function removalElsewhere(group: Group, who: TestIdentity): Promise<{ space: CarrierOpFrame[]; thread: CarrierOpFrame[] }> {
+  const other = await openPhone({ group });
+  try {
+    const removed = await other.session.removeMember(who.pubkey);
+    assert.ok(removed.ok, JSON.stringify(removed));
+    return { space: spaceOf(other), thread: threadOf(other) };
+  } finally {
+    await other.close();
+  }
+}
+
+for (const command of ["transferAdmin", "changeModerator"] as const)
+  test(`${command} refuses not_a_member with nothing saved when the recipient's removal merges while custody signs`, async () => {
+    const group = await buildGroup({ members: 1 });
+    const [alice] = group.members as [TestIdentity];
+    const removal = await removalElsewhere(group, alice);
+    let phone!: CommandPhone;
+    let delivered = false;
+    phone = await openPhone({
+      group,
+      onSign: async () => {
+        if (delivered) return;
+        delivered = true;
+        await phone.deliver(group.thread.replica, removal.thread);
+        await phone.deliver(group.space.replica, removal.space);
+      },
+    });
+    try {
+      const saves = recordSaves(phone);
+      assert.deepEqual(await phone.session[command](alice.pubkey), { ok: false, reason: "not_a_member" });
+      assert.ok(delivered, "the removal arrived while custody signed");
+      assert.deepEqual(saves, [], "nothing saved");
+      const space = judge("Treehouse.Space", spaceOf(phone));
+      assert.notEqual(space.state.admin, alice.pubkey);
+      assert.notEqual(space.state.moderator, alice.pubkey);
+    } finally {
+      await phone.close();
+    }
+  });
+
+test("changeModerator moves a Thread the Space added while custody signed, so no Thread keeps the former moderator", async () => {
+  const group = await buildGroup({ members: 1 });
+  const [alice] = group.members as [TestIdentity];
+  // A second Thread and the Space's reference to it, authored by the admin's other phone.
+  const genesis = await authorTownshipGenesis({
+    replica: `replica:treehouse:thread:late-${Date.now()}`,
+    signer: group.admin.signer,
+    ops: [...treehouseCommandDecoders("Treehouse.Thread").keys()],
+    roles: ["moderator"],
+    policies: {},
+  });
+  const title = await authorAs(group.admin, "Treehouse.Thread", [genesis], { command: "create_thread", title: "Later" }, rootCap([genesis]));
+  const reference = await authorAs(group.admin, "Treehouse.Space", group.space.frames, { command: "create_thread", title: "Later", threadReplica: genesis.replica }, rootCap(group.space.frames));
+  let phone!: CommandPhone;
+  let delivered = false;
+  phone = await openPhone({
+    group,
+    onSign: async () => {
+      if (delivered) return;
+      delivered = true;
+      await phone.deliver(group.space.replica, [reference]);
+      await phone.store.adopt(genesis.replica, "Treehouse.Thread");
+      await phone.deliver(genesis.replica, [genesis, title]);
+    },
+  });
+  try {
+    const moved = await phone.session.changeModerator(alice.pubkey);
+    assert.ok(moved.ok, JSON.stringify(moved));
+    assert.ok(delivered, "the Thread arrived while custody signed");
+    assert.equal(moved.value.transfers.length, 3, "both Threads and the Space");
+    assert.equal(judge("Treehouse.Thread", phone.store.profile(genesis.replica)!.frames).state.moderator, alice.pubkey);
+    assert.equal(judge("Treehouse.Thread", threadOf(phone)).state.moderator, alice.pubkey);
+    assert.equal(judge("Treehouse.Space", spaceOf(phone)).state.moderator, alice.pubkey);
+    assert.equal(phone.session.read().roster.moderatorMismatch, false);
+  } finally {
+    await phone.close();
+  }
+});
+
+test("removeMember refuses removal_incomplete, with the removal saved, when a new grant of the member merges at every save", async () => {
+  const group = await buildGroup({ members: 1 });
+  const [alice] = group.members as [TestIdentity];
+  const ops = ["issue_invitation", "revoke_invitation", "admit_member", "create_thread"];
+  const subset = (mask: number) => ops.filter((_, i) => mask & (1 << i));
+  const phone = await openPhone({ group });
+  try {
+    const inner = phone.store.appendAuthored.bind(phone.store);
+    let n = 0;
+    phone.store.appendAuthored = async (replica: string, frame: CarrierOpFrame) => {
+      await inner(replica, frame);
+      // A distinct live Space grant to alice after every save, so every post-save re-plan finds more to revoke.
+      const frames = spaceOf(phone);
+      const grant = await authorTownshipDelegation({
+        replica: group.space.replica,
+        deps: heads(frames),
+        audiencePubkey: alice.signer.publicKey,
+        parentId: rootCap(frames),
+        ops: subset(++n),
+        roles: [],
+        live: false,
+        signer: group.admin.signer,
+      });
+      await phone.deliver(group.space.replica, [grant]);
+    };
+    assert.deepEqual(await phone.session.removeMember(alice.pubkey), { ok: false, reason: "removal_incomplete" });
+    assert.ok(!(judge("Treehouse.Space", spaceOf(phone)).state.members as string[]).includes(alice.pubkey), "the removal itself was saved");
   } finally {
     await phone.close();
   }
