@@ -465,11 +465,13 @@ defmodule LatticeCarrierServer.Holder do
   end
 
   # Demo admission (row 621, demo scaffolding) covers this instance. Every realm
-  # meets the durable ceiling measured from the log itself; an admitted demo
-  # key also needs a live row with budget left, and is charged the accepted
-  # growth of the file. The row must be the one the caller's session
-  # authenticated against: a relay queued here while that row lapsed and the
-  # key was re-admitted is refused, not charged to the replacement. Anything
+  # meets the durable ceiling measured from the log itself (on a demo slot the
+  # lower slot limits, row 642); an admitted demo key also needs a live row
+  # with budget left, and is charged the accepted growth of the file. The row
+  # must be the one the caller's session authenticated against: a relay queued
+  # here while that row lapsed and the key was re-admitted is refused, not
+  # charged to the replacement. On a demo slot the root is also checked
+  # against the exact candidate, so the slot ceiling is a hard cap. Anything
   # else stays read_only, as without admission.
   defp relay_scoped(peer_realm, op, session_admission, state) do
     instance = elem(state.release_key, 1)
@@ -485,7 +487,8 @@ defmodule LatticeCarrierServer.Holder do
              {before, map_size(state.log.ops) + length(state.log.quarantine)}
            ),
          {log, report} = Sync.deliver(state.log, [op]),
-         :ok <- admitted_candidate(manifest?, peer_realm, admission, before, log, state.log) do
+         :ok <-
+           admitted_candidate(instance, manifest?, peer_realm, admission, before, log, state.log) do
       case persist_relay(log, report, state) do
         {:reply, {:ok, report}, _next} = persisted when not manifest? ->
           charge_growth(peer_realm, admission, before, state.source)
@@ -504,19 +507,25 @@ defmodule LatticeCarrierServer.Holder do
 
   # An admitted relay is also checked against the exact bytes it would persist,
   # so one op can never carry the log past the admitted cutoff or its row past
-  # the key budget. An unchanged candidate (a duplicate or a rejected op) writes
-  # nothing and is not serialized; manifest realms skip this check.
-  defp admitted_candidate(true, _realm, _admission, _before, _log, _current), do: :ok
-  defp admitted_candidate(false, _realm, _admission, _before, log, log), do: :ok
+  # the key budget. A manifest realm on a demo slot (the slot root, row 642) is
+  # checked against the slot ceiling the same way; on any other instance a
+  # manifest realm skips this check and nothing extra is serialized. An
+  # unchanged candidate (a duplicate or a rejected op) writes nothing and is
+  # not serialized.
+  defp admitted_candidate(_instance, _manifest?, _realm, _admission, _before, log, log), do: :ok
 
-  defp admitted_candidate(false, realm, admission, before, log, _current) do
-    DemoAdmission.candidate_check(
-      realm,
-      admission,
-      before,
-      {byte_size(Log.dump_bytes(log)), map_size(log.ops) + length(log.quarantine)}
-    )
+  defp admitted_candidate({:demo_slot, _n} = instance, true, _realm, _admission, _before, log, _) do
+    DemoAdmission.root_candidate_check(instance, candidate_size(log))
   end
+
+  defp admitted_candidate(_instance, true, _realm, _admission, _before, _log, _current), do: :ok
+
+  defp admitted_candidate(instance, false, realm, admission, before, log, _current) do
+    DemoAdmission.candidate_check(instance, realm, admission, before, candidate_size(log))
+  end
+
+  defp candidate_size(log),
+    do: {byte_size(Log.dump_bytes(log)), map_size(log.ops) + length(log.quarantine)}
 
   defp log_bytes({:path, path}) do
     case File.stat(path) do

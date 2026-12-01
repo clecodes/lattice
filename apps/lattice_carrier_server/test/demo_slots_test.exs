@@ -922,6 +922,411 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
     end
   end
 
+  describe "slot limits (row 642)" do
+    @describetag :row642
+
+    test "slot defaults are lower than the shared limits and configuration can only lower them",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      assert {:ok, %{limits: %{ceiling_bytes: 524_288, ceiling_ops: 500}}} =
+               DemoSlots.parse_config(dir: "x", ceiling_bytes: 100 * 1_024 * 1_024)
+
+      assert {:ok, %{limits: %{admitted_cutoff_bytes: 262_144, admitted_cutoff_ops: 250}}} =
+               DemoSlots.parse_config(dir: "x", ceiling_ops: 10_000)
+
+      # A cutoff above half the ceiling is clamped to half.
+      assert {:ok, %{limits: %{admitted_cutoff_bytes: 5_000, admitted_cutoff_ops: 3}}} =
+               DemoSlots.parse_config(
+                 dir: "x",
+                 ceiling_bytes: 10_000,
+                 admitted_cutoff_bytes: 9_000,
+                 ceiling_ops: 7,
+                 admitted_cutoff_ops: 6
+               )
+
+      for key <- [:ceiling_bytes, :ceiling_ops, :admitted_cutoff_bytes, :admitted_cutoff_ops],
+          bad <- [-1, 1.5, "1", nil] do
+        assert DemoSlots.parse_config([{:dir, "x"}, {key, bad}]) == :error, inspect({key, bad})
+      end
+
+      shared = DemoAdmission.defaults()
+      slot = DemoSlots.defaults()
+
+      for key <- [:ceiling_bytes, :ceiling_ops, :admitted_cutoff_bytes, :admitted_cutoff_ops],
+          do: assert(slot[key] < shared[key], inspect(key))
+
+      # The min rule: the shared ceiling of 6 entries binds the slot too.
+      boot!(
+        manifest,
+        admission_config(["space", "thread"], ceiling_ops: 6),
+        slots_config(slots_dir)
+      )
+
+      assert %{
+               ceiling_bytes: 524_288,
+               ceiling_ops: 6,
+               admitted_cutoff_bytes: 262_144,
+               admitted_cutoff_ops: 3,
+               key_budget_bytes: 32_768
+             } = DemoAdmission.limits_for({:demo_slot, 1})
+
+      # The shared logs keep the shared limits.
+      assert DemoAdmission.limits_for("space") == DemoAdmission.limits()
+      assert DemoAdmission.limits_for("space").ceiling_bytes == 8 * 1_024 * 1_024
+      assert DemoAdmission.root_candidate_check("space", {1_000_000_000, 1_000_000}) == :ok
+
+      # An invalid slot config fails closed.
+      Application.put_env(:lattice_carrier_server, :demo_slots, dir: slots_dir, ceiling_ops: -1)
+      assert DemoAdmission.limits_for({:demo_slot, 1}) == nil
+
+      assert DemoAdmission.root_candidate_check({:demo_slot, 1}, {0, 0}) ==
+               {:error, :not_admitted}
+
+      Application.put_env(:lattice_carrier_server, :demo_slots, slots_config(slots_dir))
+    end
+
+    @tag timeout: 900_000
+    test "the pool-wide bound", %{manifest: manifest, slots_dir: slots_dir} do
+      body = DemoSlots.body_limit()
+      empty = body + 256
+      log = max(524_288, empty)
+      at_rest = 16 * (log + 64) + 16 * (body + 256)
+      peak = at_rest + 16 * log + 16 * (body + 256)
+      assert DemoSlots.pool_bound_bytes() == %{at_rest: at_rest, peak: peak}
+      assert DemoSlots.pool_bound_bytes() == %{at_rest: 8_524_800, peak: 17_048_576}
+
+      roots = for _ <- 1..16, do: disposable()
+
+      claims =
+        for {root, n} <- Enum.with_index(roots, 1), do: {n, root, space_genesis(root).replica}
+
+      write_claims!(slots_dir, claims)
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+      assert DemoSlots.status() == {16, 16}
+      handler = attach_relay_telemetry()
+
+      claims
+      |> Task.async_stream(
+        fn {n, root, replica} ->
+          fill_until_refused(route_reply(n), root, fn i ->
+            stray(root, replica, pad(40_000, i))
+          end)
+        end,
+        # One slot at a time: locally, filling all 16 slots at once timed out
+        # some relays at the 4 s persistence deadline (cause not isolated; a
+        # row 642 follow-up). This test checks the volume bound only.
+        max_concurrency: 1,
+        timeout: :infinity
+      )
+      |> Enum.each(fn {:ok, accepted} -> assert accepted > 0 end)
+
+      assert count_ceiling(0) == 16
+      Telemetry.detach(handler)
+
+      for n <- 1..16 do
+        path = slot_log(n)
+        assert File.stat!(path).size <= 524_288
+        assert log_entries(path) <= 500
+        assert File.ls!(slot_dir(n)) |> Enum.sort() == ["identity", "log"]
+      end
+
+      assert regular_bytes(slots_dir) <= DemoSlots.pool_bound_bytes().at_rest
+    end
+
+    test "the root can still post after admitted keys are cut off", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      boot!(manifest, admission_config(), slots_config(slots_dir, ceiling_ops: 8))
+      assert %{ceiling_ops: 8, admitted_cutoff_ops: 4} = DemoAdmission.limits_for({:demo_slot, 1})
+      handler = attach_relay_telemetry()
+      t = disposable()
+      j = disposable()
+      k = disposable()
+      for key <- [t, k], do: assert({200, _, _} = post_admit(key.pub))
+      oracle = thread_oracle(t, j, disposable())
+      assert {200, reply, _} = post_claim(oracle.genesis)
+
+      relay_all!(reply, t, "demo-slot-root", oracle.root_ops)
+
+      # K takes the log to the admitted cutoff (4) and no further.
+      k_realm = DemoAdmission.realm_for(k.pub)
+      assert {:ok, conn} = connect_slot(reply, k, k_realm)
+      assert {:ok, %{accepted: [_]}, conn} = WebSocket.relay(conn, stray(k, oracle.replica, "k1"))
+      assert_receive {:relay, :accepted}
+
+      assert {:error, {:peer_error, "read_only"}} =
+               WebSocket.relay(conn, stray(k, oracle.replica, "k2"))
+
+      assert_receive {:relay, :admitted_cutoff}
+      :ok = WebSocket.close(conn)
+
+      # The root still relays a real Thread post, then fills to exactly 8 entries.
+      relay_all!(reply, t, "demo-slot-root", [oracle.post])
+
+      relay_all!(
+        reply,
+        t,
+        "demo-slot-root",
+        for(n <- 1..3, do: stray(t, oracle.replica, "t#{n}"))
+      )
+
+      assert {:ok, conn} = connect_slot(reply, t, "demo-slot-root")
+
+      assert {:error, {:peer_error, "read_only"}} =
+               WebSocket.relay(conn, stray(t, oracle.replica, "t4"))
+
+      assert_receive {:relay, :ceiling}
+      :ok = WebSocket.close(conn)
+      Telemetry.detach(handler)
+
+      assert log_entries(slot_log(1)) == 8
+      {log, _} = Sync.deliver(Log.new(oracle.replica), pull!(reply, t, "demo-slot-root"))
+      refute Map.has_key?(Authority.analyze(Thread, log).reasons, oracle.post.id)
+      assert oracle.sim_verdicts[oracle.post.id] == false
+    end
+
+    test "the root is refused at the hard cap with the file unchanged", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      ceiling = 20_000
+      boot!(manifest, admission_config(), slots_config(slots_dir, ceiling_bytes: ceiling))
+      handler = attach_relay_telemetry()
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+      prepared = space_genesis(a)
+      assert {200, reply, _} = post_claim(prepared.genesis)
+      replica = prepared.replica
+
+      relay_all!(reply, a, "demo-slot-root", for(i <- 1..2, do: stray(a, replica, pad(6_000, i))))
+      before = File.read!(slot_log(1))
+      assert byte_size(before) < ceiling
+
+      # The pre-write check passes; the candidate would cross the ceiling.
+      over = stray(a, replica, pad(8_000, 3))
+      assert candidate_bytes(slot_log(1), over) > ceiling
+      assert {:ok, conn} = connect_slot(reply, a, "demo-slot-root")
+      assert {:error, {:peer_error, "read_only"}} = WebSocket.relay(conn, over)
+      assert_receive {:relay, :ceiling}
+      assert File.read!(slot_log(1)) == before
+
+      # An op whose candidate reaches the ceiling exactly is accepted.
+      fit_length = 8_000 - (candidate_bytes(slot_log(1), over) - ceiling)
+      fit = stray(a, replica, pad(fit_length, 4))
+      assert candidate_bytes(slot_log(1), fit) == ceiling
+      assert {:ok, %{accepted: [_]}, conn} = WebSocket.relay(conn, fit)
+      assert File.stat!(slot_log(1)).size == ceiling
+
+      # At the ceiling the pre-write check refuses even a tiny op.
+      assert {:error, {:peer_error, "read_only"}} = WebSocket.relay(conn, stray(a, replica, "x"))
+      assert_receive {:relay, :ceiling}
+      :ok = WebSocket.close(conn)
+      Telemetry.detach(handler)
+
+      # The root's own admission row was never charged.
+      realm = DemoAdmission.realm_for(a.pub)
+      assert [{^realm, _pub, _expires, 0, _admission}] = :ets.lookup(DemoAdmission.table(), realm)
+    end
+
+    test "cutoff and ceiling hold under concurrent relays", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      boot!(manifest, admission_config(), slots_config(slots_dir, ceiling_ops: 20))
+      %{reply: reply, root: root, replica: replica} = concurrent_fill!(1)
+
+      limits = DemoAdmission.limits_for({:demo_slot, 1})
+      assert File.stat!(slot_log(1)).size <= limits.admitted_cutoff_bytes
+      assert log_entries(slot_log(1)) == 10
+
+      # Three root sockets race past the ceiling.
+      results =
+        1..3
+        |> Task.async_stream(
+          fn s ->
+            relay_many(
+              reply,
+              root,
+              "demo-slot-root",
+              for(i <- 1..6, do: stray(root, replica, "r#{s}-#{i}"))
+            )
+          end,
+          max_concurrency: 3,
+          timeout: :infinity
+        )
+        |> Enum.flat_map(fn {:ok, results} -> results end)
+
+      assert Enum.all?(results, &(&1 in [:accepted, :read_only]))
+      assert Enum.count(results, &(&1 == :accepted)) == 10
+      assert log_entries(slot_log(1)) == 20
+      assert File.stat!(slot_log(1)).size <= limits.ceiling_bytes
+    end
+
+    test "slot limits hold across a restart", %{manifest: manifest, slots_dir: slots_dir} do
+      config = slots_config(slots_dir, ceiling_ops: 20)
+      boot!(manifest, admission_config(), config)
+      # Slot 1 at the admitted cutoff, slot 2 at the ceiling (filled by its root).
+      # Seven admits for slot 1 and one for slot 2 stay within the burst of 10.
+      first = concurrent_fill!(1)
+      root = disposable()
+      assert {200, _, _} = post_admit(root.pub)
+      prepared = space_genesis(root)
+      assert {200, %{"slot" => 2} = reply, _} = post_claim(prepared.genesis)
+      second = %{reply: reply, root: root, replica: prepared.replica}
+
+      results =
+        relay_many(
+          second.reply,
+          second.root,
+          "demo-slot-root",
+          for(i <- 1..22, do: stray(second.root, second.replica, "r#{i}"))
+        )
+
+      assert Enum.count(results, &(&1 == :accepted)) == 20
+      assert Enum.count(results, &(&1 == :read_only)) == 2
+
+      assert log_entries(slot_log(1)) == 10
+      assert log_entries(slot_log(2)) == 20
+      logs = Map.new([1, 2], &{&1, File.read!(slot_log(&1))})
+
+      boot!(manifest, admission_config(), config)
+      handler = attach_relay_telemetry()
+
+      # A fresh admitted key with its full budget meets the cutoff on slot 1.
+      fresh = disposable()
+      assert {200, _, _} = post_admit(fresh.pub)
+      fresh_realm = DemoAdmission.realm_for(fresh.pub)
+      assert {:ok, conn} = connect_slot(route_reply(1), fresh, fresh_realm)
+
+      assert {:error, {:peer_error, "read_only"}} =
+               WebSocket.relay(conn, stray(fresh, first.replica, "fresh"))
+
+      assert_receive {:relay, :admitted_cutoff}
+      :ok = WebSocket.close(conn)
+
+      # Slot 2's root, at the cap, meets the ceiling.
+      assert {:ok, conn} = connect_slot(route_reply(2), second.root, "demo-slot-root")
+
+      assert {:error, {:peer_error, "read_only"}} =
+               WebSocket.relay(conn, stray(second.root, second.replica, "again"))
+
+      assert_receive {:relay, :ceiling}
+      :ok = WebSocket.close(conn)
+      Telemetry.detach(handler)
+
+      for n <- [1, 2], do: assert(File.read!(slot_log(n)) == logs[n])
+    end
+
+    test "a relay at the slot cap does not fence the slot", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      config = slots_config(slots_dir, ceiling_ops: 4)
+      boot!(manifest, admission_config(), config)
+      handler = attach_relay_telemetry()
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+      prepared = space_genesis(a)
+      assert {200, reply, _} = post_claim(prepared.genesis)
+      ops = for i <- 1..4, do: stray(a, prepared.replica, "a#{i}")
+      relay_all!(reply, a, "demo-slot-root", ops)
+
+      assert {:ok, conn} = connect_slot(reply, a, "demo-slot-root")
+
+      assert {:error, {:peer_error, "read_only"}} =
+               WebSocket.relay(conn, stray(a, prepared.replica, "a5"))
+
+      assert_receive {:relay, :ceiling}
+      assert {:ok, pulled, conn} = WebSocket.pull(conn, MapSet.new())
+      :ok = WebSocket.close(conn)
+      assert Enum.sort(Enum.map(pulled, & &1.id)) == Enum.sort(Enum.map(ops, & &1.id))
+      refute :sys.get_state(Holder.via({:demo_slot, 1})).persistence_fenced
+
+      boot!(manifest, admission_config(), config)
+      assert {:ok, conn} = connect_slot(route_reply(1), a, "demo-slot-root")
+
+      assert {:error, {:peer_error, "read_only"}} =
+               WebSocket.relay(conn, stray(a, prepared.replica, "a6"))
+
+      assert_receive {:relay, :ceiling}
+      :ok = WebSocket.close(conn)
+      Telemetry.detach(handler)
+    end
+  end
+
+  describe "rewrite cost (row 642, local)" do
+    @describetag :row642
+
+    # Local macOS evidence only: the times are printed, and only the 4 s
+    # persistence deadline (the fence) is asserted.
+    @tag timeout: 900_000
+    test "time to persist one more op near the slot ceiling and near the shared 8 MiB ceiling", %{
+      manifest: manifest,
+      slots_dir: slots_dir,
+      space: space
+    } do
+      k = 9
+      writer = disposable()
+
+      # Shared: the "space" log with about 1,990 entries of about 4 KiB each.
+      shared_path = space.entry["log_file"]
+
+      shared_log =
+        Enum.reduce(1..1_989, Log.new(space.replica) |> Log.append!(space.base), fn i, log ->
+          Log.append!(log, stray(writer, space.replica, pad(3_820, i)))
+        end)
+
+      assert :ok = Log.dump(shared_log, shared_path)
+      assert {:ok, _log} = Holder.restore_path(shared_path)
+
+      # Slot: one hand-written claim whose log holds 491 entries of about 1 KiB.
+      root = disposable()
+      replica = space_genesis(root).replica
+
+      slot_log =
+        Enum.reduce(1..(500 - k), Log.new(replica), fn i, log ->
+          Log.append!(log, stray(writer, replica, pad(560, i)))
+        end)
+
+      write_claims!(slots_dir, [{1, root, replica, slot_log}])
+      assert {:ok, _log} = Holder.restore_path(Path.join([slots_dir, "slot_01", "log"]))
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+
+      assert {:ok, conn} = connect_slot(route_reply(1), root, "demo-slot-root")
+
+      slot_times =
+        time_relays(conn, for(i <- 1..k, do: stray(root, replica, pad(560, 10_000 + i))))
+
+      :ok = WebSocket.close(conn)
+
+      assert {:ok, conn} = connect(space, space.founder)
+
+      shared_times =
+        time_relays(
+          conn,
+          for(i <- 1..k, do: stray(space.founder, space.replica, pad(3_820, 10_000 + i)))
+        )
+
+      :ok = WebSocket.close(conn)
+
+      for {label, path, times} <- [
+            {"slot", slot_log(1), slot_times},
+            {"shared", shared_path, shared_times}
+          ] do
+        IO.puts(
+          "REWRITE_COST #{label} log_bytes=#{File.stat!(path).size} " <>
+            "entries=#{log_entries(path)} median_ms=#{median(times)} max_ms=#{Enum.max(times)}"
+        )
+
+        # The persistence deadline (4 s) fences the holder; stay under it.
+        assert Enum.max(times) < 4_000
+      end
+
+      assert log_entries(slot_log(1)) == 500
+      assert File.stat!(slot_log(1)).size <= 524_288
+    end
+  end
+
   defmodule UnsyncedDir do
     @moduledoc false
     # Real file sync and rename; the directory sync after the rename fails
@@ -1054,6 +1459,161 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
     do: send(pid, {:relay, outcome})
 
   def handle_telemetry(_event, _measurements, _metadata, _pid), do: :ok
+
+  # --- row 642 helpers -------------------------------------------------------------------
+
+  # Random URL-safe text of exactly `n` bytes; `i` only keeps ops distinct in failures.
+  defp pad(n, _i) do
+    n
+    |> div(4)
+    |> Kernel.*(3)
+    |> Kernel.+(3)
+    |> :crypto.strong_rand_bytes()
+    |> Base.url_encode64(padding: false)
+    |> binary_part(0, n)
+  end
+
+  defp route_reply(n), do: stringify(DemoSlots.route(n))
+
+  defp log_entries(path) do
+    {:ok, log} = Log.restore(path)
+    map_size(log.ops) + length(log.quarantine)
+  end
+
+  # The exact bytes the Holder would persist for `op` on the log at `path`.
+  defp candidate_bytes(path, op) do
+    {:ok, log} = Log.restore(path)
+    {candidate, _report} = Sync.deliver(log, [op])
+    byte_size(Log.dump_bytes(candidate))
+  end
+
+  defp regular_bytes(dir) do
+    dir
+    |> Path.join("**")
+    |> Path.wildcard(match_dot: true)
+    |> Enum.map(&File.lstat!/1)
+    |> Enum.filter(&(&1.type == :regular))
+    |> Enum.map(& &1.size)
+    |> Enum.sum()
+  end
+
+  # Hand-written claims, as an operator restore would leave them: claims.json,
+  # and per slot a hex identity seed and a log, files 0600 in 0700 dirs.
+  defp write_claims!(slots_dir, claims) do
+    File.mkdir_p!(slots_dir)
+    File.chmod!(slots_dir, 0o700)
+
+    entries =
+      for claim <- claims do
+        {n, root, replica, log} =
+          case claim do
+            {n, root, replica} -> {n, root, replica, Log.new(replica)}
+            full -> full
+          end
+
+        dir = Path.join(slots_dir, "slot_" <> DemoSlots.label(n))
+        File.mkdir_p!(dir)
+        File.chmod!(dir, 0o700)
+        identity = Path.join(dir, "identity")
+        File.write!(identity, Base.encode16(:crypto.strong_rand_bytes(32), case: :lower))
+        File.chmod!(identity, 0o600)
+        log_path = Path.join(dir, "log")
+        assert :ok = Log.dump(log, log_path)
+        File.chmod!(log_path, 0o600)
+
+        %{
+          "slot" => n,
+          "replica" => replica,
+          "root" => Base.encode64(root.pub),
+          "product" => "space"
+        }
+      end
+
+    File.write!(
+      Path.join(slots_dir, "claims.json"),
+      Jason.encode!(%{"version" => 1, "claims" => entries})
+    )
+  end
+
+  # Relay until the slot answers read_only; returns the accepted count.
+  defp fill_until_refused(reply, who, make_op) do
+    assert {:ok, conn} = connect_slot(reply, who, "demo-slot-root")
+
+    accepted =
+      Enum.reduce_while(1..10_000, 0, fn i, count ->
+        case WebSocket.relay(conn, make_op.(i)) do
+          {:ok, %{accepted: [_]}, ^conn} -> {:cont, count + 1}
+          {:error, {:peer_error, "read_only"}} -> {:halt, count}
+        end
+      end)
+
+    :ok = WebSocket.close(conn)
+    accepted
+  end
+
+  # Relay each op on one socket; every outcome is :accepted or :read_only.
+  defp relay_many(reply, who, realm, ops) do
+    assert {:ok, conn} = connect_slot(reply, who, realm)
+
+    results =
+      for op <- ops do
+        case WebSocket.relay(conn, op) do
+          {:ok, %{accepted: [_]}, ^conn} -> :accepted
+          {:error, {:peer_error, "read_only"}} -> :read_only
+          other -> {:unexpected, other}
+        end
+      end
+
+    :ok = WebSocket.close(conn)
+    results
+  end
+
+  # Claim slot `n` and race six admitted keys (four ops each) to its cutoff of 10.
+  defp concurrent_fill!(n) do
+    root = disposable()
+    keys = for _ <- 1..6, do: disposable()
+    for key <- [root | keys], do: assert({200, _, _} = post_admit(key.pub))
+    prepared = space_genesis(root)
+    assert {200, %{"slot" => ^n} = reply, _} = post_claim(prepared.genesis)
+    replica = prepared.replica
+
+    results =
+      keys
+      |> Task.async_stream(
+        fn key ->
+          ops = for i <- 1..4, do: stray(key, replica, "k#{i}")
+          relay_many(reply, key, DemoAdmission.realm_for(key.pub), ops)
+        end,
+        max_concurrency: 6,
+        timeout: :infinity
+      )
+      |> Enum.flat_map(fn {:ok, results} -> results end)
+
+    assert Enum.all?(results, &(&1 in [:accepted, :read_only]))
+    assert Enum.count(results, &(&1 == :accepted)) == 10
+    %{reply: reply, root: root, replica: replica}
+  end
+
+  defp count_ceiling(count) do
+    receive do
+      {:relay, :ceiling} -> count_ceiling(count + 1)
+    after
+      500 -> count
+    end
+  end
+
+  defp time_relays(conn, ops) do
+    for op <- ops do
+      {micros, result} = :timer.tc(fn -> WebSocket.relay(conn, op) end)
+      assert {:ok, %{accepted: [_]}, ^conn} = result
+      div(micros, 1_000)
+    end
+  end
+
+  defp median(values) do
+    sorted = Enum.sort(values)
+    Enum.at(sorted, div(length(sorted), 2))
+  end
 
   # --- HTTP helpers ----------------------------------------------------------------------
 

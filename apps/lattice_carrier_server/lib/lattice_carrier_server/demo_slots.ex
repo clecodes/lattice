@@ -27,11 +27,11 @@ defmodule LatticeCarrierServer.DemoSlots do
 
   On a slot the claimant dials as `"demo-slot-root"` (its trusted peer and
   only relay realm), so it is in the manifest-realm class: it keeps the
-  reserve up to the scoped ceiling and does not lapse with its admission row.
+  reserve up to the slot ceiling and does not lapse with its admission row.
   Every other key must be demo-admitted and dials under its `"demo-key-"`
   realm, with the per-row budget and the admitted cutoff. Slot instances are
-  scoped by `DemoAdmission.scoped?/1`, so the same bounds apply as on the
-  manifest's scoped instances.
+  scoped by `DemoAdmission.scoped?/1`, but their log limits are the slot
+  limits below (`DemoAdmission.limits_for/1`), not the shared ones.
 
   Bounds (unmeasured on any hosted machine; configuration may only lower
   them):
@@ -41,10 +41,23 @@ defmodule LatticeCarrierServer.DemoSlots do
     * 6 new claims per hour; the bucket starts full. An idempotent re-claim
       of the same replica by the same key is free.
     * 8 KiB claim body.
-    * Per-slot log ceiling (8 MiB / 2,000 entries) and admitted cutoff
-      (4 MiB / 1,000 entries) and the 32 KiB per-row budget are
-      DemoAdmission's own. The ceiling check runs before the write, so each
-      log may pass it by one op's growth.
+    * Per-slot log ceiling (row 642): 512 KiB or 500 entries (served plus
+      structurally quarantined), whichever comes first. It is a hard cap
+      for every realm, the slot root included: each relay's candidate log
+      is measured before the write and may reach the ceiling but never pass
+      it, so a slot log file never exceeds it.
+    * Per-slot admitted cutoff: 256 KiB or 250 entries, always clamped to at
+      most half the effective ceiling, so the slot root keeps a reserve of
+      at least 256 KiB / 250 entries that admitted keys cannot spend.
+    * The 32 KiB per-row budget is DemoAdmission's own, shared with the
+      Treehouse logs.
+    * Min rule: each effective slot limit is the smaller of the slot limit
+      and DemoAdmission's shared limit, with the cutoff then re-clamped to
+      half the ceiling, so a slot is never looser than the shared logs.
+    * Pool bound (`pool_bound_bytes/1`): with the defaults, at most
+      8,524,800 B of slot files at rest (16 logs at the ceiling, identities
+      and `claims.json`) and 17,048,576 B at peak (plus one temp or orphan
+      log per slot and the `claims.json` temp).
 
   Slot claims, identities and logs survive restarts; admission rows do not.
   A claimed slot whose identity or log fails to restore stays down, is
@@ -85,7 +98,25 @@ defmodule LatticeCarrierServer.DemoSlots do
   @max_slots 16
   @origin ~r"\Ahttps://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::(\d{1,5}))?/?\z"
 
-  @defaults %{slots: @max_slots, claims_per_hour: 6}
+  # Row 642: per-slot log limits, lower than DemoAdmission's shared ones. The
+  # effective limits are the per-field minimum of these and the shared ones
+  # (`DemoAdmission.limits_for/1`).
+  @defaults %{
+    slots: @max_slots,
+    claims_per_hour: 6,
+    ceiling_bytes: 512 * 1_024,
+    ceiling_ops: 500,
+    admitted_cutoff_bytes: 256 * 1_024,
+    admitted_cutoff_ops: 250
+  }
+
+  @log_limit_keys [:ceiling_bytes, :ceiling_ops, :admitted_cutoff_bytes, :admitted_cutoff_ops]
+
+  # The bound on an empty slot log's dump (its replica id came from a claim
+  # body), and on one claims.json entry.
+  @empty_log_bytes @body_limit + 256
+  @claim_entry_bytes @body_limit + 256
+  @identity_bytes 64
 
   @type product :: :space | :thread
   @type claim_error ::
@@ -168,7 +199,8 @@ defmodule LatticeCarrierServer.DemoSlots do
   defp port_origin(_origin, _port), do: :error
 
   defp parse_limits(config) do
-    Enum.reduce_while(@defaults, {:ok, %{}}, fn {key, default}, {:ok, acc} ->
+    @defaults
+    |> Enum.reduce_while({:ok, %{}}, fn {key, default}, {:ok, acc} ->
       case Keyword.get(config, key, default) do
         value when is_integer(value) and value >= 0 ->
           {:cont, {:ok, Map.put(acc, key, min(value, default))}}
@@ -177,6 +209,59 @@ defmodule LatticeCarrierServer.DemoSlots do
           {:halt, :error}
       end
     end)
+    |> case do
+      {:ok, limits} -> {:ok, clamp_cutoff(limits)}
+      :error -> :error
+    end
+  end
+
+  @doc """
+  Clamp an admitted cutoff to at most half its ceiling, so the slot root keeps
+  a reserve of at least half the log for itself.
+  """
+  @spec clamp_cutoff(map()) :: map()
+  def clamp_cutoff(limits) do
+    %{
+      limits
+      | admitted_cutoff_bytes: min(limits.admitted_cutoff_bytes, div(limits.ceiling_bytes, 2)),
+        admitted_cutoff_ops: min(limits.admitted_cutoff_ops, div(limits.ceiling_ops, 2))
+    }
+  end
+
+  @doc """
+  The configured per-slot log limits (row 642), or nil when slots are not
+  configured or the configuration is invalid (callers fail closed). These are
+  the slot's own limits; `DemoAdmission.limits_for/1` composes them with the
+  shared ones.
+  """
+  @spec log_limits() ::
+          %{
+            ceiling_bytes: non_neg_integer(),
+            ceiling_ops: non_neg_integer(),
+            admitted_cutoff_bytes: non_neg_integer(),
+            admitted_cutoff_ops: non_neg_integer()
+          }
+          | nil
+  def log_limits do
+    case parse_config(Application.get_env(:lattice_carrier_server, :demo_slots)) do
+      {:ok, %{limits: limits}} -> Map.take(limits, @log_limit_keys)
+      :error -> nil
+    end
+  end
+
+  @doc """
+  The bound on the slot pool's bytes on the volume (row 642), from the slot
+  count (`:slots`, the maximum when absent) and the per-slot `:ceiling_bytes`.
+  `at_rest` counts every slot log at its ceiling (or the empty-log bound if
+  that is larger), its identity file, and its `claims.json` entry. `peak`
+  adds one live or orphaned temp log per slot and the `claims.json` temp.
+  """
+  @spec pool_bound_bytes(map()) :: %{at_rest: non_neg_integer(), peak: non_neg_integer()}
+  def pool_bound_bytes(limits \\ @defaults) do
+    slots = Map.get(limits, :slots, @max_slots)
+    log = max(Map.fetch!(limits, :ceiling_bytes), @empty_log_bytes)
+    at_rest = slots * (log + @identity_bytes) + slots * @claim_entry_bytes
+    %{at_rest: at_rest, peak: at_rest + slots * log + slots * @claim_entry_bytes}
   end
 
   @doc """
