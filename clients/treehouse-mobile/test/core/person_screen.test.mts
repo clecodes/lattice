@@ -41,7 +41,7 @@ test("actions show only where the Ability allows and the target checks pass; eac
     assert.equal(offered[0]!.confirm, people.confirmRemoveMember("Robin"));
     // A plain member has no admin or moderator Ability, so nothing is offered on their phone.
     assert.deepEqual(actionsFor(member, bob.pubkey), []);
-    // The root holds roles: no Remove, and Make moderator and Make admin are not offered for someone who has them.
+    // The root holds roles: no Remove, and Make moderator and Transfer admin are not offered for someone who has them.
     assert.deepEqual(actionsFor(member, group.admin.pubkey), []);
 
     // Alice becomes moderator: Remove disappears (she holds a role), and so does Make moderator for her.
@@ -64,6 +64,22 @@ test("no actions in the removed phase, for me, or for a key not in the roster", 
     assert.deepEqual(actionsFor(admin, testIdentity("stranger").pubkey), [], "nothing for a key not in the roster");
     assert.deepEqual(actionsFor(admin, alice.pubkey, "removed"), [], "nothing in the removed phase");
     assert.ok(actionsFor(admin, alice.pubkey).length > 0, "the same target otherwise has actions");
+  } finally {
+    await admin.close();
+  }
+});
+
+test("the petnames read model follows setPetname at once and keeps a removed member's name", async () => {
+  const group = await buildGroup({ members: 1 });
+  const [alice] = group.members as [TestIdentity];
+  const admin = await openPhone({ group });
+  try {
+    assert.ok((await admin.session.setPetname(alice.pubkey, "Alice")).ok);
+    assert.equal(admin.session.read().petnames[alice.pubkey], "Alice", "rebuilt on the LocalStore change");
+    assert.ok((await admin.session.removeMember(alice.pubkey)).ok);
+    assert.equal(admin.session.read().petnames[alice.pubkey], "Alice", "still named after the removal");
+    assert.ok((await admin.session.setPetname(alice.pubkey, null)).ok);
+    assert.equal(admin.session.read().petnames[alice.pubkey], undefined, "cleared");
   } finally {
     await admin.close();
   }

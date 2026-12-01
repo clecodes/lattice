@@ -5,7 +5,9 @@ import { people } from "./strings";
 
 // The Person screen's member actions (04 People tab, M2.5, row 638), as a pure function of the Roster entry, the
 // Abilities and the session phase. An action is offered only where this key's Ability for it is allowed now and
-// the target checks pass, so a button never leads to a refusal the app could have known. Each comes with the
+// the target checks pass. Remove can still be refused before signing where a grant of theirs is not this key's to
+// revoke (`grant_not_revocable`, for example on an admin who received the role by transfer) or has dependents;
+// the refusal is shown in words and nothing is signed. Each comes with the
 // confirmation sentence (what can't be undone) and its button. The commands check everything again before signing.
 
 export type PersonActionId = "remove" | "make_moderator" | "transfer_admin";

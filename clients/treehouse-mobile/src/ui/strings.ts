@@ -308,8 +308,8 @@ export const people = {
   removeMemberConfirm: "Remove",
   makeModerator: "Make moderator",
   makeModeratorConfirm: "Make moderator",
-  transferAdmin: "Make admin",
-  transferAdminConfirm: "Make admin",
+  transferAdmin: "Transfer admin",
+  transferAdminConfirm: "Transfer admin",
   actionDone: "Saved on this phone. It reaches the group when it reaches the relay.",
   confirmRemoveMember: (name: string | number) =>
     `Remove ${name} from the group? Their posts stop counting, including any this phone has not received yet, for everyone. ` +

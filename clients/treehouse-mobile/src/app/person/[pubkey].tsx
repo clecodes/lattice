@@ -16,7 +16,7 @@ import { useReadModel } from "../../ui/useReadModel";
 
 // Person (04 People tab, M2.4): the key check to compare aloud, roles, "Started this group", and the name this
 // phone gives them (a petname, device-local). Save sets it, Clear removes it. M2.5 (row 638): Remove from group,
-// Make moderator and Make admin, each offered only where src/ui/person_view.ts allows it and each behind a
+// Make moderator and Transfer admin, each offered only where src/ui/person_view.ts allows it and each behind a
 // confirmation that says what can't be undone. The outcome's refusal is shown in words; nothing else is decided here.
 
 export default function Person(): React.JSX.Element {

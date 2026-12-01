@@ -172,6 +172,10 @@ test("a transferred admin's removeMember refuses grant_not_revocable with nothin
     // Bob's Thread grant was issued by the root, so only the root (or its issuer) can revoke it.
     assert.deepEqual(await alicePhone.session.removeMember(bob.pubkey), { ok: false, reason: "grant_not_revocable" });
     assert.equal(alicePhone.signs.count, 0, "nothing signed");
+    // And the root, no longer the admin holder, is refused not_holder: after a transfer no one here can remove bob.
+    const signs = admin.signs.count;
+    assert.deepEqual(await admin.session.removeMember(bob.pubkey), { ok: false, reason: "not_holder" });
+    assert.equal(admin.signs.count, signs, "nothing signed");
   } finally {
     await alicePhone.close();
     await admin.close();

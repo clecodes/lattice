@@ -263,7 +263,7 @@ ops, 8 MiB), Archive (moderator), Continue in a new thread (moderator and admin 
 - Actions on a person, each shown only to the key that can sign it (as built in row 638, `src/ui/person_view.ts`):
   Remove from group (admin holder; not for me, the person who started the group, or someone holding admin or
   moderator), Make moderator (the moderator holder, when every held Thread's moderator is me or them and they
-  are not moderator already), Make admin (the admin holder). Nothing is offered in the removed phase or for a key
+  are not moderator already), Transfer admin (the admin holder). Nothing is offered in the removed phase or for a key
   not in the roster. Each opens a confirmation (`ConfirmDialog`); a refusal is shown in words.
 - Invite button and Invitations in progress as described above.
 
@@ -271,7 +271,7 @@ ops, 8 MiB), Archive (moderator), Continue in a new thread (moderator and admin 
 |---|---|
 | Remove from group | "Remove {name} from the group? Their posts stop counting, including any this phone has not received yet, for everyone. This can't be undone for their key: the same key can't be given posting again. They keep everything already on their phone, and the relay may still let their key connect." |
 | Make moderator | "Make {name} the moderator of the group and of every thread on this phone? You stop being moderator. This can't be undone by you: only {name} can hand it back." |
-| Make admin | "Make {name} the admin? You stop being admin and can no longer invite or remove people. This can't be undone by you: only {name} can hand it back." |
+| Transfer admin | "Make {name} the admin? You stop being admin and can no longer invite or remove people. This can't be undone by you: only {name} can hand it back." |
 
 Row 638 replaced the earlier removal copy: relay admission is unchanged by a removal (05 G-1(c)), so the app never
 says the person stops receiving messages.

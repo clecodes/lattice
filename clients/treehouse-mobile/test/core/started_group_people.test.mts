@@ -77,7 +77,7 @@ test("the founder holds the Space roles but not the Thread moderator; changeMode
       name: "Member",
     }).map((a) => a.id);
     assert.ok(!ids.includes("make_moderator"), "Make moderator is hidden");
-    assert.ok(ids.includes("transfer_admin"), "Make admin is offered");
+    assert.ok(ids.includes("transfer_admin"), "Transfer admin is offered");
   } finally {
     await phone.close();
   }
