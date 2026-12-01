@@ -74,10 +74,17 @@ export async function background(ctx: LinkContext): Promise<Outcome<FeedState, L
   });
 }
 
-/** Sync now. While sync is off the link dials nothing and reports its idle state. */
+/**
+ * Sync now. While sync is off the link dials nothing and reports its idle state. While sync is on, the feed is
+ * started first, as on foreground: a start that failed (goOnline or foreground with the relay unreachable) left
+ * `syncEnabled` on and no feed, and Sync now is how the person retries it. start() does nothing to a running feed.
+ */
 export async function syncNow(ctx: LinkContext): Promise<Outcome<FeedState, LinkRefusal>> {
   if (!ctx.historyOk()) return refuse("history_invalid");
   if (!ctx.identityOk()) return refuse("identity_mismatch");
   if (!ctx.local.setting("syncEnabled")) return ok(ctx.link.state());
-  return attempt(() => ctx.link.syncNow());
+  return attempt(async () => {
+    await ctx.link.start();
+    return ctx.link.syncNow();
+  });
 }

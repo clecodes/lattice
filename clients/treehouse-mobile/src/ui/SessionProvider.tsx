@@ -8,7 +8,8 @@ import { writeExportFile } from "../native/export_file";
 import { bindLifecycle } from "../native/lifecycle";
 import type { LifecycleBinding } from "../native/lifecycle";
 import type { TreehouseSession } from "../session/session";
-import { exportFile, recovery, refusalCopy, threadsTab } from "./strings";
+import { runExportHeld } from "./export_held";
+import { recovery, threadsTab } from "./strings";
 import { HISTORY_INVALID } from "./trust_card";
 import type { Palette } from "./theme";
 
@@ -81,6 +82,8 @@ export interface SessionContextValue {
   exportHeld(): Promise<string | null>;
   /** 04 recovery: re-sync from the relay into a fresh store, after confirmation. history_invalid only. */
   confirmResync(): void;
+  /** True while a confirmed re-sync runs: a second one would be ignored, so the button is disabled. */
+  resyncing: boolean;
   demo: DemoControls | null;
 }
 
@@ -100,6 +103,7 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(boot.demo?.initialError ?? null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [resyncing, setResyncing] = useState(false);
   const [origin, setOrigin] = useState(boot.demo?.initialOrigin ?? "");
   // Bumped by Reconnect, so retrying the same origin still reconnects.
   const [attempt, setAttempt] = useState(0);
@@ -141,6 +145,12 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
       }
       try {
         await install(null);
+        // The previous session is gone, so its key and route line go with it: a connect that then fails must not
+        // leave the Group tab and the banner showing a key that has no session.
+        if (!stale()) {
+          setIdentity(null);
+          setDetail(null);
+        }
         // A re-sync still running may save its store pointer; this connect reads the pointer only after it settles,
         // so the session opened here and the next launch name the same store.
         await resyncRef.current;
@@ -188,34 +198,18 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
   }, []);
 
   const exportHeld = useCallback(async (): Promise<string | null> => {
-    const session = appRef.current?.session;
-    if (!session) return null;
-    try {
-      const exported = await session.exportSpaceFrames();
-      if (!exported.ok) {
-        setError(refusalCopy[exported.reason]);
-        return null;
-      }
-      let written: { uri: string } | null = null;
-      try {
-        written = await writeExportFile(exported.value.fileName, exported.value.text);
-      } catch {
-        written = null;
-      }
-      if (written) {
-        // Share's `url` is iOS only (reactnative.dev/docs/share); Android shares the same text as `message`.
-        const content = Platform.OS === "ios" ? { url: written.uri, title: exported.value.fileName } : { message: exported.value.text, title: exported.value.fileName };
-        await Share.share(content, { subject: recovery.exportTitle });
-        return exported.value.fileName;
-      }
-      // The file could not be written: say so, then share the same D-31 text so the export is not lost.
-      setError(exportFile.writeFailed);
-      await Share.share({ message: exported.value.text, title: exported.value.fileName }, { subject: recovery.exportTitle });
-      return null;
-    } catch (err) {
-      setError(errorText(err));
-      return null;
-    }
+    // The export belongs to the app session it started from: after a role or origin switch or a re-sync replaces
+    // that session, runExportHeld writes, shares and reports nothing more (src/ui/export_held.ts).
+    const from = appRef.current;
+    if (!from) return null;
+    return runExportHeld({
+      session: from.session,
+      current: () => appRef.current === from,
+      ios: Platform.OS === "ios",
+      write: writeExportFile,
+      share: (content, options) => Share.share(content, options),
+      setError,
+    });
   }, []);
 
   const confirmResync = useCallback(() => {
@@ -248,8 +242,12 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
             }
           })();
           resyncRef.current = run;
+          setResyncing(true);
           void run.finally(() => {
-            if (resyncRef.current === run) resyncRef.current = null;
+            if (resyncRef.current === run) {
+              resyncRef.current = null;
+              setResyncing(false);
+            }
           });
         },
       },
@@ -297,9 +295,10 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
       displayName,
       exportHeld,
       confirmResync,
+      resyncing,
       demo,
     }),
-    [app, identity, detail, loading, error, notice, displayName, exportHeld, confirmResync, demo],
+    [app, identity, detail, loading, error, notice, displayName, exportHeld, confirmResync, resyncing, demo],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

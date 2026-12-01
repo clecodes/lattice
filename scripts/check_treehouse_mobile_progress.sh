@@ -41,6 +41,13 @@ case "${1:-}" in
     # changed against Git's automatic merge of its parents, so a clean merge lists nothing.
     commits="$(git rev-list "$1" ${exclude[@]+"${exclude[@]}"})"
     for commit in $commits; do
+      # --remerge-diff prints nothing for a merge of three or more parents, so such a merge could carry a mobile
+      # change past this check. This repository merges two parents at a time; refuse the other shape outright.
+      if [ "$(git rev-list --parents -n 1 "$commit" | wc -w)" -gt 3 ]; then
+        echo "treehouse-mobile progress check: commit $(git log -1 --format='%h %s' "$commit") merges more than two parents, which this check cannot read" >&2
+        status=1
+        continue
+      fi
       git diff-tree --remerge-diff --no-commit-id --name-only -r -z "$commit" \
         | check "commit $(git log -1 --format='%h %s' "$commit")" || status=1
     done

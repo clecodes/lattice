@@ -139,3 +139,69 @@ test("lastSyncMs moves on every completed syncNow, even when nothing changed", a
     await session.close();
   }
 });
+
+test("Sync now restarts a feed whose start failed while sync stayed on", async () => {
+  // PR 239 review (Codex): goOnline saves syncEnabled before it starts the link. When that start failed, the
+  // switch read as on with no feed, and Sync now only reported the idle state, so nothing but a pause and
+  // unpause (or backgrounding the app) could bring the feed back.
+  const { openMemoryLocalStore } = await import("../../src/local/local_store");
+  const { buildGroup } = await import("../support/group_fixture");
+  const { createFakeFeed, loopbackRoutes } = await import("../support/fake_feed_link");
+  const { createTreehouseSession } = await import("../../src/session/session");
+  const { MemoryReplicaStore, MemoryReplicaDisk } = await import("../../src/session/memory/replica_store");
+  const { MemoryKeyCustody } = await import("../../src/session/memory/key_custody");
+  const { ManualClock } = await import("../../src/session/memory/clock");
+  const group = await buildGroup({ members: 1 });
+  const feed = createFakeFeed();
+  feed.seed(group.space.replica, group.space.frames);
+  feed.seed(group.thread.replica, group.thread.frames);
+  const store = new MemoryReplicaStore(new MemoryReplicaDisk(), new ManualClock(1_000));
+  await store.open();
+  await store.adopt(group.space.replica, "Treehouse.Space");
+  await store.mergeSync(group.space.replica, group.space.frames, []);
+  await store.adopt(group.thread.replica, "Treehouse.Thread");
+  await store.mergeSync(group.thread.replica, group.thread.frames, []);
+  const member = group.members[0]!;
+  const local = await openMemoryLocalStore();
+  let link!: ReturnType<typeof feed.link>;
+  let unreachable = true;
+  let starts = 0;
+  const session = createTreehouseSession({
+    custody: MemoryKeyCustody.holding(member.signer),
+    store,
+    clock: new ManualClock(2_000),
+    local,
+    link: (host) => {
+      link = feed.link(host);
+      const start = link.start.bind(link);
+      // The relay cannot be reached: the start fails before any feed runs, as the real link's does.
+      link.start = async () => {
+        starts++;
+        if (unreachable) throw new Error("relay unreachable");
+        await start();
+      };
+      return link;
+    },
+  });
+  await session.open();
+  try {
+    await link.configure(loopbackRoutes([group.space.replica, group.thread.replica], member.realm));
+    assert.deepEqual(await session.goOnline(), { ok: false, reason: "link_failed" });
+    assert.equal(local.setting("syncEnabled"), true, "the person's choice was saved before the start failed");
+    assert.ok(link.state().routes.every((r) => r.connection === "idle"), "no feed runs");
+
+    // Still unreachable: Sync now tries the start again and says the link failed, not a silent idle state.
+    assert.deepEqual(await session.syncNow(), { ok: false, reason: "link_failed" });
+    assert.equal(starts, 2);
+
+    unreachable = false;
+    const posted = await session.postMessage(group.thread.replica, "after the relay came back");
+    assert.ok(posted.ok);
+    const synced = await session.syncNow();
+    assert.ok(synced.ok, `syncNow refused: ${JSON.stringify(synced)}`);
+    assert.equal(session.read().linkStatus.pill, "live", "the feed runs again");
+    assert.ok(feed.relay(group.thread.replica).log.has(posted.value.id), "and the saved post reached the relay");
+  } finally {
+    await session.close();
+  }
+});

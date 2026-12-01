@@ -448,12 +448,19 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
    * superseded open installs nothing and accepts no command. The store is not the session's to close; its owner
    * (the app session) closes it.
    */
+  /** The store phase of each activation still running; close() waits for these. Each resolves, never rejects. */
+  const storeWork = new Set<Promise<void>>();
   const activate = async (at: number): Promise<void> => {
     const status = await custody.status();
     const key = status === "available" ? await custody.publicKey() : null;
     // No silent fallback (M1a.2): a store that cannot open, or held history that fails verification, is
     // history_invalid with its reason. Nothing is deleted or rewritten to recover.
     let check: HistoryCheck;
+    // Closed while custody answered: the store's owner may already have closed it, so it is not opened again.
+    if (at !== generation) return;
+    let finished!: () => void;
+    const work = new Promise<void>((resolve) => (finished = resolve));
+    storeWork.add(work);
     try {
       await store.open();
       const verdict = await verify(
@@ -463,6 +470,9 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
       check = !verdict.ok ? verdict : ports.blockedHistory ?? { ok: true };
     } catch (error) {
       check = { ok: false, replica: null, reason: error instanceof Error ? error.message : String(error) };
+    } finally {
+      storeWork.delete(work);
+      finished();
     }
     if (at !== generation || opened) return;
     custodyStatus = status;
@@ -497,6 +507,10 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     async close() {
       generation++;
       opening = null;
+      // An activation already inside store.open() or the history check is waited for, so the store's owner never
+      // closes the store under it and finds it opened again afterwards. One still waiting on custody is not: it
+      // sees the new generation and never touches the store.
+      if (storeWork.size > 0) await Promise.all([...storeWork]);
       if (!opened) return;
       opened = false;
       for (const off of unsubscribe) off();

@@ -96,7 +96,16 @@ export function createCachedLocalStore(snapshot: LocalSnapshot, backend: LocalBa
     const run = queue.then(step);
     queue = run.catch(() => undefined);
     return run.then((changed) => {
-      if (changed) for (const listener of [...listeners]) listener(kind);
+      if (!changed) return;
+      // The write is already durable and cached: a listener that throws must not turn it into a failed write,
+      // nor keep the remaining listeners from hearing of it.
+      for (const listener of [...listeners]) {
+        try {
+          listener(kind);
+        } catch (error) {
+          console.error("local store listener failed", error);
+        }
+      }
     });
   }
 

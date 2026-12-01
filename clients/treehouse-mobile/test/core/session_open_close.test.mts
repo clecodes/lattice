@@ -175,3 +175,48 @@ test("a feed start that fails leaves no controller behind, so the next start run
   assert.equal(notified, 2, "the second start built and started a feed (it reported its state)");
   await session.close();
 });
+
+test("close() waits for an activation inside the store, and one closed before the store never opens it", async () => {
+  // PR 239 review round 2 (CodeRabbit): close() returned while activate() was still inside store.open(), so the
+  // store's owner could close the SQLite store and the pending open then took a new handle. close() now waits
+  // for store work already running; an activation closed while it still waits on custody never opens the store.
+  const L = await layers();
+  const { group, store } = await seeded(L);
+  let opens = 0;
+  let release!: () => void;
+  let gate: Promise<void> | null = null;
+  const open = store.open.bind(store);
+  store.open = async () => {
+    opens++;
+    if (gate) await gate;
+    return open();
+  };
+  const custody = L.MemoryKeyCustody.holding(group.admin.signer);
+  const build = async (c: Parameters<typeof L.createTreehouseSession>[0]["custody"]) =>
+    L.createTreehouseSession({ custody: c, store, clock: new L.ManualClock(2_000), link: () => new L.MemoryRelayLink(), local: await L.openMemoryLocalStore() });
+
+  // Inside store.open(): close() does not resolve until the open has settled.
+  gate = new Promise<void>((resolve) => (release = resolve));
+  const inStore = await build(custody);
+  const opening = inStore.open();
+  while (opens === 0) await new Promise((resolve) => setImmediate(resolve));
+  let closed = false;
+  const closing = inStore.close().then(() => (closed = true));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(closed, false, "close() is still waiting for the store open");
+  release();
+  await closing;
+  await opening;
+  assert.equal(opens, 1);
+  assert.deepEqual(await inStore.markRead(group.thread.replica, ["x"]), { ok: false, reason: "not_open" }, "the late open installed nothing");
+
+  // Still waiting on custody: close() returns at once, and the released activation leaves the store alone.
+  gate = null;
+  const gated = gatedCustody(custody);
+  const early = await build(gated.custody);
+  const pending = early.open();
+  await early.close();
+  gated.release();
+  await pending;
+  assert.equal(opens, 1, "the store was not opened after close()");
+});

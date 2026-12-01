@@ -53,12 +53,17 @@ RELAY_PID=$!
 
 cleanup() {
   echo "Shutting down..."
+  [[ -n "${CADDY_PID:-}" ]] && kill "$CADDY_PID" 2>/dev/null || true
   [[ -n "${LV_PID:-}" ]] && kill "$LV_PID" 2>/dev/null || true
   exec 4>&- 2>/dev/null || true
   kill "$RELAY_PID" 2>/dev/null || true
   rm -f "$RELAY_IN"
 }
-trap cleanup EXIT INT TERM
+# cleanup runs once, on exit. A signal has to end the script itself: a trap that only cleaned up would return
+# into the readiness loops below, which would then wait out their timeouts on children already killed.
+trap cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 
 READY=0
 for _ in $(seq 1 45); do
@@ -104,4 +109,17 @@ if [[ "$LV_READY" -ne 1 ]]; then
 fi
 
 echo "Starting Caddy reverse proxy on :8080..."
-exec caddy run --config /app/Caddyfile --adapter caddyfile
+caddy run --config /app/Caddyfile --adapter caddyfile &
+CADDY_PID=$!
+
+# This shell stays as the supervisor. Fly probes only the carrier's /livez through Caddy, so a LiveView that
+# died later would leave /township answering proxy errors on a machine Fly still calls healthy. When any of the
+# three ends, the script exits non-zero (cleanup stops the other two) and Fly restarts the machine.
+set +e
+wait -n "$RELAY_PID" "$LV_PID" "$CADDY_PID"
+STATUS=$?
+set -e
+for NAME_PID in "carrier relay:$RELAY_PID" "Township LiveView:$LV_PID" "Caddy:$CADDY_PID"; do
+  kill -0 "${NAME_PID##*:}" 2>/dev/null || echo "${NAME_PID%%:*} exited (wait status ${STATUS}); stopping the machine's processes." >&2
+done
+exit 1

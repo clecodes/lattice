@@ -92,6 +92,30 @@ function nodeSqlite(db: import("node:sqlite").DatabaseSync) {
 
 for (const adapter of adapters) {
   describe(`${adapter.name} adapter`, () => {
+    test("a listener that throws does not fail a committed write or starve the other listeners", async (t) => {
+      // PR 239 review (Codex): the write was durable and cached, yet its promise rejected and the remaining
+      // listeners were skipped, so a draft save or a setting change reported storage_failed for a saved value.
+      const disk = await adapter.disk();
+      try {
+        const store = await disk.open();
+        const reported = t.mock.method(console, "error", () => undefined);
+        const kinds: string[] = [];
+        store.onChange(() => {
+          throw new Error("listener broke");
+        });
+        store.onChange((kind) => kinds.push(kind));
+        await store.setPetname("pk-a", "Ana");
+        await store.setSetting("syncEnabled", false);
+        assert.deepEqual(kinds, ["petname", "setting"], "the later listener heard both writes");
+        assert.equal(reported.mock.callCount(), 2, "each failure was reported");
+        const reopened = await disk.open();
+        assert.equal(reopened.petname("pk-a"), "Ana", "the write is durable");
+        assert.equal(reopened.setting("syncEnabled"), false);
+      } finally {
+        disk.close();
+      }
+    });
+
     test("petname round-trips and clears", async () => {
       const disk = await adapter.disk();
       try {

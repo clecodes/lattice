@@ -194,11 +194,17 @@ test("the Group tab, audit route and file export are wired through the session a
   const exporter = read("src/native/export_file.ts");
   assert.match(exporter, /from "expo-file-system"/);
   assert.match(exporter, /new File\(Paths\.document/);
+  // The provider hands the native writer, Share and the platform to runExportHeld (src/ui/export_held.ts), whose
+  // behaviour test/core/export_held.test.mts runs.
   const provider = read("src/ui/SessionProvider.tsx");
-  assert.match(provider, /writeExportFile\(/);
+  assert.match(provider, /runExportHeld\(/);
+  assert.match(provider, /write: writeExportFile/);
+  assert.match(provider, /ios: Platform\.OS === "ios"/);
+  assert.match(provider, /Share\.share\(content, options\)/);
   // iOS shares the file's URL (Share's `url` is iOS only); Android shares the text; a failed write is said.
-  assert.match(provider, /Platform\.OS === "ios" \? \{ url: written\.uri/);
-  assert.match(provider, /setError\(exportFile\.writeFailed\)/);
+  const helper = read("src/ui/export_held.ts");
+  assert.match(helper, /deps\.ios \? \{ url: written\.uri/);
+  assert.match(helper, /setError\(exportFile\.writeFailed\)/);
   const pkg = JSON.parse(read("package.json")) as { dependencies: Record<string, string> };
   assert.ok(pkg.dependencies["expo-file-system"], "expo-file-system is declared");
 });

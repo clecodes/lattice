@@ -149,6 +149,45 @@ plainly:
 
 Newest first.
 
+### 2026-12-01 · fix(treehouse-mobile): address the second Codex and CodeRabbit review of PR #239
+
+Six Codex threads on the previous fix commit, and CodeRabbit's replies on four threads it would not
+mark as addressed. Fixed here:
+
+- **Local store listeners.** A listener that throws no longer rejects a write that is already durable,
+  and the remaining listeners still hear of it (`local_store.test.mts`, both adapters).
+- **Sync now after a failed start.** `goOnline` saves `syncEnabled` before it starts the link, so a
+  failed start left the switch on with no feed and Sync now reported only the idle state. The
+  `syncNow` command now starts the feed first while sync is on, as foreground does; 03 says so
+  (`link_commands.test.mts`).
+- **Export belongs to its session.** The export flow moved from `SessionProvider` to
+  `src/ui/export_held.ts`. After a role or origin switch or a re-sync replaces the session it started
+  from, it writes no file, opens no share sheet and reports no error (`export_held.test.mts` runs the
+  flow with a stand-in writer and share sheet; before, only the Group tab's saved-file line was
+  guarded).
+- **Stale key after a failed reconnect.** `SessionProvider` clears the identity and route line once
+  the previous session is closed, so a connect that then fails no longer leaves the Group tab and the
+  banner showing the old role's key. No Core render harness; typecheck only.
+- **Close during a store open.** `close()` waits for an activation that is already inside
+  `store.open()` or the history check, and an activation closed while it waited on custody never
+  opens the store (`session_open_close.test.mts`).
+- **Re-sync button.** Disabled while a confirmed re-sync runs (`resyncing` on the session context).
+  Typecheck only.
+- **PROGRESS check.** A merge of three or more parents fails the check outright, because
+  `--remerge-diff` prints nothing for one.
+- **Fly demo entrypoint.** The shell stays as supervisor: Caddy runs in the background and the script
+  exits non-zero when the relay, the LiveView or Caddy ends, so Fly restarts a machine whose
+  `/township` died. `TERM` and `INT` now exit (cleanup runs once, on exit) instead of returning into
+  the readiness loops.
+
+Filed, not fixed: plan row 658 (after a reconnect the audit can show a retained relay match as
+current until the first sync on the new connection completes; shell-kit's route state carries no
+mark of it).
+
+Checks run: `tsc --noEmit`, the Core suite, the progress script, `bash -n` on both scripts, and the
+entrypoint's trap and supervision lines with stand-in processes in the image's bash 5.2. Results
+are in the commit message. Not run: simulator, Docker image build, Fly boot. Tier: Core.
+
 ### 2026-12-01 · fix(treehouse-mobile): address the first Codex and CodeRabbit review of PR #239
 
 Thirty-five review threads and three summary findings on PR #239. Fixed here, each with a Core test
