@@ -21,6 +21,7 @@
 #   R7 slots_on_claim_join_post          R8 slots_unset_is_absent
 #   R6 rollback_old_image_on_new_volume
 # (R7 and R8 run before R6, so the rollback boots the old image on a volume holding slots/.)
+# R7 also checks the row-642 `DEMO_SLOT_LIMITS` line: the per-slot ceiling and admitted cutoff.
 #
 # Evidence tier: these are local containers (arm64 on a Mac, amd64 on Fly). They prove the
 # wiring logic and log compatibility, not the amd64 build or the hosted network path.
@@ -421,6 +422,7 @@ wait_boot "$R7"
 logs_have "$R7" "Demo slots ON" || fail "container log lacks 'Demo slots ON'"
 logs_have "$R7" "Demo slot claim route ready" || fail "container log lacks 'Demo slot claim route ready'"
 logs_have "$R7" "DEMO_SLOTS_READY 0/16" || fail "container log lacks 'DEMO_SLOTS_READY 0/16'"
+logs_have "$R7" "DEMO_SLOT_LIMITS ceiling=524288B/500 cutoff=262144B/250" || fail "container log lacks the slot limits line"
 check "GET /demo/slots/claim" "$(code GET /demo/slots/claim)" 405
 check "9 KiB POST /demo/slots/claim" \
   "$(code POST /demo/slots/claim -H 'content-type: application/json' --data-binary "$BIG_CLAIM")" 413

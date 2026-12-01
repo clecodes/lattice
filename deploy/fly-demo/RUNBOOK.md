@@ -34,6 +34,8 @@ Persistent, measured from each Treehouse log on `/data`:
   every relay is `read_only`. That check runs before the write, so their last op may pass the
   ceiling by its own growth.
 - Only a snapshot restore (step 8) or a wipe (step 9) clears either bound.
+- These are the Treehouse logs' bounds. Demo slots have their own lower limits and a hard cap
+  (see "Demo slots (row 623)" below).
 
 **What abuse can and cannot do.**
 - It can exhaust admitted keys as a class: about 25 fresh keys, a few minutes at 10 per minute,
@@ -337,15 +339,57 @@ is `{scaffolding: "demo", slot, product, replica, url, peer_realm, peer_pubkey, 
 - One claim per key, recorded in `slots/claims.json`, so it survives restarts. A repeat claim
   of the same replica by the same key returns the same slot.
 - 6 new claims per hour, bucket starts full (held in memory, so a restart refills it).
-- Each slot log has the same ceiling (8 MiB / 2,000 entries), admitted cutoff (4 MiB / 1,000
-  entries) and per-key budget (32 KiB) as the Treehouse logs. The claimant is in the
-  manifest-realm class and keeps the reserve; every other key must be admitted.
-- Worst-case volume: the ceiling check runs before the write, so each log may pass it by one
-  op's growth. 16 slots x (8 MiB + one op) plus the 2 Treehouse logs x (8 MiB + one op) is
-  about 144 MiB plus 18 ops' growth on the 1 GB volume, with a full-log rewrite per relay on
-  an 8 MiB log. Unmeasured on Fly.
+- Each slot log has its own, lower limits (row 642): a ceiling of 512 KiB or 500 entries,
+  whichever comes first, and an admitted cutoff of 256 KiB or 250 entries (always at most half
+  the ceiling). The per-key budget (32 KiB) is the one shared with the Treehouse logs. Each
+  effective slot limit is the smaller of the slot limit and the Treehouse limit, so lowering
+  the shared limits also lowers the slots. The claimant is in the manifest-realm class and
+  keeps the reserve; every other key must be admitted.
+- On a slot the ceiling is a hard cap for every key, the claimant included: before the write
+  the relay measures the exact bytes and entries the log would hold after the op, and refuses
+  `read_only` when that would pass the ceiling, so a slot log file never exceeds 512 KiB / 500
+  entries. The admitted cutoff is enforced the same way.
+- Worst-case volume: all slot files together are at most about 8.13 MiB at rest (8,524,800 B:
+  16 logs at the ceiling, their identities and `claims.json`) and about 16.3 MiB at peak
+  (17,048,576 B: plus one temp or crash orphan log per slot and the `claims.json` temp). The
+  relay prints both as `DEMO_SLOT_LIMITS ceiling=524288B/500 cutoff=262144B/250
+  pool_at_rest=8524800B pool_peak=17048576B` just before `DEMO_SLOTS_READY`. Add the 2
+  Treehouse logs at 2 x (8 MiB + one op), on the 1 GB volume.
+- Rewrite cost, local macOS, not Fly: one more relay through the real holder took a median of
+  91 to 106 ms (max 268 ms) on a 522,302 B / 500-entry slot log and a median of 100 to 115 ms
+  (max 141 ms) on an 8,356,180 B / 1,999-entry Treehouse-shaped log, over four runs on a
+  laptop whose load average was above 200. The persistence deadline that fences a holder is
+  4 s. The Fly figure is not measured.
 - A deliberate claimant fills all 16 slots in under 3 hours (6 per hour). The rate limit is a
   speed bump; recovery is the slot-only reset below.
+
+**What an abuser can and cannot do to a slot.**
+
+It can:
+- Cut off joiners on every slot in about a minute. Through the documented budget race one key
+  spends up to 32 KiB on every scoped log at once, so 8 fresh keys (within the admission burst
+  of 10) reach the 256 KiB cutoff on all 16 slots. Joiners then stay `read_only` until the
+  reset.
+- Be a root. Anyone can admit a key and claim, so in under 3 hours (6 claims per hour) one
+  abuser can hold all 16 slots and fill each to its 512 KiB hard cap. The pool bound above is
+  therefore exactly what one abuser can reach.
+- Fill its own slot to the cap, after which that slot is `read_only` for everyone.
+- Possibly fence slots. Locally (macOS, load average above 200, not Fly), filling all 16 slots
+  at once from empty with about 40 KB ops to the 512 KiB cap made some relays pass the 4 s
+  persistence deadline (`persistence_timeout`) in each of three runs; such a slot then answers
+  `unavailable` until the next boot. The same fill with a 64 KiB ceiling did not time out in
+  three runs, and one slot at a time stayed near 100 ms per relay. The cause is not isolated
+  and it is not measured on Fly.
+
+It cannot:
+- lock a root out of its own slot's reserve (256 KiB / 250 entries);
+- grow any slot log past 512 KiB / 500 entries;
+- put more than about 16.3 MiB of slot data on the volume;
+- reach a slot as the public founder or neighbor;
+- author or approve semantic authority (readers decide what is honored).
+
+Recovery is only the pool-wide slot-only reset below (remove `slots` and restart). There is no
+per-slot reset.
 
 **Who can read and who can withhold.**
 - The testbed operator (whoever holds Fly access to `lattice-demo-wss`) can read every
