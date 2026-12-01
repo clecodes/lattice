@@ -1,0 +1,9 @@
+name = "LatticeFormal"
+defaultTargets = ["LatticeFormal", "oracle"]
+
+[[lean_lib]]
+name = "LatticeFormal"
+
+[[lean_exe]]
+name = "oracle"
+root = "Oracle"
