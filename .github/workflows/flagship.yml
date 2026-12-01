@@ -210,8 +210,11 @@ jobs:
     name: Unit + property suite
     needs: changes
     runs-on: ubuntu-latest
-    # Preserve cold apt headroom after moving both Treehouse native suites out.
-    timeout-minutes: 45
+    # Preserve cold apt headroom after moving both Treehouse native suites out. Raised from 45: with
+    # the mix and Cargo caches both cold the job ran past 45 minutes and was cancelled before its
+    # post steps could save either cache, so every rerun started cold again (PR #239, main run
+    # 46543248838).
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
