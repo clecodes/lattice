@@ -1321,6 +1321,62 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
              ) =~ "{:demo_slots_refused, :slot_log_exceeds_ceiling}"
     end
 
+    test "a slot log that restores with a malformed structure keeps only that slot down", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      claims = for n <- 1..4, do: {n, disposable(), space_genesis(disposable()).replica}
+      write_claims!(slots_dir, Enum.map(claims, fn {n, key, replica} -> {n, key, replica} end))
+
+      # Raw dump terms that Log.restore/1 decodes, each with one field of the
+      # wrong shape: no quarantine list, an improper quarantine list, no ops map.
+      malformed = %{
+        2 => fn log -> %{log | quarantine: nil} end,
+        3 => fn log -> %{log | quarantine: [:entry | :tail]} end,
+        4 => fn log -> %{log | ops: nil} end
+      }
+
+      log_path = &Path.join([slots_dir, "slot_" <> DemoSlots.label(&1), "log"])
+
+      for {n, _key, replica} <- claims, Map.has_key?(malformed, n) do
+        term = {:lattice_log_dump_v1, malformed[n].(Log.new(replica))}
+        File.write!(log_path.(n), :erlang.term_to_binary(term))
+      end
+
+      before = Map.new(2..4, &{&1, File.read!(log_path.(&1))})
+
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+      assert DemoSlots.status() == {4, 16}
+      assert DemoSlots.route(1) != nil
+      for n <- 2..4, do: assert(DemoSlots.route(n) == nil)
+      for n <- 2..4, do: assert(File.read!(log_path.(n)) == before[n])
+    end
+
+    test "uncommitted slot directories are removed at boot, so the pool bound holds after the slot count is lowered",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      root = disposable()
+      replica = space_genesis(root).replica
+      write_claims!(slots_dir, [{1, root, replica}])
+
+      # A claim that crashed after writing slot_02 but before claims.json
+      # committed it.
+      uncommitted = Path.join(slots_dir, "slot_02")
+      File.mkdir_p!(uncommitted)
+      File.write!(Path.join(uncommitted, "identity"), :binary.copy("a", 64))
+      File.write!(Path.join(uncommitted, "log"), :binary.copy("x", 100_000))
+      unrelated = Path.join(slots_dir, "operator-note")
+      File.write!(unrelated, "kept")
+
+      config = slots_config(slots_dir, slots: 1)
+      boot!(manifest, admission_config(), config)
+      refute File.exists?(uncommitted)
+      assert File.read!(unrelated) == "kept"
+      assert DemoSlots.route(1) != nil
+
+      bound = DemoSlots.pool_bound_bytes(Map.put(DemoSlots.defaults(), :slots, 1))
+      assert regular_bytes(slots_dir) - byte_size("kept") <= bound.at_rest
+    end
+
     test "orphaned claims.json temps are removed before any claim is served", %{
       manifest: manifest,
       slots_dir: slots_dir

@@ -64,7 +64,11 @@ defmodule LatticeCarrierServer.DemoSlots do
       log per slot and the `claims.json` temp). Every boot and owner restart
       removes orphaned `claims.json` temps before serving a claim (a failed
       removal refuses boot, `:claims_temp_cleanup`), so crashes cannot
-      accumulate them.
+      accumulate them. It also removes every slot directory that no
+      committed claim names (a claim that crashed before `claims.json`
+      committed it), after the boot refusals, so a lowered slot count does
+      not leave one outside the bound (a failed removal refuses boot,
+      `:uncommitted_slot_cleanup`).
 
   Slot claims, identities and logs survive restarts; admission rows do not.
   A claimed slot whose identity or log fails to restore stays down, is
@@ -429,7 +433,8 @@ defmodule LatticeCarrierServer.DemoSlots do
            :ok <- orphaned_claims_temps(parsed.dir),
            {:ok, claims} <- read_claims(parsed.dir),
            :ok <- within_limit(claims, parsed.limits.slots),
-           :ok <- within_ceiling(claims, parsed) do
+           :ok <- within_ceiling(claims, parsed),
+           :ok <- uncommitted_slot_dirs(claims, parsed) do
         stop_running_slots()
 
         state =
@@ -555,20 +560,50 @@ defmodule LatticeCarrierServer.DemoSlots do
         {:ok, %File.Stat{size: size}} when size > limits.ceiling_bytes ->
           true
 
-        # A plain read: no temp cleanup or lock while an owner restart may
-        # still find the previous holders running.
         {:ok, _stat} ->
-          case Log.restore(log_path) do
-            {:ok, %Log{} = log} ->
-              map_size(log.ops) + length(log.quarantine) > limits.ceiling_ops
-
-            {:error, _reason} ->
-              false
+          case entry_count(log_path) do
+            {:ok, count} -> count > limits.ceiling_ops
+            :error -> false
           end
 
         {:error, _reason} ->
           false
       end
+    end
+
+    # A plain read: no temp cleanup or lock while an owner restart may still
+    # find the previous holders running. A dump that decodes into fields of
+    # the wrong shape (or raises while decoding) is not counted; start_slot
+    # then keeps that slot down instead of the whole boot failing.
+    defp entry_count(log_path) do
+      case Log.restore(log_path) do
+        {:ok, %Log{ops: ops, quarantine: quarantine}} when is_map(ops) and is_list(quarantine) ->
+          {:ok, map_size(ops) + length(quarantine)}
+
+        _other ->
+          :error
+      end
+    rescue
+      _error -> :error
+    end
+
+    # A claim that crashed after writing its slot directory but before
+    # claims.json committed it leaves an uncommitted directory, which no
+    # later claim overwrites once the configured slot count is lowered below
+    # it. Every boot (and owner restart) removes each slot directory with no
+    # committed claim, after the refusals above (which leave every file as it
+    # is), so only committed slots count toward the pool bound. No instance
+    # runs for an uncommitted slot. A failed removal refuses boot.
+    defp uncommitted_slot_dirs(claims, parsed) do
+      1..DemoSlots.defaults().slots
+      |> Enum.reject(&Map.has_key?(claims, &1))
+      |> Enum.map(&slot_dir(parsed, &1))
+      |> Enum.reduce_while(:ok, fn dir, :ok ->
+        case File.rm_rf(dir) do
+          {:ok, _removed} -> {:cont, :ok}
+          {:error, _reason, _path} -> {:halt, {:error, :uncommitted_slot_cleanup}}
+        end
+      end)
     end
 
     defp read_claims(dir) do
@@ -662,11 +697,15 @@ defmodule LatticeCarrierServer.DemoSlots do
       end
     end
 
+    # A dump that raises while decoding keeps its slot down, like any other
+    # restore failure, instead of failing the owner's init.
     defp restore(path) do
       case Holder.restore_path(path) do
         {:ok, %Log{} = log} -> {:ok, log}
         {:error, reason} -> {:error, {:log, reason}}
       end
+    rescue
+      _error -> {:error, {:log, :invalid_log_structure}}
     end
 
     defp start_instance(n, identity, log_path, root, state) do
@@ -778,7 +817,7 @@ defmodule LatticeCarrierServer.DemoSlots do
 
     # Files first, then the claims commit, then the instance. A crash before
     # the commit leaves an uncommitted slot directory, which the next claim of
-    # that slot overwrites; a failed start after the commit leaves the slot
+    # that slot overwrites and the next boot removes; a failed start after the commit leaves the slot
     # claimed and down. A directory sync that fails after the rename leaves
     # the commit ambiguous (a host crash may still lose it): the slot is held
     # claimed and down, and the owner refuses every further fresh claim until

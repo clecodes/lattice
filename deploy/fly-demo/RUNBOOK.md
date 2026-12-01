@@ -359,7 +359,8 @@ is `{scaffolding: "demo", slot, product, replica, url, peer_realm, peer_pubkey, 
   16 logs at the ceiling, their identities and `claims.json`) and about 16.3 MiB at peak
   (17,048,576 B: plus one temp or crash orphan log per slot and the `claims.json` temp; every
   boot removes orphaned `claims.json` temps before serving a claim, so crashes do not pile
-  them up). The
+  them up, and removes every slot directory no committed claim names, so a claim that crashed
+  before `claims.json` recorded it does not sit outside a lowered slot count). The
   relay prints both as `DEMO_SLOT_LIMITS ceiling=524288B/500 cutoff=262144B/250
   pool_at_rest=8524800B pool_peak=17048576B` just before `DEMO_SLOTS_READY`. Add the 2
   Treehouse logs at 2 x (8 MiB + one op), on the 1 GB volume.
@@ -419,9 +420,11 @@ An unreadable `slots/claims.json` refuses the whole relay boot (`demo_slots_refu
 demo included; recover with the slot-only reset below, or turn `DEMO_SLOTS` off. Boot is also
 refused when the slots directory cannot be synced (`slots_dir_unsynced`) or when a claimed slot
 number is above the configured slot count (`claims_exceed_slots`), when a claimed slot log is
-above the effective slot ceiling (`slot_log_exceeds_ceiling`), or when an orphaned
-`claims.json` temp cannot be removed (`claims_temp_cleanup`); the claims are left as they
-are. If the directory sync fails after a claim is recorded, that claim answers 503, its slot
+above the effective slot ceiling (`slot_log_exceeds_ceiling`), when an orphaned
+`claims.json` temp cannot be removed (`claims_temp_cleanup`), or when a slot directory with no
+committed claim cannot be removed (`uncommitted_slot_cleanup`); the claims are left as they
+are. A claimed slot whose log decodes into a malformed structure stays down
+(`DEMO_SLOT_DOWN NN <reason>`) while the other slots and the main demo start. If the directory sync fails after a claim is recorded, that claim answers 503, its slot
 stays claimed and down (`DEMO_SLOTS_FENCED NN <reason>`), and every new claim answers 503 until
 the next boot.
 
