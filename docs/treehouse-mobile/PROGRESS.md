@@ -149,6 +149,26 @@ plainly:
 
 Newest first.
 
+### 2026-12-01 · fix(treehouse-mobile): address the seventh Codex review of PR #239
+
+Seventh review round: four Codex findings. Two are bugs and are fixed; two are filed as row 664.
+
+- **A pending Resume could start the link after a stop.** `goOnline` saved `syncEnabled` and then
+  started the link, so a background transition or a session close that landed during the write was
+  undone by the start. The session now tells the link commands when it is stopped (in the
+  background, or closed), and `goOnline` asks after the write: the choice stays saved, the link
+  stays stopped, and the next foreground starts it. Test in `link_commands.test.mts` with a gated
+  settings write: background during the write, close during the write, and back in the foreground
+  before the write settles. The test fails with the check removed.
+- **No retry after a failed first connect.** A build without the demo bar has no Reconnect, so a
+  connect that failed at launch (the key store locked, for one) left no session until the app was
+  force-quit. `SessionProvider` now connects again on the next foreground after a failed connect. A
+  connect in flight, or one that succeeded with no group, is left alone. Not covered by a test:
+  the provider is a React component and the Core suite does not mount it. Not run on a simulator.
+- **Filed, row 664:** (a) a re-sync saves the store pointer before a first completed sync from the
+  relay; (b) a demo role or origin switch inside the draft debounce drops the last keystrokes.
+- Ran: `npm run typecheck` (clean) and `npm run test:core` (239 pass, 0 fail). Tier: Core.
+
 ### 2026-12-01 · fix(treehouse-mobile): address the fifth Codex review of PR #239
 
 Fifth review round: two Codex findings, both bugs, both fixed. CodeRabbit raised no inline finding;

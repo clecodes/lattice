@@ -97,6 +97,9 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
   // The re-sync in flight (it never rejects), so a second confirmation is ignored and a connect waits for it.
   const resyncRef = useRef<Promise<void> | null>(null);
   const lifecycleRef = useRef<LifecycleBinding | null>(null);
+  // True once the latest connect has failed (a locked key store, an unreachable manifest) and nothing has
+  // replaced it: the next foreground connects again, since a build without the demo bar has no Reconnect.
+  const connectFailedRef = useRef(false);
   const [app, setApp] = useState<AppSession | null>(null);
   const [identity, setIdentity] = useState<MobileIdentity | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
@@ -137,6 +140,7 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
       // A later connect (role or origin switch, re-sync) supersedes this one.
       const generation = ++connectGenRef.current;
       const stale = () => generation !== connectGenRef.current;
+      connectFailedRef.current = false;
       setLoading(true);
       if (boot.demo?.initialError) {
         setError(boot.demo.initialError);
@@ -164,7 +168,10 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
         setDetail(connected.detail);
         await install(connected.app);
       } catch (err) {
-        if (!stale()) setError(errorText(err));
+        if (!stale()) {
+          setError(errorText(err));
+          connectFailedRef.current = true;
+        }
       } finally {
         if (!stale()) setLoading(false);
       }
@@ -187,7 +194,16 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
   // Lifecycle (03): through a ref, because a re-sync or a role switch replaces the session.
   useEffect(() => {
     const binding = bindLifecycle(AppState, {
-      foreground: async () => appRef.current?.session.foreground(),
+      foreground: async () => {
+        // The connect failed and left no session (the key store was locked at launch, for one): connect again
+        // now the app is back. A connect in flight, or one that succeeded with no group, is left alone.
+        if (connectFailedRef.current) {
+          connectFailedRef.current = false;
+          setAttempt((n) => n + 1);
+          return;
+        }
+        return appRef.current?.session.foreground();
+      },
       background: async () => appRef.current?.session.background(),
     });
     lifecycleRef.current = binding;

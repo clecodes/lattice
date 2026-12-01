@@ -438,7 +438,9 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
    * refusal (identity_unavailable) for signing; transport stops for every identity_mismatch reason.
    */
   const mismatched = () => models.status.phase === "identity_mismatch";
-  const linkCtx: LinkContext = { link, local, historyOk: () => history.ok, identityOk: () => !mismatched() };
+  /** Set by background(), cleared by foreground(): a goOnline still saving its setting then does not start the link. */
+  let backgrounded = false;
+  const linkCtx: LinkContext = { link, local, historyOk: () => history.ok, identityOk: () => !mismatched(), stopped: () => !opened || backgrounded };
 
   /** Every signed command: refused before open, with history_invalid, and with identity_mismatch. */
   const signed = <R extends string>(run: () => Promise<Outcome<{ id: string }, R>>) => {
@@ -556,6 +558,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
       }),
     foreground: () =>
       whenOpen(async () => {
+        backgrounded = false;
         const outcome = await linkCommands.foreground(linkCtx);
         if (outcome.ok) {
           stampSync(outcome.value, true);
@@ -565,6 +568,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
       }),
     background: () =>
       whenOpen(async () => {
+        backgrounded = true;
         const outcome = await linkCommands.background(linkCtx);
         if (outcome.ok) recompute(outcome.value);
         return outcome;
