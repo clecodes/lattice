@@ -112,9 +112,16 @@ export class SqliteReplicaStore implements ReplicaStore {
     // Codex): the intact replicas are still published for reading, so the problem card's Export can offer an
     // intact Group, while open() still rejects (history_invalid) and the store takes no writes.
     const malformed = new Set<string>();
+    // A frame row whose replica row is missing is the same kind of damage (round 5, Codex): throwing here,
+    // before `held` was published, left Export with an empty store. The frames are left out, the intact
+    // replicas are published, and open() rejects below.
+    let orphaned = false;
     for (const row of rows) {
       const entry = held.get(row.replica);
-      if (!entry) throw new Error("frame_without_replica");
+      if (!entry) {
+        orphaned = true;
+        continue;
+      }
       let frame: CarrierOpFrame;
       try {
         frame = JSON.parse(row.json) as CarrierOpFrame;
@@ -140,6 +147,10 @@ export class SqliteReplicaStore implements ReplicaStore {
     if (malformed.size > 0) {
       this.db = null;
       throw new Error(`malformed_frame_json ${[...malformed][0]}`);
+    }
+    if (orphaned) {
+      this.db = null;
+      throw new Error("frame_without_replica");
     }
     this.db = db;
   }

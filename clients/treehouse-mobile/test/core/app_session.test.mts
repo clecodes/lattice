@@ -468,6 +468,28 @@ test("one malformed row in a Thread still lets Export offer the intact Group (Co
   assert.equal(await dumpReplicaFile(file), damaged, "the damaged store is not rewritten");
 });
 
+test("a frame row whose replica row is missing still lets Export offer the intact Group (Codex, round 5)", async (t) => {
+  // Review: open() threw frame_without_replica before publishing any replica, so Export from the problem
+  // card answered no_space although the Space rows were intact. Nothing is rewritten.
+  const { app, group, relay, root, identity, localDisk, file } = await damagedStore(t, async (raw, victim) => {
+    await raw.runAsync("DELETE FROM replica WHERE replica = (SELECT replica FROM frame WHERE id = ?)", victim.id);
+  });
+  const damaged = await dumpReplicaFile(file);
+  const { deps: second } = await deps(root, null, localDisk);
+  const b = await app.openAppSession(second, { identity, routes: routesOf(group, relay) });
+  t.after(() => b.close());
+  const status = b.session.read().status;
+  assert.equal(status.phase, "history_invalid");
+  assert.match(status.reason ?? "", /frame_without_replica/);
+  assert.ok(b.session.read().link.routes.every((r) => r.connection === "idle"), "never online");
+  const exported = await b.session.exportSpaceFrames();
+  assert.ok(exported.ok, JSON.stringify(exported));
+  const doc = JSON.parse(exported.value.text) as { frames: { id: string }[] };
+  assert.deepEqual(doc.frames.map((f) => f.id), group.space.frames.map((f) => f.id).sort());
+  assert.deepEqual((await b.session.postMessage(group.thread.replica, "x")).ok, false);
+  assert.equal(await dumpReplicaFile(file), damaged, "the damaged store is not rewritten");
+});
+
 test("a row whose stored id is not its frame's id makes its replica unreadable (CodeRabbit, round 3)", async (t) => {
   // Review: a damaged row keyed A that held valid signed frame B was loaded as B with A's outbox, ack and
   // first-seen facts, and the session's check never saw A.

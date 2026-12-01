@@ -83,6 +83,8 @@ export default function GroupScreen(): React.JSX.Element {
   };
   const syncNow = async () => {
     if (!session) return;
+    // A retry starts without the last attempt's error, so a sync that now succeeds does not leave it up.
+    setError(null);
     const outcome = await session.syncNow();
     if (!outcome.ok) setError(refusalCopy[outcome.reason]);
   };

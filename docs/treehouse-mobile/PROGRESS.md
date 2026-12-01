@@ -149,6 +149,26 @@ plainly:
 
 Newest first.
 
+### 2026-12-01 · fix(treehouse-mobile): address the fifth Codex review of PR #239
+
+Fifth review round: two Codex findings, both bugs, both fixed. CodeRabbit raised no inline finding;
+its two new deployment findings (an interrupted first hosted preparation, a fixture directory
+override against Caddy's fixed paths) are filed as row 663, not reproduced.
+
+- **Orphaned frame row** (row 662 b, raised again). `SqliteReplicaStore.open` threw
+  `frame_without_replica` before it published the replicas it had loaded, so Export from the problem
+  card answered `no_space` with the Space rows intact. The orphaned frames are now left out, the
+  intact replicas are published, and open still rejects (history_invalid, `frame_without_replica`)
+  with no writes. Test in `app_session.test.mts`: the Thread's replica row deleted on disk, Export
+  returns the Space frames, a post is refused, the file is not rewritten.
+- **Sync now kept the last error.** The Group tab's Sync now did not clear the provider error before
+  a retry, so a `link_failed` line stayed up after a retry that succeeded. It clears it first, as
+  Pause sync already did. No render harness, so typecheck only.
+
+Row 662 keeps (a) and (c).
+
+Ran: mobile typecheck, the Core suite. Not run: any simulator or device. Tier: Core.
+
 ### 2026-12-01 · fix(treehouse-mobile): address the fourth Codex and CodeRabbit review of PR #239
 
 Fourth review round, so only bugs and contradictions of this PR's own claims were fixed; the rest
