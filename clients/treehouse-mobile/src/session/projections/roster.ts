@@ -27,6 +27,8 @@ export interface Roster {
   members: RosterEntry[];
   /** True when the Space's moderator holder differs from some held Thread's (03: one Group moderator). */
   moderatorMismatch: boolean;
+  /** Row 638: the judge's moderator holder of each held Thread with frames (null when none). */
+  threadModerators: Readonly<Record<string, string | null>>;
 }
 
 export interface RosterInputs {
@@ -41,7 +43,7 @@ export interface RosterInputs {
 
 export function projectRoster(inputs: RosterInputs): Roster {
   const { space } = inputs;
-  if (space === null) return { members: [], moderatorMismatch: false };
+  if (space === null) return { members: [], moderatorMismatch: false, threadModerators: {} };
   const root = spaceRoot(space);
   const admin = space.state.admin;
   const moderator = space.state.moderator;
@@ -71,6 +73,10 @@ export function projectRoster(inputs: RosterInputs): Roster {
   });
   // An adopted Thread holding no frames yet (before its first pull, which verify_held permits) has no
   // moderator to compare; only Threads with history count.
-  const moderatorMismatch = inputs.threads.some((thread) => thread.frames.length > 0 && thread.state.moderator !== moderator);
-  return { members, moderatorMismatch };
+  const withHistory = inputs.threads.filter((thread) => thread.frames.length > 0);
+  const moderatorMismatch = withHistory.some((thread) => thread.state.moderator !== moderator);
+  const threadModerators = Object.fromEntries(
+    withHistory.map((thread) => [thread.replica, typeof thread.state.moderator === "string" && thread.state.moderator !== "" ? thread.state.moderator : null]),
+  );
+  return { members, moderatorMismatch, threadModerators };
 }

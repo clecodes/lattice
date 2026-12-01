@@ -13,6 +13,7 @@ import type { CarrierOpFrame, TreehouseCommand, TreehouseProduct } from "@treeto
 import { ok, quarantineReason, refuse } from "../outcomes";
 import type { Outcome, QuarantineReason } from "../outcomes";
 import type { KeyCustody, ReplicaStore } from "../ports";
+import type { Ability } from "../projections/abilities";
 
 // The one command pipeline (03): ability check, author, pre-judge, save, publish, nudge. Every step uses
 // lattice-client: grant selection is `memberCapability`, deps are `frontier`, the pre-judge is
@@ -31,6 +32,18 @@ export interface CommandContext {
    * demo's own-key composition). Default false: such a Thread refuses `thread_key_unavailable`, as before.
    */
   chainedThreadGrants?: boolean;
+  /**
+   * Row 638: the session's current Ability for `command` in `replica` (`models.abilities`), the same snapshot the
+   * button used (03 step 1), or null when none is known. Only its holder arm gates signing: a key whose role moved
+   * to someone else is refused `not_holder` before anything is signed.
+   */
+  ability(replica: string, command: string): Ability | null;
+}
+
+/** Row 638: `not_holder` when the session's Ability says this key no longer holds the role the command needs. */
+export function holderRefusal(ctx: CommandContext, replica: string, command: string): "not_holder" | null {
+  const ability = ctx.ability(replica, command);
+  return ability !== null && !ability.allowed && ability.reason === "not_holder" ? "not_holder" : null;
 }
 
 export type PipelineRefusal = "identity_unavailable" | "no_capability" | "storage_failed" | QuarantineReason;
@@ -60,6 +73,10 @@ export async function runCommand<R extends string>(
   const early = step.refuseEarly?.(frames) ?? null;
   if (early !== null) return refuse(early);
   const command = typeof step.command === "function" ? step.command(frames) : step.command;
+  // Only the holder arm of the Ability gates here (row 638); the archive rule stays the pre-judge's (03), so
+  // Plan 178's denial order (target, author and tombstone checks before the archive) stands.
+  const holder = holderRefusal(ctx, step.replica, command.command);
+  if (holder !== null) return refuse(holder);
   const capability = memberCapability(frames, key, step.replica, { product: step.product, command: command.command });
   if (!capability) return refuse("no_capability");
 
@@ -97,4 +114,33 @@ export async function runCommand<R extends string>(
   // 6. Nudge the link; the outcome never waits for the relay.
   ctx.nudge();
   return ok({ id: frame.id });
+}
+
+/**
+ * Row 638, for the multi-frame commands: the judge's verdict on each candidate against the frames held now plus the
+ * earlier candidates of the same replica (as enrollment's judgeNow). The first quarantined candidate's reason, or null.
+ */
+export function prejudge(
+  ctx: Pick<CommandContext, "store">,
+  candidates: readonly { product: TreehouseProduct; frame: CarrierOpFrame }[],
+): QuarantineReason | null {
+  for (let i = 0; i < candidates.length; i++) {
+    const { product, frame } = candidates[i]!;
+    const held = ctx.store.profile(frame.replica)?.frames ?? [];
+    const earlier = candidates.slice(0, i + 1).filter((c) => c.frame.replica === frame.replica).map((c) => c.frame);
+    const ops = carrierOpsToSemanticOps([...held, ...earlier], {}, treehouseCommandDecoders(product));
+    const verdict = materialize(schemaOf(product), ops).quarantineReasons.get(frame.id);
+    if (verdict !== undefined) return quarantineReason(verdict);
+  }
+  return null;
+}
+
+/** Row 638: save frames in the given order, each frame and its outbox entry in one write. */
+export async function saveInOrder(ctx: Pick<CommandContext, "store">, frames: readonly CarrierOpFrame[]): Promise<"storage_failed" | null> {
+  try {
+    for (const frame of frames) await ctx.store.appendAuthored(frame.replica, frame);
+    return null;
+  } catch {
+    return "storage_failed";
+  }
 }

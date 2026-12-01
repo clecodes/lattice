@@ -123,3 +123,15 @@ test("every refusal reason has exactly one line of copy", async () => {
     assert.ok(typeof copy === "string" && copy.trim().length > 0 && !copy.includes("\n"), `${reason} has one line of copy`);
   }
 });
+
+test("row 638: each member-action confirmation says what can't be undone and never promises the relay stops serving them", async () => {
+  const { people, message, refusalCopy } = await import("../../src/ui/strings");
+  for (const confirm of [people.confirmRemoveMember, people.confirmMakeModerator, people.confirmTransferAdmin]) {
+    const sentence = confirm("Sam");
+    assert.ok(sentence.includes("Sam") && sentence.includes("can't be undone"), sentence);
+  }
+  const remove = people.confirmRemoveMember("Sam");
+  assert.ok(!/receive new messages/i.test(remove), "relay admission is unchanged, so the copy does not say they stop receiving");
+  assert.ok(/stop counting/i.test(remove), "it says their posts not yet received stop counting");
+  assert.ok(message.notCountedRemoved.length > 0 && refusalCopy.removed.length > 0);
+});

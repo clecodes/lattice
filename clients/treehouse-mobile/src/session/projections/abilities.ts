@@ -1,5 +1,5 @@
 import { authorityRole, treehouseCommandDecoders, treehouseCommandOpStatus, treehouseCommandRoles, treehouseSpaceSchema, treehouseThreadSchema } from "@treetopdevs/lattice-client";
-import type { Op, ReplicaSchema } from "@treetopdevs/lattice-client";
+import type { CarrierDelegation, Op, ReplicaSchema } from "@treetopdevs/lattice-client";
 import type { ReplicaView } from "./replica_view";
 
 // Abilities (03): per held replica, per command, whether this key could author it now. Composed only from
@@ -17,7 +17,7 @@ import type { ReplicaView } from "./replica_view";
 // to memberCapability for every key and command over the vectors. Target-dependent checks (wrong author,
 // already tombstoned, invitation scope) are not per-command; the pipeline's pre-judge still runs.
 
-export type AbilityRefusal = "identity_unavailable" | "no_capability" | "not_holder" | "archived thread";
+export type AbilityRefusal = "identity_unavailable" | "no_capability" | "not_holder" | "archived thread" | "removed";
 
 export type Ability = { allowed: true } | { allowed: false; reason: AbilityRefusal };
 
@@ -123,11 +123,43 @@ export function grantRefusal(view: ReplicaView, myKey: string | null, command: s
   return lapsed ? "lease_expired" : null;
 }
 
+/**
+ * Row 638: the role-transfer actions, which are authority ops rather than commands, keyed beside the commands.
+ * The Space has both, a Thread has `change_moderator` only.
+ */
+export const ROLE_TRANSFERS = { transfer_admin: "admin", change_moderator: "moderator" } as const;
+export type RoleTransferAction = keyof typeof ROLE_TRANSFERS;
+
+/**
+ * The live delegation of `myKey` that carries `role`, the last one introduced in log order (the latest
+ * acquisition), or null. A transfer authored from it keeps its ops (lattice-client authorTreehouseRoleTransfer).
+ */
+export function roleParent(view: ReplicaView, myKey: string | null, role: string): CarrierDelegation | null {
+  if (myKey === null) return null;
+  const carrying = view.live.filter((d) => d.audience === myKey && d.roles.includes(role));
+  return carrying[carrying.length - 1] ?? null;
+}
+
+/**
+ * Row 638: whether this key could transfer `role` now: the judge's materialized holder field names this key and a
+ * live delegation of this key carries the role. No delegation is `no_capability`; one that is not the holder's
+ * is `not_holder`. Who receives it is the command's own check.
+ */
+export function roleTransferAbility(view: ReplicaView, myKey: string | null, action: RoleTransferAction): Ability {
+  if (myKey === null) return refused("identity_unavailable");
+  const role = ROLE_TRANSFERS[action];
+  if (roleParent(view, myKey, role) === null) return refused("no_capability");
+  const field = holderField(schemaOf(view), role);
+  return field !== null && view.state[field] === myKey ? ALLOWED : refused("not_holder");
+}
+
 export function projectAbilities(inputs: AbilitiesInputs): Abilities {
   const replicas: Record<string, Record<string, Ability>> = {};
   for (const view of inputs.views) {
     const entry: Record<string, Ability> = {};
     for (const command of treehouseCommandDecoders(view.product).keys()) entry[command] = abilityOf(view, inputs.myKey, command);
+    if (view.product === "Treehouse.Space") entry.transfer_admin = roleTransferAbility(view, inputs.myKey, "transfer_admin");
+    entry.change_moderator = roleTransferAbility(view, inputs.myKey, "change_moderator");
     replicas[view.replica] = entry;
   }
   return { replicas };

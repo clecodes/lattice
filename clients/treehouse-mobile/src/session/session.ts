@@ -18,7 +18,9 @@ import type { LinkContext } from "./commands/link_commands";
 import * as localCommands from "./commands/local_commands";
 import { postMessage as postMessageCommand } from "./commands/post_message";
 import { removeMessage as removeMessageCommand } from "./commands/remove_message";
+import { removeMember as removeMemberCommand } from "./commands/remove_member";
 import { revokeInvitation as revokeInvitationCommand } from "./commands/revoke_invitation";
+import { changeModerator as changeModeratorCommand, transferAdmin as transferAdminCommand } from "./commands/role_transfer";
 import * as sendCopy from "./commands/send_held_copy";
 import type { RelayCopyCheck, SendCopyContext, SendCopyResult } from "./commands/send_held_copy";
 import type { CommandContext } from "./commands/pipeline";
@@ -33,8 +35,10 @@ import type {
   LocalRefusal,
   Outcome,
   PostRefusal,
+  RemoveMemberRefusal,
   RemoveRefusal,
   RevokeRefusal,
+  RoleTransferRefusal,
   SendCopyRefusal,
 } from "./outcomes";
 import type { Clock, FeedState, KeyCustody, RelayLink, ReplicaStore, RouteConfig, TreehouseProduct } from "./ports";
@@ -89,6 +93,11 @@ export interface ReadModels {
    * timelines, so saving a draft never rebuilds a timeline.
    */
   drafts: Readonly<Record<string, Draft>>;
+  /**
+   * Row 638: the name this phone gave each key (LocalStore petnames), for every roster key and every message author
+   * in a held timeline, only where one exists. A removed member keeps the name given to them.
+   */
+  petnames: Readonly<Record<string, string>>;
   /** shell-kit's raw feed state, for the adapters that still read it directly. */
   link: FeedState;
   /**
@@ -119,6 +128,15 @@ export interface TreehouseSession {
    * `already_revoked`, with nothing signed, when the held Space already counts a revoke of it.
    */
   revokeInvitation(invitationId: string): Promise<Outcome<{ id: string }, RevokeRefusal>>;
+  /**
+   * Remove a member (M2.5, admin holder): revoke every live grant of theirs, held Threads first and the Space last,
+   * then sign remove_member. Retry-safe by order: grants already revoked and a removal already counted are skipped.
+   */
+  removeMember(pubkey: string): Promise<Outcome<{ revocations: string[]; removal: string | null }, RemoveMemberRefusal>>;
+  /** Make `pubkey` the moderator of the Space and every held Thread (M2.5, moderator holder), Threads first. */
+  changeModerator(pubkey: string): Promise<Outcome<{ transfers: string[] }, RoleTransferRefusal>>;
+  /** Make `pubkey` the admin (M2.5, admin holder). One Space transfer; this key stops being admin. */
+  transferAdmin(pubkey: string): Promise<Outcome<{ id: string }, RoleTransferRefusal>>;
   setPetname(pubkey: string, name: string | null): Promise<Outcome<null, LocalRefusal>>;
   saveDraft(thread: string, draft: Draft | null): Promise<Outcome<null, LocalRefusal>>;
   markRead(thread: string, ids: readonly string[]): Promise<Outcome<null, LocalRefusal>>;
@@ -377,6 +395,22 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
         }
     }
 
+    const roster = projectRoster({
+      space,
+      threads: threadViews,
+      myKey,
+      petname: (key) => local.petname(key),
+      spaceRoute: space ? routeOf(space.replica) : null,
+      waitingIds: spaceWaiting,
+    });
+    // Row 638: names for the roster and for every author in a held timeline, so a removed member keeps theirs.
+    const petnames: Record<string, string> = {};
+    const named = new Set([...roster.members.map((m) => m.pubkey), ...Object.values(timelines).flatMap((t) => t.messages.map((m) => m.author))]);
+    for (const key of [...named].sort()) {
+      const name = local.petname(key);
+      if (name !== null) petnames[key] = name;
+    }
+
     const status = projectSessionStatus({
       custody: custodyStatus,
       myKey,
@@ -398,15 +432,8 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
       threads: projectThreadList({ space, timelines, profiles, feed: state, petname: (key) => local.petname(key) }),
       // A key the group removed signs nothing (closing review, Codex), so no control offers a command, even
       // where a Thread grant whose revocation has not arrived yet would still be honored.
-      abilities: status.phase === "removed" ? withoutCommands(abilities, "no_capability") : abilities,
-      roster: projectRoster({
-        space,
-        threads: threadViews,
-        myKey,
-        petname: (key) => local.petname(key),
-        spaceRoute: space ? routeOf(space.replica) : null,
-        waitingIds: spaceWaiting,
-      }),
+      abilities: status.phase === "removed" ? withoutCommands(abilities, "removed") : abilities,
+      roster,
       audit: projectAuditView({ views: heldViews, feed: state }),
       invitations: projectInvitationDesk({
         // An admin ceremony shows only to the key and Space that started it (row 624 review).
@@ -418,6 +445,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
       }),
       timelines: sameTimelines ? previous!.timelines : timelines,
       drafts,
+      petnames,
       link: state,
       history,
     };
@@ -460,6 +488,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
       if (linkActive()) link.syncNow().catch(() => undefined);
     },
     chainedThreadGrants: ports.chainedThreadGrants === true,
+    ability: (replica, command) => models.abilities.replicas[replica]?.[command] ?? null,
   };
 
   /**
@@ -477,8 +506,13 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     if (mismatched())
       return Promise.resolve(refuse(models.status.reason === "outbox_other_key" ? ("identity_mismatch" as const) : ("identity_unavailable" as const)));
     // Removed from the group (SessionStatus): nothing is signed, whatever grant is still live here.
-    if (models.status.phase === "removed") return Promise.resolve(refuse("no_capability" as const));
+    if (models.status.phase === "removed") return Promise.resolve(refuse("removed" as const));
     return run();
+  };
+  /** The held Space replica with frames, or null (`no_space`). */
+  const heldSpace = (): string | null => {
+    const space = store.replicas().find((r) => r.product === "Treehouse.Space");
+    return space && (store.profile(space.replica)?.frames.length ?? 0) > 0 ? space.replica : null;
   };
   const whenOpen = <T, R extends string>(run: () => Promise<Outcome<T, R>>) =>
     opened ? run() : Promise.resolve(refuse("not_open" as const));
@@ -572,9 +606,23 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     archiveThread: (thread) => signed(() => archiveThreadCommand(ctx, thread)),
     revokeInvitation: (invitationId) =>
       signed(async () => {
-        const space = store.replicas().find((r) => r.product === "Treehouse.Space");
-        if (!space || (store.profile(space.replica)?.frames.length ?? 0) === 0) return refuse("no_space" as const);
-        return revokeInvitationCommand(ctx, space.replica, invitationId);
+        const space = heldSpace();
+        return space === null ? refuse("no_space" as const) : revokeInvitationCommand(ctx, space, invitationId);
+      }),
+    removeMember: (pubkey) =>
+      signed(async () => {
+        const space = heldSpace();
+        return space === null ? refuse("no_space" as const) : removeMemberCommand(ctx, space, pubkey);
+      }),
+    changeModerator: (pubkey) =>
+      signed(async () => {
+        const space = heldSpace();
+        return space === null ? refuse("no_space" as const) : changeModeratorCommand(ctx, space, pubkey);
+      }),
+    transferAdmin: (pubkey) =>
+      signed(async () => {
+        const space = heldSpace();
+        return space === null ? refuse("no_space" as const) : transferAdminCommand(ctx, space, pubkey);
       }),
     setPetname: (pubkey, name) => whenOpen(() => localCommands.setPetname(local, pubkey, name)),
     saveDraft: (thread, draft) => whenOpen(() => localCommands.saveDraft(local, thread, draft)),
