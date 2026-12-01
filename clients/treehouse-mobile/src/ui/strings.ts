@@ -60,8 +60,11 @@ export const message = {
   edited: "edited",
   arrivedLate: "Arrived later",
   notCounted: "Not counted",
-  /** Row 638: under my not-counted post when the group removed this key before the admin's phone had the post. */
-  notCountedRemoved: "Not counted. Your posting was taken back when you were removed from the group.",
+  /**
+   * Row 638: under my not-counted post (revoked_capability) while this key is removed. It states the two facts without
+   * linking them or naming who revoked: the starter can revoke too, and the revocation may predate the removal.
+   */
+  notCountedRemoved: "Not counted. Your posting was taken back, and you are no longer in the group.",
   firstSeen: "First on this phone",
   copyText: "Copy text",
   /** M1b.5: the not-counted bubble's Copy text, as a button and as the bubble's screen-reader action. */

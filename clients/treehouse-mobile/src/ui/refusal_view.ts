@@ -43,8 +43,9 @@ export function threadFooter({ timeline, phase }: { timeline: Pick<ThreadTimelin
 
 /**
  * The reason line under a not-counted message of mine, or null for a counted one. Row 638: while this key is removed
- * from the group, a post of mine the judge refuses as revoked_capability is put down to the removal's revocation,
- * without saying which reached the admin's phone first (review round 1: arrival order is not in the evidence).
+ * from the group, a post of mine the judge refuses as revoked_capability gets a line stating both facts, the revoked
+ * posting and the removal, without linking them or saying which came first (review round 1: neither the cause nor
+ * the arrival order is in the evidence; the grant may have been revoked separately, before the removal).
  */
 export function notCountedLine(m: MessageView, phase: SessionPhase): string | null {
   if (m.standing !== "not_counted") return null;

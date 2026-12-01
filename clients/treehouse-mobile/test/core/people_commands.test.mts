@@ -546,3 +546,44 @@ test("a dependent grant merged while custody signs refuses grant_has_dependents 
     await phone.close();
   }
 });
+
+test("removeMember refuses history_changed with nothing saved when a new grant of the member arrives in every signing round", async () => {
+  const group = await buildGroup({ members: 1 });
+  const [alice] = group.members as [TestIdentity];
+  // Delegable Space commands the judge honors in a plain grant (the catalog ops are not); each signature's grant
+  // carries a different non-empty subset of them, so every grant is distinct (15 subsets; the three rounds sign 12).
+  const ops = ["issue_invitation", "revoke_invitation", "admit_member", "create_thread"];
+  const subset = (mask: number) => ops.filter((_, i) => mask & (1 << i));
+  let phone!: CommandPhone;
+  let n = 0;
+  phone = await openPhone({
+    group,
+    onSign: async () => {
+      // A distinct live Space grant to alice on every signature, so each re-plan finds one more target.
+      const frames = phone.store.profile(group.space.replica)!.frames;
+      const grant = await authorTownshipDelegation({
+        replica: group.space.replica,
+        deps: heads(frames),
+        audiencePubkey: alice.signer.publicKey,
+        parentId: rootCap(frames),
+        ops: subset(++n),
+        roles: [],
+        live: false,
+        signer: group.admin.signer,
+      });
+      await phone.deliver(group.space.replica, [grant]);
+      const held = phone.store.profile(group.space.replica)!.frames;
+      assert.ok(
+        treehouseDelegationStates("Treehouse.Space", held, group.space.replica).some((s) => s.refusal === null && s.delegation.id === carrierDelegationsFromFrames([grant])[0]?.id),
+        `the grant delivered at signature ${n} is live`,
+      );
+    },
+  });
+  try {
+    const saves = recordSaves(phone);
+    assert.deepEqual(await phone.session.removeMember(alice.pubkey), { ok: false, reason: "history_changed" });
+    assert.deepEqual(saves, [], "nothing saved");
+  } finally {
+    await phone.close();
+  }
+});

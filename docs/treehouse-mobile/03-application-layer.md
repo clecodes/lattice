@@ -248,7 +248,9 @@ Decisions recorded for M2.5 (row 638):
   screen offers Remove only where it would pass. After signing, the plan is made again on the frames held then,
   in the same synchronous stretch as the pre-judge: a refusal stands (`grant_has_dependents` for a child grant
   merged meanwhile), and a changed plan (a new grant of theirs) is signed again, up to three rounds, then
-  `history_changed` with nothing saved.
+  `history_changed` with nothing saved. The target checks now run before the Ability, so a key that is not the
+  admin holder can be told a target reason (`grant_not_revocable`, say) before `not_holder`; nothing is signed
+  either way.
 - A revocation is retroactive: every op citing the revoked chain that is not in the revocation's causal past is
   not counted, including posts of theirs already on the relay that this phone had not pulled. An honest removal
   blocks re-admission of the same key through this app (admit re-authors the same grant id, which is revoked:

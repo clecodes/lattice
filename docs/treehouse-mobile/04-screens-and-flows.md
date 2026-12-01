@@ -283,7 +283,7 @@ says the person stops receiving messages.
 |---|---|
 | Only me | "Just you so far." plus Invite |
 | Removal not yet reconciled | "Removing…" on the row. Derived in the app: `Roster.removalPending` is a `remove_member` this phone authored that the relay has not acknowledged yet. |
-| I was removed | The problem card over the readable tabs (`SessionBanner`), not a separate screen: "You've been removed from this group. What's on this phone stays readable." Export available. A command that still reaches the session refuses with "You were removed from this group, so this phone signs nothing in it." My posts that the removal uncounted say "Not counted. Your posting was taken back when you were removed from the group." |
+| I was removed | The problem card over the readable tabs (`SessionBanner`), not a separate screen: "You've been removed from this group. What's on this phone stays readable." Export available. A command that still reaches the session refuses with "You were removed from this group, so this phone signs nothing in it." My posts not counted for a revoked posting while I am removed say "Not counted. Your posting was taken back, and you are no longer in the group." |
 | Admin's phone is lost | No recovery action exists. Group states this under Safety. |
 
 ## Group tab
