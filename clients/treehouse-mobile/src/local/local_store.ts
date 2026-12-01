@@ -153,6 +153,24 @@ export function createCachedLocalStore(snapshot: LocalSnapshot, backend: LocalBa
   };
 }
 
+/**
+ * One identity's view of a shared LocalStore: drafts and read markers are kept per key, so a second identity on
+ * this phone (the demo's role switch) never sees or submits the first one's draft, nor finds its messages read.
+ * Petnames and settings stay device-wide (the re-sync pointer is already per key). Every other member passes
+ * through unchanged, so the view is the inner store's object with only these four replaced.
+ */
+export function identityLocalStore(inner: LocalStore, publicKeyBase64: string): LocalStore {
+  // A base64 key never contains "#", so the prefix cannot collide with another key's.
+  const scoped = (thread: string) => `${publicKeyBase64}#${thread}`;
+  return {
+    ...inner,
+    draft: (thread) => inner.draft(scoped(thread)),
+    saveDraft: (thread, draft) => inner.saveDraft(scoped(thread), draft),
+    readIds: (thread) => inner.readIds(scoped(thread)),
+    markRead: (thread, ids) => inner.markRead(scoped(thread), ids),
+  };
+}
+
 /** Durable state shared by every memory LocalStore opened on it, so a test can reopen over the same "disk". */
 export class MemoryLocalDisk {
   snapshot: LocalSnapshot = { petnames: {}, drafts: {}, read: {}, settings: {} };

@@ -80,7 +80,7 @@ async function deps(root: string, legacy: NodeSqliteDb | null, localDisk?: unkno
         return db;
       },
       readLegacyProfiles: async (namespace: string) => (legacy ? readLegacyProfiles(legacy, namespace) : null),
-      link: { pollMs: 0 },
+      link: { pollMs: 0 } as import("../../src/session/session").FeedRelayLinkOptions,
     },
   };
 }
@@ -284,11 +284,22 @@ test("an M0 snapshot that fails verification is history_invalid, never online; a
   const { MemoryLocalDisk } = await import("../../src/local/local_store");
   const localDisk = new MemoryLocalDisk();
   const { deps: first } = await deps(root, legacy, localDisk);
+  // Every socket the app session dials is constructed here (review, CodeRabbit): an idle state after open would
+  // also pass for a session that dialled and stopped again before returning.
+  let dials = 0;
+  const Counting = class extends WebSocket {
+    constructor(...args: ConstructorParameters<typeof WebSocket>) {
+      super(...args);
+      dials++;
+    }
+  };
+  first.link = { ...first.link, webSocket: Counting as unknown as typeof globalThis.WebSocket };
   const a = await app.openAppSession(first, { identity, routes: routesOf(group, relay) });
   t.after(() => a.close());
   assert.equal(a.carryOver?.ok, false);
   assert.equal(a.session.read().status.phase, "history_invalid");
   assert.ok(a.session.read().link.routes.every((r) => r.connection === "idle"), "a failed carry-over never goes online");
+  assert.equal(dials, 0, "no relay was contacted before the person confirmed re-sync");
   assert.deepEqual((await a.session.postMessage(group.thread.replica, "x")).ok, false);
 
   // The person confirms re-sync: the fresh store does not re-import the M0 snapshot, so it can be left.
@@ -297,6 +308,7 @@ test("an M0 snapshot that fails verification is history_invalid, never online; a
   assert.equal(b.epoch, 1);
   assert.equal(b.carryOver, null);
   await until(() => b.session.read().status.phase === "member", "the fresh store verified");
+  assert.ok(dials > 0, "the confirmed re-sync is what dialled the relay");
 });
 
 test("a re-sync that cannot persist its pointer leaves the failed session open and usable", async (t) => {
@@ -503,4 +515,172 @@ test("audit relay comparison against the local relay: Yes after a sync, not curr
   assert.equal((await a.session.goOnline()).ok, true);
   await until(async () => (await relayIds(group.admin, threadRoute)).includes(posted.value.id), "the post on the relay");
   await until(() => audited().comparisonCurrent && audited().matchesRelay === true, "compared again");
+});
+
+// ---- PR 239 review: relay-free checks of the app session's lifetime (no BEAM relay; sync is off or unreachable).
+
+/** Routes in the shape the link validates, at an address nothing listens on. Nothing here dials them. */
+function offlineRoutes(group: Group, opts: { space?: boolean } = {}) {
+  const route = (replica: string, product: "Treehouse.Space" | "Treehouse.Thread", label: string) => ({
+    replica,
+    product,
+    url: `ws://127.0.0.1:9/${label}`,
+    expectedPeerRealm: `relay-${label}`,
+    expectedPeerPubkey: group.admin.pubkey,
+  });
+  return [
+    ...(opts.space === false ? [] : [route(group.space.replica, "Treehouse.Space", "space")]),
+    route(group.thread.replica, "Treehouse.Thread", "thread"),
+  ];
+}
+
+/** deps() whose replica handles record closeAsync, per file name. */
+async function closingDeps(root: string, legacy: NodeSqliteDb | null, localDisk?: unknown) {
+  const base = await deps(root, legacy, localDisk);
+  const closes: string[] = [];
+  const opens: string[] = [];
+  base.deps.openReplicaDb = async (name: string) => {
+    opens.push(name);
+    const db = nodeSqliteDb(join(root, name));
+    return { ...db, closeAsync: async () => (closes.push(name), db.close()) };
+  };
+  // Sync off: nothing dials, so no relay is needed.
+  await base.deps.local.setSetting("syncEnabled", false);
+  return { ...base, closes, opens };
+}
+
+/** A history_invalid app session with no relay: the M0 snapshot fails its check (as the test above). */
+async function invalidOffline(t: { after(fn: () => void): void }) {
+  const app = await load();
+  const group = await buildGroup({ members: 1 });
+  const member = group.members[0]!;
+  const root = dir(t);
+  const identity = mobile(member);
+  const victim = group.thread.frames[1]!;
+  const sig = victim.sig.startsWith("A") ? `B${victim.sig.slice(1)}` : `A${victim.sig.slice(1)}`;
+  const legacy = writeLegacy(join(root, "treehouse_mobile_v1.db"), app.legacyNamespace(identity), {
+    [group.space.replica]: { frames: group.space.frames, outbox: [], acked: [] },
+    [group.thread.replica]: { frames: group.thread.frames.map((f) => (f.id === victim.id ? { ...f, sig } : f)), outbox: [], acked: [] },
+  });
+  const { MemoryLocalDisk } = await import("../../src/local/local_store");
+  const harness = await closingDeps(root, legacy, new MemoryLocalDisk());
+  const a = await app.openAppSession(harness.deps, { identity, routes: offlineRoutes(group) });
+  t.after(() => a.close());
+  assert.equal(a.session.read().status.phase, "history_invalid");
+  return { app, group, identity, a, ...harness };
+}
+
+test("a route set the link refuses closes the opened session and its database handle (CodeRabbit)", async (t) => {
+  // Review: configure() threw after session.open(), so the session and its SQLite handle leaked, and a retry
+  // opened a second handle on the same file.
+  const app = await load();
+  const group = await buildGroup({ members: 1 });
+  const { deps: d, closes, opens } = await closingDeps(dir(t), null);
+  await assert.rejects(app.openAppSession(d, { identity: mobile(group.admin), routes: offlineRoutes(group, { space: false }) }), /space/);
+  assert.equal(opens.length, 1);
+  assert.deepEqual(closes, opens, "the one handle it opened was closed");
+});
+
+test("closing an app session closes its replica database handle once (Codex)", async (t) => {
+  const app = await load();
+  const group = await buildGroup({ members: 1 });
+  const { deps: d, closes } = await closingDeps(dir(t), null);
+  const a = await app.openAppSession(d, { identity: mobile(group.admin), routes: offlineRoutes(group) });
+  assert.deepEqual(closes, []);
+  await a.close();
+  await a.close();
+  assert.deepEqual(closes, [a.storeName]);
+});
+
+test("a re-sync superseded before its pointer is saved saves nothing and closes the fresh store (CodeRabbit)", async (t) => {
+  // Review: a reconnect or role switch during re-sync discarded the result only after the pointer was durable,
+  // so the live session and the next launch could name different stores for one key.
+  const { app, identity, a, closes, opens, deps: d } = await invalidOffline(t);
+  await assert.rejects(a.resync(() => false), /resync_superseded/);
+  assert.equal(app.epochFor(d.local, identity.publicKeyBase64), 0, "the pointer still names the old store");
+  const fresh = app.replicaStoreName(identity.publicKeyBase64, 1);
+  assert.ok(opens.includes(fresh) && closes.includes(fresh), "the fresh store was opened and closed again");
+  assert.ok(!closes.includes(a.storeName), "this session stays open");
+  assert.equal((await a.session.markRead("replica:x", [])).ok, true, "and usable");
+});
+
+test("concurrent re-syncs share one fresh store; the replaced session refuses another (CodeRabbit)", async (t) => {
+  // Review: two confirmations each opened the fresh store, and the first closed the session the provider kept.
+  const { app, identity, a, opens, deps: d } = await invalidOffline(t);
+  const first = a.resync();
+  const second = a.resync();
+  assert.equal(first, second, "one re-sync in flight");
+  const b = await first;
+  t.after(() => b.close());
+  assert.equal(opens.filter((n) => n === app.replicaStoreName(identity.publicKeyBase64, 1)).length, 1);
+  assert.equal(app.epochFor(d.local, identity.publicKeyBase64), 1);
+  await assert.rejects(a.resync(), /session_closed/);
+});
+
+test("drafts and read markers belong to the identity that wrote them (Codex)", async (t) => {
+  // Review: the demo's role switcher hands every role the same LocalStore, keyed by Thread only, so the founder's
+  // draft appeared (and could be posted) under the neighbor's key, and the neighbor found messages already read.
+  const app = await load();
+  const group = await buildGroup({ members: 1 });
+  const root = dir(t);
+  const { deps: d } = await closingDeps(root, null);
+  const thread = group.thread.replica;
+  const founder = await app.openAppSession(d, { identity: mobile(group.admin), routes: offlineRoutes(group) });
+  assert.equal((await founder.session.saveDraft(thread, { text: "founder's words" })).ok, true);
+  assert.equal((await founder.session.markRead(thread, ["seen-by-founder"])).ok, true);
+  assert.equal(founder.session.read().drafts[thread]?.text, "founder's words");
+  await founder.close();
+
+  const neighbor = await app.openAppSession(d, { identity: mobile(group.members[0]!), routes: offlineRoutes(group) });
+  t.after(() => neighbor.close());
+  assert.equal(neighbor.session.read().drafts[thread], undefined, "the neighbor sees no founder draft");
+  assert.equal(d.local.readIds(thread).size, 0, "nothing was marked under the bare Thread key");
+  const again = await app.openAppSession(d, { identity: mobile(group.admin), routes: offlineRoutes(group) });
+  t.after(() => again.close());
+  assert.equal(again.session.read().drafts[thread]?.text, "founder's words", "the founder's draft is still theirs");
+  // Device-wide settings stay shared: the sync switch is one per phone.
+  assert.equal(d.local.setting("syncEnabled"), false);
+});
+
+test("a failed open is forgotten, so the next attempt opens again (CodeRabbit)", async () => {
+  const { forgetOnReject } = await load();
+  let cached: Promise<string> | null = null;
+  let attempts = 0;
+  const open = () => (attempts++ === 0 ? Promise.reject(new Error("locked")) : Promise.resolve("db"));
+  const get = () => (cached ??= forgetOnReject(open(), (failed) => {
+    if (cached === failed) cached = null;
+  }));
+  await assert.rejects(get(), /locked/);
+  assert.equal(await get(), "db", "the second attempt opened again");
+  assert.equal(await get(), "db");
+  assert.equal(attempts, 2, "a successful open is kept");
+});
+
+test("an M0 snapshot whose profiles are an array is unreadable, not an empty carry-over (CodeRabbit)", async (t) => {
+  const { readLegacyProfiles } = await import("../../src/native/legacy_snapshot");
+  const root = dir(t);
+  const db = nodeSqliteDb(join(root, "legacy.db"));
+  t.after(() => db.close());
+  await db.execAsync("CREATE TABLE snapshots (namespace TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL, updated_at INTEGER NOT NULL);");
+  await db.runAsync("INSERT INTO snapshots VALUES ('arr', ?, 1)", JSON.stringify({ version: 1, profiles: [] }));
+  await db.runAsync("INSERT INTO snapshots VALUES ('empty', ?, 1)", JSON.stringify({ version: 1, profiles: {} }));
+  await assert.rejects(readLegacyProfiles(db, "arr"), /legacy_snapshot_unreadable/);
+  assert.deepEqual(await readLegacyProfiles(db, "empty"), {}, "an empty object stays valid");
+});
+
+test("the provider runs one re-sync at a time and a connect reads the pointer only after it settles (CodeRabbit)", async () => {
+  // SessionProvider has no Core render harness; the AppSession half is covered above. This pins the provider's
+  // wiring: a second confirmation is dropped before it can supersede the first, the re-sync is told when it was
+  // superseded (so it saves nothing), and a reconnect or role switch waits for a pending re-sync before connecting.
+  const { readFileSync } = await import("node:fs");
+  const { dirname, resolve } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const provider = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../src/ui/SessionProvider.tsx"), "utf8");
+  const confirm = provider.slice(provider.indexOf("const confirmResync"));
+  const pending = confirm.indexOf("if (resyncRef.current) return;");
+  assert.ok(pending > 0 && pending < confirm.indexOf("++connectGenRef.current"), "a pending re-sync is checked before the generation moves");
+  assert.match(confirm, /current\.resync\(stillCurrent\)/);
+  const connect = provider.slice(provider.indexOf("const connect = useCallback"));
+  const waits = connect.indexOf("await resyncRef.current;");
+  assert.ok(waits > 0 && waits < connect.indexOf("boot.connect("), "connect waits for the re-sync before reading the pointer");
 });

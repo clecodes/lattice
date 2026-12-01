@@ -1,14 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { AppState, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { MessageLineage } from "../session/projections/thread_timeline";
 import { beginEdit, canSaveEdit, composerChange, composerText, endEdit } from "./message_sheet";
 import type { ComposerState } from "./message_sheet";
 import { actions, thread as threadCopy } from "./strings";
 import type { Palette } from "./theme";
-import { canSend, createDraftSaver } from "./thread_view";
+import { canSend, createDraftSaver, flushWhenBackgrounded } from "./thread_view";
 
 // The Thread screen's composer (04, M1b.2). Keystrokes stay here; the draft is saved through the session on
-// every pause and when the screen loses focus or closes, so it survives a relaunch. The stored draft fills the
+// every pause and when the screen loses focus or closes or the app leaves the foreground, so it survives a relaunch. The stored draft fills the
 // composer once, and never over text already typed. A post that the session accepts clears the draft.
 // M1b.3 edit mode: Edit in the long-press sheet puts the message's text in the composer; those keystrokes
 // never reach the draft saver, and saving or cancelling the edit brings the saved draft back unchanged.
@@ -57,6 +57,7 @@ export function Composer({ stored, canPost, bottomInset, colors: c, saveDraft, p
     if (seeded !== null) setState((s) => ({ ...s, draft: seeded }));
   }, [saver, stored]);
   useEffect(() => () => void saver.flush(), [saver]);
+  useEffect(() => flushWhenBackgrounded(AppState, saver), [saver]);
 
   // Entering edit mode saves the pending draft first; the draft then waits untouched beside the edit.
   const editingId = editing?.id ?? null;

@@ -42,7 +42,8 @@ export function SessionBanner({ compact = false }: { compact?: boolean }): React
         </View>
       )}
       {access === "no_relay_access" ? <Text testID="no-relay-access" style={[styles.banner, { backgroundColor: c.error }]}>{NO_RELAY_ACCESS}</Text> : null}
-      {error && access !== "no_relay_access" ? <Text style={[styles.banner, { backgroundColor: c.error }]}>{error}</Text> : null}
+      {/* Shown with the relay banner too: a refused route is never a command error (link_commands), so the error is another fact. */}
+      {error ? <Text style={[styles.banner, { backgroundColor: c.error }]}>{error}</Text> : null}
       {notice ? <Text style={[styles.banner, { backgroundColor: c.warn }]}>{notice}</Text> : null}
       {problem && status ? (
         <View testID="problem" style={[styles.card, { backgroundColor: c.surface, borderColor: c.error }]}>

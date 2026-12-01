@@ -21,6 +21,8 @@ export interface ReplicaDb {
   runAsync(source: string, ...params: SqlParam[]): Promise<unknown>;
   getAllAsync<T>(source: string, ...params: SqlParam[]): Promise<T[]>;
   withTransactionAsync(task: () => Promise<void>): Promise<void>;
+  /** Closes the native handle (expo-sqlite). Optional: a test shim without it has nothing to release. */
+  closeAsync?(): Promise<void>;
 }
 
 const SCHEMA_VERSION = "1";
@@ -60,6 +62,8 @@ export async function openExpoReplicaDb(name: string): Promise<ReplicaDb> {
 
 export class SqliteReplicaStore implements ReplicaStore {
   private db: ReplicaDb | null = null;
+  /** The opened handle, kept even when open() refused the store (db stays null), so close() can release it. */
+  private handle: ReplicaDb | null = null;
   private held = new Map<string, Held>();
   private readonly listeners = new Set<(replica: string) => void>();
   private queue: Promise<unknown> = Promise.resolve();
@@ -71,6 +75,7 @@ export class SqliteReplicaStore implements ReplicaStore {
 
   async open(): Promise<void> {
     const db = await this.openDb();
+    this.handle = db;
     await db.execAsync(SCHEMA);
     const version = await db.getAllAsync<{ value: string }>("SELECT value FROM meta WHERE key = 'schema_version'");
     if (version.length === 0) {
@@ -221,6 +226,22 @@ export class SqliteReplicaStore implements ReplicaStore {
   }
 
   /**
+   * Closes the database handle after every queued write has settled; later writes reject with store_not_open.
+   * Idempotent: a second close has nothing left to release.
+   */
+  close(): Promise<void> {
+    const run = async () => {
+      const handle = this.handle;
+      this.db = null;
+      this.handle = null;
+      await handle?.closeAsync?.();
+    };
+    const result = this.queue.then(run, run);
+    this.queue = result.catch(() => undefined);
+    return result;
+  }
+
+  /**
    * One serialized write in one transaction. `next` runs its statements and returns the new held entry,
    * or null for no change. The held copy and the change event follow only a committed transaction.
    */
@@ -234,7 +255,13 @@ export class SqliteReplicaStore implements ReplicaStore {
       });
       if (updated === null) return false;
       this.held.set(replica, updated);
-      for (const listener of [...this.listeners]) listener(replica);
+      // The write is committed: a listener that throws is reported, and neither fails it nor skips the others.
+      for (const listener of [...this.listeners])
+        try {
+          listener(replica);
+        } catch (error) {
+          console.error("replica store listener failed", error);
+        }
       return true;
     };
     const result = this.queue.then(run, run);

@@ -1,4 +1,5 @@
 import type { CarrierRoute } from "@treetopdevs/lattice-shell-kit";
+import { identityLocalStore } from "../local/local_store";
 import type { LocalStore } from "../local/local_store";
 import { carryOverLegacyProfiles } from "../session/carry_over";
 import type { CarryOverResult } from "../session/carry_over";
@@ -55,10 +56,23 @@ export interface AppSession {
    * The failed store is left as it is: nothing is deleted or rewritten. Rejects with `history_ok` otherwise.
    * The fresh session opens (with verified history) before the pointer is saved and before this one closes;
    * on any failure the pointer is unchanged and this one stays open, so the caller keeps a usable
-   * (history_invalid) session.
+   * (history_invalid) session. A second call while one runs shares it, so one fresh store is opened. `current`,
+   * when given, is asked just before the pointer is saved: false (a reconnect or role switch superseded this
+   * re-sync) closes the fresh session, saves nothing and rejects with `resync_superseded`.
    */
-  resync(): Promise<AppSession>;
+  resync(current?: () => boolean): Promise<AppSession>;
+  /** Closes the session, then the replica database handle once its queued writes have settled. */
   close(): Promise<void>;
+}
+
+/**
+ * For a shared resource the caller caches as a promise (the LocalStore, the M0 file): when `opening` rejects,
+ * `forget` runs with it, so the caller drops the failed promise and the next connect opens again instead of
+ * rethrowing the same error until the app restarts. Returns `opening` unchanged.
+ */
+export function forgetOnReject<T>(opening: Promise<T>, forget: (failed: Promise<T>) => void): Promise<T> {
+  opening.catch(() => forget(opening));
+  return opening;
 }
 
 /** The distinct `scheme://host[:port]` of each route URL, in route order. Path and query are dropped. */
@@ -142,24 +156,39 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     custody: identityCustody(identity),
     store,
     clock: deps.clock,
-    local: deps.local,
+    // Drafts and read markers are this key's own; settings (the store pointer, sync) stay on deps.local.
+    local: identityLocalStore(deps.local, identity.publicKeyBase64),
     link: (host) => (link = createFeedRelayLink(host, deps.link)),
     blockedHistory: blocked,
   });
-  await session.open();
-  await link!.configure({
-    localRealm: identity.realm,
-    routes: config.routes.map(({ replica, url, expectedPeerRealm, expectedPeerPubkey }) => ({
-      replica,
-      url,
-      expectedPeerRealm,
-      expectedPeerPubkey,
-    })),
-  });
-  // History that failed its check never goes online (04); nor does a key that does not match it, nor a phone
-  // whose person turned sync off (the saved setting, read before goOnline would set it).
-  if (session.read().history.ok && session.read().status.phase !== "identity_mismatch" && deps.local.setting("syncEnabled"))
-    await session.goOnline();
+  const closeAll = async () => {
+    await session.close();
+    await store.close();
+  };
+  try {
+    await session.open();
+    await link!.configure({
+      localRealm: identity.realm,
+      routes: config.routes.map(({ replica, url, expectedPeerRealm, expectedPeerPubkey }) => ({
+        replica,
+        url,
+        expectedPeerRealm,
+        expectedPeerPubkey,
+      })),
+    });
+    // History that failed its check never goes online (04); nor does a key that does not match it, nor a phone
+    // whose person turned sync off (the saved setting, read before goOnline would set it).
+    if (session.read().history.ok && session.read().status.phase !== "identity_mismatch" && deps.local.setting("syncEnabled"))
+      await session.goOnline();
+  } catch (error) {
+    // The caller never receives this session, so it is closed here (a rejected route set, for one): a retry
+    // must not leave a second handle open on the same file.
+    await closeAll().catch(() => undefined);
+    throw error;
+  }
+
+  let resyncing: Promise<AppSession> | null = null;
+  let closed = false;
 
   const opened: AppSession = {
     session,
@@ -168,29 +197,46 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     epoch,
     storeName,
     relayAddresses: relayOrigins(config.routes),
-    async resync() {
-      if (session.read().history.ok) throw new Error("history_ok");
-      // Open the fresh store first and save the pointer only once it opened with verified history. A fresh
-      // store that cannot open is history_invalid, not a throw, so it is checked here: on any failure the
-      // fresh session is closed, the pointer still names this store and this session stays open.
-      const fresh = await openAppSession(deps, config, epoch + 1);
-      const opened = fresh.session.read().history;
-      if (!opened.ok) {
-        await fresh.close();
-        throw new Error(opened.reason);
-      }
-      try {
-        const epochs = deps.local.setting("replicaStoreEpochs");
-        await deps.local.setSetting("replicaStoreEpochs", { ...epochs, [identity.publicKeyBase64]: epoch + 1 });
-      } catch (error) {
-        await fresh.close();
-        throw error;
-      }
-      // This session was history_invalid, so it never went online; closing it after the fresh one opened is safe.
-      await session.close();
-      return fresh;
+    resync(current) {
+      if (closed) return Promise.reject(new Error("session_closed"));
+      if (session.read().history.ok) return Promise.reject(new Error("history_ok"));
+      if (resyncing) return resyncing;
+      const run = (async () => {
+        // Open the fresh store first and save the pointer only once it opened with verified history. A fresh
+        // store that cannot open is history_invalid, not a throw, so it is checked here: on any failure the
+        // fresh session is closed, the pointer still names this store and this session stays open.
+        const fresh = await openAppSession(deps, config, epoch + 1);
+        const checked = fresh.session.read().history;
+        if (!checked.ok) {
+          await fresh.close();
+          throw new Error(checked.reason);
+        }
+        if (current && !current()) {
+          await fresh.close();
+          throw new Error("resync_superseded");
+        }
+        try {
+          const epochs = deps.local.setting("replicaStoreEpochs");
+          await deps.local.setSetting("replicaStoreEpochs", { ...epochs, [identity.publicKeyBase64]: epoch + 1 });
+        } catch (error) {
+          await fresh.close();
+          throw error;
+        }
+        // This session was history_invalid, so it never went online; closing it after the fresh one opened is safe.
+        await opened.close();
+        return fresh;
+      })();
+      resyncing = run;
+      const settle = () => {
+        if (resyncing === run) resyncing = null;
+      };
+      run.then(settle, settle);
+      return run;
     },
-    close: () => session.close(),
+    async close() {
+      closed = true;
+      await closeAll();
+    },
   };
   return opened;
 }

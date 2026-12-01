@@ -25,7 +25,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 
 | | |
 |---|---|
-| As of | 2026-11-30 |
+| As of | 2026-12-01 |
 | Milestone | M1 closing review fixes landed at Core (custody no longer falls back to memory; re-sync, recovery Export, removed phase, audit relay comparison and grant matching corrected). M1b.1 to M1b.7 done at Simulator against a loopback relay with a Node second participant: Threads tab, thread screen, edit and delete, arrived-later and unread (M1b.1 to M1b.4); refusal states with Copy text back (M1b.5), archived thread and Thread info (M1b.6), and the Group tab with Relay, Safety, My key, Export to a file and Verify & audit (M1b.7). M1a complete (M1a.8 CI job written; its first hosted run, 45828628753, failed at `npm ci` with ERESOLVE, fixed on 2026-11-30 by pinning react-dom to Expo SDK 58's 19.3.0; the hosted rerun is not recorded in this file). M1 exit check run at Simulator tier on 2026-11-30 against the public demo relay, with its Sim comparison open, so not passed against the written exit criterion ("results equal to Sim", 06): phone as demo-founder, the branch's browser starter as demo-neighbor, an offline period by Pause sync, edit and delete from the phone, all equal to a lattice-client `observeTreehouse` pull of the relay; phone, browser and observer share that materializer, so the judge, order and winning text were not checked independently; browser-side edit not exercised. M1 is NOT done overall. Remaining: a green hosted `Treehouse mobile core` run; the named-tests audit across 03 was not redone; the read marker still marks the whole timeline on open |
 | Highest evidence tier reached | Simulator |
 | Works today | M1 exit (2026-11-30): with the demo origin unset the dev build ran against the public demo relay `wss://lattice-demo-wss.fly.dev` as demo-founder and conversed with the browser starter (demo-neighbor) both ways and through a Pause sync period; the phone's edit and delete reached the browser; all equal to a lattice-client pull of the relay that shares its materializer with the app (`docs/treehouse-mobile/evidence/m1_exit_comparison.txt`). Earlier runs, on the iPhone 17 Pro simulator (iOS 26.5) with the dev build pointed at a loopback relay (`EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN=http://127.0.0.1:4100`): the app launches into the tabs; Threads lists the thread and pushes `thread/[replica]` (a colon-bearing replica id survives as a route param); a post goes "On relay" and the relay's own ids grow; backgrounding closes the app's relay sockets and foregrounding reopens them and posts again; after force-quit and relaunch both posts are present and still on the relay; self-check passes (custody, sqlite row round-trip, crypto); the `SqliteReplicaStore` check passes 6/6 on expo-sqlite. Since M1b.5 to M1b.7 (durable screenshots in `docs/treehouse-mobile/evidence/`): after the admin revokes this key's post grant (second participant `--revoke founder`), a post signed while paused shows Not counted with the judge's reason and Copy text, and the composer is replaced by the reason naming the admin (`m1b5_cannot_post_bar.png`); the long-press sheet's Copy puts the text on the clipboard (`m1b5_sheet_copy.png`); a moderator archive from Thread info or from the other side replaces the composer with "Archived. No new messages." for both roles, with no manual sync (`m1b6_founder_archived_banner.png`, `m1b6_neighbor_live_banner.png`), and the Threads tab moves it under Archived threads; the Group tab shows summary, Relay (hosting sentence, address, per-route connection, Sync now, Pause sync switch), Safety, My key and Export; Verify & audit lists the revoked grant and the not-counted op with `revoked_capability` (`m1b7_audit_revoked_not_counted.png`); Export writes `Documents/treehouse-space-<id>.frames.json` and opens the share sheet; ops authored by the other side while the app was backgrounded arrived on foreground with no relaunch (scratchpad screenshot only); a tampered Thread frame gives history_invalid with Export and Re-sync, and re-sync comes back Live in `_r1` with the old store untouched (`m1b7_history_invalid_recovery.png`); the demo bar's role switcher works (the role resets to the first demo role on relaunch; its label read "Founder" then and reads "Started this group" since the closing round, not seen on a device). Since M1b.1 to M1b.4 (durable screenshots in `docs/treehouse-mobile/evidence/`): a second participant's post raises a row's unread count with no manual sync and opening the thread clears it; three posts made with sync paused show "Saved on this phone", survive a force-relaunch with the draft, and go "On relay" on resume; edit shows "edited" with the draft kept, delete shows the placeholder, a moderator Remove shows its placeholder; a post from the other participant while this phone was paused sorts above this phone's later posts with "Arrived later", is counted on the Threads row and sits under an "N unread" divider; screens show names as You, petname or key check, never the realm; dark mode and large or accessibility text sizes were checked on the Threads tab and the thread screen, with the exceptions listed under Known gaps ("Not seen on a device"). After the review round, a 14-message backlog plus three new posts opened under a "3 unread" divider with no false "Arrived later" caption and the row cleared on return (`docs/treehouse-mobile/evidence/m1b_review_divider_no_false_caption.png`). The history_invalid notice after a tampered frame, Export and re-sync into a fresh `_r1` store have a durable screenshot from the M1b.7 rerun (`docs/treehouse-mobile/evidence/m1b7_history_invalid_recovery.png`); the stage 1 screenshots of the same are gone. Core: carry-over of the M0 snapshot outbox (a failed carry-over is history_invalid), the M1a.7 review fixes (not yet on a device), gated merges only through the session, lifecycle binding, `useReadModel` over `useSyncExternalStore`, the read models against Sim vectors and the judge, the command pipeline, the demo fence (release bundle holds no demo strings) |
@@ -77,7 +77,6 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Dev detail line after re-sync | the demo bar's "store N" keeps the old epoch until relaunch (dev only) | M1b |
 | Carry-over re-verifies on every launch | idempotent, but re-verifies the whole store on top of the session's own verify-on-open; cost not measured | M1b |
 | Unsent posts in a failed store | re-sync opens a fresh store; unsent posts in the failed one are neither re-sent nor exported (D-31 covers the Space only). The confirmation copy says so | 04 |
-| Entry stays `index.ts` | 07 says point the entry at `expo-router/entry`; `main` stays `index.ts`, which installs the polyfills and then imports `expo-router/entry` (the SDK 58 custom-entry variant) | 07 |
 | Disconnect evidence is `lsof`, not a relay log | the loopback fixture has no connection log | M1a.8 |
 | Require-cycle warning toast at launch | lattice-client require cycles (treehouse.js and treehouse_member_continuity.js; carrier.js and authority.js) show "Open debugger to view warnings" in dev | lattice-client |
 | Lint not configured | AGENTS.md asks for lint; there is no ESLint config or script, and `expo lint` would install one. Not run | M3 |
@@ -149,6 +148,63 @@ plainly:
 ## Log
 
 Newest first.
+
+### 2026-12-01 · fix(treehouse-mobile): address the first Codex and CodeRabbit review of PR #239
+
+Thirty-five review threads and three summary findings on PR #239. Fixed here, each with a Core test
+unless noted:
+
+- **Local state per identity.** Drafts and read markers are stored under `pubkey#thread`
+  (`identityLocalStore`), so a demo role switch no longer carries one role's draft and read state into
+  another. Settings and petnames stay device-wide. Drafts and read markers written by earlier builds
+  are orphaned: old messages show as unread once.
+- **Session open and close.** Concurrent `open()` calls share one activation; a `close()` during a
+  pending `open()` wins; a failed `feed.start()` leaves no controller behind; a subscriber or store
+  listener that throws is reported and no longer fails a committed write or skips the other listeners
+  (SQLite and memory stores, and the session's `publish`).
+- **App session.** `close()` closes the replica database handle after queued writes settle. A failure
+  after `session.open()` (configure, go online) closes the session and its handle. A failed local
+  store or legacy database open is forgotten, so Reconnect can try again.
+- **Re-sync.** One re-sync runs at a time. A re-sync superseded by a reconnect or role switch saves no
+  store pointer and closes its fresh store. The provider wiring has no render harness and is pinned by
+  a source test only.
+- **Legacy snapshot.** `profiles` given as an array is unreadable.
+- **Waiting and refused.** A current relay refusal overrides a carried-over acknowledgment in the
+  timeline and in the Threads waiting count, as the shell kit counts it.
+- **Audit view.** A failed sync on a live route makes a retained relay match not current. This reads
+  the shell kit's message wording (`Sync failed: ` / `Poll sync failed: `), because `RouteFeedState`
+  has no failure field. On reconnect there is still a short window where an old match shows as
+  current.
+- **Thread screen.** Edit is offered only where the composer can open. The composer flushes its draft
+  when the app leaves the foreground. An export that finishes after the session was replaced is
+  dropped. An error stays visible while relay access is refused. The last two are source-pattern
+  tests only.
+- **Remove confirmation.** The string and 04 no longer say a removed member stops receiving once the
+  removal reaches the relay; relay admission removal is a gap (03, 05 G-1). The text is the one row
+  638 uses.
+- **Test support.** A loopback demo server whose HTTP port is taken stops its relay. The command
+  test `deliver` goes through the session host's verified merge. The re-sync test counts sockets.
+  The launcher comment no longer claims it stops when stdin closes (it never read stdin, and a
+  background launch starts at EOF).
+- **07.** M0.1 starts the loopback demo server before the posting scenario. M1a.7 keeps `index.ts`
+  as the entry that installs the polyfills. M1a.8 names the separate PROGRESS job.
+
+Not changed, with the reason:
+
+- **Rollover size in UTF-16 units.** Not reachable: message text travels as a base64 binary term, so
+  the frame JSON is ASCII and its length is the UTF-8 byte count the SQLite store writes. A guard test
+  fails if a frame ever holds raw non-ASCII. Transport bytes were not measured.
+- **Read marker marks rows never shown.** Right, and already in Known gaps. Filed as plan row 656.
+- **Full re-judge on every change.** Right, and already in Next up. Filed as plan row 657.
+
+Outside the mobile tree in the same commit: the Fly entrypoint exits when `/township` never answers,
+the prepare script applies `--public-origin` and `--export-demo-seeds` to a retained fixture without
+touching its logs, the PROGRESS check reads NUL-delimited paths, fails on a bad range and checks what
+a merge commit itself changed, and CI runs it in a job that is not path-gated.
+
+Ran: `tsc --noEmit` and the Core suite in `clients/treehouse-mobile`; results in the commit's gate.
+The relay-backed tests need a temp directory that is not world-writable. Not run: lint (no config),
+any simulator or device, the Docker image or a Fly boot, the new CI job on GitHub. Tier: Core.
 
 ### 2026-11-30 · fix(treehouse-mobile): name the shell kit's "full" route state
 

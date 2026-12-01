@@ -1,6 +1,6 @@
 import React from "react";
 import { ExpoSecureStoreKeyStore, loadOrCreateDeviceIdentity } from "./native/custody";
-import { openAppSession } from "./native/app_session";
+import { forgetOnReject, openAppSession } from "./native/app_session";
 import type { AppRoute, AppSessionDeps } from "./native/app_session";
 import { openExpoLegacyDb, readLegacyProfiles } from "./native/legacy_snapshot";
 import type { LegacyDb } from "./native/legacy_snapshot";
@@ -44,7 +44,9 @@ function appDeps(store: LocalStore): AppSessionDeps {
     clock: systemClock,
     openReplicaDb: openExpoReplicaDb,
     async readLegacyProfiles(namespace) {
-      legacyDb ??= openExpoLegacyDb();
+      legacyDb ??= forgetOnReject(openExpoLegacyDb(), (failed) => {
+        if (legacyDb === failed) legacyDb = null;
+      });
       return readLegacyProfiles(await legacyDb, namespace);
     },
   };
@@ -93,7 +95,10 @@ async function connect(origin: string, role: string): Promise<Connected> {
   const demoRole = (DEMO_ROLES as readonly string[]).includes(role) ? (role as (typeof DEMO_ROLES)[number]) : DEMO_ROLES[0];
   const manifest = await demo.manifest.fetchDemoEndpoints(origin);
   const identity = await demo.identities.loadDemoIdentity(origin, demoRole);
-  local ??= openExpoLocalStore();
+  // A failed open is not kept, so Reconnect opens the file again (no restart needed).
+  local ??= forgetOnReject(openExpoLocalStore(), (failed) => {
+    if (local === failed) local = null;
+  });
   const app = await openAppSession(appDeps(await local), { identity, routes: routesOf(manifest) });
   return {
     identity,

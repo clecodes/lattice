@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { keyLines, relayRows, safetyLines } from "../../ui/group_view";
@@ -68,6 +68,9 @@ export default function GroupScreen(): React.JSX.Element {
   const [exporting, setExporting] = useState(false);
   // The saved-file line belongs to the key that exported it; a role switch or re-sync starts without it.
   useEffect(() => setExported(null), [session]);
+  // An export still running when the session is replaced must not bring the old key's file name back.
+  const currentSession = useRef(session);
+  currentSession.current = session;
   const access = feed ? relayAccess(feed, group?.replica ?? null) : null;
   const rows = useMemo(() => (linkStatus ? relayRows(linkStatus, threads, group?.replica ?? null) : []), [linkStatus, threads, group]);
   const safety = useMemo(() => safetyLines(demo?.safetyNote ?? null), [demo?.safetyNote]);
@@ -86,8 +89,10 @@ export default function GroupScreen(): React.JSX.Element {
   const runExport = async () => {
     if (exporting) return;
     setExporting(true);
+    const from = session;
     try {
-      setExported(await exportHeld());
+      const fileName = await exportHeld();
+      if (currentSession.current === from) setExported(fileName);
     } finally {
       setExporting(false);
     }

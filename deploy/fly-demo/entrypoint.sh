@@ -25,7 +25,9 @@ mkdir -p "$DEMO_DIR"
 chmod 700 "$DEMO_DIR"
 
 # A volume prepared before the prepare script wrote its completion marker holds a whole fixture
-# and no marker. Adopt it, so a redeploy keeps the relay logs instead of refusing to boot.
+# and no marker. Adopt it, so a redeploy keeps the relay logs instead of refusing to boot. The
+# prepare below still applies --public-origin and --export-demo-seeds to an adopted or prepared
+# fixture whose endpoint or seed files lack them, rewriting only those files.
 if [[ -f "$DEMO_DIR/manifest.json" && -f "$DEMO_DIR/demo-endpoints.json" && ! -f "$DEMO_DIR/.prepared.json" ]]; then
   echo "Adopting the existing demo fixture in ${DEMO_DIR} (written before the completion marker)."
   printf '{"base_port":4200}\n' > "$DEMO_DIR/.prepared.json"
@@ -82,14 +84,24 @@ echo "Starting Township Phoenix LiveView on 127.0.0.1:4120 (PHX_HOST=${PHX_HOST}
 mix run --no-compile --no-start --no-halt scripts/demo_ecosystem_township_live.exs "$DEMO_DIR" &
 LV_PID=$!
 
+# Fly probes only the carrier's /livez, so a LiveView that never answers must stop the boot here
+# rather than leave Caddy proxying /township to nothing.
+LV_READY=0
 for _ in $(seq 1 30); do
   CODE="$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:4120/township || echo 0)"
   if [[ "$CODE" == "200" ]]; then
+    LV_READY=1
     echo "Township LiveView ready."
     break
   fi
+  kill -0 "$LV_PID" 2>/dev/null || break
   sleep 1
 done
+
+if [[ "$LV_READY" -ne 1 ]]; then
+  echo "Township LiveView failed to become ready (/township != 200)" >&2
+  exit 1
+fi
 
 echo "Starting Caddy reverse proxy on :8080..."
 exec caddy run --config /app/Caddyfile --adapter caddyfile

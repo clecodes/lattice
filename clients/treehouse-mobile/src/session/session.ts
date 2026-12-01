@@ -193,6 +193,10 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
   /** Per Thread: the inputs its timeline was last projected from, so an untouched thread is not re-projected. */
   const timelineInputs = new Map<string, { view: ReplicaView; outbox: number; acked: number; route: string; read: ReadonlySet<string>; key: string | null; timeline: ThreadTimeline }>();
   let opened = false;
+  /** Bumped by close(): an open() that started before it never activates (no subscriptions, no commands). */
+  let generation = 0;
+  /** The open() in flight, shared so concurrent callers install one set of subscriptions. */
+  let opening: Promise<void> | null = null;
   let unsubscribe: (() => void)[] = [];
   const subscribers = new Set<{ select: (m: ReadModels) => unknown; listener: (v: unknown) => void; last: unknown }>();
 
@@ -391,12 +395,18 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     publish();
   };
 
+  // A subscriber that throws is reported and skipped: the others are still told, and the error never reaches the
+  // store or link write whose change event triggered this publish (that write has already committed).
   function publish(): void {
     for (const sub of [...subscribers]) {
-      const value = sub.select(models);
-      if (Object.is(value, sub.last)) continue;
-      sub.last = value;
-      sub.listener(value);
+      try {
+        const value = sub.select(models);
+        if (Object.is(value, sub.last)) continue;
+        sub.last = value;
+        sub.listener(value);
+      } catch (error) {
+        console.error("session subscriber failed", error);
+      }
     }
   }
 
@@ -433,36 +443,60 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
   const whenOpen = <T, R extends string>(run: () => Promise<Outcome<T, R>>) =>
     opened ? run() : Promise.resolve(refuse("not_open" as const));
 
+  /**
+   * One activation. Its results are kept only if no close() ran meanwhile (`at` is still the generation): a
+   * superseded open installs nothing and accepts no command. The store is not the session's to close; its owner
+   * (the app session) closes it.
+   */
+  const activate = async (at: number): Promise<void> => {
+    const status = await custody.status();
+    const key = status === "available" ? await custody.publicKey() : null;
+    // No silent fallback (M1a.2): a store that cannot open, or held history that fails verification, is
+    // history_invalid with its reason. Nothing is deleted or rewritten to recover.
+    let check: HistoryCheck;
+    try {
+      await store.open();
+      const verdict = await verify(
+        store.replicas().map((r) => ({ ...r, profile: store.profile(r.replica) })),
+        verifier,
+      );
+      check = !verdict.ok ? verdict : ports.blockedHistory ?? { ok: true };
+    } catch (error) {
+      check = { ok: false, replica: null, reason: error instanceof Error ? error.message : String(error) };
+    }
+    if (at !== generation || opened) return;
+    custodyStatus = status;
+    myKey = key;
+    history = check;
+    opened = true;
+    if (!history.ok) {
+      recompute();
+      return;
+    }
+    unsubscribe = [
+      store.onChange(() => recompute()),
+      link.onState((state) => recompute(state)),
+      local.onChange(() => recompute()),
+    ];
+    recompute(link.state());
+  };
+
   return {
-    async open() {
-      if (opened) return;
-      custodyStatus = await custody.status();
-      myKey = custodyStatus === "available" ? await custody.publicKey() : null;
-      // No silent fallback (M1a.2): a store that cannot open, or held history that fails verification, is
-      // history_invalid with its reason. Nothing is deleted or rewritten to recover.
-      try {
-        await store.open();
-        const verdict = await verify(
-          store.replicas().map((r) => ({ ...r, profile: store.profile(r.replica) })),
-          verifier,
-        );
-        history = !verdict.ok ? verdict : ports.blockedHistory ?? { ok: true };
-      } catch (error) {
-        history = { ok: false, replica: null, reason: error instanceof Error ? error.message : String(error) };
+    open() {
+      if (opened) return Promise.resolve();
+      if (!opening) {
+        const run = activate(generation);
+        const settle = () => {
+          if (opening === run) opening = null;
+        };
+        opening = run;
+        run.then(settle, settle);
       }
-      opened = true;
-      if (!history.ok) {
-        recompute();
-        return;
-      }
-      unsubscribe = [
-        store.onChange(() => recompute()),
-        link.onState((state) => recompute(state)),
-        local.onChange(() => recompute()),
-      ];
-      recompute(link.state());
+      return opening;
     },
     async close() {
+      generation++;
+      opening = null;
       if (!opened) return;
       opened = false;
       for (const off of unsubscribe) off();
@@ -571,8 +605,17 @@ export function createFeedRelayLink(host: SessionHost, options: FeedRelayLinkOpt
     },
     async start() {
       if (feed) return;
-      feed = build((s) => emit(s));
-      await feed.start();
+      const started = build((s) => emit(s));
+      feed = started;
+      try {
+        await started.start();
+      } catch (error) {
+        // A start that failed must not leave its controller behind: the next start() would return at once and
+        // report success while no route feed runs.
+        if (feed === started) feed = null;
+        await started.stop().catch(() => undefined);
+        throw error;
+      }
     },
     async stop() {
       const running = feed;

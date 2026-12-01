@@ -91,6 +91,8 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function SessionProvider({ boot, children }: { boot: Bootstrap; children: ReactNode }): React.JSX.Element {
   const appRef = useRef<AppSession | null>(null);
   const connectGenRef = useRef(0);
+  // The re-sync in flight (it never rejects), so a second confirmation is ignored and a connect waits for it.
+  const resyncRef = useRef<Promise<void> | null>(null);
   const lifecycleRef = useRef<LifecycleBinding | null>(null);
   const [app, setApp] = useState<AppSession | null>(null);
   const [identity, setIdentity] = useState<MobileIdentity | null>(null);
@@ -139,6 +141,9 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
       }
       try {
         await install(null);
+        // A re-sync still running may save its store pointer; this connect reads the pointer only after it settles,
+        // so the session opened here and the next launch name the same store.
+        await resyncRef.current;
         if (stale()) return;
         const connected = await boot.connect(targetOrigin, targetRole);
         if (stale()) {
@@ -225,19 +230,27 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
           // A reconnect or role switch while the alert was open replaced the session: this alert is stale
           // and must not re-sync the old identity over the new one (closing review, Neon).
           if (appRef.current !== current) return;
+          // One re-sync at a time: a second confirmation would close this session under the first one's result.
+          if (resyncRef.current) return;
           const generation = ++connectGenRef.current;
-          void (async () => {
+          const stillCurrent = () => generation === connectGenRef.current;
+          const run = (async () => {
             try {
-              const fresh = await current.resync();
-              if (generation !== connectGenRef.current) {
+              // Superseded before its pointer is saved, the re-sync saves nothing (resync_superseded).
+              const fresh = await current.resync(stillCurrent);
+              if (!stillCurrent()) {
                 await fresh.close();
                 return;
               }
               await install(fresh);
             } catch (err) {
-              setError(errorText(err));
+              if (stillCurrent()) setError(errorText(err));
             }
           })();
+          resyncRef.current = run;
+          void run.finally(() => {
+            if (resyncRef.current === run) resyncRef.current = null;
+          });
         },
       },
     ]);
