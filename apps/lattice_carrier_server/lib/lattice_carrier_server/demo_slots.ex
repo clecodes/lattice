@@ -555,8 +555,10 @@ defmodule LatticeCarrierServer.DemoSlots do
         {:ok, %File.Stat{size: size}} when size > limits.ceiling_bytes ->
           true
 
+        # A plain read: no temp cleanup or lock while an owner restart may
+        # still find the previous holders running.
         {:ok, _stat} ->
-          case Holder.restore_path(log_path) do
+          case Log.restore(log_path) do
             {:ok, %Log{} = log} ->
               map_size(log.ops) + length(log.quarantine) > limits.ceiling_ops
 
