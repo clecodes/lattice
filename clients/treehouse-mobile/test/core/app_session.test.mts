@@ -403,6 +403,8 @@ test("the app source has no merge path around the session and no M0 host or snap
 void heads;
 
 /** Pull the thread, close, then damage one held Thread frame on disk with `damage` (a damaged file, not an app path). */
+const group_frame_other = (rows: { id: string; json: string }[], not: string) => rows.find((r) => r.id !== not)!;
+
 async function damagedStore(t: { after(fn: () => void): void }, damage: (raw: NodeSqliteDb, victim: { id: string; sig: string }) => Promise<void>) {
   const app = await load();
   const group = await buildGroup({ members: 1 });
@@ -463,6 +465,25 @@ test("one malformed row in a Thread still lets Export offer the intact Group (Co
   const doc = JSON.parse(exported.value.text) as { frames: { id: string }[] };
   assert.deepEqual(doc.frames.map((f) => f.id), group.space.frames.map((f) => f.id).sort());
   assert.deepEqual((await b.session.postMessage(group.thread.replica, "x")).ok, false);
+  assert.equal(await dumpReplicaFile(file), damaged, "the damaged store is not rewritten");
+});
+
+test("a row whose stored id is not its frame's id makes its replica unreadable (CodeRabbit, round 3)", async (t) => {
+  // Review: a damaged row keyed A that held valid signed frame B was loaded as B with A's outbox, ack and
+  // first-seen facts, and the session's check never saw A.
+  const { app, group, relay, root, identity, localDisk, file } = await damagedStore(t, async (raw, victim) => {
+    const other = group_frame_other(await raw.getAllAsync<{ id: string; json: string }>("SELECT id, json FROM frame WHERE replica = (SELECT replica FROM frame WHERE id = ?)", victim.id), victim.id);
+    await raw.runAsync("UPDATE frame SET json = ? WHERE id = ?", other.json, victim.id);
+  });
+  const damaged = await dumpReplicaFile(file);
+  const { deps: second } = await deps(root, null, localDisk);
+  const b = await app.openAppSession(second, { identity, routes: routesOf(group, relay) });
+  t.after(() => b.close());
+  const status = b.session.read().status;
+  assert.equal(status.phase, "history_invalid");
+  assert.match(status.reason ?? "", /malformed_frame/);
+  const exported = await b.session.exportSpaceFrames();
+  assert.ok(exported.ok, "the intact Group is still offered for export");
   assert.equal(await dumpReplicaFile(file), damaged, "the damaged store is not rewritten");
 });
 
@@ -615,6 +636,73 @@ test("concurrent re-syncs share one fresh store; the replaced session refuses an
   assert.equal(opens.filter((n) => n === app.replicaStoreName(identity.publicKeyBase64, 1)).length, 1);
   assert.equal(app.epochFor(d.local, identity.publicKeyBase64), 1);
   await assert.rejects(a.resync(), /session_closed/);
+});
+
+test("a session closed while its re-sync opens the fresh store saves nothing (CodeRabbit, round 3)", async (t) => {
+  // Review: resync() checked `closed` only on entry, so a close during the open still saved the pointer and
+  // returned a fresh session nothing owned.
+  const { app, identity, a, closes, deps: d } = await invalidOffline(t);
+  const fresh = app.replicaStoreName(identity.publicKeyBase64, 1);
+  const open = d.openReplicaDb;
+  let closing: Promise<void> | null = null;
+  d.openReplicaDb = async (name: string) => {
+    if (name === fresh) closing ??= a.close();
+    return open(name);
+  };
+  await assert.rejects(a.resync(), /session_closed/);
+  await closing;
+  assert.equal(app.epochFor(d.local, identity.publicKeyBase64), 0, "the pointer still names the old store");
+  assert.ok(closes.includes(fresh), "the fresh store was closed again");
+});
+
+test("a re-sync returns the fresh session even when closing the replaced one fails (CodeRabbit, round 3)", async (t) => {
+  // Review: after the pointer was saved, a rejected close of the old session rejected the re-sync, leaving the
+  // caller on a closed session and the fresh one open and unowned. The old handle is still released.
+  const { app, identity, a, closes, deps: d } = await invalidOffline(t);
+  const close = a.session.close;
+  a.session.close = async () => Promise.reject(new Error("close_failed"));
+  const errors = t.mock.method(console, "error", () => undefined);
+  const b = await a.resync();
+  a.session.close = close;
+  t.after(() => b.close());
+  assert.equal(b.epoch, 1);
+  assert.equal(app.epochFor(d.local, identity.publicKeyBase64), 1);
+  assert.ok(b.session.read().history.ok, "the fresh session is usable");
+  assert.ok(closes.includes(a.storeName), "the replaced store's handle was closed although its session close failed");
+  assert.equal(errors.mock.callCount(), 1, "the failed close is reported");
+});
+
+test("a store whose first open failed is not taken online without its carry-over and adoption (CodeRabbit, round 3)", async (t) => {
+  // Review: a failure after the handle opened skipped the M0 carry-over and route adoption; the session's own
+  // open then succeeded on the same handle and the session went online with healthy history.
+  const app = await load();
+  const group = await buildGroup({ members: 1 });
+  const identity = mobile(group.admin);
+  for (const failFirst of [false, true]) {
+    const { deps: d } = await closingDeps(dir(t), null);
+    await d.local.setSetting("syncEnabled", true);
+    const open = d.openReplicaDb;
+    let failed = !failFirst;
+    d.openReplicaDb = async (name: string) => {
+      const db = await open(name);
+      return {
+        ...db,
+        execAsync: async (source: string) => {
+          if (!failed) {
+            failed = true;
+            throw new Error("transient_io");
+          }
+          return db.execAsync(source);
+        },
+      };
+    };
+    const a = await app.openAppSession(d, { identity, routes: offlineRoutes(group) });
+    t.after(() => a.close());
+    assert.ok(a.session.read().history.ok, "the second open succeeded");
+    const idle = a.session.read().link.routes.every((r) => r.connection === "idle");
+    assert.equal(idle, failFirst, failFirst ? "never online" : "a store that opened first time goes online");
+    await a.close();
+  }
 });
 
 test("drafts and read markers belong to the identity that wrote them (Codex)", async (t) => {

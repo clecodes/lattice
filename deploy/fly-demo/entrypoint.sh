@@ -67,7 +67,7 @@ trap 'exit 130' INT
 
 READY=0
 for _ in $(seq 1 45); do
-  CODE="$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:4200/readyz || echo 0)"
+  CODE="$(curl -s --max-time 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:4200/readyz || echo 0)"
   if [[ "$CODE" == "204" ]]; then
     READY=1
     break
@@ -93,7 +93,7 @@ LV_PID=$!
 # rather than leave Caddy proxying /township to nothing.
 LV_READY=0
 for _ in $(seq 1 30); do
-  CODE="$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:4120/township || echo 0)"
+  CODE="$(curl -s --max-time 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:4120/township || echo 0)"
   if [[ "$CODE" == "200" ]]; then
     LV_READY=1
     echo "Township LiveView ready."

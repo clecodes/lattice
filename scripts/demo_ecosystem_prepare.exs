@@ -418,10 +418,13 @@ defmodule DemoEcosystemPrepare do
     end
 
     # Written last: refresh_publication/4 judges staleness from this file, so an interrupted
-    # rewrite is retried on the next run.
+    # rewrite is retried on the next run. It is replaced by rename, never truncated in place: the
+    # next boot decodes it, so a half-written summary would stop every later boot.
     endpoints_path = Path.join(dir, "demo-endpoints.json")
-    File.write!(endpoints_path, Jason.encode!(summary, pretty: true) <> "\n")
-    File.chmod!(endpoints_path, 0o644)
+    tmp_path = endpoints_path <> ".tmp"
+    File.write!(tmp_path, Jason.encode!(summary, pretty: true) <> "\n", [:sync])
+    File.chmod!(tmp_path, 0o644)
+    File.rename!(tmp_path, endpoints_path)
     endpoints_path
   end
 

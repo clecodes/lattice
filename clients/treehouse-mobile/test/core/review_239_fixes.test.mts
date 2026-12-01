@@ -209,3 +209,47 @@ test("an error stays visible beside the no-relay-access banner, and a replaced s
   const group = read("src/app/(tabs)/group.tsx");
   assert.match(group, /if \(currentSession\.current === from\) setExported\(fileName\)/);
 });
+
+// Review round 3 (Codex, CodeRabbit).
+
+test("the Group waiting total counts an id the relay currently refuses, saved ack or not", async () => {
+  // Review: the Relay card said "Nothing waiting to send" beside a route row with one pending item.
+  const { waitingIds } = await import("../../src/session/session");
+  const profile = { outbox: ["a", "b", "c"], acked: ["a", "b"] };
+  assert.deepEqual(waitingIds(profile, null), ["c"], "no route: every unacknowledged id");
+  assert.deepEqual(waitingIds(profile, { refused: [] }), ["c"]);
+  assert.deepEqual(waitingIds(profile, { refused: [["a", "quarantined"]] }), ["a", "c"], "a refused id waits despite its saved ack");
+  assert.deepEqual(waitingIds(profile, { refused: [["x", "rejected"]] }), ["c"], "a refusal of an id that is not in the outbox adds nothing");
+  assert.deepEqual(waitingIds(undefined, { refused: [["a", "quarantined"]] }), []);
+});
+
+test("the composer caps a message at 4,000 code points, as the post command does (O-10)", async () => {
+  // Review: the native maxLength counts UTF-16 units, so a draft of emoji stopped at 2,000.
+  const { clampMessageText } = await import("../../src/ui/message_sheet");
+  const { MESSAGE_MAX_CHARS } = await import("../../src/session/outcomes");
+  const emoji = "\u{1F333}";
+  assert.equal(emoji.length, 2);
+  const full = emoji.repeat(MESSAGE_MAX_CHARS);
+  assert.equal(clampMessageText(full), full, "4,000 emoji are 8,000 units and are kept whole");
+  assert.equal(clampMessageText(full + emoji + "x"), full);
+  assert.equal(clampMessageText("a".repeat(MESSAGE_MAX_CHARS + 5)), "a".repeat(MESSAGE_MAX_CHARS));
+  assert.equal([...clampMessageText("a" + full)].length, MESSAGE_MAX_CHARS, "never cut inside a surrogate pair");
+  assert.equal(clampMessageText("short"), "short");
+  assert.doesNotMatch(read("src/ui/Composer.tsx"), /maxLength=/, "no native UTF-16 cap beside it");
+});
+
+test("a database whose setup fails is closed before the error is rethrown", async () => {
+  // Review: Reconnect after a failed PRAGMA or schema load opened another native handle each time.
+  const { closeOnSetupFailure } = await import("../../src/native/sqlite_replica_store");
+  let closes = 0;
+  const db = { closeAsync: async () => void closes++ };
+  assert.equal(await closeOnSetupFailure(db, async () => "ready"), "ready");
+  assert.equal(closes, 0, "a handle that was handed over stays open");
+  await assert.rejects(closeOnSetupFailure(db, async () => Promise.reject(new Error("wal_failed"))), /wal_failed/);
+  assert.equal(closes, 1);
+  const stuck = { closeAsync: async () => Promise.reject(new Error("close_failed")) };
+  await assert.rejects(closeOnSetupFailure(stuck, async () => Promise.reject(new Error("schema_failed"))), /schema_failed/, "the setup error is the one reported");
+  assert.match(read("src/native/sqlite_replica_store.ts"), /closeOnSetupFailure\(await openDatabaseAsync\(/, "the replica adapter opens through it");
+  // src/local imports nothing outside itself, so its adapter carries the same close inline.
+  assert.match(read("src/local/sqlite_local_store.ts"), /catch \(error\) \{[^}]*await db\.closeAsync\(\)\.catch\(\(\) => undefined\);\s*throw error;/);
+});

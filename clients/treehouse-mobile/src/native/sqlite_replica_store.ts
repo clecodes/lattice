@@ -50,14 +50,30 @@ export function replicaDbName(publicKeyBase64: string): string {
   return `treehouse_replicas_v1_${digest}.db`;
 }
 
+/**
+ * Runs `setup` over a database handle nothing else owns yet. When it throws, the handle is closed before the
+ * error is rethrown, so a retry (Reconnect) does not hold a second native handle on the same file. A failed
+ * close never replaces the setup error.
+ */
+export async function closeOnSetupFailure<D extends { closeAsync(): Promise<void> }, T>(db: D, setup: (db: D) => Promise<T>): Promise<T> {
+  try {
+    return await setup(db);
+  } catch (error) {
+    await db.closeAsync().catch(() => undefined);
+    throw error;
+  }
+}
+
 /** Opens the expo-sqlite database. Loaded lazily so Node can import this module without expo-sqlite. */
 export async function openExpoReplicaDb(name: string): Promise<ReplicaDb> {
   const { openDatabaseAsync } = await import("expo-sqlite");
-  const db = await openDatabaseAsync(name);
-  await db.execAsync("PRAGMA journal_mode = WAL;");
-  // Assigned, not cast, so tsc checks expo-sqlite's surface against the one this store uses.
-  const handle: ReplicaDb = db;
-  return handle;
+  // The store owns the handle only once it is returned, so a failed setup closes it here.
+  return closeOnSetupFailure(await openDatabaseAsync(name), async (db) => {
+    await db.execAsync("PRAGMA journal_mode = WAL;");
+    // Assigned, not cast, so tsc checks expo-sqlite's surface against the one this store uses.
+    const handle: ReplicaDb = db;
+    return handle;
+  });
 }
 
 export class SqliteReplicaStore implements ReplicaStore {
@@ -103,6 +119,12 @@ export class SqliteReplicaStore implements ReplicaStore {
       try {
         frame = JSON.parse(row.json) as CarrierOpFrame;
       } catch {
+        malformed.add(row.replica);
+        continue;
+      }
+      // A row keyed by one id that holds another frame is as unreadable as one that does not parse: its
+      // outbox, ack and first-seen facts would be indexed under an id the held frames do not contain.
+      if (frame === null || typeof frame !== "object" || frame.id !== row.id || frame.replica !== row.replica) {
         malformed.add(row.replica);
         continue;
       }

@@ -18,7 +18,8 @@ export interface ExportHeldDeps {
   /** Writes the file and returns its URI; throws when the write fails. */
   write(fileName: string, text: string): Promise<{ uri: string }>;
   share(content: ExportShareContent, options: { subject: string }): Promise<unknown>;
-  setError(text: string): void;
+  /** Null clears the banner: a new export starts without the previous one's error. */
+  setError(text: string | null): void;
 }
 
 /**
@@ -27,6 +28,7 @@ export interface ExportHeldDeps {
  * export.
  */
 export async function runExportHeld(deps: ExportHeldDeps): Promise<string | null> {
+  deps.setError(null);
   try {
     const exported = await deps.session.exportSpaceFrames();
     if (!deps.current()) return null;

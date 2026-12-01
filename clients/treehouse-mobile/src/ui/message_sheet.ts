@@ -1,3 +1,4 @@
+import { MESSAGE_MAX_CHARS } from "../session/outcomes";
 import type { Ability } from "../session/projections/abilities";
 import type { MessageLineage, MessageView, ThreadTimeline } from "../session/projections/thread_timeline";
 import { actions } from "./strings";
@@ -85,6 +86,16 @@ export interface ComposerState {
 }
 
 export const composerText = (s: ComposerState): string => (s.edit ? s.edit.text : s.draft);
+
+/**
+ * The composer's length cap, counted as the command layer counts it (O-10: code points). React Native's
+ * `maxLength` counts UTF-16 units, so it stopped a draft of emoji at half the limit the commands accept.
+ */
+export function clampMessageText(text: string): string {
+  if (text.length <= MESSAGE_MAX_CHARS) return text; // a code point is at least one unit
+  const points = [...text];
+  return points.length <= MESSAGE_MAX_CHARS ? text : points.slice(0, MESSAGE_MAX_CHARS).join("");
+}
 
 /** A keystroke: goes to the edit when editing, else to the draft and its saver. */
 export function composerChange(s: ComposerState, text: string, saver: DraftSaver): ComposerState {

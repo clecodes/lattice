@@ -149,6 +149,42 @@ plainly:
 
 Newest first.
 
+### 2026-12-01 · fix(treehouse-mobile): address the third Codex and CodeRabbit review of PR #239
+
+Third review round, so only bugs and contradictions of this PR's own claims were fixed; the rest
+were answered or filed. Fixed here:
+
+- **Composer length.** The native `maxLength` counted UTF-16 units, so a draft of emoji stopped at
+  2,000 although O-10 and the post command allow 4,000 code points. The cap is now
+  `clampMessageText` in `message_sheet.ts`, counted as the command counts it.
+- **Group waiting total.** An outbox id the relay currently refuses now waits whatever the saved
+  acknowledgment says (`waitingIds` in `session.ts`), as the timeline and the Thread row already did.
+- **Re-sync and close.** A session closed while its re-sync opens the fresh store rejects with
+  `session_closed` and saves no pointer. Once the pointer is saved the fresh session is returned even
+  if closing the replaced one fails, and the replaced store's handle is closed even if its session's
+  close rejects.
+- **First open failed.** A store whose first open failed and whose second succeeded did not get the
+  M0 carry-over or route adoption; that session now stays offline. The next launch carries over.
+- **Database handles.** A failed PRAGMA or schema load after `openDatabaseAsync` now closes the
+  handle in both adapters before rethrowing.
+- **Frame rows.** A row whose stored id or replica differs from its frame's makes that replica
+  unreadable, as a row that does not parse does.
+- **Export error.** A new export clears the previous export's error.
+- **PROGRESS check.** Every diff runs with `--no-renames`, so a file moved out of the watched tree
+  is seen.
+- **Demo deploy.** `demo-endpoints.json` is replaced by rename, and both readiness probes in the
+  Fly entrypoint have a transfer deadline.
+
+Filed, not fixed: Audit "Yes" and "last synced" bound to a completed comparison (row 659), and
+overlapping demo connects on one database (row 660).
+
+Ran: `tsc --noEmit` (clean); the Core suite (236 pass, 0 fail; 8 new tests); `mix format
+--check-formatted`; `bash -n` on the entrypoint; `demo_ecosystem_prepare.exs` twice into a scratch
+directory (prepare, then refresh with a public origin); the progress script against a staged move
+out of `docs/treehouse-mobile/` with `diff.renames=true` (old script: ok, new script: exit 1).
+Not run: any simulator or device, the Docker image, a Fly boot. The two `openExpo*` close paths and
+the composer's `onChangeText` wiring are typechecked only. Tier: Core.
+
 ### 2026-12-01 · fix(treehouse-mobile): address the second Codex and CodeRabbit review of PR #239
 
 Six Codex threads on the previous fix commit, and CodeRabbit's replies on four threads it would not

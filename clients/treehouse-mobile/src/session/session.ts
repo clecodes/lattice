@@ -179,6 +179,20 @@ function keep<T>(previous: T | undefined, next: T): T {
   return previous !== undefined && JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
 }
 
+/**
+ * The outbox ids of one replica still waiting on the relay. An id the relay refused in the last sync waits
+ * whatever the saved acknowledged set says (carry-over keeps old acks), as in the timeline, the Thread row and
+ * shell-kit's own pending count. A replica with no route counts every unacknowledged id.
+ */
+export function waitingIds(
+  profile: { outbox: readonly string[]; acked: readonly string[] } | null | undefined,
+  route: { refused: readonly (readonly [string, string])[] } | null,
+): string[] {
+  const refused = new Set((route?.refused ?? []).map(([id]) => id));
+  const acked = new Set(profile?.acked ?? []);
+  return (profile?.outbox ?? []).filter((id) => refused.has(id) || !acked.has(id));
+}
+
 export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
   const { custody, store } = ports;
   const { local } = ports;
@@ -331,13 +345,9 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     let waiting = 0;
     const spaceWaiting = new Set<string>();
     for (const r of held) {
-      const profile = profiles[r.replica];
-      const acked = new Set(profile?.acked ?? []);
-      for (const id of profile?.outbox ?? [])
-        if (!acked.has(id)) {
-          waiting++;
-          if (r.product === "Treehouse.Space") spaceWaiting.add(id);
-        }
+      const ids = waitingIds(profiles[r.replica], routeOf(r.replica));
+      waiting += ids.length;
+      if (r.product === "Treehouse.Space") for (const id of ids) spaceWaiting.add(id);
     }
 
     const status = projectSessionStatus({

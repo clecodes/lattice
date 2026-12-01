@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { MessageLineage } from "../session/projections/thread_timeline";
-import { beginEdit, canSaveEdit, composerChange, composerText, endEdit } from "./message_sheet";
+import { beginEdit, canSaveEdit, clampMessageText, composerChange, composerText, endEdit } from "./message_sheet";
 import type { ComposerState } from "./message_sheet";
 import { actions, thread as threadCopy } from "./strings";
 import type { Palette } from "./theme";
@@ -14,7 +14,6 @@ import { canSend, createDraftSaver, flushWhenBackgrounded } from "./thread_view"
 // never reach the draft saver, and saving or cancelling the edit brings the saved draft back unchanged.
 
 const PAUSE_MS = 400;
-const MAX_LENGTH = 4000;
 
 interface Props {
   /** The stored draft from the session's `drafts` read model, or null. */
@@ -82,7 +81,7 @@ export function Composer({ stored, canPost, bottomInset, colors: c, saveDraft, p
   const stateRef = useRef(state);
   stateRef.current = state;
   const onChange = (next: string) => {
-    const updated = composerChange(stateRef.current, next, saver);
+    const updated = composerChange(stateRef.current, clampMessageText(next), saver);
     stateRef.current = updated;
     setState(updated);
   };
@@ -150,7 +149,6 @@ export function Composer({ stored, canPost, bottomInset, colors: c, saveDraft, p
         placeholderTextColor={c.muted}
         style={[styles.input, { color: c.text, borderColor: c.border, backgroundColor: c.surfaceAlt }]}
         multiline
-        maxLength={MAX_LENGTH}
       />
       <Pressable
         testID="send"

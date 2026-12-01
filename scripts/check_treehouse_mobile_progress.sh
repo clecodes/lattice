@@ -13,6 +13,8 @@ watched='^(clients/treehouse-mobile/|docs/treehouse-mobile/)'
 # The M0 scaffold commit predates PROGRESS.md. Range mode skips it and everything before it.
 baseline="bd9ddcc550bfc75f08033443880d1bb27f099bbe"
 
+# Every diff below runs with --no-renames: with rename detection (a user's diff.renames, or -M) --name-only
+# lists only a move's destination, so a file moved out of the watched tree would pass unseen.
 check() { # $1 = label, stdin = NUL-delimited changed paths (-z, so Git never quotes a path)
   local path touches=0 logged=0
   while IFS= read -r -d '' path; do
@@ -27,10 +29,10 @@ check() { # $1 = label, stdin = NUL-delimited changed paths (-z, so Git never qu
 
 case "${1:-}" in
   "")
-    git diff --cached --name-only -z | check "the staged change"
+    git diff --cached --no-renames --name-only -z | check "the staged change"
     ;;
   --worktree)
-    { git diff --name-only -z HEAD; git ls-files -z --others --exclude-standard; } | check "the working tree"
+    { git diff --no-renames --name-only -z HEAD; git ls-files -z --others --exclude-standard; } | check "the working tree"
     ;;
   *)
     status=0
@@ -48,7 +50,7 @@ case "${1:-}" in
         status=1
         continue
       fi
-      git diff-tree --remerge-diff --no-commit-id --name-only -r -z "$commit" \
+      git diff-tree --remerge-diff --no-renames --no-commit-id --name-only -r -z "$commit" \
         | check "commit $(git log -1 --format='%h %s' "$commit")" || status=1
     done
     [ "$status" -eq 0 ] || exit "$status"

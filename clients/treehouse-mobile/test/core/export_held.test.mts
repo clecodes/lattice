@@ -31,7 +31,8 @@ async function harness(over: Partial<Deps> = {}) {
       calls.push("share");
       shared.push(content);
     },
-    setError: (text) => errors.push(text),
+    // The banner holds one text: null clears it.
+    setError: (text) => void (text === null ? (errors.length = 0) : errors.push(text)),
     ...over,
   };
   return { run: () => runExportHeld(deps), calls, shared, errors, strings, supersede: () => (current = false) };
@@ -104,4 +105,20 @@ test("a failed write says so and shares the text; a refusal shows its copy and s
   assert.equal(await refused.run(), null);
   assert.deepEqual(refused.errors, [refused.strings.refusalCopy.no_space]);
   assert.deepEqual(refused.calls, []);
+});
+
+test("a new export clears the previous export's error (CodeRabbit, round 3)", async () => {
+  // Review: a failed write left its banner up beside the next export's "Saved as".
+  let fail = true;
+  const h = await harness({
+    write: async (fileName) => {
+      if (fail) throw new Error("disk full");
+      return { uri: `file:///documents/${fileName}` };
+    },
+  });
+  assert.equal(await h.run(), null);
+  assert.deepEqual(h.errors, [h.strings.exportFile.writeFailed]);
+  fail = false;
+  assert.equal(await h.run(), "space.json");
+  assert.deepEqual(h.errors, [], "the earlier write failure is no longer shown");
 });

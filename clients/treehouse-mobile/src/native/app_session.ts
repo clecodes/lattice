@@ -56,7 +56,9 @@ export interface AppSession {
    * The failed store is left as it is: nothing is deleted or rewritten. Rejects with `history_ok` otherwise.
    * The fresh session opens (with verified history) before the pointer is saved and before this one closes;
    * on any failure the pointer is unchanged and this one stays open, so the caller keeps a usable
-   * (history_invalid) session. A second call while one runs shares it, so one fresh store is opened. `current`,
+   * (history_invalid) session; once the pointer is saved the fresh session is returned even if closing this one
+ * fails. A close() during the re-sync rejects it with `session_closed` and saves nothing. A second call while
+ * one runs shares it, so one fresh store is opened. `current`,
    * when given, is asked just before the pointer is saved: false (a reconnect or role switch superseded this
    * re-sync) closes the fresh session, saves nothing and rejects with `resync_superseded`.
    */
@@ -161,9 +163,13 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     link: (host) => (link = createFeedRelayLink(host, deps.link)),
     blockedHistory: blocked,
   });
+  // The handle is released even when the session's own close rejects; that rejection is still the caller's.
   const closeAll = async () => {
-    await session.close();
-    await store.close();
+    try {
+      await session.close();
+    } finally {
+      await store.close();
+    }
   };
   try {
     await session.open();
@@ -178,7 +184,9 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     });
     // History that failed its check never goes online (04); nor does a key that does not match it, nor a phone
     // whose person turned sync off (the saved setting, read before goOnline would set it).
-    if (session.read().history.ok && session.read().status.phase !== "identity_mismatch" && deps.local.setting("syncEnabled"))
+    // Nor does a store whose first open failed and whose second (the session's) succeeded: the M0 carry-over and
+    // the route adoption above did not run for it. The M0 file is untouched, so the next launch carries it over.
+    if (storeOpened && session.read().history.ok && session.read().status.phase !== "identity_mismatch" && deps.local.setting("syncEnabled"))
       await session.goOnline();
   } catch (error) {
     // The caller never receives this session, so it is closed here (a rejected route set, for one): a retry
@@ -211,6 +219,11 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
           await fresh.close();
           throw new Error(checked.reason);
         }
+        // close() may have run while the fresh store opened: nothing would own the fresh session.
+        if (closed) {
+          await fresh.close();
+          throw new Error("session_closed");
+        }
         if (current && !current()) {
           await fresh.close();
           throw new Error("resync_superseded");
@@ -223,7 +236,9 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
           throw error;
         }
         // This session was history_invalid, so it never went online; closing it after the fresh one opened is safe.
-        await opened.close();
+        // The pointer now names the fresh store, so the fresh session is returned whatever this close does: a
+        // rejected close is reported and must not leave the caller on a closed session with the fresh one unowned.
+        await opened.close().catch((error: unknown) => console.error("closing the replaced session failed", error));
         return fresh;
       })();
       resyncing = run;
