@@ -1352,28 +1352,34 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       for n <- 2..4, do: assert(File.read!(log_path.(n)) == before[n])
     end
 
-    test "uncommitted slot directories are removed at boot, so the pool bound holds after the slot count is lowered",
+    test "uncommitted slot directories above a lowered slot count are removed at boot, so the pool bound holds",
          %{manifest: manifest, slots_dir: slots_dir} do
       root = disposable()
       replica = space_genesis(root).replica
       write_claims!(slots_dir, [{1, root, replica}])
 
-      # A claim that crashed after writing slot_02 but before claims.json
-      # committed it.
-      uncommitted = Path.join(slots_dir, "slot_02")
-      File.mkdir_p!(uncommitted)
-      File.write!(Path.join(uncommitted, "identity"), :binary.copy("a", 64))
-      File.write!(Path.join(uncommitted, "log"), :binary.copy("x", 100_000))
+      # Claims that crashed after writing their slot directory but before
+      # claims.json committed them: slot_02 within the lowered count of 2,
+      # slot_03 above it.
+      [within, above] =
+        for n <- [2, 3] do
+          dir = Path.join(slots_dir, "slot_0#{n}")
+          File.mkdir_p!(dir)
+          File.write!(Path.join(dir, "identity"), :binary.copy("a", 64))
+          File.write!(Path.join(dir, "log"), :binary.copy("x", 100_000))
+          dir
+        end
+
       unrelated = Path.join(slots_dir, "operator-note")
       File.write!(unrelated, "kept")
 
-      config = slots_config(slots_dir, slots: 1)
-      boot!(manifest, admission_config(), config)
-      refute File.exists?(uncommitted)
+      boot!(manifest, admission_config(), slots_config(slots_dir, slots: 2))
+      assert File.exists?(Path.join(within, "log"))
+      refute File.exists?(above)
       assert File.read!(unrelated) == "kept"
       assert DemoSlots.route(1) != nil
 
-      bound = DemoSlots.pool_bound_bytes(Map.put(DemoSlots.defaults(), :slots, 1))
+      bound = DemoSlots.pool_bound_bytes(Map.put(DemoSlots.defaults(), :slots, 2))
       assert regular_bytes(slots_dir) - byte_size("kept") <= bound.at_rest
     end
 

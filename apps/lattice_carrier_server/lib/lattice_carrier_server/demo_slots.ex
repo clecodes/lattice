@@ -64,11 +64,11 @@ defmodule LatticeCarrierServer.DemoSlots do
       log per slot and the `claims.json` temp). Every boot and owner restart
       removes orphaned `claims.json` temps before serving a claim (a failed
       removal refuses boot, `:claims_temp_cleanup`), so crashes cannot
-      accumulate them. It also removes every slot directory that no
-      committed claim names (a claim that crashed before `claims.json`
-      committed it), after the boot refusals, so a lowered slot count does
-      not leave one outside the bound (a failed removal refuses boot,
-      `:uncommitted_slot_cleanup`).
+      accumulate them. It also removes every slot directory above the
+      configured slot count (only a claim that crashed before `claims.json`
+      committed it leaves one there), after the boot refusals, so a lowered
+      slot count does not leave one outside the bound (a failed removal
+      refuses boot, `:uncommitted_slot_cleanup`).
 
   Slot claims, identities and logs survive restarts; admission rows do not.
   A claimed slot whose identity or log fails to restore stays down, is
@@ -588,14 +588,16 @@ defmodule LatticeCarrierServer.DemoSlots do
     end
 
     # A claim that crashed after writing its slot directory but before
-    # claims.json committed it leaves an uncommitted directory, which no
-    # later claim overwrites once the configured slot count is lowered below
-    # it. Every boot (and owner restart) removes each slot directory with no
-    # committed claim, after the refusals above (which leave every file as it
-    # is), so only committed slots count toward the pool bound. No instance
-    # runs for an uncommitted slot. A failed removal refuses boot.
+    # claims.json committed it leaves an uncommitted directory. One within
+    # the configured slot count stays inside the pool bound and the next
+    # claim of that slot overwrites it; one above a lowered count would sit
+    # outside the bound forever. Every boot (and owner restart) removes each
+    # slot directory above the configured count, after the refusals above
+    # (which leave every file as it is, and refuse any claim above the
+    # count), so none of them is committed and no instance runs for one. A
+    # failed removal refuses boot.
     defp uncommitted_slot_dirs(claims, parsed) do
-      1..DemoSlots.defaults().slots
+      (parsed.limits.slots + 1)..DemoSlots.defaults().slots//1
       |> Enum.reject(&Map.has_key?(claims, &1))
       |> Enum.map(&slot_dir(parsed, &1))
       |> Enum.reduce_while(:ok, fn dir, :ok ->
@@ -817,7 +819,8 @@ defmodule LatticeCarrierServer.DemoSlots do
 
     # Files first, then the claims commit, then the instance. A crash before
     # the commit leaves an uncommitted slot directory, which the next claim of
-    # that slot overwrites and the next boot removes; a failed start after the commit leaves the slot
+    # that slot overwrites (or, above a lowered slot count, the next boot
+    # removes); a failed start after the commit leaves the slot
     # claimed and down. A directory sync that fails after the rename leaves
     # the commit ambiguous (a host crash may still lose it): the slot is held
     # claimed and down, and the owner refuses every further fresh claim until
