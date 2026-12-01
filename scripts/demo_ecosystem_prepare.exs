@@ -411,9 +411,13 @@ defmodule DemoEcosystemPrepare do
           "notice" => "Public WSS demo testbed seed only — never use for private data."
         }
 
+        # Replaced by rename, never written in place: refresh_publication/4 only checks that the three
+        # exports exist, so a truncated one would be served for good once the endpoints match.
         out_path = Path.join(public_seeds_dir, "#{role_name}.json")
-        File.write!(out_path, Jason.encode!(payload, pretty: true) <> "\n")
-        File.chmod!(out_path, 0o644)
+        tmp_seed_path = out_path <> ".tmp"
+        File.write!(tmp_seed_path, Jason.encode!(payload, pretty: true) <> "\n", [:sync])
+        File.chmod!(tmp_seed_path, 0o644)
+        File.rename!(tmp_seed_path, out_path)
       end
     end
 

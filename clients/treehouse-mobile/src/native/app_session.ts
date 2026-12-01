@@ -57,10 +57,12 @@ export interface AppSession {
    * The fresh session opens (with verified history) before the pointer is saved and before this one closes;
    * on any failure the pointer is unchanged and this one stays open, so the caller keeps a usable
    * (history_invalid) session; once the pointer is saved the fresh session is returned even if closing this one
- * fails. A close() during the re-sync rejects it with `session_closed` and saves nothing. A second call while
- * one runs shares it, so one fresh store is opened. `current`,
+ * fails. A close() before the pointer write is queued rejects it with `session_closed` and saves nothing. A
+ * second call while one runs shares it, so one fresh store is opened. `current`,
    * when given, is asked just before the pointer is saved: false (a reconnect or role switch superseded this
-   * re-sync) closes the fresh session, saves nothing and rejects with `resync_superseded`.
+   * re-sync) closes the fresh session, saves nothing and rejects with `resync_superseded`. Both checks run
+   * before the write is queued; a close or a supersession while that one write is in flight still saves the
+   * pointer, which then names a store that opened with verified history.
    */
   resync(current?: () => boolean): Promise<AppSession>;
   /** Closes the session, then the replica database handle once its queued writes have settled. */

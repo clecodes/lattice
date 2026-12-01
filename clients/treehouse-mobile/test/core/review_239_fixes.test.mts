@@ -233,7 +233,7 @@ test("the composer caps a message at 4,000 code points, as the post command does
   assert.equal(clampMessageText(full), full, "4,000 emoji are 8,000 units and are kept whole");
   assert.equal(clampMessageText(full + emoji + "x"), full);
   assert.equal(clampMessageText("a".repeat(MESSAGE_MAX_CHARS + 5)), "a".repeat(MESSAGE_MAX_CHARS));
-  assert.equal([...clampMessageText("a" + full)].length, MESSAGE_MAX_CHARS, "never cut inside a surrogate pair");
+  assert.equal(clampMessageText("a" + full), "a" + emoji.repeat(MESSAGE_MAX_CHARS - 1), "never cut inside a surrogate pair");
   assert.equal(clampMessageText("short"), "short");
   assert.doesNotMatch(read("src/ui/Composer.tsx"), /maxLength=/, "no native UTF-16 cap beside it");
 });

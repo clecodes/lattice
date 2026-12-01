@@ -149,6 +149,31 @@ plainly:
 
 Newest first.
 
+### 2026-12-01 · fix(treehouse-mobile): address the fourth Codex and CodeRabbit review of PR #239
+
+Fourth review round, so only bugs and contradictions of this PR's own claims were fixed; the rest
+were answered or filed. Fixed here:
+
+- **Overlapping commands on one thread.** `runCommand` read the held frames, pre-judged and then
+  saved through the store's write queue, so an edit and a delete of one message started together
+  both passed the pre-judge and the second was saved although the judge quarantines it. Commands
+  now run one at a time per held replica (`pipeline.ts`), so the second reads the first's saved
+  frame and is refused or counted on it. A pull merged between a pre-judge and its save is not
+  covered; that frame shows as not counted like any other.
+- **Re-sync contract wording.** The `resync` comment said a close during the re-sync saves nothing.
+  The checks run before the pointer write is queued; the comment now says so. No behaviour change.
+- **Demo seed exports** (`scripts/demo_ecosystem_prepare.exs`) are written to a temp file, synced
+  and renamed, as `demo-endpoints.json` already was.
+- **Composer cap test** compares the clamped string itself, so a lone surrogate cannot pass.
+
+Filed: row 661 (validate the route set before adopting, and do not start a route whose replica was
+not adopted), row 662 (Relay card shows a failed sync on a live route; an orphaned Thread frame
+keeps the Space exportable; the reconnect test seeds a legacy post).
+
+Ran: mobile typecheck, the Core suite, `mix format --check-formatted`, the prepare script into a
+scratch directory with seed export. Not run: any simulator or device, the Docker image, a Fly
+boot. Tier: Core.
+
 ### 2026-12-01 · fix(treehouse-mobile): address the third Codex and CodeRabbit review of PR #239
 
 Third review round, so only bugs and contradictions of this PR's own claims were fixed; the rest
