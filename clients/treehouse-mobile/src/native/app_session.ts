@@ -173,6 +173,11 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
   };
   try {
     await session.open();
+    // The first open failed and the session's own open then succeeded: the M0 carry-over and the route adoption
+    // above did not run for this store, and goOnline, Sync now or the next foreground would take it online
+    // without them. Refuse the session instead (closed below); the caller's next connect opens the store again
+    // and runs both. A store that still cannot open is history_invalid as before, not this.
+    if (!storeOpened && session.read().history.ok) throw new Error("replica_store_open_interrupted");
     await link!.configure({
       localRealm: identity.realm,
       routes: config.routes.map(({ replica, url, expectedPeerRealm, expectedPeerPubkey }) => ({
@@ -184,9 +189,7 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     });
     // History that failed its check never goes online (04); nor does a key that does not match it, nor a phone
     // whose person turned sync off (the saved setting, read before goOnline would set it).
-    // Nor does a store whose first open failed and whose second (the session's) succeeded: the M0 carry-over and
-    // the route adoption above did not run for it. The M0 file is untouched, so the next launch carries it over.
-    if (storeOpened && session.read().history.ok && session.read().status.phase !== "identity_mismatch" && deps.local.setting("syncEnabled"))
+    if (session.read().history.ok && session.read().status.phase !== "identity_mismatch" && deps.local.setting("syncEnabled"))
       await session.goOnline();
   } catch (error) {
     // The caller never receives this session, so it is closed here (a rejected route set, for one): a retry

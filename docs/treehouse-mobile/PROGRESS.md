@@ -164,7 +164,10 @@ were answered or filed. Fixed here:
   if closing the replaced one fails, and the replaced store's handle is closed even if its session's
   close rejects.
 - **First open failed.** A store whose first open failed and whose second succeeded did not get the
-  M0 carry-over or route adoption; that session now stays offline. The next launch carries over.
+  M0 carry-over or route adoption. `openAppSession` now rejects with `replica_store_open_interrupted`
+  and closes the handle; the next connect opens again and runs both. (The first form of this fix only
+  skipped `goOnline` at launch, which Sync now and foreground would have bypassed; corrected in the
+  follow-up commit of the same day.)
 - **Database handles.** A failed PRAGMA or schema load after `openDatabaseAsync` now closes the
   handle in both adapters before rethrowing.
 - **Frame rows.** A row whose stored id or replica differs from its frame's makes that replica

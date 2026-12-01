@@ -672,37 +672,38 @@ test("a re-sync returns the fresh session even when closing the replaced one fai
   assert.equal(errors.mock.callCount(), 1, "the failed close is reported");
 });
 
-test("a store whose first open failed is not taken online without its carry-over and adoption (CodeRabbit, round 3)", async (t) => {
+test("a store whose first open failed is refused, and the next connect carries over and goes online (CodeRabbit, round 3)", async (t) => {
   // Review: a failure after the handle opened skipped the M0 carry-over and route adoption; the session's own
-  // open then succeeded on the same handle and the session went online with healthy history.
+  // open then succeeded on the same handle, and goOnline, Sync now or foreground took it online without them.
   const app = await load();
   const group = await buildGroup({ members: 1 });
   const identity = mobile(group.admin);
-  for (const failFirst of [false, true]) {
-    const { deps: d } = await closingDeps(dir(t), null);
-    await d.local.setSetting("syncEnabled", true);
-    const open = d.openReplicaDb;
-    let failed = !failFirst;
-    d.openReplicaDb = async (name: string) => {
-      const db = await open(name);
-      return {
-        ...db,
-        execAsync: async (source: string) => {
-          if (!failed) {
-            failed = true;
-            throw new Error("transient_io");
-          }
-          return db.execAsync(source);
-        },
-      };
+  const { deps: d, closes, opens } = await closingDeps(dir(t), null);
+  await d.local.setSetting("syncEnabled", true);
+  const open = d.openReplicaDb;
+  let failed = false;
+  d.openReplicaDb = async (name: string) => {
+    const db = await open(name);
+    return {
+      ...db,
+      execAsync: async (source: string) => {
+        if (!failed) {
+          failed = true;
+          throw new Error("transient_io");
+        }
+        return db.execAsync(source);
+      },
     };
-    const a = await app.openAppSession(d, { identity, routes: offlineRoutes(group) });
-    t.after(() => a.close());
-    assert.ok(a.session.read().history.ok, "the second open succeeded");
-    const idle = a.session.read().link.routes.every((r) => r.connection === "idle");
-    assert.equal(idle, failFirst, failFirst ? "never online" : "a store that opened first time goes online");
-    await a.close();
-  }
+  };
+  await assert.rejects(app.openAppSession(d, { identity, routes: offlineRoutes(group) }), /replica_store_open_interrupted/);
+  assert.equal(opens.length, 1);
+  assert.deepEqual(closes, opens, "the refused session's handle was closed");
+  // The retry (Reconnect) opens first time, so adoption runs and the session goes online.
+  const a = await app.openAppSession(d, { identity, routes: offlineRoutes(group) });
+  t.after(() => a.close());
+  assert.ok(a.session.read().history.ok);
+  assert.deepEqual(a.adoptFailed, []);
+  assert.ok(a.session.read().link.routes.some((r) => r.connection !== "idle"), "online");
 });
 
 test("drafts and read markers belong to the identity that wrote them (Codex)", async (t) => {
