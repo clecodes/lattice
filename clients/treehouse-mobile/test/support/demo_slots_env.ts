@@ -14,7 +14,7 @@ import type { CarrierOpFrame } from "@treetopdevs/lattice-client";
 import { demoTransportRealm } from "../../src/demo/admission";
 import { createDemoOwnKey } from "../../src/demo/own_key";
 import type { DemoOwnKey } from "../../src/demo/own_key";
-import { createDemoStartGroup, startBinds } from "../../src/demo/start_group";
+import { createDemoStartGroup, holdInReplicaStore, startBinds } from "../../src/demo/start_group";
 import type { LocalStore, SavedRoute } from "../../src/local/local_store";
 import type { AppSession } from "../../src/native/app_session";
 import { keychainCustody } from "../../src/native/keychain_custody";
@@ -157,7 +157,7 @@ export async function founderPhone(env: Pick<DemoSlotsEnv, "admitOrigin">, disks
   };
   const ownKey = createDemoOwnKey({ origin: env.admitOrigin, deps, readmitIntervalMs: 0 });
   const custody = ownKey.custody(keychainCustody(faultyKeys(disks.phone.keys, fault), { random: () => Uint8Array.from(disks.seed) }));
-  const startGroup = createDemoStartGroup({ origin: env.admitOrigin, local, custody, ownKey });
+  const startGroup = createDemoStartGroup({ origin: env.admitOrigin, local, custody, ownKey, hold: holdInReplicaStore(deps) });
   let app: AppSession | null = null;
   return {
     disks,

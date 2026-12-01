@@ -19,7 +19,9 @@ export type StartRefusal =
   | "no_key"
   | "key_mismatch"
   | "other_relay"
-  | "invalid_name";
+  | "invalid_name"
+  /** This phone's replica store could not keep the started Group's frames (no relay was involved). */
+  | "storage_failed";
 
 export interface StartGroupView {
   /** The saved step, or null when nothing is saved. */

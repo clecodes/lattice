@@ -18,18 +18,25 @@ import { demoTransportRealm } from "../../src/demo/admission";
 import type { FetchLike, FetchReply } from "../../src/demo/admission";
 import { START_GROUP_COPY } from "../../src/demo/copy";
 import { CLAIM_PATH, requestDemoSlotClaim } from "../../src/demo/slots";
-import { createDemoStartGroup, startBinds } from "../../src/demo/start_group";
-import type { SlotClient } from "../../src/demo/start_group";
+import { createDemoStartGroup, holdInReplicaStore, startBinds } from "../../src/demo/start_group";
+import type { HoldStarted, SlotClient } from "../../src/demo/start_group";
 import { authorDemoGroupFrames } from "../../src/demo/start_group_frames";
 import { openMemoryLocalStore } from "../../src/local/local_store";
 import type { LocalStore, ProvisionRecord } from "../../src/local/local_store";
 import { openSqliteLocalStore } from "../../src/local/sqlite_local_store";
+import { openSavedGroup } from "../../src/native/app_session";
+import { createIdentityFromSeedHex } from "../../src/native/custody";
+import { createJoinerCeremony } from "../../src/session/ceremony/joiner_saga";
+import { JOINER_CEREMONY_ID } from "../../src/session/ceremony/types";
+import { systemClock } from "../../src/session/memory/clock";
 import { MemoryKeyCustody } from "../../src/session/memory/key_custody";
 import { chooseView, launchStage } from "../../src/ui/onboarding_view";
 import { startRoute, startScreen } from "../../src/ui/start_group_view";
 import type { StartGroupView } from "../../src/ui/start_group_view";
 import { identityFromSeed } from "../support/group_fixture";
 import type { TestIdentity } from "../support/group_fixture";
+import { nodeSqliteDb } from "../support/node_sqlite";
+import type { NodeSqliteDb } from "../support/node_sqlite";
 
 // Row 641 (demo scaffolding; Core): the start saga with a fake demo relay (fetch) and a fake slot connector. The
 // references are the claim reply the relay's own code writes (apps/lattice_carrier_server DemoSlots, mirrored in
@@ -140,7 +147,15 @@ function fakeSlots(): FakeSlots {
   return slots;
 }
 
-async function phone(opts: { relay?: FakeRelay; slots?: FakeSlots; local?: LocalStore; who?: TestIdentity; random?: (n: number) => Uint8Array } = {}) {
+/** The default hold: records what the saga asked the replica store to keep (the real one is tested below). */
+const recordHold = (): HoldStarted & { calls: Parameters<HoldStarted>[] } => {
+  const calls: Parameters<HoldStarted>[] = [];
+  return Object.assign(async (...args: Parameters<HoldStarted>) => void calls.push(args), { calls });
+};
+
+async function phone(
+  opts: { relay?: FakeRelay; slots?: FakeSlots; local?: LocalStore; who?: TestIdentity; random?: (n: number) => Uint8Array; hold?: HoldStarted } = {},
+) {
   const relay = opts.relay ?? fakeRelay();
   const slots = opts.slots ?? fakeSlots();
   const local = opts.local ?? (await openMemoryLocalStore());
@@ -154,7 +169,17 @@ async function phone(opts: { relay?: FakeRelay; slots?: FakeSlots; local?: Local
       },
     },
   };
-  const port = createDemoStartGroup({ origin: ORIGIN, local, custody, ownKey, fetch: relay.fetch, connect: (o) => slots.connect(o), ...(opts.random ? { random: opts.random } : {}) });
+  const hold = opts.hold ?? recordHold();
+  const port = createDemoStartGroup({
+    origin: ORIGIN,
+    local,
+    custody,
+    ownKey,
+    hold,
+    fetch: relay.fetch,
+    connect: (o) => slots.connect(o),
+    ...(opts.random ? { random: opts.random } : {}),
+  });
   return { relay, slots, local, who, port };
 }
 
@@ -472,6 +497,7 @@ test("review round 1: another origin, a pull of ids only, a stale start under a 
     local: a.local,
     custody: MemoryKeyCustody.holding(a.who.signer),
     ownKey: { admission: { ensure: async () => ({ ok: true as const, realm: "r", budgetLeftBytes: 1, expiresInS: 1 }) } },
+    hold: recordHold(),
     fetch: a.relay.fetch,
     connect: (o) => a.slots.connect(o),
   });
@@ -626,4 +652,106 @@ test("review round 3: a 200 whose route fails its checks keeps the Space claim b
   assert.deepEqual(startScreen(fresh0.port.view(), START_GROUP_COPY).back, { label: START_GROUP_COPY.back, disabled: false });
   assert.deepEqual(startScreen(view, START_GROUP_COPY).back, { label: START_GROUP_COPY.back, disabled: false });
   assert.equal(startScreen({ ...view, busy: true }, START_GROUP_COPY).back.disabled, true);
+});
+
+test("review round 4: a start with sync paused opens a whole Group with no pull; revisiting Trust never demotes it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "treehouse-start-hold-"));
+  const handles: NodeSqliteDb[] = [];
+  try {
+    const me = createIdentityFromSeedHex("mobile-device", randomBytes(32).toString("hex"), "keychain");
+    const who = { realm: me.realm, pubkey: me.publicKeyBase64, signer: me.signer } as unknown as TestIdentity;
+    const local = await openMemoryLocalStore();
+    await local.setSetting("syncEnabled", false);
+    const deps = {
+      local,
+      clock: systemClock,
+      openReplicaDb: async (name: string) => {
+        const db = nodeSqliteDb(join(dir, name));
+        handles.push(db);
+        return db;
+      },
+      readLegacyProfiles: async () => null,
+      chainedThreadGrants: true,
+    };
+    const a = await phone({ local, who, hold: holdInReplicaStore(deps) });
+    // A joiner record as the Trust card leaves it, dropped by the start.
+    await local.saveCeremony(JOINER_CEREMONY_ID, { side: "joiner", step: "key_ready", recipient: me.publicKeyBase64 });
+    const view = await a.port.start("Garden");
+    assert.equal(view.done, true, JSON.stringify(view));
+    const record = local.provision()!;
+    const dials = a.slots.dials.length;
+
+    // The Group opens whole from this phone's replica store: no sync, no pull.
+    const app = await openSavedGroup(deps, me, local.group()!);
+    try {
+      const m = app.session.read();
+      assert.equal(m.history.ok, true);
+      assert.equal(m.group?.name, "Garden");
+      assert.ok(m.threads.threads.some((t) => t.replica === record.threadReplica && t.held), "the first Thread is held");
+      assert.equal(m.abilities.replicas[record.threadReplica!]?.post?.allowed, true, "can post");
+      assert.equal(m.abilities.replicas[record.spaceReplica!]?.issue_invitation?.allowed, true, "can invite");
+      assert.equal(a.slots.dials.length, dials, "nothing dialed");
+    } finally {
+      await app.close();
+    }
+
+    // Trust revisited: Create key on a phone whose start is done never writes a joiner record over the Group.
+    const ceremony = createJoinerCeremony({
+      custody: { status: async () => "available", publicKey: async () => me.publicKeyBase64, create: async () => assert.fail("no new key"), sign: async (b) => me.signer.sign(b) },
+      local,
+      now: () => 0,
+      openGroup: async () => assert.fail("no ceremony opens this Group"),
+    });
+    await ceremony.resume();
+    assert.deepEqual(await ceremony.createKey(), { ok: false, reason: "key_exists" });
+    assert.equal(local.ceremony(JOINER_CEREMONY_ID), null, "no unfinished ceremony over the started Group");
+    assert.deepEqual(await ceremony.joinRequest(), { ok: false, reason: "not_open" });
+    assert.equal(local.ceremony(JOINER_CEREMONY_ID), null);
+    assert.equal(
+      launchStage({
+        custody: "available",
+        ceremonyStep: local.ceremony(JOINER_CEREMONY_ID)?.step ?? null,
+        groupSaved: local.group() !== null,
+        startBound: startBinds(local.provision()),
+        startOwnKey: true,
+      }),
+      "group",
+    );
+  } finally {
+    for (const db of handles) {
+      try {
+        db.close();
+      } catch {
+        // Already closed.
+      }
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("review round 4: a replica store that cannot keep the frames stops the start before the Group is saved, and Continue finishes it", async () => {
+  let fail = true;
+  const kept = recordHold();
+  const hold: HoldStarted = async (...args) => {
+    if (fail) throw new Error("disk full");
+    await kept(...args);
+  };
+  const a = await phone({ hold });
+  let view = await a.port.start("Garden");
+  assert.equal(view.step, "on_relay");
+  assert.equal(view.refusal, "storage_failed");
+  assert.equal(view.done, false);
+  assert.equal(a.local.group(), null, "no Group without its frames");
+  assert.doesNotMatch(startScreen(view, START_GROUP_COPY).refusal!, /relay/, "a phone storage failure never blames the relay");
+  fail = false;
+  view = await a.port.resume();
+  assert.equal(view.done, true);
+  const record = a.local.provision()!;
+  assert.deepEqual(
+    kept.calls[0]![1].map((l) => [l.replica, l.product, l.frames.length]),
+    [
+      [record.spaceReplica, "Treehouse.Space", (record.spaceFrames as unknown[]).length],
+      [record.threadReplica, "Treehouse.Thread", (record.threadFrames as unknown[]).length],
+    ],
+  );
 });

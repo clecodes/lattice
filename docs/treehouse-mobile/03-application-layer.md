@@ -464,14 +464,17 @@ The phone side of the G-2 demo shortcut. It ships in no release build: only the 
      each log in `causalOrder` (an empty report is a frame already held), then pulls and requires every saved id.
      `read_only`, `unavailable` or `rate_limited` stops here with that refusal; Continue relays again with no
      new claim.
-  6. `group_saved`: the joiner's `key_ready` record is dropped (custody is the durable fact for that step), then
-     the Group is saved (`localRealm: "mobile-device"`, Space and Thread routes). The next connect opens it
-     through `ownKey.openGroup`, and the first pull fills the store through the gated merge.
+  6. `group_saved`: both logs are written into this key's replica store (the file and epoch `openAppSession`
+     opens; verified as a carry-over is, Space first, every id read back), then the joiner's `key_ready` record is
+     dropped (custody is the durable fact for that step), then the Group is saved (`localRealm: "mobile-device"`,
+     Space and Thread routes). The next connect opens it whole through `ownKey.openGroup`, with sync on or paused.
+     A store that cannot keep the frames stops at `on_relay` with `storage_failed`. With a Group saved and no joiner
+     record, the joiner saga saves no record (Create key answers `key_exists`), so onboarding never reopens over it.
 - **Refusals** (`StartRefusal`): `no_slots` (404, 405, or a non-JSON or over-bound reply below 500), `full`,
   `full_after_space` (the Thread found no slot after the Space was reserved), `rate_limited` (with retry-after),
   `unavailable`, `key_claimed` (409), `read_only`, `unreachable`, `refused` (409 `replica_claimed`, 400, 413, a
-  reply that fails its checks), `group_exists`, `no_key`, `key_mismatch`, `other_relay` and `invalid_name` (1 to 60 code
-  points after trimming). Refusals are kept in memory, not in the record.
+  reply that fails its checks), `group_exists`, `no_key`, `key_mismatch`, `other_relay`, `invalid_name` (1 to 60 code
+  points after trimming) and `storage_failed` (this phone's replica store, not the relay). Refusals are kept in memory, not in the record.
 - **Cancel** deletes the record and is offered only before `space_claimed`, while nothing is on any relay. After
   that the only action is Continue, because demo slots are never given back. The record marks `spaceClaimSent`
   before the Space claim's POST and clears it only on an answer that claimed nothing; a lost reply or a 503

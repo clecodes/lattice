@@ -1,10 +1,14 @@
 import { base64ToBytes, carrierPeerErrorReason, connectCarrierWebSocket, decodeCarrierOpFrame, verifyCarrierOp, verifyEd25519 } from "@treetopdevs/lattice-client";
 import type { CarrierOpFrame, CarrierWebSocketClient, ConnectCarrierWebSocketOptions } from "@treetopdevs/lattice-client";
 import type { LocalStore, ProvisionRecord, SavedGroup, SavedRoute } from "../local/local_store";
+import { epochFor, replicaStoreName } from "../native/app_session";
+import type { AppSessionDeps } from "../native/app_session";
 import { bytesToBase64 } from "../native/custody";
+import { SqliteReplicaStore } from "../native/sqlite_replica_store";
+import { carryOverLegacyProfiles } from "../session/carry_over";
 import { JOINER_CEREMONY_ID } from "../session/ceremony/types";
 import { causalOrder } from "../session/commands/send_held_copy";
-import type { KeyCustody } from "../session/ports";
+import type { KeyCustody, TreehouseProduct } from "../session/ports";
 import type { StartGroupPort, StartGroupView, StartRefusal, StartStep } from "../ui/start_group_view";
 import { startName } from "../ui/start_group_view";
 import { demoTransportRealm, requestDemoAdmission } from "./admission";
@@ -22,7 +26,8 @@ import { authorDemoGroupFrames } from "./start_group_frames";
 //   space_claimed  the Space's slot route (a re-claim of the same replica by the same key is free and idempotent)
 //   thread_claimed T admitted by public key, then the Thread's slot route
 //   on_relay       both logs relayed by this key under its demo realm and pulled back whole
-//   group_saved    the joiner's key_ready record dropped, the Group saved; the next connect opens it
+//   group_saved    both logs kept in this key's replica store, the joiner's key_ready record dropped, the Group
+//                  saved; the next connect opens it whole, with sync on or paused
 //
 // A crash before a step's save repeats that step: no claim is lost (claims are idempotent per replica and root) and
 // none is doubled. Cancel exists only before space_claimed; afterwards the slots are spent for good (they are never
@@ -44,11 +49,51 @@ export function startBinds(record: ProvisionRecord | null): boolean {
 
 export type SlotClient = Pick<CarrierWebSocketClient, "relay" | "pull" | "close">;
 
+/** One started log for the replica store: its replica, its product and every signed frame of it. */
+export interface StartedLog {
+  replica: string;
+  product: TreehouseProduct;
+  frames: CarrierOpFrame[];
+}
+
+/**
+ * Keeps the started Group's frames in `key`'s replica store, verified and read back, or throws. Idempotent: a frame
+ * already held is not written again.
+ */
+export type HoldStarted = (key: string, logs: StartedLog[]) => Promise<void>;
+
+/**
+ * The replica store `openAppSession` opens for this key (same file name and epoch), written the way a carry-over is:
+ * the store's current history plus these frames is verified first and nothing is written if it fails, the Space
+ * first, then every frame id must read back (review round 4: a Group saved with sync paused opened empty).
+ * The frames land as a first pull would leave them: held, nothing in the outbox.
+ */
+export function holdInReplicaStore(deps: Pick<AppSessionDeps, "local" | "clock" | "openReplicaDb">): HoldStarted {
+  return async (key, logs) => {
+    const name = replicaStoreName(key, epochFor(deps.local, key));
+    let db: ReturnType<AppSessionDeps["openReplicaDb"]> | null = null;
+    const store = new SqliteReplicaStore(() => (db ??= deps.openReplicaDb(name)), deps.clock);
+    await store.open();
+    const profiles = Object.fromEntries(logs.map((log) => [log.replica, { frames: causalOrder(log.frames), outbox: [], acked: [] }]));
+    const carried = await carryOverLegacyProfiles(store, profiles);
+    if (!carried.ok) throw new Error(`history_invalid: ${carried.reason}`);
+    if (carried.skipped.length > 0) throw new Error("not_treehouse_history");
+    for (const log of logs) {
+      const held = store.profile(log.replica);
+      if (store.replicas().find((r) => r.replica === log.replica)?.product !== log.product) throw new Error("wrong_product");
+      const ids = new Set(held?.frames.map((f) => f.id) ?? []);
+      if (log.frames.some((f) => !ids.has(f.id))) throw new Error("not_held");
+    }
+  };
+}
+
 export interface CreateDemoStartGroupOptions {
   origin: string;
   local: LocalStore;
   custody: KeyCustody;
   ownKey: { admission: Pick<DemoAdmission, "ensure"> };
+  /** Keeps the started logs in this key's replica store before the Group is saved (holdInReplicaStore in the app). */
+  hold: HoldStarted;
   fetch?: FetchLike;
   connect?(opts: ConnectCarrierWebSocketOptions): Promise<SlotClient>;
   /** Random bytes for nonces and T's seed. */
@@ -332,6 +377,18 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
       case "on_relay": {
         const group = groupOf(record);
         if (groupExists(group)) throw new Stop("group_exists");
+        // The frames go into this key's replica store before the Group is saved, so the Group opens whole without a
+        // pull (sync may be paused). Once the Group is saved they were kept already, and a session may hold that store.
+        if (JSON.stringify(local.group()) !== JSON.stringify(group)) {
+          try {
+            await opts.hold(key, [
+              { replica: record.spaceReplica!, product: "Treehouse.Space", frames: framesOf(record.spaceFrames) },
+              { replica: record.threadReplica!, product: "Treehouse.Thread", frames: framesOf(record.threadFrames) },
+            ]);
+          } catch {
+            throw new Stop("storage_failed");
+          }
+        }
         // Custody is the durable fact for key_ready, so the record goes before the Group is saved.
         if (local.ceremony(JOINER_CEREMONY_ID)?.step === "key_ready") await local.saveCeremony(JOINER_CEREMONY_ID, null);
         await local.saveGroup(group);

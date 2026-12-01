@@ -229,7 +229,7 @@ async function connectDemoOwnKey(modules: DemoModules, origin: string): Promise<
   const startGroup =
     connected.stage === "key_mismatch" || connected.stage === "key_unavailable" || connected.stage === "joining"
       ? null
-      : modules.startGroup.createDemoStartGroup({ origin, local: store, custody, ownKey });
+      : modules.startGroup.createDemoStartGroup({ origin, local: store, custody, ownKey, hold: modules.startGroup.holdInReplicaStore(appDeps(store)) });
   // A Group saved by a start that crashed before its last save: resume writes that last step (a no-op otherwise).
   if (startGroup && connected.stage === "group") void startGroup.resume().catch(() => undefined);
   // A key that already exists asks the relay now (a new one asks on create); with no key yet this only records

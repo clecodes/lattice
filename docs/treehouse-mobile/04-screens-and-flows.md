@@ -71,6 +71,7 @@ otherwise the page shows the error with Retry. New thread is not offered anywher
 | Relay stopped taking frames (`read_only`) | The row 625 read_only line. Continue relays again without a new claim. |
 | Unreachable | "Could not reach the demo relay. Your progress is saved." |
 | A Group or a join already on this phone (`group_exists`) | "This phone already has a group or is joining one." |
+| This phone could not keep the group's history (`storage_failed`) | "This phone could not save the group's history. Your progress is saved. Try again." Continue only. |
 | Started on another demo relay (`other_relay`) | "This group was started on another demo relay. Reconnect to that relay to continue." |
 | Space claim sent, no plain answer (lost reply, 503 unavailable) | The refusal line, Continue only: the relay may already hold the claim. |
 
