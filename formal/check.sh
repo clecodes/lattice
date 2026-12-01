@@ -40,8 +40,21 @@ if cmp -s "$tmp" ../vectors/canonical_v1.json; then
   echo "formal: negative control did not change the corpus" >&2
   exit 1
 fi
-if .lake/build/bin/oracle "$tmp" >/dev/null 2>&1; then
+# The refusal must be the byte mismatch on the edited case, not a read, parse or
+# process failure that also exits non-zero.
+set +e
+control=$(.lake/build/bin/oracle "$tmp" 2>&1)
+control_status=$?
+set -e
+if [ "$control_status" -eq 0 ]; then
   echo "formal: oracle accepted a corrupted corpus" >&2
+  exit 1
+fi
+if [ "$control_status" -ne 1 ] \
+    || ! grep -q 'hand/map_keys_length_prefix_order' <<<"$control" \
+    || ! grep -qE 'canonical oracle: [0-9]+ cases, 1 failures$' <<<"$control"; then
+  echo "formal: negative control failed for another reason (exit $control_status):" >&2
+  echo "$control" >&2
   exit 1
 fi
 echo "formal: negative control rejected"

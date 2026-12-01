@@ -10,7 +10,16 @@ that the join is well behaved, not that reduction is order-independent.
 
 namespace Lattice.Crdt
 
-/-- A strict total order. Erlang term order gives one on tags and on values. -/
+/-- A strict total order, with `total` stated against exact equality.
+
+Erlang term order satisfies this only on a set of terms where two terms that
+compare equal are identical. It does not on arbitrary `term()`: `1` and `1.0`
+are distinct values and neither is less than the other. The laws below therefore
+cover the shipped `Lww` and `CausalList` edit merges only when tags and values
+are drawn from such a set (for example integers, binaries and atoms, and tuples
+and lists of them, with no floats). For two writes with equal tags and the
+values `1` and `1.0`, the shipped `Lww.merge` keeps its left input in both
+orders, and the commutativity theorem here does not apply. -/
 class StrictTotal (α : Type) where
   lt : α → α → Prop
   irrefl : ∀ a, ¬ lt a a

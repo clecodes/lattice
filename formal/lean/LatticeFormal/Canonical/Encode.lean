@@ -29,9 +29,16 @@ def head (m n : Nat) : Bytes :=
   else if n < 4294967296 then UInt8.ofNat (m * 32 + 26) :: be 4 n
   else UInt8.ofNat (m * 32 + 27) :: be 8 n
 
-/-- The signable term domain. `atom` carries the UTF-8 bytes of the atom name;
-an Elixir atom and a `Lattice.Canonical.Atom` token with the same name are the
-same value here, as they are in the encoder. -/
+/-- The signable term domain. `atom` carries the bytes of a name. For an Elixir
+atom those are the UTF-8 bytes of its name; a `Lattice.Canonical.Atom` token may
+carry any bytes, valid UTF-8 or not (the corpus has one named `FF FE`). An
+ordinary atom such as `:post` and the token with the same name are the same
+value here, as they are in the encoder.
+
+The literals `nil`, `true` and `false` are the exception: they are `null` and
+`bool`, with their own bytes, and never `atom`. A token named `"nil"`, `"true"`
+or `"false"` is an `atom` and encodes under tag 60000, so it is a different
+value from the literal of the same name. -/
 inductive Term where
   | null
   | bool (b : Bool)
@@ -164,7 +171,15 @@ def nodupPairs : List (Term × Term) → Bool
 end
 
 /-- The model of `Lattice.Canonical.term/1`: the signed bytes of a term, or
-`none` where the BEAM encoder raises. -/
+`none` where the BEAM encoder raises for a reason this domain can express (an
+integer out of range, or two map keys or set members with the same encoding).
+
+`encode?` takes a term already translated into this domain and does no host
+validation. In particular the BEAM encoder refuses any map with the atom key
+`:__struct__` as an unknown struct, while a token with that name is a valid map
+key; both arrive here as the same `atom`, so the refusal cannot be decided in
+the core and is not modelled by it. The caller applies that rule on the original
+value before building the `Term`, as the oracle does from the corpus key tag. -/
 def encode? (t : Term) : Option Bytes :=
   let c := canon t
   if bounded c && nodup c then some (enc c) else none

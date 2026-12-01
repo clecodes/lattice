@@ -21,12 +21,21 @@ defmodule Lattice.FormalCanonicalCorpus do
   @generated 400
   @seed 20_261_129
 
+  @typedoc "A term in the JSON form described in the moduledoc."
+  @type json_term :: [String.t() | boolean() | list()]
+
+  @typedoc "One corpus case: `name`, `term`, and either `bytes` or `reject`."
+  @type corpus_case :: %{required(String.t()) => String.t() | json_term()}
+
+  @spec path() :: Path.t()
   def path, do: Path.expand("../../../../formal/vectors/canonical_v1.json", __DIR__)
 
+  @spec atoms() :: [atom()]
   def atoms, do: @atoms
 
   # --- generators (shared with canonical_encoding_test.exs) -------------------
 
+  @spec signable_term_gen() :: StreamData.t(term())
   def signable_term_gen do
     tree(signable_leaf_gen(), fn child ->
       one_of([
@@ -38,12 +47,15 @@ defmodule Lattice.FormalCanonicalCorpus do
     end)
   end
 
+  @spec signable_map_gen(StreamData.t(term())) :: StreamData.t(map())
   def signable_map_gen(value_gen) do
     # Mixed leaf keys frequently repeat nil/booleans. Constructing a map from
     # bounded entries preserves every key type without uniqueness retries.
     map(list_of(tuple({signable_leaf_gen(), value_gen}), max_length: 6), &Map.new/1)
   end
 
+  @spec signable_leaf_gen() ::
+          StreamData.t(nil | boolean() | non_neg_integer() | binary() | atom())
   def signable_leaf_gen do
     one_of([
       constant(nil),
@@ -56,6 +68,7 @@ defmodule Lattice.FormalCanonicalCorpus do
 
   # --- JSON term form ---------------------------------------------------------
 
+  @spec to_json(term()) :: json_term()
   def to_json(nil), do: ["nil"]
   def to_json(b) when is_boolean(b), do: ["bool", b]
   def to_json(n) when is_integer(n), do: ["int", Integer.to_string(n)]
@@ -76,6 +89,7 @@ defmodule Lattice.FormalCanonicalCorpus do
     ]
   end
 
+  @spec from_json(json_term()) :: term()
   def from_json(["nil"]), do: nil
   def from_json(["bool", b]) when is_boolean(b), do: b
   def from_json(["int", s]), do: String.to_integer(s)
@@ -98,18 +112,24 @@ defmodule Lattice.FormalCanonicalCorpus do
     map
   end
 
+  @spec hex(binary()) :: String.t()
   def hex(bin), do: Base.encode16(bin, case: :lower)
+
+  @spec unhex(String.t()) :: binary()
   def unhex(h), do: Base.decode16!(h, case: :lower)
 
   # --- cases ------------------------------------------------------------------
 
   @doc "What the BEAM encoder does with `term` today, as corpus fields."
+  @spec outcome(term()) :: %{required(String.t()) => String.t()}
   def outcome(term) do
     %{"bytes" => hex(Canonical.term(term))}
   rescue
     e in ArgumentError -> %{"reject" => Exception.message(e) |> String.split(":") |> hd()}
   end
 
+  @doc "The cases the hand list and the seeded generator define now. Reads nothing from disk."
+  @spec build() :: [corpus_case()]
   def build do
     hand = for {name, term} <- hand_cases(), do: case_for("hand/" <> name, term)
 
@@ -136,6 +156,7 @@ defmodule Lattice.FormalCanonicalCorpus do
     Map.merge(%{"name" => name, "term" => to_json(term)}, outcome(term))
   end
 
+  @spec write!([corpus_case()]) :: :ok
   def write!(cases) do
     lines = Enum.map_join(cases, ",\n", &("  " <> encode_case(&1)))
     File.mkdir_p!(Path.dirname(path()))
@@ -153,8 +174,16 @@ defmodule Lattice.FormalCanonicalCorpus do
     ~s({"name": #{Jason.encode!(name)}, "term": #{Jason.encode!(term)}, #{result}})
   end
 
+  @doc "The committed cases."
+  @spec read!() :: [corpus_case()]
   def read! do
     path() |> File.read!() |> Jason.decode!() |> Map.fetch!("cases")
+  end
+
+  @doc "The encoding suite the committed file says its bytes belong to."
+  @spec suite!() :: String.t()
+  def suite! do
+    path() |> File.read!() |> Jason.decode!() |> Map.fetch!("suite")
   end
 
   defp hand_cases do

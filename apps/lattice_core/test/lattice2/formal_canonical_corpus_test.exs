@@ -29,6 +29,24 @@ defmodule Lattice.FormalCanonicalCorpusTest do
     end
   end
 
+  test "the committed file names the encoder's current suite" do
+    assert Corpus.suite!() == Canonical.suite()
+  end
+
+  # Without this, a change to the hand cases, the generator, its seed or its count
+  # would leave the suite green while it replayed only the old committed file.
+  test "the committed cases are the ones the hand list and the seeded generator define now" do
+    built = Corpus.build()
+    committed = Corpus.read!()
+
+    assert Enum.map(built, & &1["name"]) == Enum.map(committed, & &1["name"])
+
+    for {b, c} <- Enum.zip(built, committed) do
+      assert normalize(b["term"]) == normalize(c["term"]), b["name"]
+      assert Map.take(b, ["bytes", "reject"]) == Map.take(c, ["bytes", "reject"]), b["name"]
+    end
+  end
+
   test "the corpus holds both accepted and rejected cases" do
     cases = Corpus.read!()
     assert Enum.count(cases, &Map.has_key?(&1, "reject")) >= 6
