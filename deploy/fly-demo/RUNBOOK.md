@@ -347,11 +347,19 @@ is `{scaffolding: "demo", slot, product, replica, url, peer_realm, peer_pubkey, 
   keeps the reserve; every other key must be admitted.
 - On a slot the ceiling is a hard cap for every key, the claimant included: before the write
   the relay measures the exact bytes and entries the log would hold after the op, and refuses
-  `read_only` when that would pass the ceiling, so a slot log file never exceeds 512 KiB / 500
-  entries. The admitted cutoff is enforced the same way.
+  `read_only` when that would pass the ceiling. A claim whose empty log would already pass it
+  answers 503 and writes nothing. A boot that finds a claimed slot log above the effective
+  ceiling is refused (`slot_log_exceeds_ceiling`) with every file left as it is, so a running
+  relay never holds a slot log above 512 KiB / 500 entries. The admitted cutoff is enforced
+  the same way as the ceiling on relays.
+- Upgrading from the row 623 image: its slots had the 8 MiB / 2,000-entry Treehouse ceiling,
+  so any slot log already above 512 KiB / 500 entries refuses the new boot. Take a snapshot
+  and do the slot-only reset below before the upgrade (or turn `DEMO_SLOTS` off).
 - Worst-case volume: all slot files together are at most about 8.13 MiB at rest (8,524,800 B:
   16 logs at the ceiling, their identities and `claims.json`) and about 16.3 MiB at peak
-  (17,048,576 B: plus one temp or crash orphan log per slot and the `claims.json` temp). The
+  (17,048,576 B: plus one temp or crash orphan log per slot and the `claims.json` temp; every
+  boot removes orphaned `claims.json` temps before serving a claim, so crashes do not pile
+  them up). The
   relay prints both as `DEMO_SLOT_LIMITS ceiling=524288B/500 cutoff=262144B/250
   pool_at_rest=8524800B pool_peak=17048576B` just before `DEMO_SLOTS_READY`. Add the 2
   Treehouse logs at 2 x (8 MiB + one op), on the 1 GB volume.
@@ -410,7 +418,9 @@ cover slots; only the log reports a down slot. Boot prints `DEMO_SLOTS_READY <cl
 An unreadable `slots/claims.json` refuses the whole relay boot (`demo_slots_refused`), main
 demo included; recover with the slot-only reset below, or turn `DEMO_SLOTS` off. Boot is also
 refused when the slots directory cannot be synced (`slots_dir_unsynced`) or when a claimed slot
-number is above the configured slot count (`claims_exceed_slots`); the claims are left as they
+number is above the configured slot count (`claims_exceed_slots`), when a claimed slot log is
+above the effective slot ceiling (`slot_log_exceeds_ceiling`), or when an orphaned
+`claims.json` temp cannot be removed (`claims_temp_cleanup`); the claims are left as they
 are. If the directory sync fails after a claim is recorded, that claim answers 503, its slot
 stays claimed and down (`DEMO_SLOTS_FENCED NN <reason>`), and every new claim answers 503 until
 the next boot.

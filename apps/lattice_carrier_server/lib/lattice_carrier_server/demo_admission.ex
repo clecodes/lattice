@@ -65,7 +65,8 @@ defmodule LatticeCarrierServer.DemoAdmission do
   re-clamped to half the ceiling. On a slot the ceiling is a hard cap for
   every realm: the slot root (`"demo-slot-root"`, its manifest-realm class)
   is also checked against the exact candidate before the write
-  (`root_candidate_check/2`), so a slot log never passes its ceiling. The
+  (`root_candidate_check/2`), so a relay never carries a slot log past its
+  ceiling; claim creation and slot restore are checked by `DemoSlots`. The
   per-row budget stays global, so the 576 KiB worst case per row holds.
 
   Both log bounds are measured from the log itself, so they survive restarts;

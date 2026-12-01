@@ -45,7 +45,11 @@ defmodule LatticeCarrierServer.DemoSlots do
       structurally quarantined), whichever comes first. It is a hard cap
       for every realm, the slot root included: each relay's candidate log
       is measured before the write and may reach the ceiling but never pass
-      it, so a slot log file never exceeds it.
+      it. A claim whose empty log would pass it answers unavailable and
+      writes nothing, and a boot that finds a claimed slot log above the
+      effective ceiling (a lowered configuration, or a slot written before
+      row 642) is refused (`:slot_log_exceeds_ceiling`) with every file
+      left as it is, so a running pool never holds a slot log above it.
     * Per-slot admitted cutoff: 256 KiB or 250 entries, always clamped to at
       most half the effective ceiling, so the slot root keeps a reserve of
       at least 256 KiB / 250 entries that admitted keys cannot spend.
@@ -57,7 +61,10 @@ defmodule LatticeCarrierServer.DemoSlots do
     * Pool bound (`pool_bound_bytes/1`): with the defaults, at most
       8,524,800 B of slot files at rest (16 logs at the ceiling, identities
       and `claims.json`) and 17,048,576 B at peak (plus one temp or orphan
-      log per slot and the `claims.json` temp).
+      log per slot and the `claims.json` temp). Every boot and owner restart
+      removes orphaned `claims.json` temps before serving a claim (a failed
+      removal refuses boot, `:claims_temp_cleanup`), so crashes cannot
+      accumulate them.
 
   Slot claims, identities and logs survive restarts; admission rows do not.
   A claimed slot whose identity or log fails to restore stays down, is
@@ -419,8 +426,10 @@ defmodule LatticeCarrierServer.DemoSlots do
       with {:ok, parsed} <- parse(config),
            :ok <- private_dir(durability, parsed.dir),
            :ok <- synced_dir(durability, parsed.dir),
+           :ok <- orphaned_claims_temps(parsed.dir),
            {:ok, claims} <- read_claims(parsed.dir),
-           :ok <- within_limit(claims, parsed.limits.slots) do
+           :ok <- within_limit(claims, parsed.limits.slots),
+           :ok <- within_ceiling(claims, parsed) do
         stop_running_slots()
 
         state =
@@ -506,6 +515,58 @@ defmodule LatticeCarrierServer.DemoSlots do
       if Enum.all?(Map.keys(claims), &(&1 <= slots)),
         do: :ok,
         else: {:error, :claims_exceed_slots}
+    end
+
+    # A crash between a claims.json temp write and its rename leaves the
+    # uniquely named temp behind; every boot (and owner restart) removes them
+    # before any claim is served, so retried crashes cannot accumulate temps
+    # past the pool bound. A failed removal refuses boot.
+    defp orphaned_claims_temps(dir) do
+      case Durability.cleanup_orphaned_temps(Path.join(dir, @claims)) do
+        :ok -> :ok
+        {:error, _reason} -> {:error, :claims_temp_cleanup}
+      end
+    end
+
+    # Row 642: no claimed slot log may exceed the effective slot ceiling, so
+    # configuration that lowers the ceiling below a log on disk refuses boot
+    # and leaves every file untouched, like a lowered slot count. The size is
+    # checked from the file first, so an oversized file that is not a log
+    # refuses too; entries are counted from a log that restores. A log that
+    # fails to restore under the ceiling is left to start_slot, which keeps
+    # that slot down. When the admission table is gone (an owner restart
+    # after it stopped) the slot's own limits stand in; they are never lower
+    # than the effective ones.
+    defp within_ceiling(claims, parsed) do
+      Enum.reduce_while(Enum.sort(claims), :ok, fn {n, _claim}, :ok ->
+        limits =
+          DemoAdmission.limits_for(DemoSlots.instance(n)) || parsed.limits
+
+        log_path = Path.join(slot_dir(parsed, n), "log")
+
+        if over_ceiling?(log_path, limits),
+          do: {:halt, {:error, :slot_log_exceeds_ceiling}},
+          else: {:cont, :ok}
+      end)
+    end
+
+    defp over_ceiling?(log_path, limits) do
+      case File.stat(log_path) do
+        {:ok, %File.Stat{size: size}} when size > limits.ceiling_bytes ->
+          true
+
+        {:ok, _stat} ->
+          case Holder.restore_path(log_path) do
+            {:ok, %Log{} = log} ->
+              map_size(log.ops) + length(log.quarantine) > limits.ceiling_ops
+
+            {:error, _reason} ->
+              false
+          end
+
+        {:error, _reason} ->
+          false
+      end
     end
 
     defp read_claims(dir) do
@@ -753,15 +814,20 @@ defmodule LatticeCarrierServer.DemoSlots do
       end
     end
 
+    # Row 642: the empty log is checked against the slot ceiling like any
+    # relay candidate before anything is written, so a ceiling below the
+    # empty dump answers unavailable with no file written and no token spent.
     defp write_slot(n, claim, state) do
       dir = slot_dir(state, n)
       seed = :crypto.strong_rand_bytes(32)
+      empty = Log.dump_bytes(Log.new(claim.replica))
 
-      with :ok <- remove_uncommitted(dir),
+      with :ok <- DemoAdmission.root_candidate_check(DemoSlots.instance(n), {byte_size(empty), 0}),
+           :ok <- remove_uncommitted(dir),
            :ok <- File.mkdir(dir),
            :ok <- File.chmod(dir, 0o700),
            :ok <- private_write(Path.join(dir, "identity"), Base.encode16(seed, case: :lower)),
-           :ok <- private_write(Path.join(dir, "log"), Log.dump_bytes(Log.new(claim.replica))),
+           :ok <- private_write(Path.join(dir, "log"), empty),
            # The identity and log entries live in the slot directory; sync it
            # before claims.json commits, so a committed claim never points at
            # a slot whose files a host crash dropped. A failure here is before

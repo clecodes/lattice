@@ -1252,13 +1252,138 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       :ok = WebSocket.close(conn)
       Telemetry.detach(handler)
     end
+
+    test "a claim whose empty slot log would pass the slot ceiling answers 503 and writes no file",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      boot!(manifest, admission_config(), slots_config(slots_dir, ceiling_bytes: 1))
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+      assert {503, %{"error" => "unavailable"}, _} = post_claim(space_genesis(a).genesis)
+      assert File.ls!(slots_dir) == []
+      assert DemoSlots.status() == {0, 16}
+
+      # The exact empty dump is the bound: a ceiling it reaches accepts the claim.
+      prepared = space_genesis(a)
+      empty = byte_size(Log.dump_bytes(Log.new(prepared.replica)))
+      boot!(manifest, admission_config(), slots_config(slots_dir, ceiling_bytes: empty))
+      assert {200, _, _} = post_admit(a.pub)
+      assert {200, %{"slot" => 1}, _} = post_claim(prepared.genesis)
+      assert File.stat!(slot_log(1)).size == empty
+    end
+
+    test "a slot log above a lowered ceiling refuses boot and keeps every file", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      root = disposable()
+      writer = disposable()
+      replica = space_genesis(root).replica
+
+      log =
+        Enum.reduce(1..12, Log.new(replica), fn i, log ->
+          Log.append!(log, stray(writer, replica, pad(8_000, i)))
+        end)
+
+      write_claims!(slots_dir, [{1, root, replica, log}])
+      log_path = Path.join([slots_dir, "slot_01", "log"])
+      size = File.stat!(log_path).size
+      assert size > 65_536
+      files = Map.new(["claims.json", "slot_01/log"], &{&1, File.read!(Path.join(slots_dir, &1))})
+
+      for over <- [[ceiling_bytes: 65_536], [ceiling_bytes: size - 1], [ceiling_ops: 11]] do
+        assert refused_boot(manifest, admission_config(), slots_config(slots_dir, over)) =~
+                 "{:demo_slots_refused, :slot_log_exceeds_ceiling}"
+      end
+
+      # The shared ceiling binds through the min rule too.
+      assert refused_boot(
+               manifest,
+               admission_config(["space", "thread"], ceiling_ops: 11),
+               slots_config(slots_dir)
+             ) =~ "{:demo_slots_refused, :slot_log_exceeds_ceiling}"
+
+      for {name, bytes} <- files, do: assert(File.read!(Path.join(slots_dir, name)) == bytes)
+
+      # A log that only reaches the lowered ceiling boots and serves.
+      boot!(manifest, admission_config(), slots_config(slots_dir, ceiling_bytes: size))
+      assert DemoSlots.route(1) != nil
+      boot!(manifest, admission_config(), slots_config(slots_dir, ceiling_ops: 12))
+      assert DemoSlots.route(1) != nil
+
+      # An oversized file that is not a log refuses on its size alone.
+      :ok = safe_stop()
+      File.write!(log_path, :binary.copy("x", 70_000))
+
+      assert refused_boot(
+               manifest,
+               admission_config(),
+               slots_config(slots_dir, ceiling_bytes: 65_536)
+             ) =~ "{:demo_slots_refused, :slot_log_exceeds_ceiling}"
+    end
+
+    test "orphaned claims.json temps are removed before any claim is served", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      File.mkdir_p!(slots_dir)
+      File.chmod!(slots_dir, 0o700)
+
+      orphans =
+        for s <- ["AAAAAAAA", "BBBBBBBB"], do: Path.join(slots_dir, "claims.json.tmp." <> s)
+
+      for path <- orphans, do: File.write!(path, :binary.copy("x", 100_000))
+
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+      for path <- orphans, do: refute(File.exists?(path))
+    end
+
+    test "an owner crash between the claims temp write and its rename leaves no temp behind",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      Application.put_env(
+        :lattice_carrier_server,
+        :demo_slots_durability,
+        __MODULE__.CrashingClaimsSync
+      )
+
+      on_exit(fn ->
+        __MODULE__.CrashingClaimsSync.crash(false)
+        Application.delete_env(:lattice_carrier_server, :demo_slots_durability)
+      end)
+
+      __MODULE__.CrashingClaimsSync.crash(false)
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+      keys = for _ <- 1..3, do: disposable()
+      for key <- keys, do: assert({200, _, _} = post_admit(key.pub))
+      __MODULE__.CrashingClaimsSync.crash(true)
+
+      # Two crashes stay within the slots supervisor's restart intensity.
+      for key <- Enum.take(keys, 2) do
+        old = Process.whereis(DemoSlots.Owner)
+        assert {503, %{"error" => "unavailable"}, _} = post_claim(space_genesis(key).genesis)
+
+        await(fn ->
+          owner = Process.whereis(DemoSlots.Owner)
+          is_pid(owner) and owner != old and DemoSlots.status() != nil
+        end)
+      end
+
+      assert Path.wildcard(Path.join(slots_dir, "claims.json.tmp.*")) == []
+      refute File.exists?(Path.join(slots_dir, "claims.json"))
+      assert regular_bytes(slots_dir) <= DemoSlots.pool_bound_bytes().peak
+
+      __MODULE__.CrashingClaimsSync.crash(false)
+      assert {200, %{"slot" => 1}, _} = post_claim(space_genesis(List.last(keys)).genesis)
+      assert Path.wildcard(Path.join(slots_dir, "claims.json.tmp.*")) == []
+    end
   end
 
   describe "rewrite cost (row 642, local)" do
     @describetag :row642
 
-    # Local macOS evidence only: the times are printed, and only the 4 s
-    # persistence deadline (the fence) is asserted.
+    # Local macOS evidence only: the times are printed, not asserted (client
+    # round trips vary with machine load). Only the 4 s persistence deadline is
+    # asserted, through the holder's own fence: every relay was accepted and
+    # neither holder fenced.
     @tag timeout: 900_000
     test "time to persist one more op near the slot ceiling and near the shared 8 MiB ceiling", %{
       manifest: manifest,
@@ -1309,17 +1434,17 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
 
       :ok = WebSocket.close(conn)
 
-      for {label, path, times} <- [
-            {"slot", slot_log(1), slot_times},
-            {"shared", shared_path, shared_times}
+      for {label, instance, path, times} <- [
+            {"slot", {:demo_slot, 1}, slot_log(1), slot_times},
+            {"shared", "space", shared_path, shared_times}
           ] do
         IO.puts(
           "REWRITE_COST #{label} log_bytes=#{File.stat!(path).size} " <>
             "entries=#{log_entries(path)} median_ms=#{median(times)} max_ms=#{Enum.max(times)}"
         )
 
-        # The persistence deadline (4 s) fences the holder; stay under it.
-        assert Enum.max(times) < 4_000
+        # The persistence deadline (4 s) fences the holder; it never fired.
+        refute :sys.get_state(Holder.via(instance)).persistence_fenced
       end
 
       assert log_entries(slot_log(1)) == 500
@@ -1347,6 +1472,29 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
     end
 
     def fail(on?), do: :persistent_term.put({__MODULE__, :fail}, on?)
+  end
+
+  defmodule CrashingClaimsSync do
+    @moduledoc false
+    # Real sync and rename; while crashing, the sync of a claims.json temp
+    # raises, so the owner dies after writing the temp and before its rename.
+    @behaviour LatticeCarrierServer.Durability
+    alias LatticeCarrierServer.Durability.Posix
+
+    @impl true
+    def sync_file(path) do
+      if :persistent_term.get({__MODULE__, :crash}, false) and
+           String.starts_with?(Path.basename(path), "claims.json.tmp."),
+         do: raise("injected crash before the claims rename"),
+         else: Posix.sync_file(path)
+    end
+
+    @impl true
+    def rename(temp, path), do: Posix.rename(temp, path)
+    @impl true
+    def sync_directory(dir), do: Posix.sync_directory(dir)
+
+    def crash(on?), do: :persistent_term.put({__MODULE__, :crash}, on?)
   end
 
   defmodule RecordingDir do
