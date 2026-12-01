@@ -346,7 +346,8 @@ test("in the removed phase every signed command refuses removed and every Abilit
 
 test("a removed key re-invited and admitted is refused grant_revoked", async () => {
   // Row 636's limit, pinned: an honest removal revokes the key's grant, and lattice-client re-authors the same grant
-  // (the same delegation id) on admission, so the same key can't be given posting again.
+  // (the same delegation id) on admission, so this app can't admit the same key again. (A grant with different
+  // bounds, signed outside this app, would have a new id and count: this is the app's limit, not a key ban.)
   const group = await buildGroup({ members: 1 });
   const [alice] = group.members as [TestIdentity];
   const phone = await openPhone({ group });
@@ -394,5 +395,154 @@ test("removeMember refuses grant_has_dependents for a member whose grant another
   } finally {
     await alicePhone.close();
     await admin.close();
+  }
+});
+
+// ---- Review round 1 (row 638) -----------------------------------------------------------------------------------
+
+test("roleParent picks the current acquisition from the judge's order, whatever order the frames arrived in", async () => {
+  const { roleParent } = await import("../../src/session/projections/abilities");
+  const { viewReplica } = await import("../../src/session/projections/replica_view");
+  const group = await buildGroup({ members: 1 });
+  const [alice] = group.members as [TestIdentity];
+  const admin = await openPhone({ group });
+  const alicePhone = await openPhone({ group, as: () => alice });
+  try {
+    assert.ok((await admin.session.transferAdmin(alice.pubkey)).ok);
+    await syncPhones(admin, alicePhone);
+    const back = await alicePhone.session.transferAdmin(group.admin.pubkey);
+    assert.ok(back.ok, JSON.stringify(back));
+    const frames = spaceOf(alicePhone);
+    // The delegation alice's transfer back introduced: the admin's current acquisition.
+    const handedBack = carrierDelegationsFromFrames(frames.filter((f) => f.id === back.value.id))[0]!;
+    // A narrower self-delegation the root also carries the admin role on, introduced by a plain grant last.
+    const narrow = await authorTownshipDelegation({
+      replica: group.space.replica,
+      deps: heads(frames),
+      audiencePubkey: group.admin.signer.publicKey,
+      parentId: rootCap(frames),
+      ops: ["remove_member"],
+      roles: ["admin"],
+      live: false,
+      signer: group.admin.signer,
+    });
+    const all = [...frames, narrow];
+    assert.ok(
+      treehouseDelegationStates("Treehouse.Space", all, group.space.replica).some((s) => s.refusal === null && s.delegation.ops.length === 1 && s.delegation.roles.includes("admin")),
+      "the judge honors the narrow grant, so it is a real candidate",
+    );
+    for (const order of [all, [...all].reverse()]) {
+      const parent = roleParent(viewReplica(group.space.replica, "Treehouse.Space", order), group.admin.pubkey, "admin");
+      assert.equal(parent?.id, handedBack.id, "the delegation alice handed back, never the genesis or the narrow grant");
+    }
+  } finally {
+    await alicePhone.close();
+    await admin.close();
+  }
+});
+
+test("removeMember and changeModerator refuse thread_not_available while a referenced Thread is not held with frames, with nothing signed", async () => {
+  const { personActions } = await import("../../src/ui/person_view");
+  const group = await buildGroup({ members: 1 });
+  const [alice] = group.members as [TestIdentity];
+  for (const adopted of [false, true]) {
+    // The Space references the Thread; the phone has not adopted it, or adopted it before its first pull.
+    const phone = await openPhone({ group, holdThread: false });
+    try {
+      if (adopted) await phone.store.adopt(group.thread.replica, "Treehouse.Thread");
+      assert.deepEqual(await phone.session.removeMember(alice.pubkey), { ok: false, reason: "thread_not_available" }, `adopted ${adopted}`);
+      assert.deepEqual(await phone.session.changeModerator(alice.pubkey), { ok: false, reason: "thread_not_available" }, `adopted ${adopted}`);
+      assert.equal(phone.signs.count, 0, "nothing signed");
+      const m = phone.session.read();
+      assert.deepEqual(m.roster.missingThreads, [group.thread.replica]);
+      const entry = m.roster.members.find((e) => e.pubkey === alice.pubkey)!;
+      assert.equal(entry.removeRefusal, "thread_not_available");
+      const ids = personActions({
+        entry,
+        abilities: m.abilities,
+        space: group.space.replica,
+        threadModerators: m.roster.threadModerators,
+        missingThreads: m.roster.missingThreads,
+        myKey: group.admin.pubkey,
+        phase: m.status.phase ?? "member",
+        name: "Alice",
+      }).map((a) => a.id);
+      assert.deepEqual(ids, ["transfer_admin"], "neither Remove nor Make moderator is offered");
+    } finally {
+      await phone.close();
+    }
+  }
+});
+
+test("a grant of the member merged while custody signs is revoked too: the removal is planned again before saving", async () => {
+  const group = await buildGroup({ members: 1 });
+  const [alice] = group.members as [TestIdentity];
+  const late = await spaceGrant(group, alice);
+  let phone!: CommandPhone;
+  let delivered = false;
+  phone = await openPhone({
+    group,
+    onSign: async () => {
+      if (delivered) return;
+      delivered = true;
+      await phone.deliver(group.space.replica, [late]);
+    },
+  });
+  try {
+    assert.ok(
+      treehouseDelegationStates("Treehouse.Space", [...group.space.frames, late], group.space.replica).some((s) => s.refusal === null && s.delegation.audience === alice.pubkey),
+      "the late grant is live",
+    );
+    const removed = await phone.session.removeMember(alice.pubkey);
+    assert.ok(removed.ok, JSON.stringify(removed));
+    assert.equal(removed.value.revocations.length, 2, "the Thread grant and the late Space grant");
+    for (const [product, replica, frames] of [
+      ["Treehouse.Thread", group.thread.replica, threadOf(phone)],
+      ["Treehouse.Space", group.space.replica, spaceOf(phone)],
+    ] as const)
+      for (const s of treehouseDelegationStates(product, frames, replica).filter((s) => s.delegation.audience === alice.pubkey))
+        assert.equal(s.refusal, "revoked_capability", `alice's ${product} grant ${s.delegation.id} is revoked`);
+  } finally {
+    await phone.close();
+  }
+});
+
+test("a dependent grant merged while custody signs refuses grant_has_dependents and nothing is saved", async () => {
+  const group = await buildGroup({ members: 2 });
+  const [alice, bob] = group.members as [TestIdentity, TestIdentity];
+  const aliceGrant = treehouseDelegationStates("Treehouse.Thread", group.thread.frames, group.thread.replica).find(
+    (s) => s.refusal === null && s.delegation.audience === alice.pubkey,
+  )!.delegation;
+  // Alice passes posting on to bob, parented on her own grant: revoking hers would take bob's too.
+  const child = await authorTownshipDelegation({
+    replica: group.thread.replica,
+    deps: heads(group.thread.frames),
+    audiencePubkey: bob.signer.publicKey,
+    parentId: aliceGrant.id,
+    ops: ["post"],
+    roles: [],
+    live: false,
+    signer: alice.signer,
+  });
+  assert.ok(
+    treehouseDelegationStates("Treehouse.Thread", [...group.thread.frames, child], group.thread.replica).some((s) => s.delegation.id !== aliceGrant.id && s.delegation.parent_id === aliceGrant.id && s.refusal === null),
+    "the judge honors bob's child grant",
+  );
+  let phone!: CommandPhone;
+  let delivered = false;
+  phone = await openPhone({
+    group,
+    onSign: async () => {
+      if (delivered) return;
+      delivered = true;
+      await phone.deliver(group.thread.replica, [child]);
+    },
+  });
+  try {
+    const saves = recordSaves(phone);
+    assert.deepEqual(await phone.session.removeMember(alice.pubkey), { ok: false, reason: "grant_has_dependents" });
+    assert.deepEqual(saves, [], "nothing saved");
+  } finally {
+    await phone.close();
   }
 });

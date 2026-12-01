@@ -72,6 +72,7 @@ test("the founder holds the Space roles but not the Thread moderator; changeMode
       abilities: m.abilities,
       space: group.space.replica,
       threadModerators: m.roster.threadModerators,
+    missingThreads: m.roster.missingThreads,
       myKey: group.admin.pubkey,
       phase: m.status.phase ?? "member",
       name: "Member",

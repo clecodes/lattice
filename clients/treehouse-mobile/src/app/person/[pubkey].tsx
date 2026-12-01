@@ -28,6 +28,7 @@ export default function Person(): React.JSX.Element {
   const abilities = useReadModel((m) => m.abilities, []);
   const space = useReadModel((m) => m.group?.replica ?? null, []) ?? null;
   const threadModerators = useReadModel((m) => m.roster.threadModerators, []);
+  const missingThreads = useReadModel((m) => m.roster.missingThreads, []);
   const phase = useReadModel((m) => m.status.phase, []) ?? "member";
   const me = useReadModel((m) => m.roster.members.find((member) => member.isMe)?.pubkey ?? null, []) ?? null;
   const bottom = useSafeAreaInsets().bottom;
@@ -57,10 +58,10 @@ export default function Person(): React.JSX.Element {
   const name = displayName(key, entry?.petname ?? null);
   const actions = useMemo(
     () =>
-      abilities && threadModerators
-        ? personActions({ entry, abilities, space, threadModerators, myKey: me, phase, name })
+      abilities && threadModerators && missingThreads
+        ? personActions({ entry, abilities, space, threadModerators, missingThreads, myKey: me, phase, name })
         : [],
-    [entry, abilities, space, threadModerators, me, phase, name],
+    [entry, abilities, space, threadModerators, missingThreads, me, phase, name],
   );
   // Like Thread info, an open confirmation closes when its action is no longer offered (the read model moved).
   useEffect(() => {

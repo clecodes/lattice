@@ -23,23 +23,45 @@ import type { CommandContext } from "./pipeline";
 // judged member set. Every candidate is pre-judged against the held frames plus the earlier candidates of its
 // replica, and nothing is saved unless all of them would count. A revocation is honored only when this key issued
 // the delegation or roots the replica (lattice-client authority.ts collectRevokes), so one this key cannot revoke
-// is refused before signing.
+// is refused before signing. Every Thread the Space references must be held with frames (`thread_not_available`
+// otherwise): a grant of the member's in a Thread this phone can't see would survive the removal. The plan is made
+// again after signing on the frames held then, so a grant merged while custody signed is not left behind.
 
 const SPACE: TreehouseProduct = "Treehouse.Space";
 const THREAD: TreehouseProduct = "Treehouse.Thread";
 
+/** The held views the member commands judge: the Space, every held Thread with frames, and the missing Threads. */
+export interface HeldViews {
+  space: ReplicaView | null;
+  /** Held Threads with frames, in held order. */
+  threads: ReplicaView[];
+  /**
+   * Threads the Space's honored create_thread list references that this phone does not hold with frames (not
+   * adopted, or adopted and not yet pulled, which verify_held permits). A member command over the whole Group
+   * refuses `thread_not_available` while any is missing (review round 1, row 638): it can't see their grants or
+   * moderator there.
+   */
+  missing: string[];
+}
+
+/** The Thread replicas the Space references that are not among `threads` (held with frames). */
+export function missingThreads(space: ReplicaView, threads: readonly ReplicaView[]): string[] {
+  const listed = Array.isArray(space.state.threads) ? (space.state.threads as { replica?: unknown }[]) : [];
+  const held = new Set(threads.filter((t) => t.frames.length > 0).map((t) => t.replica));
+  return [...new Set(listed.map((t) => String(t.replica ?? "")))].filter((replica) => !held.has(replica));
+}
+
 /** Judged views of the held Space and every held Thread with frames (Threads in held order). */
-export function heldViews(ctx: Pick<CommandContext, "store">, space: string): { space: ReplicaView | null; threads: ReplicaView[] } {
+export function heldViews(ctx: Pick<CommandContext, "store">, space: string): HeldViews {
   const viewOf = (replica: string, product: TreehouseProduct) => {
     const frames = ctx.store.profile(replica)?.frames ?? [];
     return frames.length > 0 ? viewReplica(replica, product, frames) : null;
   };
   const held = ctx.store.replicas();
   const spaceHeld = held.find((r) => r.replica === space && r.product === SPACE);
-  return {
-    space: spaceHeld ? viewOf(space, SPACE) : null,
-    threads: held.filter((r) => r.product === THREAD).flatMap((r) => viewOf(r.replica, THREAD) ?? []),
-  };
+  const spaceView = spaceHeld ? viewOf(space, SPACE) : null;
+  const threads = held.filter((r) => r.product === THREAD).flatMap((r) => viewOf(r.replica, THREAD) ?? []);
+  return { space: spaceView, threads, missing: spaceView === null ? [] : missingThreads(spaceView, threads) };
 }
 
 /** The key of a replica's honored genesis author (its root), as spaceRoot reads it. */
@@ -59,6 +81,60 @@ function hasDependents(view: ReplicaView, ancestor: CarrierDelegation, member: s
   });
 }
 
+/** The target checks removeMember makes on held history, before the caller's own Ability. */
+export type RemovalTargetRefusal =
+  | "self"
+  | "not_a_member"
+  | "is_root"
+  | "holds_role"
+  | "thread_not_available"
+  | "grant_not_revocable"
+  | "grant_has_dependents";
+
+export interface RemovalPlan {
+  /** Every live delegation of the member, Threads first and the Space last. */
+  targets: { view: ReplicaView; delegation: CarrierDelegation }[];
+  /** True while the member is in the judged member set (remove_member still to sign). */
+  removing: boolean;
+}
+
+/**
+ * The pure plan of a removal by `key` over judged views: the target checks, then what to sign. The command runs it
+ * before signing and again after (a grant merged while custody signed changes it), and the Person screen runs it
+ * through the Roster, so a Remove that would be refused is not offered.
+ */
+export function planRemoval(
+  views: { space: ReplicaView; threads: readonly ReplicaView[]; missing: readonly string[] },
+  key: string,
+  pubkey: string,
+): Outcome<RemovalPlan, RemovalTargetRefusal> {
+  const spaceView = views.space;
+  if (pubkey === key) return refuse("self");
+  const member = groupMemberKeys(spaceView).includes(pubkey);
+  const removedByMe = honoredCommands(spaceView, "remove_member").some((op) => op.commandArgs?.[0] === pubkey && authorOf(op) === key);
+  if (!member && !removedByMe) return refuse("not_a_member");
+  if (pubkey === spaceRoot(spaceView)) return refuse("is_root");
+  if (spaceView.state.admin === pubkey || spaceView.state.moderator === pubkey || views.threads.some((t) => t.state.moderator === pubkey))
+    return refuse("holds_role");
+  if (views.missing.length > 0) return refuse("thread_not_available");
+  const targets: RemovalPlan["targets"] = [];
+  for (const view of [...views.threads, spaceView])
+    for (const delegation of view.live.filter((d) => d.audience === pubkey)) targets.push({ view, delegation });
+  for (const { view, delegation } of targets) {
+    if (delegation.issuer !== key && rootOf(view) !== key) return refuse("grant_not_revocable");
+    if (hasDependents(view, delegation, pubkey)) return refuse("grant_has_dependents");
+  }
+  const removing = Array.isArray(spaceView.state.members) && (spaceView.state.members as unknown[]).includes(pubkey);
+  return ok({ targets, removing });
+}
+
+/** What a plan would sign, as comparable text: each target replica and delegation, then the removal and its grant. */
+const planKey = (plan: RemovalPlan, capId: string | null) =>
+  JSON.stringify([plan.targets.map((t) => [t.view.replica, t.delegation.id]), plan.removing, capId]);
+
+/** How many times removeMember re-signs when held history changes while custody signs, before it gives up. */
+const SIGNING_ROUNDS = 3;
+
 async function signerOf(ctx: CommandContext, key: string): Promise<CarrierOpSigner | null> {
   if ((await ctx.custody.status()) !== "available") return null;
   return { publicKey: base64ToBytes(key), sign: (bytes) => ctx.custody.sign(bytes) };
@@ -71,32 +147,58 @@ export async function removeMember(
 ): Promise<Outcome<{ revocations: string[]; removal: string | null }, RemoveMemberRefusal>> {
   const key = ctx.myKey();
   if (key === null) return refuse("identity_unavailable");
-  const views = heldViews(ctx, space);
-  if (views.space === null) return refuse("no_space");
-  const spaceView = views.space;
-  if (pubkey === key) return refuse("self");
-  const member = groupMemberKeys(spaceView).includes(pubkey);
-  const removedByMe = honoredCommands(spaceView, "remove_member").some((op) => op.commandArgs?.[0] === pubkey && authorOf(op) === key);
-  if (!member && !removedByMe) return refuse("not_a_member");
-  if (pubkey === spaceRoot(spaceView)) return refuse("is_root");
-  if (spaceView.state.admin === pubkey || spaceView.state.moderator === pubkey || views.threads.some((t) => t.state.moderator === pubkey))
-    return refuse("holds_role");
-  const ability = ctx.ability(space, "remove_member") ?? abilityOf(spaceView, key, "remove_member");
+  const first = heldViews(ctx, space);
+  if (first.space === null) return refuse("no_space");
+  const checked = planRemoval({ ...first, space: first.space }, key, pubkey);
+  if (!checked.ok) return checked;
+  const ability = ctx.ability(space, "remove_member") ?? abilityOf(first.space, key, "remove_member");
   if (!ability.allowed) return refuse(ability.reason === "not_holder" ? "not_holder" : "no_capability");
-  const capability = memberCapability(spaceView.frames, key, space, { product: SPACE, command: "remove_member" });
-  if (capability === null) return refuse("no_capability");
 
-  // Every live delegation of the member, Threads first and the Space last; each must be one this key can revoke.
-  const targets: { view: ReplicaView; delegation: CarrierDelegation }[] = [];
-  for (const view of [...views.threads, spaceView])
-    for (const delegation of view.live.filter((d) => d.audience === pubkey)) targets.push({ view, delegation });
-  for (const { view, delegation } of targets) {
-    if (delegation.issuer !== key && rootOf(view) !== key) return refuse("grant_not_revocable");
-    if (hasDependents(view, delegation, pubkey)) return refuse("grant_has_dependents");
+  let views = { ...first, space: first.space };
+  let plan = checked.value;
+  for (let round = 0; ; round++) {
+    const spaceView = views.space;
+    const capability = memberCapability(spaceView.frames, key, space, { product: SPACE, command: "remove_member" });
+    if (capability === null) return refuse("no_capability");
+    if (plan.targets.length === 0 && !plan.removing) return ok({ revocations: [], removal: null });
+    const signed = await signPlan(ctx, key, space, pubkey, views, plan, capability.id);
+    if (!signed.ok) return signed;
+
+    // Review round 1 (row 638): history merged while custody signed can add a grant of the member, or a grant of
+    // another key descending from theirs. The plan is made again on the frames held now, in the same synchronous
+    // stretch as the pre-judge; a refusal stands, and a changed plan is signed again (nothing saved meanwhile).
+    const now = heldViews(ctx, space);
+    if (now.space === null) return refuse("no_space");
+    const replanned = planRemoval({ ...now, space: now.space }, key, pubkey);
+    if (!replanned.ok) return replanned;
+    const nowCap = memberCapability(now.space.frames, key, space, { product: SPACE, command: "remove_member" });
+    if (planKey(replanned.value, nowCap?.id ?? null) !== planKey(plan, capability.id)) {
+      if (round + 1 >= SIGNING_ROUNDS) return refuse("history_changed");
+      views = { ...now, space: now.space };
+      plan = replanned.value;
+      continue;
+    }
+    const candidates = signed.value;
+    const verdict = prejudge(ctx, candidates);
+    if (verdict !== null) return refuse(verdict);
+    const failed = await saveInOrder(ctx, candidates.map((c) => c.frame));
+    if (failed !== null) return refuse(failed);
+    ctx.nudge();
+    const removal = plan.removing ? candidates[candidates.length - 1]!.frame.id : null;
+    return ok({ revocations: candidates.filter((c) => c.frame.id !== removal).map((c) => c.frame.id), removal });
   }
-  const removing = Array.isArray(spaceView.state.members) && (spaceView.state.members as unknown[]).includes(pubkey);
-  if (targets.length === 0 && !removing) return ok({ revocations: [], removal: null });
+}
 
+/** Signs a plan's revocations, Threads first and the Space last, then remove_member; nothing is saved. */
+async function signPlan(
+  ctx: CommandContext,
+  key: string,
+  space: string,
+  member: string,
+  views: { space: ReplicaView },
+  plan: RemovalPlan,
+  capId: string,
+): Promise<Outcome<{ product: TreehouseProduct; frame: CarrierOpFrame }[], "identity_unavailable">> {
   const signer = await signerOf(ctx, key);
   if (signer === null) return refuse("identity_unavailable");
   const candidates: { product: TreehouseProduct; frame: CarrierOpFrame }[] = [];
@@ -106,30 +208,24 @@ export async function removeMember(
     return earlier.length > 0 ? [earlier[earlier.length - 1]!] : frontier(view.ops);
   };
   try {
-    for (const { view, delegation } of targets) {
+    for (const { view, delegation } of plan.targets) {
       const frame = await authorTreehouseGrantRevocation({ replica: view.replica, deps: depsOf(view), signer, delegationId: delegation.id });
       candidates.push({ product: view.product, frame });
     }
-    if (removing)
+    if (plan.removing)
       candidates.push({
         product: SPACE,
         frame: await authorTreehouseCommand({
           product: SPACE,
           replica: space,
-          deps: depsOf(spaceView),
+          deps: depsOf(views.space),
           signer,
-          capId: capability.id,
-          command: { command: "remove_member", recipient: pubkey },
+          capId,
+          command: { command: "remove_member", recipient: member },
         }),
       });
   } catch {
     return refuse("identity_unavailable");
   }
-  const verdict = prejudge(ctx, candidates);
-  if (verdict !== null) return refuse(verdict);
-  const failed = await saveInOrder(ctx, candidates.map((c) => c.frame));
-  if (failed !== null) return refuse(failed);
-  ctx.nudge();
-  const removal = removing ? candidates[candidates.length - 1]!.frame.id : null;
-  return ok({ revocations: candidates.filter((c) => c.frame.id !== removal).map((c) => c.frame.id), removal });
+  return ok(candidates);
 }

@@ -261,15 +261,18 @@ ops, 8 MiB), Archive (moderator), Continue in a new thread (moderator and admin 
 - Rows: identicon, petname (or key check if none), role pill (Admin, Moderator), "you".
 - Tap a person: set the name you gave, compare key check, see "Started this group" if root.
 - Actions on a person, each shown only to the key that can sign it (as built in row 638, `src/ui/person_view.ts`):
-  Remove from group (admin holder; not for me, the person who started the group, or someone holding admin or
-  moderator), Make moderator (the moderator holder, when every held Thread's moderator is me or them and they
-  are not moderator already), Transfer admin (the admin holder). Nothing is offered in the removed phase or for a key
-  not in the roster. Each opens a confirmation (`ConfirmDialog`); a refusal is shown in words.
+  Remove from group (admin holder; only where the command's own target checks pass, read from the Roster's
+  `removeRefusal`: not for me, the person who started the group, someone holding admin or moderator in the Space or
+  a held Thread, a member whose grant this key can't revoke or who passed access on, or while a referenced Thread
+  is not on this phone), Make moderator (wherever some replica's moderator is not yet theirs and this key may hand
+  on every such one, so a Group whose Space moved before a Thread can be repaired; not while a referenced Thread is
+  missing), Transfer admin (the admin holder). Nothing is offered in the removed phase, for a key not in the
+  roster, or for a member whose removal is pending. Each opens a confirmation (`ConfirmDialog`); a refusal is shown in words.
 - Invite button and Invitations in progress as described above.
 
 | Action | Confirmation copy |
 |---|---|
-| Remove from group | "Remove {name} from the group? Their posts stop counting, including any this phone has not received yet, for everyone. This can't be undone for their key: the same key can't be given posting again. They keep everything already on their phone, and the relay may still let their key connect." |
+| Remove from group | "Remove {name} from the group? Their posts stop counting, including any this phone has not received yet, for everyone. This can't be undone in this app: it can't admit their key again. They keep everything already on their phone, and the relay may still let their key connect." |
 | Make moderator | "Make {name} the moderator of the group and of every thread on this phone? You stop being moderator. This can't be undone by you: only {name} can hand it back." |
 | Transfer admin | "Make {name} the admin? You stop being admin and can no longer invite or remove people. This can't be undone by you: only {name} can hand it back." |
 
@@ -280,7 +283,7 @@ says the person stops receiving messages.
 |---|---|
 | Only me | "Just you so far." plus Invite |
 | Removal not yet reconciled | "Removing…" on the row. Derived in the app: `Roster.removalPending` is a `remove_member` this phone authored that the relay has not acknowledged yet. |
-| I was removed | The problem card over the readable tabs (`SessionBanner`), not a separate screen: "You've been removed from this group. What's on this phone stays readable." Export available. A command that still reaches the session refuses with "You were removed from this group, so this phone signs nothing in it." My posts that the removal uncounted say "Not counted. You were removed from the group before it reached the admin's phone." |
+| I was removed | The problem card over the readable tabs (`SessionBanner`), not a separate screen: "You've been removed from this group. What's on this phone stays readable." Export available. A command that still reaches the session refuses with "You were removed from this group, so this phone signs nothing in it." My posts that the removal uncounted say "Not counted. Your posting was taken back when you were removed from the group." |
 | Admin's phone is lost | No recovery action exists. Group states this under Safety. |
 
 ## Group tab

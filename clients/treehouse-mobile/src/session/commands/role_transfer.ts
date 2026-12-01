@@ -14,11 +14,12 @@ export { roleParent };
 
 // Role transfers (M2.5, row 638): changeModerator and transferAdmin. Each is lattice-client's
 // authorTreehouseRoleTransfer, an authority op (not a command) that hands the role to the recipient with a new
-// delegation keeping the parent's ops. The parent is roleParent: this key's live delegation carrying the role, the
-// latest one introduced (its latest acquisition). The holder check is the judge's materialized holder field;
+// delegation keeping the parent's ops. The parent is roleParent: the delegation of this key's current acquisition of
+// the role, in the judge's canonical order. The holder check is the judge's materialized holder field;
 // everything the app can decide is decided before any signature, then each frame is pre-judged and the frames are
 // saved in order. changeModerator moves the one Group moderator (03) in every held Thread first and the Space
-// last, skipping a replica the recipient already holds, so a retry after a crash signs only what is missing.
+// last, skipping a replica the recipient already holds, so a retry after a crash signs only what is missing. It
+// refuses `thread_not_available` while a Thread the Space references is not held with frames.
 
 type Target = { view: ReplicaView; action: RoleTransferAction };
 
@@ -80,6 +81,9 @@ export async function changeModerator(ctx: CommandContext, space: string, pubkey
   if (views.space === null) return refuse("no_space");
   const early = recipientRefusal(ctx, views.space, pubkey);
   if (early !== null) return refuse(early);
+  // Review round 1: a Thread the Space references but this phone does not hold with frames would keep the old
+  // moderator, so the one Group moderator (03) can't be moved until it arrives.
+  if (views.missing.length > 0) return refuse("thread_not_available");
   const all = [...views.threads, views.space];
   const targets = all.filter((view) => view.state.moderator !== pubkey).map((view): Target => ({ view, action: "change_moderator" }));
   if (targets.length === 0) return refuse("already_holds_role");

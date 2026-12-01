@@ -242,15 +242,23 @@ Decisions recorded for M2.5 (row 638):
   grant of theirs that this key neither issued nor roots: the judge honors a revocation only from the issuer or
   the replica root, so a transferred admin cannot revoke grants it did not issue); `grant_has_dependents` (a live
   grant of theirs is the parent of another key's live grant, for example after they handed a role on; the judge's
-  revocation reaches the whole chain, so it would take that key's grant too).
+  revocation reaches the whole chain, so it would take that key's grant too); `thread_not_available` (a Thread the
+  Space references is not held with frames: a grant of theirs there could not be seen, so it would survive). The
+  target checks are one pure function, `planRemoval`, which the Roster also runs (`removeRefusal`) so the Person
+  screen offers Remove only where it would pass. After signing, the plan is made again on the frames held then,
+  in the same synchronous stretch as the pre-judge: a refusal stands (`grant_has_dependents` for a child grant
+  merged meanwhile), and a changed plan (a new grant of theirs) is signed again, up to three rounds, then
+  `history_changed` with nothing saved.
 - A revocation is retroactive: every op citing the revoked chain that is not in the revocation's causal past is
   not counted, including posts of theirs already on the relay that this phone had not pulled. An honest removal
-  also blocks re-admission of the same key (admit re-authors the same grant id, which is revoked:
-  `grant_revoked`).
-- `changeModerator` and `transferAdmin` refuse `self`, `not_a_member`, `already_holds_role` and `no_space`, and
+  blocks re-admission of the same key through this app (admit re-authors the same grant id, which is revoked:
+  `grant_revoked`). It is not a key ban: a grant with different bounds has a new id and would count.
+- `changeModerator` and `transferAdmin` refuse `self`, `not_a_member`, `already_holds_role` and `no_space`
+  (`changeModerator` also `thread_not_available` while a referenced Thread is not held with frames), and
   `not_holder` where this key does not hold the role (or carries no delegation with it) in a replica it would
-  have to move. The parent of a transfer is `roleParent`: this key's live delegation carrying the role, the last
-  one introduced in log order (its latest acquisition).
+  have to move. The parent of a transfer is `roleParent`: the delegation of the last honored acquisition of the
+  role (genesis, transfer or succeed writing its holder field) in the judge's canonical order, when it names this
+  key and is live. Arrival order never changes it, and a plain grant carrying the role is never the parent.
 - `CommandContext.ability(replica, command)` is the session's current `models.abilities`, the snapshot the button
   used. `runCommand`, `issueInvitation` and `admitAndGrant` refuse `not_holder` before signing when that Ability
   is refused `not_holder`. Only the holder arm gates: the archive rule stays the pre-judge's, so Plan 178's denial

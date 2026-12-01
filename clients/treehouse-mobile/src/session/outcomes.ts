@@ -108,10 +108,14 @@ export type RemoveMemberRefusal =
   | "is_root"
   | "holds_role"
   | "grant_not_revocable"
-  | "grant_has_dependents";
+  | "grant_has_dependents"
+  /** Review round 1: a Thread the Space references is not held with frames, so its grants can't be seen. */
+  | "thread_not_available"
+  /** Review round 1: held history kept changing while custody signed; nothing was saved. */
+  | "history_changed";
 
 /** changeModerator and transferAdmin (M2.5): the signed-command reasons and the target checks made before signing. */
-export type RoleTransferRefusal = ThreadCommandRefusal | "no_space" | "self" | "not_a_member" | "already_holds_role";
+export type RoleTransferRefusal = ThreadCommandRefusal | "no_space" | "self" | "not_a_member" | "already_holds_role" | "thread_not_available";
 
 /** Device-local commands (petname, draft, read marker). `not_open` before the session has opened. */
 export type LocalRefusal = "storage_failed" | "not_open";

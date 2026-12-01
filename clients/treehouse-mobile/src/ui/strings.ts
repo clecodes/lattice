@@ -61,7 +61,7 @@ export const message = {
   arrivedLate: "Arrived later",
   notCounted: "Not counted",
   /** Row 638: under my not-counted post when the group removed this key before the admin's phone had the post. */
-  notCountedRemoved: "Not counted. You were removed from the group before it reached the admin's phone.",
+  notCountedRemoved: "Not counted. Your posting was taken back when you were removed from the group.",
   firstSeen: "First on this phone",
   copyText: "Copy text",
   /** M1b.5: the not-counted bubble's Copy text, as a button and as the bubble's screen-reader action. */
@@ -313,7 +313,7 @@ export const people = {
   actionDone: "Saved on this phone. It reaches the group when it reaches the relay.",
   confirmRemoveMember: (name: string | number) =>
     `Remove ${name} from the group? Their posts stop counting, including any this phone has not received yet, for everyone. ` +
-    `This can't be undone for their key: the same key can't be given posting again. They keep everything already on their phone, ` +
+    `This can't be undone in this app: it can't admit their key again. They keep everything already on their phone, ` +
     `and the relay may still let their key connect.`,
   confirmMakeModerator: (name: string | number) =>
     `Make ${name} the moderator of the group and of every thread on this phone? You stop being moderator. This can't be undone by you: only ${name} can hand it back.`,
@@ -422,6 +422,8 @@ export const refusalCopy: Record<AllRefusalReasons, string> = {
   grant_not_revocable: "Someone else gave this person access, so only they or the group's starter can take it back.",
   grant_has_dependents: "This person passed access on to someone else. Removing them would take that away too, and this app can't do that yet.",
   already_holds_role: "They already have that role.",
+  thread_not_available: "A thread in this group is not on this phone yet. Sync and try again.",
+  history_changed: "The group changed while this phone was signing. Nothing was saved. Try again.",
 };
 
 /** 04 Onboarding: key creation failed. No fallback to a weaker key; Retry only. */
