@@ -199,6 +199,15 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-01 · docs(treehouse-mobile): M2.5 as built in 03, 04, 05 and 06 (row 638)
+
+03: the member command rows, the M2.5 refusals, the revoker rule (issuer or replica root), and the two multi-frame
+commands made retry-safe by order rather than a saved intent. 04: the Person actions as built, the new
+confirmation copy (no claim that the person stops receiving), the removed card over the tabs, and the in-app
+"Removing…" derivation. 05: remove member, change moderator and transfer admin marked mobile Core. 06: M2.5 as
+built at Core; its Simulator gate is not met. Ran: `scripts/check_treehouse_mobile_progress.sh` ok. Docs only;
+nothing was seen on a simulator.
+
 ### 2026-12-01 · feat(treehouse-mobile): remove member, make moderator and make admin with confirmations, and the removed lines (row 638)
 
 M2.5 at Core. New session commands `removeMember`, `changeModerator` and `transferAdmin` (`src/session/commands/

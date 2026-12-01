@@ -152,8 +152,8 @@ Nothing throws for an expected refusal.
 | `beginInvitation(joinRequest)` | Space | `authorTreehouseIssueInvitation` | admin; relay access for the joiner (gap) |
 | `revokeInvitation(id)` | Space | `revoke_invitation` | admin |
 | `admit(acceptance)` | Space + Threads | `authorTreehouseAdmitAndGrant` with `threadSigners` | `admit_member` grant; for each bounded Thread in scope, that Thread's key on this phone (else `thread_key_unavailable`) |
-| `removeMember(key)` | Space + Threads | `remove_member`, `authorTreehouseGrantRevocation` | admin; relay admission removal (gap) |
-| `changeModerator(key)` | Space and every Thread | `authorTreehouseRoleTransfer`, once per replica | current moderator holder of each replica |
+| `removeMember(key)` | Space + Threads | `authorTreehouseGrantRevocation` once per live grant of the member (held Threads first, the Space last), then `remove_member` | admin holder; each grant revocable by this key (its issuer or the replica's root); relay admission removal (gap) |
+| `changeModerator(key)` | Space and every held Thread | `authorTreehouseRoleTransfer`, once per replica (Threads first, the Space last) | current moderator holder of each replica it still has to move |
 | `transferAdmin(key)` | Space | `authorTreehouseRoleTransfer` | admin holder |
 | `createGroup(name)` | new Space | `prepareTreehouseBoundedSpaceCreation` | relay provisioning (gap) |
 | `setPetname`, `saveDraft`, `markRead` | local | none | nothing; local only, no op |
@@ -211,7 +211,7 @@ Decisions recorded in the M1a.4-M1a.5 review fix round:
 - `removed` and `joining` (M1 closing round): a key with an honored, unrevoked invitation that sorts
   after its last honored `remove_member` in the judge's canonical order is `joining`; otherwise an
   honored removal makes it `removed`. In `removed` every Ability is refused and signed commands
-  refuse `no_capability` before signing, even while a Thread grant whose revocation has not arrived
+  refuse before signing (`removed` since row 638; `no_capability` before), even while a Thread grant whose revocation has not arrived
   is still live; the Thread screen shows the removal line instead of the composer.
 - `LocalStore` is a required session port. A caller with no persistent store passes an explicitly
   in-memory one (the M0 screen does until M1a.7).
@@ -225,10 +225,39 @@ Moderator authority is held per replica: the Space and each Thread have their ow
 UI presents one Group moderator, so `changeModerator` writes one transfer per replica and
 `Roster` reports a mismatch if they diverge.
 
-Multi-op commands (`createGroup`, `createThread`, `admit`, `removeMember`, `changeModerator`) are sagas: each
-saves an intent before the first signature and is resumable. Upstream already supports retry
-for creation (the same root and signed command are reused) and for admit (parts already present
-are skipped).
+Multi-op commands (`createGroup`, `createThread`, `admit`) are sagas: each saves an intent before the first
+signature and is resumable. Upstream already supports retry for creation (the same root and signed command are
+reused) and for admit (parts already present are skipped). `removeMember` and `changeModerator` (row 638) save no
+intent: they are retry-safe by order instead. Every check is made before the first signature, every frame is
+pre-judged against the held frames plus the earlier frames of its replica, and the frames are saved in order
+(`saveInOrder`). A retry re-derives what is left from the judged state: a revoked grant is no longer live, a
+removal already counted after the last re-invite is not signed again, and a replica the recipient already
+moderates is skipped. So a crash between two saves leaves a prefix that the next call completes.
+
+Decisions recorded for M2.5 (row 638):
+
+- `removeMember(key)` refuses before any signature: `no_space`; `self`; `not_a_member` (not in the roster and
+  never removed by this key); `is_root` (the Space root); `holds_role` (admin or moderator in the Space or any
+  held Thread: hand it on first); `not_holder` or `no_capability` from the Ability; `grant_not_revocable` (a live
+  grant of theirs that this key neither issued nor roots: the judge honors a revocation only from the issuer or
+  the replica root, so a transferred admin cannot revoke grants it did not issue); `grant_has_dependents` (a live
+  grant of theirs is the parent of another key's live grant, for example after they handed a role on; the judge's
+  revocation reaches the whole chain, so it would take that key's grant too).
+- A revocation is retroactive: every op citing the revoked chain that is not in the revocation's causal past is
+  not counted, including posts of theirs already on the relay that this phone had not pulled. An honest removal
+  also blocks re-admission of the same key (admit re-authors the same grant id, which is revoked:
+  `grant_revoked`).
+- `changeModerator` and `transferAdmin` refuse `self`, `not_a_member`, `already_holds_role` and `no_space`, and
+  `not_holder` where this key does not hold the role (or carries no delegation with it) in a replica it would
+  have to move. The parent of a transfer is `roleParent`: this key's live delegation carrying the role, the last
+  one introduced in log order (its latest acquisition).
+- `CommandContext.ability(replica, command)` is the session's current `models.abilities`, the snapshot the button
+  used. `runCommand`, `issueInvitation` and `admitAndGrant` refuse `not_holder` before signing when that Ability
+  is refused `not_holder`. Only the holder arm gates: the archive rule stays the pre-judge's, so Plan 178's denial
+  order stands. Abilities add `transfer_admin` and `change_moderator` (Space) and `change_moderator` (each Thread),
+  allowed when the judged holder field names this key and a live delegation of this key carries the role.
+- The removed phase: every signed command refuses `removed` (no longer `no_capability`) and every Ability is
+  refused `removed`. A post of mine the judge refuses `revoked_capability` while removed shows the removal line.
 
 ## Enrollment ceremony
 
