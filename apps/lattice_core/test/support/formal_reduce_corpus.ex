@@ -428,7 +428,7 @@ defmodule Lattice.FormalReduceCorpus do
       ~s("frontier": #{Jason.encode!(c["frontier"])}, "expect": {#{expect}}})
   end
 
-  @doc "The committed file, decoded: `\"version\"`, `\"fields\"` and `\"cases\"`."
+  @doc ~S(The committed file, decoded: `"version"`, `"fields"` and `"cases"`.)
   @spec read!() :: %{required(String.t()) => term()}
   def read! do
     path() |> File.read!() |> Jason.decode!()
