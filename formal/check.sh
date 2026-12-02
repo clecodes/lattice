@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/lean"
 
-EXPECTED_THEOREMS=19
+EXPECTED_THEOREMS=26
 
 lake build
 
@@ -57,4 +57,25 @@ if [ "$control_status" -ne 1 ] \
   echo "$control" >&2
   exit 1
 fi
-echo "formal: negative control rejected"
+echo "formal: canonical negative control rejected"
+
+.lake/build/bin/reduce_oracle ../vectors/reduce_v1.json
+
+# Same control for reduction: swap the winner of the first hand case.
+sed 's/"expect": {"title": "66726f6d2d62"/"expect": {"title": "66726f6d2d61"/' ../vectors/reduce_v1.json > "$tmp"
+if cmp -s "$tmp" ../vectors/reduce_v1.json; then
+  echo "formal: reduce negative control did not change the corpus" >&2
+  exit 1
+fi
+set +e
+control=$(.lake/build/bin/reduce_oracle "$tmp" 2>&1)
+control_status=$?
+set -e
+if [ "$control_status" -ne 1 ] \
+    || ! grep -q 'concurrent writes: the greater id wins: title differs' <<<"$control" \
+    || ! grep -qE 'reduce oracle: [0-9]+ cases, 1 failures$' <<<"$control"; then
+  echo "formal: reduce negative control failed for another reason (exit $control_status):" >&2
+  echo "$control" >&2
+  exit 1
+fi
+echo "formal: reduce negative control rejected"
