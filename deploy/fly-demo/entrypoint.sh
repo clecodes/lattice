@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# On Fly.io, mounted volumes at /data start owned by root. Fix ownership once and
+# immediately drop privileges to the non-root `lattice` user (uid 1000) so
+# LatticeCarrierServer.Manifest's 0700/0600 uid checks and Linux fsync work natively.
+if [[ "$(id -u)" -eq 0 ]]; then
+  mkdir -p /data
+  chown -R lattice:lattice /data
+  chmod 755 /data
+  exec setpriv --reuid=1000 --regid=1000 --clear-groups -- /app/entrypoint.sh "$@"
+fi
+
+cd /app
+export HOME=/home/lattice
+export MIX_ENV=prod
+export SECRET_KEY_BASE="${SECRET_KEY_BASE:-$(openssl rand -hex 48)}"
+export LIVE_VIEW_SIGNING_SALT="${LIVE_VIEW_SIGNING_SALT:-$(openssl rand -hex 16)}"
+
+DEMO_DIR="${DEMO_ECOSYSTEM_DIR:-/data/demo_ecosystem}"
+FLY_HOST="${PHX_HOST:-${FLY_APP_NAME:+${FLY_APP_NAME}.fly.dev}}"
+PUBLIC_ORIGIN="${DEMO_PUBLIC_ORIGIN:-${FLY_HOST:+https://${FLY_HOST}}}"
+
+mkdir -p "$DEMO_DIR"
+chmod 700 "$DEMO_DIR"
+
+# A volume prepared before the prepare script wrote its completion marker holds a whole fixture
+# and no marker. Adopt it, so a redeploy keeps the relay logs instead of refusing to boot. The
+# prepare below still applies --public-origin and --export-demo-seeds to an adopted or prepared
+# fixture whose endpoint or seed files lack them, rewriting only those files.
+if [[ -f "$DEMO_DIR/manifest.json" && -f "$DEMO_DIR/demo-endpoints.json" && ! -f "$DEMO_DIR/.prepared.json" ]]; then
+  echo "Adopting the existing demo fixture in ${DEMO_DIR} (written before the completion marker)."
+  printf '{"base_port":4200}\n' > "$DEMO_DIR/.prepared.json"
+fi
+
+echo "Preparing demo ecosystem in ${DEMO_DIR} (public origin: ${PUBLIC_ORIGIN:-loopback})..."
+PREP_ARGS=(--dir "$DEMO_DIR" --export-demo-seeds)
+if [[ -n "$PUBLIC_ORIGIN" ]]; then
+  PREP_ARGS+=(--public-origin "$PUBLIC_ORIGIN")
+fi
+mix run --no-compile scripts/demo_ecosystem_prepare.exs "${PREP_ARGS[@]}"
+
+RELAY_IN="$(mktemp -u)"
+mkfifo "$RELAY_IN"
+exec 4<> "$RELAY_IN"
+
+echo "Starting LatticeCarrierServer (all 5 replicas on loopback 4201..4205, health on 4200)..."
+mix run --no-compile --no-start -e '
+  Enum.each([Treehouse.Space, Treehouse.Thread, Township.Matter, Toolshed.Shed, Toolshed.Tool], &Code.ensure_loaded!/1)
+  Code.require_file("apps/lattice_carrier_server/priv/pilot_node.exs")
+' -- "${DEMO_DIR}/manifest.json" < "$RELAY_IN" &
+RELAY_PID=$!
+
+cleanup() {
+  echo "Shutting down..."
+  [[ -n "${CADDY_PID:-}" ]] && kill "$CADDY_PID" 2>/dev/null || true
+  [[ -n "${LV_PID:-}" ]] && kill "$LV_PID" 2>/dev/null || true
+  exec 4>&- 2>/dev/null || true
+  kill "$RELAY_PID" 2>/dev/null || true
+  rm -f "$RELAY_IN"
+}
+# cleanup runs once, on exit. A signal has to end the script itself: a trap that only cleaned up would return
+# into the readiness loops below, which would then wait out their timeouts on children already killed.
+trap cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
+READY=0
+for _ in $(seq 1 45); do
+  CODE="$(curl -s --max-time 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:4200/readyz || echo 0)"
+  if [[ "$CODE" == "204" ]]; then
+    READY=1
+    break
+  fi
+  sleep 1
+done
+
+if [[ "$READY" -ne 1 ]]; then
+  echo "Carrier relay failed to become ready (/readyz != 204)" >&2
+  exit 1
+fi
+echo "Carrier relay ready (/readyz=204)."
+
+export PORT=4120
+export PHX_SERVER=true
+export PHX_HOST="${FLY_HOST:-localhost}"
+
+echo "Starting Township Phoenix LiveView on 127.0.0.1:4120 (PHX_HOST=${PHX_HOST})..."
+mix run --no-compile --no-start --no-halt scripts/demo_ecosystem_township_live.exs "$DEMO_DIR" &
+LV_PID=$!
+
+# Fly probes only the carrier's /livez, so a LiveView that never answers must stop the boot here
+# rather than leave Caddy proxying /township to nothing.
+LV_READY=0
+for _ in $(seq 1 30); do
+  CODE="$(curl -s --max-time 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:4120/township || echo 0)"
+  if [[ "$CODE" == "200" ]]; then
+    LV_READY=1
+    echo "Township LiveView ready."
+    break
+  fi
+  kill -0 "$LV_PID" 2>/dev/null || break
+  sleep 1
+done
+
+if [[ "$LV_READY" -ne 1 ]]; then
+  echo "Township LiveView failed to become ready (/township != 200)" >&2
+  exit 1
+fi
+
+echo "Starting Caddy reverse proxy on :8080..."
+caddy run --config /app/Caddyfile --adapter caddyfile &
+CADDY_PID=$!
+
+# This shell stays as the supervisor. Fly probes only the carrier's /livez through Caddy, so a LiveView that
+# died later would leave /township answering proxy errors on a machine Fly still calls healthy. When any of the
+# three ends, the script exits non-zero (cleanup stops the other two) and Fly restarts the machine.
+set +e
+wait -n "$RELAY_PID" "$LV_PID" "$CADDY_PID"
+STATUS=$?
+set -e
+for NAME_PID in "carrier relay:$RELAY_PID" "Township LiveView:$LV_PID" "Caddy:$CADDY_PID"; do
+  kill -0 "${NAME_PID##*:}" 2>/dev/null || echo "${NAME_PID%%:*} exited (wait status ${STATUS}); stopping the machine's processes." >&2
+done
+exit 1
