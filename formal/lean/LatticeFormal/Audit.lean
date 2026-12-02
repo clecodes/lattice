@@ -1,6 +1,7 @@
 import LatticeFormal.Canonical.Injective
 import LatticeFormal.Crdt.Laws
 import LatticeFormal.Reduce.Determinism
+import LatticeFormal.Authority.Determinism
 
 /-!
 Axiom audit. `lake build` succeeds on a proof containing `sorry`, with only a
@@ -35,3 +36,9 @@ shows up as `sorryAx` and a `native_decide` as `Lean.ofReduceBool`.
 #print axioms Lattice.Reduce.ancestor_height_lt
 #print axioms Lattice.Reduce.render_inj
 #print axioms Lattice.Reduce.render_not_inj
+#print axioms Lattice.Dag.topo_perm
+#print axioms Lattice.Dag.topo_deps_first
+#print axioms Lattice.Authority.analyze_perm
+#print axioms Lattice.Authority.analyze_eq_of_same_ops
+#print axioms Lattice.Authority.state_perm
+#print axioms Lattice.Authority.state_eq_of_same_ops

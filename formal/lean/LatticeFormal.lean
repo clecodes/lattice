@@ -2,4 +2,8 @@ import LatticeFormal.Canonical.Encode
 import LatticeFormal.Canonical.Injective
 import LatticeFormal.Crdt.Laws
 import LatticeFormal.Reduce.Determinism
+import LatticeFormal.Dag.Topo
+import LatticeFormal.Dag.Determinism
+import LatticeFormal.Authority.Model
+import LatticeFormal.Authority.Determinism
 import LatticeFormal.Audit

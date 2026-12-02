@@ -147,6 +147,19 @@ theorem insertBy_comm (x y : α) :
       | (exfalso; exact hxz (o.trans _ _ _ h1 hyz))
       | (exfalso; exact hyz (o.trans _ _ _ h2 hxz))
 
+theorem insertBy_perm (x : α) : ∀ l : List α, (insertBy o x l).Perm (x :: l)
+  | [] => List.Perm.refl _
+  | y :: ys => by
+    simp only [insertBy]
+    split
+    · exact List.Perm.refl _
+    · exact ((insertBy_perm x ys).cons y).trans (List.Perm.swap x y ys)
+
+/-- Sorting keeps exactly the items it was given. -/
+theorem isort_perm : ∀ l : List α, (isort o l).Perm l
+  | [] => List.Perm.refl _
+  | x :: xs => (insertBy_perm o x (isort o xs)).trans ((isort_perm xs).cons x)
+
 /-- Sorting does not depend on the order the input was listed in. -/
 theorem isort_eq_of_perm {l l' : List α} (hp : l.Perm l') : isort o l = isort o l' := by
   induction hp with
