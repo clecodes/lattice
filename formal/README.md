@@ -26,6 +26,11 @@ function the determinism theorem is about, against `vectors/reduce_v1.json`,
 which `formal_reduce_corpus_test.exs` keeps equal to what `Lattice.Reduce`
 computes.
 
+The authority judge has the same pair again: `authority_oracle` runs the
+`analyze` and `state` functions the theorems are about, against
+`vectors/authority_v1.json`, which `formal_authority_corpus_test.exs` keeps equal
+to what `Lattice.Authority` and `Lattice.state` compute.
+
 Agreement on a corpus is evidence, not proof, that the model matches the code.
 
 ## Trusted base
@@ -36,7 +41,8 @@ Agreement on a corpus is evidence, not proof, that the model matches the code.
 - The reading of each theorem statement below. The statements are short; read
   them in `lean/LatticeFormal/Canonical/Injective.lean`.
 - The corpora as evidence that each model is the shipped code. The JSON readers
-  in `lean/Oracle.lean` and `lean/ReduceOracle.lean` are unverified; a reader bug
+  in `lean/Oracle.lean`, `lean/ReduceOracle.lean` and `lean/AuthorityOracle.lean`
+  are unverified; a reader bug
   would show as a mismatch.
 - The Lean compiler, for the oracle binaries only.
 
@@ -126,7 +132,7 @@ Read with care:
 How the model is tied to BEAM: `vectors/reduce_v1.json` holds 314 operation
 sets (14 hand-written, 300 generated) with the state BEAM computed. Operations
 are listed in shuffled order. The oracle must compute the same state, including
-the id of every list element. `formal/mutants.sh` plants nineteen faults in the model one at a time (for
+the id of every list element. `formal/mutants.sh` plants nineteen faults in the reduction model one at a time (for
 example dropping the quarantine filter, or ignoring height when ordering edits).
 The corpus catches sixteen; the other three cannot change any result the
 reducer can reach, and the script says why.
@@ -136,14 +142,12 @@ What this does not say:
 - **The model is not the BEAM algorithm.** BEAM folds mutations into CRDT
   structs in map order; the model computes each field from the set directly.
   Only the corpus connects them.
-- **The quarantine set is an input.** Which operations `Lattice.Authority`
-  quarantines, and whether every replica computes the same set, is not covered.
-  That is where most of the remaining risk is.
+- **The quarantine set is an input here.** The next section computes it.
 - **Effects are an input.** How a command's arguments become mutations
   (`Lattice.Replica.command_effects` and application code) is not covered.
-- **`Lattice.Dag.topo_sort` is not modelled.** Heights, ancestry and
-  reachability are defined directly from dependencies. `Authority` uses
-  `topo_sort`; reduction only uses what is derived from it.
+- **Heights, ancestry and reachability are defined directly from
+  dependencies**, not from `Lattice.Dag.topo_sort`. The canonical order is
+  modelled in the next section, where the judge needs it.
 - **Declared field defaults are not modelled.** BEAM shows a field's `default:`
   when a last-writer-wins or authority field has no honoured write
   (`Lattice.Reduce.materialize`); the model shows no value. The corpus replica
@@ -170,6 +174,97 @@ Two facts about the reducer that the modelling made explicit:
   reduction: tags are `(height, id)` and each operation contributes at most one
   write per field. This is an argument from reading the code, not a theorem or
   a test.
+
+### Quarantine (`Lattice.Authority`, `Lattice.Dag.topo_sort`)
+
+`lean/LatticeFormal/Dag/Topo.lean` computes the canonical order: repeatedly
+take the smallest-id operation none of whose dependencies is still waiting.
+`lean/LatticeFormal/Authority/Model.lean` judges operations in that order and
+gives each a verdict: honoured, or quarantined with a reason. `state` judges a
+set of operations and reduces what was honoured, which is `Lattice.state`, and
+`Lattice.state_at` when a frontier is given.
+
+Scope: replicas of the legacy family. Genesis and root resolution, delegation
+chains (signature flag, replica, parent, attenuation, expiry lease), revocation,
+root beacons, role transfer, legacy succession, heartbeats, and the capability
+and role-holder checks on commands and tombstones.
+
+| Theorem | Plain statement |
+|---|---|
+| `topo_perm` | The canonical order is the same for any listing of the same operations. |
+| `topo_deps_first` | In the canonical order no operation comes before one of its own dependencies. |
+| `analyze_perm`, `analyze_eq_of_same_ops` | Two replicas holding the same operations give every operation the same verdict and reason, and agree on who holds each role and which beacons count. |
+| `state_perm`, `state_eq_of_same_ops` | Two replicas holding the same operations show the same state, at every frontier, with the quarantine set computed by the judge rather than supplied. |
+
+Assumption the theorems state: operation ids are distinct, as above.
+
+Read with care:
+
+- **These theorems are cheap, and say less than they may seem to.** The model
+  judges a sorted list, so once sorting is shown not to depend on the input
+  order, the rest follows in a few lines. They would hold just as well for a
+  judge that quarantined everything. They say replicas agree; they do not say
+  the verdicts are right. Nothing here proves that an operation without
+  authority is always quarantined.
+- **So the weight is on the corpus.** What makes the model the shipped judge is
+  agreement on `vectors/authority_v1.json`, and what shows the corpus is
+  sensitive is `formal/mutants.sh` (below).
+- `topo_deps_first` covers dependencies inside the set. A dependency the
+  replica does not hold counts as satisfied, as in `Lattice.Dag`.
+
+How the model is tied to BEAM: `vectors/authority_v1.json` holds 246 operation
+sets with what BEAM made of them: the canonical order, every quarantine reason,
+the holder of each role, each role's history of acquisitions, the accepted
+beacons, and the final state. Eight scenarios are each kept in two variants
+whose ids sort in opposite orders (for example two transfers by the same
+holder, where the one that sorts first wins). Ten more are hand-written, and
+220 are seeded random walks in which several actors grant, transfer, succeed,
+revoke, beacon and post with partial views of each other. The corpus test
+requires each modelled reason to appear at least three times. `formal/mutants.sh` plants 74 faults in
+the order and judge models one at a time (for example accepting a transfer
+from someone who is not the holder, or comparing a beacon against beacons it
+never saw). The corpus catches 72. The other two cannot change a verdict, and
+the script says why: two copies of a delegation that both verify are the same
+delegation, and a valid child's lease never outlives its parent's.
+
+One behaviour the fault-planting brought out, pinned by a corpus case: a holder
+who transfers a role away and later gets it back can have an older transfer of
+its own honoured, one it wrote before seeing either of those. The judge checks
+that the author held the role as far as the operation could see, and holds it
+when the operation is reached in canonical order; it does not require the
+operation to have seen the latest change of holder. Whether that is intended
+has not been decided here.
+
+What this does not say:
+
+- **The model is not the BEAM algorithm.** BEAM threads maps and structs
+  through `Enum.reduce`; the model uses association lists and its own
+  bookkeeping. Only the corpus connects them.
+- **Facts taken as given.** For each delegation: that its signature and id
+  verify, that it names this replica, and that its audience matches the
+  replica's root commitment. For each command: its name, whether it is well
+  formed, the roles its effects need, and the effects themselves. BEAM computes
+  these and the corpus records them; the model does not check them. Operation
+  signatures are checked at delivery, before the judge, and are not modelled.
+- **Legacy family only.** Bounded continuation, the unsupported-profile
+  verdict, witnessed beacons, witnessed recovery and every certificate are
+  outside the model. The corpus test fails if a case produces a reason from
+  those paths.
+- **Application callbacks at their defaults.** `command_op_status` and
+  `command_conflicts` are not modelled.
+- **Ids are renamed.** The corpus replaces operation ids by their rank in byte
+  order (`op000`, `op001`, ...), delegation ids by `d0`, `d1`, ... and keys by
+  actor names. Order among operation ids is kept, which is all the judge uses.
+- **Declared field defaults are not modelled** here either, and the judge
+  model is not written for large logs: the corpus has at most 30 operations per
+  case. Row 665 in `plans/README.md`.
+- **Fuel.** Walking a delegation chain to its root stops after as many steps as
+  there are delegations. `delegation_cycle` is modelled but never appears in
+  the corpus: a delegation id is a hash over its parent id, so the generator
+  cannot build a cycle.
+- **A dependency cycle** makes `Lattice.Dag` raise; the model stops emitting
+  instead. No theorem or corpus case covers that input.
+- The TypeScript and Rust evaluators are not run on this corpus.
 
 ### CRDT merge laws (`Lattice.Crdt.Lww`, `OrSet`, `CausalList`)
 
@@ -198,10 +293,12 @@ What this does not say:
 
 ## Not covered at all
 
-Authority analysis and quarantine, `Lattice.Dag.topo_sort`, the carrier and
-relay, persistence, signatures and hashing, the TypeScript and Rust evaluators,
-and everything in the M4 election work. `docs/authority_invariants.md` remains
-accurate: the authority invariant is validated by tests, not by mechanised proof.
+Authority soundness (that an operation without authority is always
+quarantined), the continuation, witness and recovery profiles, delivery and
+signature checks, the carrier and relay, persistence, signatures and hashing,
+the TypeScript and Rust evaluators, and everything in the M4 election work.
+`docs/authority_invariants.md` remains accurate: the authority invariant is
+validated by tests, not by mechanised proof.
 
 ## Updating
 
@@ -211,5 +308,8 @@ accurate: the authority invariant is validated by tests, not by mechanised proof
   `formal/check.sh` passes.
 - Change to `Lattice.Reduce`, `Lattice.Dag` or the CRDT modules: the same with
   `test/lattice2/formal_reduce_corpus_test.exs` and `vectors/reduce_v1.json`.
+- Change to `Lattice.Authority`, or to `Lattice.Dag.topo_sort`: the same with
+  `test/lattice2/formal_authority_corpus_test.exs` and
+  `vectors/authority_v1.json`. Then run `formal/mutants.sh` (about an hour).
 - New audited theorem: add a `#print axioms` line to
   `lean/LatticeFormal/Audit.lean` and raise `EXPECTED_THEOREMS` in `check.sh`.

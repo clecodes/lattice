@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/lean"
 
-EXPECTED_THEOREMS=26
+EXPECTED_THEOREMS=32
 
 lake build
 
@@ -79,3 +79,25 @@ if [ "$control_status" -ne 1 ] \
   exit 1
 fi
 echo "formal: reduce negative control rejected"
+
+.lake/build/bin/authority_oracle ../vectors/authority_v1.json
+
+# Same control for the judge: lift the quarantine of the losing transfer in the first case.
+sed 's/"reasons": \[\["op001","not_holder"\],\["op004","double_transfer"\]\]/"reasons": [["op001","not_holder"]]/' \
+  ../vectors/authority_v1.json > "$tmp"
+if cmp -s "$tmp" ../vectors/authority_v1.json; then
+  echo "formal: authority negative control did not change the corpus" >&2
+  exit 1
+fi
+set +e
+control=$(.lake/build/bin/authority_oracle "$tmp" 2>&1)
+control_status=$?
+set -e
+if [ "$control_status" -ne 1 ] \
+    || ! grep -q 'the first in canonical order wins (first id lower): verdict on op004' <<<"$control" \
+    || ! grep -qE 'authority oracle: [0-9]+ cases, 1 failures$' <<<"$control"; then
+  echo "formal: authority negative control failed for another reason (exit $control_status):" >&2
+  echo "$control" >&2
+  exit 1
+fi
+echo "formal: authority negative control rejected"
