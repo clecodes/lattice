@@ -35,9 +35,23 @@ defmodule Lattice.FormalReduceCorpus do
   @generated 300
   @values ~w(a b c d)
 
+  @typedoc "A decoded JSON value: hex strings, lists of them, or `nil`."
+  @type json :: nil | String.t() | [json()]
+
+  @typedoc """
+  One case in its JSON shape: `"name"`, `"ops"`, `"quarantine"`, `"frontier"`, and,
+  once BEAM has answered, `"expect"`.
+  """
+  @type corpus_case :: %{required(String.t()) => term()}
+
+  @typedoc "The state for a case: field name to its JSON value."
+  @type expectation :: %{required(String.t()) => json()}
+
+  @spec path() :: Path.t()
   def path, do: Path.expand("../../../../formal/vectors/reduce_v1.json", __DIR__)
 
   @doc "Field names and kinds in declaration order."
+  @spec fields() :: [{atom(), String.t()}]
   def fields do
     for {name, spec} <- Replica.__lattice_fields__() do
       {name, kind(spec)}
@@ -52,6 +66,7 @@ defmodule Lattice.FormalReduceCorpus do
   # --- Running BEAM on a case ---------------------------------------------
 
   @doc "The state BEAM computes for a decoded case, in the JSON shape of `expect`."
+  @spec expect(corpus_case()) :: expectation()
   def expect(%{"ops" => ops, "quarantine" => quarantine, "frontier" => frontier}) do
     log = Log.from_ops("formal:reduce", Map.new(ops, &{unhex(&1["id"]), to_op(&1)}))
     opts = [quarantine: MapSet.new(quarantine, &unhex/1)]
@@ -106,6 +121,7 @@ defmodule Lattice.FormalReduceCorpus do
   # --- Building the corpus ------------------------------------------------
 
   @doc "Hand-picked cases followed by seeded generated ones, each with BEAM's answer."
+  @spec build() :: [corpus_case()]
   def build do
     generated = for i <- 1..@generated, do: generated_case(i)
 
@@ -381,6 +397,8 @@ defmodule Lattice.FormalReduceCorpus do
 
   # --- File format --------------------------------------------------------
 
+  @doc "Writes the cases to `path/0` with a fixed key order."
+  @spec write!([corpus_case()]) :: :ok
   def write!(cases) do
     fields = for {name, kind} <- fields(), do: [Atom.to_string(name), kind]
     lines = Enum.map_join(cases, ",\n", &case_line/1)
@@ -410,6 +428,8 @@ defmodule Lattice.FormalReduceCorpus do
       ~s("frontier": #{Jason.encode!(c["frontier"])}, "expect": {#{expect}}})
   end
 
+  @doc "The committed file, decoded: `\"version\"`, `\"fields\"` and `\"cases\"`."
+  @spec read!() :: %{required(String.t()) => term()}
   def read! do
     path() |> File.read!() |> Jason.decode!()
   end

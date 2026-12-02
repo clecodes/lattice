@@ -27,6 +27,19 @@ defmodule Lattice.FormalReduceCorpusTest do
     end
   end
 
+  # Without this, a change to the hand cases, the generator, its seed or its count
+  # would leave the suite green while it replayed only the old committed file.
+  test "the committed cases are the ones the hand list and the seeded generator define now" do
+    built = Corpus.build()
+    %{"cases" => committed} = Corpus.read!()
+
+    assert Enum.map(built, & &1["name"]) == Enum.map(committed, & &1["name"])
+
+    for {b, c} <- Enum.zip(built, committed) do
+      assert b == c, b["name"]
+    end
+  end
+
   test "the corpus reaches the behaviours the model has to match" do
     %{"cases" => cases} = Corpus.read!()
     effects = for c <- cases, op <- c["ops"], effect <- op["effects"], do: Enum.at(effect, 1)
