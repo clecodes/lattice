@@ -1,9 +1,9 @@
 name: Formal model
 
-# Builds the Lean model of the canonical encoder, audits the axioms behind its
-# theorems, and replays the BEAM-exported corpus through it. The BEAM side of the
-# same corpus is checked by apps/lattice_core/test/lattice2/formal_canonical_corpus_test.exs
-# in the core test job.
+# Builds the Lean models of the canonical encoder and the reducer, audits the
+# axioms behind their theorems, and replays the BEAM-exported corpora through
+# them. The BEAM side of the same corpora is checked by
+# apps/lattice_core/test/lattice2/formal_*_corpus_test.exs in the core test job.
 
 on:
   push:
