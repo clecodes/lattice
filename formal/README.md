@@ -99,7 +99,7 @@ observed-remove sets and causal lists, with every mutation the reducer accepts.
 | Theorem | Plain statement |
 |---|---|
 | `reduce_perm` | Listing the same operations in a different order gives the same state, for every quarantine set and every frontier. |
-| `reduce_eq_of_same_ops` | Two replicas holding the same set of operations show the same state. |
+| `reduce_eq_of_same_ops` | Two replicas holding the same set of operations show the same state, when both are given the same quarantine set and the same frontier. |
 | `ancestor_height_lt` | If the executable check `stable` passes for a list of operations, an operation's height is strictly greater than that of each causal ancestor. |
 | `render_inj` | Writing an element id as the operation id plus a suffix for the effect index gives different strings for different elements, when operation ids share a length and the suffixes are non-empty and distinct per index. |
 | `render_not_inj` | Without equal-length ids two different elements can get the same id string, so that condition is needed. |
@@ -144,6 +144,15 @@ What this does not say:
 - **`Lattice.Dag.topo_sort` is not modelled.** Heights, ancestry and
   reachability are defined directly from dependencies. `Authority` uses
   `topo_sort`; reduction only uses what is derived from it.
+- **Declared field defaults are not modelled.** BEAM shows a field's `default:`
+  when a last-writer-wins or authority field has no honoured write
+  (`Lattice.Reduce.materialize`); the model shows no value. The corpus replica
+  declares no default, so the two agree there and the corpus cannot see the
+  difference. Row 665 (a) in `plans/README.md`.
+- **The model is not written to run on large logs.** Height, ancestry and the
+  frontier slice follow every dependency path, so an operation reached by many
+  paths is visited once per path. The corpus has at most 10 operations per case
+  and 3 dependencies per operation. Row 665 (b).
 - **Values are binaries.** Set elements are shown in Erlang term order; the
   model and corpus use binaries only, where that is bytewise order.
 - **Fuel.** Height and ancestry recurse to a depth equal to the number of

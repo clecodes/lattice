@@ -137,7 +137,9 @@ theorem reduce_perm (spec : List Kind) {ops ops' : List Op} (hp : ops.Perm ops')
   exact fieldValue_perm ko so _ _ (hs.filter _) fk.2 fk.1
 
 /-- **Convergence.** Two replicas holding the same set of operations show the
-same state, however each received and stored them. -/
+same state, however each received and stored them, when both are given the same
+quarantine set and the same frontier. Agreement on the quarantine set is an
+input here, not a result. -/
 theorem reduce_eq_of_same_ops (spec : List Kind) {ops ops' : List Op}
     (nd : DistinctIds ops) (nd' : DistinctIds ops') (same : ∀ op, op ∈ ops ↔ op ∈ ops')
     (quarantined : Str → Bool) (frontier : Option (List Str)) :

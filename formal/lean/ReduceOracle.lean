@@ -113,6 +113,9 @@ def checkCase (fields : List (String × Kind)) (j : Json) : Except String (Optio
   if (ops.map (·.id)).eraseDups.length != ops.length then return some s!"{name}: duplicate ids"
   if !stable ops || !stable (slice ops frontier) then return some s!"{name}: heights not stable"
   let got := reduce keyOrd strOrd (fields.map (·.2)) ops (fun id => quarantine.contains id) frontier
+  -- `zip` stops at the shorter list, so a model that drops an output would pass unseen.
+  if got.length != fields.length then
+    return some s!"{name}: {got.length} outputs for {fields.length} fields"
   let expect ← j.getObjVal? "expect"
   let mut problems : List String := []
   for ((field, kind), out) in fields.zip got do
