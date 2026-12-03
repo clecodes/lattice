@@ -135,7 +135,7 @@ defmodule Lattice.Sync do
     }
 
     {delivered, report} = deliver_loop(log, ops, report)
-    report = %{report | frontier_after: Log.frontier(delivered)}
+    report = %{report | frontier_after: frontier_after(report.frontier_before, delivered, report)}
 
     case Keyword.get(opts, :semantic) do
       nil -> {delivered, report}
@@ -155,6 +155,24 @@ defmodule Lattice.Sync do
     {a2, into_a} = deliver(a, a_missing, opts)
     {b2, into_b} = deliver(b, b_missing, opts)
     {a2, b2, %{into_a: into_a, into_b: into_b}}
+  end
+
+  # The frontier after delivery without rescanning the log: only accepted ops can join it,
+  # and only their deps can leave it (a held op can never depend on one that arrives later,
+  # because `Log.accept/2` buffers an op until every dep is held).
+  defp frontier_after(before, _delivered, %{accepted: []}), do: before
+
+  defp frontier_after(before, delivered, %{accepted: accepted}) do
+    covered =
+      Enum.reduce(accepted, MapSet.new(), fn id, acc ->
+        {:ok, op} = Log.fetch(delivered, id)
+        MapSet.union(acc, MapSet.new(op.deps))
+      end)
+
+    (before ++ accepted)
+    |> Enum.reject(&MapSet.member?(covered, &1))
+    |> Enum.uniq()
+    |> Enum.sort()
   end
 
   defp semantic_delta(module, before, delivered) do

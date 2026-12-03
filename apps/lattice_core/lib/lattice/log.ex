@@ -243,14 +243,15 @@ defmodule Lattice.Log do
   end
 
   # An id this log already holds is not proof that the incoming bytes are the held op: a
-  # peer can resend a held id with tampered content or signature. Only an identical op or
+  # peer can resend a held id with tampered content or signature. Only an identical op
+  # (strictly: `==` would let `1.0` stand in for `1`, which canonical encoding refuses) or
   # an independently valid one (whose content hash then equals the held op's content, e.g.
   # the same deps in another order) is an idempotent duplicate. Anything else is a forgery
   # under a held id and becomes structural-quarantine evidence like any other; the held op
   # is never replaced.
   defp accept_known(%__MODULE__{} = log, %Op{} = op) do
     cond do
-      Map.fetch!(log.ops, op.id) == op or valid_op?(op) ->
+      Map.fetch!(log.ops, op.id) === op or valid_op?(op) ->
         {:ok, log}
 
       structurally_quarantined?(log, op.id) ->

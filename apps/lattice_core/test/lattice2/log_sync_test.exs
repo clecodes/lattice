@@ -90,6 +90,8 @@ defmodule Lattice2.LogSyncTest do
     refute Log.op_ids(log_a) == Log.op_ids(log_b)
 
     {log_a, log_b, report} = Sync.reconcile(log_a, log_b)
+    assert report.into_a.frontier_after == Log.frontier(log_a)
+    assert report.into_b.frontier_after == Log.frontier(log_b)
 
     assert Log.op_ids(log_a) == Log.op_ids(log_b)
     assert Log.frontier(log_a) == Log.frontier(log_b)
@@ -219,6 +221,20 @@ defmodule Lattice2.LogSyncTest do
       assert report.accepted == [] and report.duplicate == []
     end
 
+    test "a held integer body resent as a float is not an identical duplicate" do
+      a = realm("a")
+      op = Op.new(a, @replica, [], :command, {:count, 1})
+      log = Log.append!(Log.new(@replica), op)
+
+      floated = %{op | body: {:count, 1.0}}
+      assert floated == op
+      refute floated === op
+      refute Op.valid?(floated)
+
+      assert {:quarantined, log2, :bad_signature} = Log.accept(log, floated)
+      assert {:ok, ^op} = Log.fetch(log2, op.id)
+    end
+
     test "a valid re-encoding of a held op is an idempotent duplicate" do
       a = realm("a")
       x = Op.new(a, @replica, [], :command, {:post, "x"})
@@ -295,7 +311,12 @@ defmodule Lattice2.LogSyncTest do
     assert {stale_lock.id, :stale_holder} in back.semantic_quarantined
     refute stale_lock.id in back.accepted
 
-    {_, _, both} = Sync.reconcile(main, branch_log, semantic: Lattice.Demo.Thread)
+    {a2, b2, both} = Sync.reconcile(main, branch_log, semantic: Lattice.Demo.Thread)
     assert both.into_a.semantic_quarantined == report.semantic_quarantined
+
+    # The incrementally derived frontier equals a full rescan on both sides.
+    assert both.into_a.frontier_after == Log.frontier(a2)
+    assert both.into_b.frontier_after == Log.frontier(b2)
+    assert report.frontier_after == Log.frontier(merged)
   end
 end
