@@ -19,14 +19,57 @@ defmodule Lattice.Sync do
   idempotently — is unchanged by that optimization.
   """
 
-  alias Lattice.{Dag, Log, Op}
+  alias Lattice.{Authority, Dag, Log, Op}
   alias Lattice.Sync.Shape
 
+  @typedoc """
+  What one delivery did, from the receiving log's point of view.
+
+  Rejections come in three classes that must not be conflated:
+
+    * `rejected` — unlogged: the op was refused outright (e.g. `:wrong_replica`) and is
+      not stored anywhere.
+    * `quarantined` — structural: the op failed its content-hash or signature check
+      (`:bad_signature`, `:already_quarantined`) and is kept in the log's structural
+      quarantine as local evidence, never in its ops. This includes tampered bytes sent
+      under an id the log already holds.
+    * `semantic_quarantined` / `semantic_released` — authority verdicts from
+      `Lattice.Authority.analyze/2`: valid, logged, replicated ops that the judge
+      excludes from reduction. Computed only when `deliver/3` is given `semantic:
+      module`, otherwise `nil` (not computed). They are the ids whose verdict this
+      delivery changed (newly quarantined, or no longer quarantined), because a
+      received op can reclassify an op that was already held. Like any
+      `Lattice.Verdict`, they hold as of `frontier_after` only.
+
+  `accepted` lists newly stored ids, `duplicate` lists ids received that the log
+  already held with matching content, and `pending` lists ids still waiting on missing
+  dependencies after the retry loop. `frontier_before` and `frontier_after` are the
+  sorted frontiers (`Lattice.Log.frontier/1`) of the receiving log around the delivery.
+  """
   @type report :: %{
+          replica: String.t(),
+          frontier_before: [Op.id()],
+          frontier_after: [Op.id()],
           accepted: [Op.id()],
+          duplicate: [Op.id()],
           quarantined: [{Op.id(), atom()}],
           rejected: [{Op.id(), atom()}],
+          semantic_quarantined: [{Op.id(), atom()}] | nil,
+          semantic_released: [Op.id()] | nil,
           pending: [Op.id()]
+        }
+
+  @typedoc """
+  The four keys every delivery result carries, including one decoded from the carrier
+  wire (`Lattice.Carrier.Wire.decode_report/1`), which transports only these. A local
+  `deliver/3` returns the full `t:report/0`.
+  """
+  @type outcome :: %{
+          required(:accepted) => [Op.id()],
+          required(:quarantined) => [{Op.id(), atom()}],
+          required(:rejected) => [{Op.id(), atom()}],
+          required(:pending) => [Op.id()],
+          optional(atom()) => term()
         }
 
   @doc "Ops in `source` that a peer holding `have` ids lacks, in causal order."
@@ -66,23 +109,69 @@ defmodule Lattice.Sync do
     |> Enum.filter(&(MapSet.member?(closure, &1.id) and not MapSet.member?(have, &1.id)))
   end
 
-  @doc "Apply a batch of ops to a log, buffering missing-dep ops and retrying."
-  @spec deliver(Log.t(), [Op.t()]) :: {Log.t(), report()}
-  def deliver(%Log{} = log, ops) when is_list(ops) do
-    deliver_loop(log, ops, %{accepted: [], quarantined: [], rejected: [], pending: []})
+  @doc """
+  Apply a batch of ops to a log, buffering missing-dep ops and retrying.
+
+  Options:
+
+    * `:semantic` — a Replica module. When given, the authority judge runs over the log
+      before and after the delivery and the report's `semantic_quarantined` and
+      `semantic_released` name the verdicts the delivery changed. This reduces the
+      whole log twice, so it is off by default and does not belong on a hot sync path.
+  """
+  @spec deliver(Log.t(), [Op.t()], keyword()) :: {Log.t(), report()}
+  def deliver(%Log{} = log, ops, opts \\ []) when is_list(ops) and is_list(opts) do
+    report = %{
+      replica: log.replica,
+      frontier_before: Log.frontier(log),
+      frontier_after: [],
+      accepted: [],
+      duplicate: [],
+      quarantined: [],
+      rejected: [],
+      semantic_quarantined: nil,
+      semantic_released: nil,
+      pending: []
+    }
+
+    {delivered, report} = deliver_loop(log, ops, report)
+    report = %{report | frontier_after: Log.frontier(delivered)}
+
+    case Keyword.get(opts, :semantic) do
+      nil -> {delivered, report}
+      module -> {delivered, Map.merge(report, semantic_delta(module, log, delivered))}
+    end
   end
 
   @doc """
   Reconcile two logs bidirectionally. Returns the two updated logs and a report
-  of what was accepted/quarantined on each side.
+  of what was accepted/quarantined on each side. `opts` are passed to `deliver/3`.
   """
-  @spec reconcile(Log.t(), Log.t()) :: {Log.t(), Log.t(), %{into_a: report(), into_b: report()}}
-  def reconcile(%Log{} = a, %Log{} = b) do
+  @spec reconcile(Log.t(), Log.t(), keyword()) ::
+          {Log.t(), Log.t(), %{into_a: report(), into_b: report()}}
+  def reconcile(%Log{} = a, %Log{} = b, opts \\ []) do
     a_missing = missing(b, Log.op_ids(a))
     b_missing = missing(a, Log.op_ids(b))
-    {a2, into_a} = deliver(a, a_missing)
-    {b2, into_b} = deliver(b, b_missing)
+    {a2, into_a} = deliver(a, a_missing, opts)
+    {b2, into_b} = deliver(b, b_missing, opts)
     {a2, b2, %{into_a: into_a, into_b: into_b}}
+  end
+
+  defp semantic_delta(module, before, delivered) do
+    was = Authority.analyze(module, before)
+    now = Authority.analyze(module, delivered)
+
+    quarantined =
+      now.reasons
+      |> Enum.filter(fn {id, reason} -> Map.get(was.reasons, id) != reason end)
+      |> Enum.sort()
+
+    released =
+      was.quarantine
+      |> MapSet.difference(now.quarantine)
+      |> Enum.sort()
+
+    %{semantic_quarantined: quarantined, semantic_released: released}
   end
 
   defp deliver_loop(log, pending, report) do
@@ -92,7 +181,7 @@ defmodule Lattice.Sync do
 
         case Log.accept(log, op) do
           {:ok, log2} ->
-            rep = if was_present, do: rep, else: prepend(rep, :accepted, op.id)
+            rep = prepend(rep, if(was_present, do: :duplicate, else: :accepted), op.id)
             {log2, pend, rep, true}
 
           {:quarantined, log2, reason} ->
@@ -118,6 +207,7 @@ defmodule Lattice.Sync do
     %{
       report
       | accepted: Enum.reverse(report.accepted),
+        duplicate: Enum.reverse(report.duplicate),
         quarantined: Enum.reverse(report.quarantined),
         rejected: Enum.reverse(report.rejected),
         pending: Enum.map(still_pending, & &1.id)
