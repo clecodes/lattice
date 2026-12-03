@@ -157,20 +157,16 @@ defmodule Lattice.Sync do
     {a2, b2, %{into_a: into_a, into_b: into_b}}
   end
 
-  # The frontier after delivery without rescanning the log: only accepted ops can join it,
-  # and only their deps can leave it (a held op can never depend on one that arrives later,
-  # because `Log.accept/2` buffers an op until every dep is held).
+  # The frontier after delivery without rescanning the log. `referenced` only grows, so
+  # nothing outside the prior frontier can rejoin it; the candidates are the prior frontier
+  # plus the accepted ops, kept when the delivered log references none of them. Testing
+  # against `referenced` (not just the accepted ops' deps) matches `Log.frontier/1` even for
+  # a dependency-incomplete log built with `Log.from_ops/2`.
   defp frontier_after(before, _delivered, %{accepted: []}), do: before
 
-  defp frontier_after(before, delivered, %{accepted: accepted}) do
-    covered =
-      Enum.reduce(accepted, MapSet.new(), fn id, acc ->
-        {:ok, op} = Log.fetch(delivered, id)
-        MapSet.union(acc, MapSet.new(op.deps))
-      end)
-
+  defp frontier_after(before, %Log{referenced: referenced}, %{accepted: accepted}) do
     (before ++ accepted)
-    |> Enum.reject(&MapSet.member?(covered, &1))
+    |> Enum.reject(&MapSet.member?(referenced, &1))
     |> Enum.uniq()
     |> Enum.sort()
   end

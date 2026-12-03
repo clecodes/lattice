@@ -275,6 +275,21 @@ defmodule Lattice2.LogSyncTest do
     assert report.semantic_quarantined == nil and report.semantic_released == nil
   end
 
+  test "frontier_after matches a rescan for a dependency-incomplete log" do
+    a = realm("a")
+    p = Op.new(a, @replica, [], :command, {:post, "parent"})
+    c = Op.new(a, @replica, [p.id], :command, {:post, "child"})
+
+    # A child held without its parent, as `Log.from_ops/2` permits.
+    log = Log.from_ops(@replica, %{c.id => c})
+    assert Log.frontier(log) == [c.id]
+
+    {delivered, report} = Sync.deliver(log, [p])
+    assert report.accepted == [p.id]
+    assert report.frontier_after == Log.frontier(delivered)
+    assert report.frontier_after == [c.id]
+  end
+
   test "semantic: names the authority verdicts a delivery changes, including held ops" do
     alias Lattice.Sim
 
