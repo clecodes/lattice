@@ -19,17 +19,20 @@ const props = defineProps<{
   onAppendFrame: (replica: string, frame: CarrierOpFrame) => Promise<void>;
 }>();
 
-/** Set by `scripts/demo_ecosystem_up.sh` from `--liveview-port`; 4120 is its default. */
-const liveViewUrl =
-  import.meta.env.VITE_TOWNSHIP_LIVEVIEW_URL || "http://localhost:4120/township";
-
 const postText = ref("");
 const summaryText = ref("");
 const status = ref("");
 const error = ref("");
 const busy = ref(false);
 
+/**
+ * `VITE_TOWNSHIP_LIVEVIEW_URL` is set by `scripts/demo_ecosystem_up.sh` from `--liveview-port`.
+ * Without it, a loopback page links the local LiveView on 4120 (that script's default) and a
+ * hosted page (the Fly testbed) links its own `/township` route.
+ */
 const liveViewUrl = computed(() => {
+  const configured = import.meta.env.VITE_TOWNSHIP_LIVEVIEW_URL;
+  if (configured) return configured;
   const host = typeof window !== "undefined" ? window.location.hostname : "localhost";
   return host === "127.0.0.1" || host === "localhost"
     ? "http://localhost:4120/township"

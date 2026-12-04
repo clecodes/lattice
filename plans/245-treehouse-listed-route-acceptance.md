@@ -15,11 +15,11 @@
 
 Design written 2026-10-23 (slice 22) against main bb40921f6; revised the same day after two independent
 reviews (dispositions in PR #162, rule 4). Parked under rule 8 for the final operator acceptance only. Part 1
-(PRs 1-7, fixtures and disposable keys) can start for PRs 1-5: OD-6 to OD-10 were decided as recommended (D-44). PR 6 also waits on row 256's client-realm decision. Part 2 (the operator's own
+(PRs 1-7, fixtures and disposable keys) can start for PRs 1-5: OD-6 to OD-10 were decided as recommended (D-44). PR 6 builds the client realm as decided in row 256 (decided 2026-11-28, D-984: the client realm is typed at catalog import, validated with `validateLocalRealm`, saved with the install; no realm means no connection). Part 2 (the operator's own
 run) needs the inputs under "Depends on" and is not a build PR.
 PR 1 landed (bounded Thread grammar, TS/Rust parity, kind-aware `verifyProfile` for row 258; #164).
 Later build PRs run as their own plans (D-127): PR 2 is plan 265 (#170, DONE), PR 3 is plan 267 (IN PROGRESS),
-PR 4 is plan 266 (#171, DONE). PR 5 waits on plan 267; PRs 6-7 also wait on row 256.
+PR 4 is plan 266 (#171, DONE). PR 5 waits on plan 267; PRs 6-7 wait on PR 5 (row 256 is decided, D-984).
 
 2026-10-24 integration: plan 261 implements bounded Thread grammar, independent native child-key
 custody and ordinary desktop creation locally (row 254), retaining merged PR #164 / row 258. Rebase later PRs on that implementation;
@@ -32,7 +32,7 @@ check, not a catalog-trust implementation. Root/member installation remains unim
   commit that wrongly marks a route trusted lets a stale or forked catalog steer a member's traffic.
 - **Depends on** (rule 8, exact inputs): (1) the operator ceremony report (`verification-report.json`,
   `mode: "real"`, `binding.status: "verified"`, runbook `docs/treehouse_catalog_signer_custody.md` §5.6);
-  (2) plan 224 PRs 4 (`catalogued`) and 5 (`listed`), whose output the exporter reads; (3) OD-6 to OD-10 (decided, D-44); (6) row 256, the root's client-realm source (PRs 6-7 only);
+  (2) plan 224 PRs 4 (`catalogued`) and 5 (`listed`), whose output the exporter reads; (3) OD-6 to OD-10 (decided, D-44); (6) row 256, the root's client-realm source (PRs 6-7 only; decided, D-984: typed at catalog import, fail closed);
   (4) R13 for member first install (not needed: this plan is root-only); (5) row 254, a bounded-family Thread
   to list (ordinary bounded creation is implemented locally by plan 261; packaged/staging evidence is pending).
 - **Part 1 vs Part 2 (rule 8).** PRs 1-7 finish on fixtures: test support builds catalogs, exports and logs
@@ -306,7 +306,7 @@ unless absolute from the repo root.
 | 3 | Rust catalog evaluator | new `src-tauri/src/catalog_eval/{authority,trust,entries}.rs`, extend `tests/catalog_eval_vectors.rs` | PR 2 | Yes, second review |
 | 4 | Operator exporter | new `apps/lattice_carrier_server/lib/lattice_carrier_server/operator/catalog_evidence.ex`, new `apps/lattice_carrier_server/lib/mix/tasks/treehouse.catalog_evidence.ex`, tests, runbook section | fixtures; real input after 224 PRs 4-5 | No |
 | 5 | Native owner | new `src-tauri/src/catalog_owner.rs`; `src-tauri/src/{lib,preview}.rs`, `src-tauri/build.rs`, `src-tauri/capabilities/default.json`, `test/product_contract.mjs`, `src-tauri/tests/catalog_owner.rs` | PRs 1-3; OD-7, OD-10 | Yes, second review |
-| 6 | Shell import, probe, connect and refuse | `src/treehouse_host.ts`, new `src/catalog_install.ts`, `src/CatalogPanel.vue`, `src/treehouse_workflow.ts` (catalog actions), `src/App.vue`, tests, OD-8 mapper and its guard | PRs 4-5; OD-8, OD-10; row 256 (client realm) | No (voluntary second review) |
+| 6 | Shell import, probe, connect and refuse | `src/treehouse_host.ts`, new `src/catalog_install.ts`, `src/CatalogPanel.vue`, `src/treehouse_workflow.ts` (catalog actions), `src/App.vue`, tests, OD-8 mapper and its guard | PRs 4-5; OD-8, OD-10; row 256 (decided, D-984: realm typed at import) | No (voluntary second review) |
 | 7 | Ordinary CSP and hosted packaged gates | new desktop-only `src-tauri/tauri.macos.conf.json`, `product_contract.mjs`, `.github/workflows/flagship.yml`, new `test/packaged_catalog.ts`, `package.json`, `test/enrollment_ci_contract.mjs`, bundle-variant check | PR 6; OD-8, OD-9, OD-10 | Yes (`.github/workflows`), second review |
 
 PR 5 edits `preview.rs` after PR 1 (disjoint hunks; PR 1 merges first).
@@ -344,7 +344,7 @@ PR 5 edits `preview.rs` after PR 1 (disjoint hunks; PR 1 merges first).
 
 ## Done criteria
 
-Part 1 (PRs 1-5 finishable now, OD-6 to OD-10 decided; PRs 6-7 after row 256):
+Part 1 (PRs 1-5 finishable now, OD-6 to OD-10 decided; PRs 6-7 after PR 5; row 256 decided, D-984):
 - [ ] PRs 1-7 merged on green exact tips; each claims only its tier (rule 1).
 - [ ] Every Refusals atom has a test in the PR that enforces it; every refusal leaves the retained record unchanged.
 - [ ] Row 245 updated (one line); rows filed for OD-6 follow-ups and hand-off of lapsed-reference rechecks (row 244).
