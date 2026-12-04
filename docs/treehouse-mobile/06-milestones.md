@@ -70,6 +70,10 @@ admits any key written into its manifest. G-1 blocks only the public demo relay 
 | M2.4 | People tab: roster, petnames, key check, invitations in progress, revoke | simulator | Simulator |
 | M2.5 | Remove member, change moderator, transfer admin with confirmations; removed and problem screens | Sim-compared | Simulator |
 
+As built (row 624): M2.1 ran on the simulator for the joiner side only, against a Node admin
+(`npm run ceremony:admin`) and a local relay; the admin's screens belong to M2.4. M2.2's crash matrix covers
+14 joiner and 14 admin cases plus the memory-only `offer_reviewed` step, judged against the relay log.
+
 Exit: a fresh install with its own key joins a Group on a local relay through the app alone
 and posts. Doing the same on the public demo relay additionally needs M2.0.
 

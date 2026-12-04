@@ -542,8 +542,8 @@ at Core and Simulator tiers now. G-1 blocks only the public demo relay and real 
 
 | Slice | Outline |
 |---|---|
-| M2.2 Ceremony saga | `src/ceremony/` state machines for both sides, saved in `LocalStore`; Core test drives two sessions through the local relay and kills each at every step |
-| M2.1 Onboarding | welcome, trust card, key creation, choose; `KeyCustody.create` on first run |
+| M2.2 Ceremony saga | `src/session/ceremony/` (as built, row 624; was `src/ceremony/`) state machines for both sides, saved in `LocalStore`; Core test drives two sessions through the local relay and kills each at every step |
+| M2.1 Onboarding | welcome, trust card, key creation, choose; `KeyCustody.create` from the Trust card, never silently at launch (as built: `src/native/keychain_custody.ts`, routes under `src/app/onboarding/`, `src/app/join.tsx`, `src/app/problem.tsx`) |
 | M2.3 QR | show and scan for the three artifacts; single QR for a one-thread offer; share sheet otherwise |
 | M2.4 People tab | roster, petnames, key check, invitations in progress, revoke |
 | M2.5 Member management | remove, change moderator (one transfer per replica), transfer admin |

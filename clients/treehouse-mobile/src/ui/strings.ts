@@ -1,4 +1,4 @@
-import type { AnyCommandRefusal } from "../session/outcomes";
+import type { AnyCommandRefusal, CeremonyRefusal } from "../session/outcomes";
 import type { AbilityRefusal } from "../session/projections/abilities";
 import type { LinkPill, LinkRouteStatus } from "../session/projections/link_status";
 import type { IdentityMismatchReason, SessionPhase } from "../session/projections/session_status";
@@ -23,7 +23,7 @@ export const NO_RELAY_ACCESS = "The relay does not know this phone yet. Ask the 
 export const HISTORY_INVALID = "Saved group data failed its check.";
 
 /** Shown in a build without demo identities, where this phone holds only its own key and no group yet. */
-export const NO_GROUP_YET = "This phone is not in a group yet. Joining by invitation comes in a later version.";
+export const NO_GROUP_YET = "This phone is not in a group yet. Join one with an invitation from its admin.";
 
 /** The Group pill (03, "Connection state"). */
 export const linkPillLabel: Record<LinkPill, string> = {
@@ -191,6 +191,7 @@ export const relay = {
     live: "Connected",
     reconnecting: "Reconnecting",
     refused: "Relay refused this phone",
+    /** shell-kit row 257: the last merge did not fit on this phone; paused until Sync now. */
     full: "Paused: this phone could not hold more. Sync now to try again",
   } satisfies Record<LinkRouteStatus["connection"], string>,
   row: (label: string | number, connection: string | number, waiting: number) =>
@@ -374,4 +375,107 @@ export const refusalCopy: Record<AllRefusalReasons, string> = {
   stale_holder: "That role has moved to someone else.",
   wrong_replica: "That belongs to another thread or group.",
   quarantined: "The group's rules would not count this.",
+};
+
+/** 04 Onboarding: key creation failed. No fallback to a weaker key; Retry only. */
+export const KEY_CREATION_FAILED = "This phone could not create a secure key.";
+
+/**
+ * Onboarding (04, M2.1): Welcome, the Trust card, key creation and Choose. The trust card is the approved
+ * hosting sentence and three plain points. 04's "no account" point is said without that word (01 never
+ * uses it): the safety card's lost-phone line already says it plainly.
+ */
+export const onboarding = {
+  welcomeTitle: "Treehouse",
+  welcome: "A group is a few people who talk in shared threads, kept in step through one relay.",
+  continue: "Continue",
+  trustTitle: "Before you start",
+  trustPoints: [
+    "Your key lives on this phone only. Nobody else holds it, not even the relay.",
+    safety.phoneLost,
+    safety.textOnly,
+  ],
+  createKey: "Create this phone's key",
+  creatingKey: "Creating key",
+  retry: "Retry",
+  keyReady: (check: string | number) => `This phone's key is ready. Key check ${check}.`,
+  chooseTitle: "Join or start",
+  join: "Join a group",
+  startTitle: "Start a group",
+  startNotHere: "A relay operator sets up new groups for now. Ask the person who runs your relay, then join it here.",
+  keyUnavailableTitle: "Key not available",
+  keyMismatchTitle: "Key doesn't match",
+} as const;
+
+/** The joiner's ceremony screens (04 Join ceremony, M2.2), text hand-offs (Share, Copy, Paste). */
+export const joinFlow = {
+  screenTitle: "Join a group",
+  requestTitle: "Show your join request",
+  requestBody: "Send this to the group's admin. It holds only this phone's public key.",
+  share: "Share",
+  copy: "Copy",
+  copied: "Copied",
+  next: "Next",
+  offerTitle: "Paste the offer",
+  offerBody: "The admin sends an offer back. Copy it, then paste it here.",
+  paste: "Paste",
+  pasteEmpty: "There is no text to paste. Copy the offer first.",
+  reviewTitle: "Review",
+  reviewGroup: (check: string | number) => `Group check ${check}`,
+  reviewRelay: (address: string | number) => `Relay ${address}`,
+  reviewThreads: (count: number) => (count === 1 ? "1 thread" : `${count} threads`),
+  reviewThread: (check: string | number, archived: boolean) => (archived ? `Thread check ${check} (archived)` : `Thread check ${check}`),
+  confirm: "Confirm",
+  cancel: "Cancel",
+  checkingTitle: "Checking",
+  checkingBody: "Fetching the group from the relay and checking the invitation.",
+  acceptanceTitle: "Show your acceptance",
+  acceptanceBody: "Send this to the admin. It is signed by this phone's key and names only this invitation.",
+  waitingTitle: "Waiting to be admitted",
+  waitingBody: "The admin admits this phone next. Nothing more is needed here until then.",
+  syncNow: "Sync now",
+  readyTitle: "You're in",
+  readyBody: "This phone is now a member of the group.",
+  open: "Open",
+  tryAgain: "Try again",
+  startOver: "Start over",
+} as const;
+
+/**
+ * One line per way a ceremony step can stop (03, Enrollment ceremony). A reason without a line fails `tsc`.
+ * The artifact errors say what was pasted; the review reasons say what the group's history shows.
+ */
+export const ceremonyRefusalCopy: Record<CeremonyRefusal, string> = {
+  wrong_recipient: "This offer was made for a different phone.",
+  revoked: "This invitation was revoked. Ask the admin for a new one.",
+  stale_scope: "A thread was added since this invitation. Ask the admin for a new one.",
+  offer_scope_mismatch: "The offer's threads do not match the invitation. Ask the admin for a new offer.",
+  invitation_not_found: "The invitation is not on the relay yet. Ask the admin to sync, then try again.",
+  invitation_not_honored: "The group's rules do not count this invitation.",
+  member_removed: "This phone was removed from the group. A new invitation is needed.",
+  grant_revoked: "Posting for this phone was taken back in a thread, so it can't be given again here.",
+  grant_expired: "Posting for this phone in a thread did not renew in time.",
+  invalid_acceptance: "This acceptance is not signed by the invited phone.",
+  thread_key_unavailable: "A thread in this group needs the phone that created it to admit new members.",
+  thread_scope_exceeds_routes: "This group has more threads than an invitation can cover right now.",
+  thread_not_available: "A thread in this group is not on this phone yet. Sync and try again.",
+  route_replica_mismatch: "The offer's relay addresses do not match its threads.",
+  routes_not_configured: "This phone has no relay address for the group.",
+  invalid_route: "The offer holds a relay address this app does not accept.",
+  invalid_local_realm: "The offer's relay name for this phone is not valid.",
+  wrong_replica: "That belongs to a different group.",
+  no_capability: "This phone can't do this in this group.",
+  identity_unavailable: "This phone's key is not available right now.",
+  identity_mismatch: "The key on this phone doesn't match the saved group. Nothing was signed.",
+  history_invalid: HISTORY_INVALID,
+  storage_failed: "This phone couldn't save that step. Try again.",
+  relay_refused: NO_RELAY_ACCESS,
+  not_open: "That step is not open yet.",
+  quarantined: "The group's rules would not count this.",
+  wrong_product: "That is not the text this step needs. Check you pasted the right one.",
+  invalid_artifact_format: "That text is not from Treehouse.",
+  unsupported_artifact_version: "That text is from a different version of Treehouse.",
+  invalid_artifact_payload: "That text is damaged or incomplete. Copy it again.",
+  artifact_too_large: "That text is too long to be a Treehouse invitation step.",
+  secret_field: "That text holds a field that must never be shared, so it was refused.",
 };

@@ -155,12 +155,12 @@ export function createIdentityFromSeedHex(
   };
 }
 
-const DEVICE_SEED_KEY = "treehouse_mobile_device_ed25519_seed_v1";
+export const DEVICE_SEED_KEY = "treehouse_mobile_device_ed25519_seed_v1";
 
 /** The device key, or custody "unavailable" (03 KeyCustody; never "none" when the Keychain did not answer). */
 export type DeviceIdentityOutcome = { ok: true; identity: MobileIdentity; created: boolean } | { ok: false; reason: "key_unavailable" };
 
-const SEED_HEX = /^[0-9a-f]{64}$/i;
+export const SEED_HEX = /^[0-9a-f]{64}$/i;
 const UNAVAILABLE = { ok: false, reason: "key_unavailable" } as const;
 
 /**

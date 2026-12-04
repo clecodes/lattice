@@ -4,7 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { useColorScheme } from "react-native";
 import { bootstrap } from "../composition";
 import { SessionProvider } from "../ui/SessionProvider";
-import { audit as auditCopy, tabs, thread as threadCopy, threadInfo as infoCopy } from "../ui/strings";
+import { audit as auditCopy, joinFlow, onboarding, tabs, thread as threadCopy, threadInfo as infoCopy } from "../ui/strings";
 import { DARK, LIGHT } from "../ui/theme";
 
 // Root layout (M1a.7): one SessionProvider over a Stack holding the tabs and the pushed thread screen; M1b.6
@@ -27,6 +27,13 @@ export default function RootLayout(): React.JSX.Element {
         {/* iOS 26: with no header background set, the native stack uses the translucent Liquid Glass bar and lays
             the screen out under it. An explicit opaque header keeps the content below the bar. */}
         <Stack screenOptions={{ headerTransparent: false }}>
+          <Stack.Screen name="index" options={{ headerShown: false }} />
+          {/* M2.1: onboarding and the join ceremony draw their own titles; Back is offered only inside onboarding. */}
+          <Stack.Screen name="onboarding/welcome" options={{ headerShown: false }} />
+          <Stack.Screen name="onboarding/trust" options={{ title: "", headerBackTitle: onboarding.welcomeTitle }} />
+          <Stack.Screen name="onboarding/choose" options={{ headerShown: false, gestureEnabled: false }} />
+          <Stack.Screen name="join" options={{ title: joinFlow.screenTitle, headerBackVisible: false, gestureEnabled: false }} />
+          <Stack.Screen name="problem" options={{ headerShown: false, gestureEnabled: false }} />
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="thread/[replica]" options={{ title: threadCopy.screenTitle, headerBackTitle: tabs.threads }} />
           <Stack.Screen name="thread-info/[replica]" options={{ title: infoCopy.screenTitle, headerBackTitle: threadCopy.screenTitle }} />

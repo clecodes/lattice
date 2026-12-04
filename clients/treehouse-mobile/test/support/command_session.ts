@@ -31,7 +31,7 @@ export interface CommandPhone {
   close(): Promise<void>;
 }
 
-function counting(signer: CarrierOpSigner): { custody: KeyCustody; signs: { count: number } } {
+function counting(signer: CarrierOpSigner, onSign?: (count: number) => Promise<void>): { custody: KeyCustody; signs: { count: number } } {
   const inner = MemoryKeyCustody.holding(signer);
   const signs = { count: 0 };
   return {
@@ -42,6 +42,8 @@ function counting(signer: CarrierOpSigner): { custody: KeyCustody; signs: { coun
       create: () => inner.create(),
       async sign(bytes) {
         signs.count++;
+        // A hook that runs while custody signs: frames merged here arrive between authoring and the save.
+        if (onSign) await onSign(signs.count);
         return inner.sign(bytes);
       },
     },
@@ -49,7 +51,16 @@ function counting(signer: CarrierOpSigner): { custody: KeyCustody; signs: { coun
 }
 
 export async function openPhone(
-  opts: { group?: Group; as?: (group: Group) => TestIdentity; members?: number; local?: LocalStore; link?: () => RelayLink } = {},
+  opts: {
+    group?: Group;
+    as?: (group: Group) => TestIdentity;
+    members?: number;
+    local?: LocalStore;
+    link?: () => RelayLink;
+    onSign?: (count: number) => Promise<void>;
+    /** False: the Thread is not adopted, so its frames are not held (default true). */
+    holdThread?: boolean;
+  } = {},
 ): Promise<CommandPhone> {
   const group = opts.group ?? (await buildGroup({ members: opts.members ?? 2 }));
   const who = opts.as ? opts.as(group) : group.admin;
@@ -57,9 +68,11 @@ export async function openPhone(
   await store.open();
   await store.adopt(group.space.replica, "Treehouse.Space");
   await store.mergeSync(group.space.replica, group.space.frames, []);
-  await store.adopt(group.thread.replica, "Treehouse.Thread");
-  await store.mergeSync(group.thread.replica, group.thread.frames, []);
-  const { custody, signs } = counting(who.signer);
+  if (opts.holdThread !== false) {
+    await store.adopt(group.thread.replica, "Treehouse.Thread");
+    await store.mergeSync(group.thread.replica, group.thread.frames, []);
+  }
+  const { custody, signs } = counting(who.signer, opts.onSign);
   let link!: RelayLink;
   let host!: SessionHost;
   const session = createTreehouseSession({

@@ -45,6 +45,19 @@ export interface RelayLink {
   onState(listener: (state: FeedState) => void): () => void;
 }
 
+/**
+ * Moves ceremony artifacts between phones (03). M2.2 has text only: share and paste; showQr and scan come
+ * with M2.3. Implemented by src/ui/handoff.ts on the phone.
+ */
+export interface Handoff {
+  share(text: string): Promise<void>;
+  /** The clipboard's text, or "" when there is none (or the person declined the paste). */
+  paste(): Promise<string>;
+}
+
+// SavedGroup stays in src/local (03 lists it under LocalStore): re-exporting it here would make every signing
+// module that imports ports reach src/local, which local_store.test's reachability check forbids.
+
 export interface Clock {
   now(): number;
 }
