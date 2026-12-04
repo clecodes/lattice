@@ -689,6 +689,42 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
       end
     end
 
+    test "a manifest realm with the demo prefix keeps its name in telemetry when admission is off",
+         %{tmp_dir: tmp_dir} do
+      fixture =
+        instance_fixture(tmp_dir, "named", "replica:treehouse:test:named",
+          extra_peer_realm: "demo-key-squatter"
+        )
+
+      boot!(write_manifest(tmp_dir, [fixture.entry]), nil)
+      handler = {__MODULE__, make_ref()}
+
+      :ok =
+        Telemetry.attach_many(
+          handler,
+          [[:lattice, :carrier, :auth_failure], [:lattice, :carrier, :disconnect]],
+          &__MODULE__.handle_telemetry/4,
+          self()
+        )
+
+      on_exit(fn -> Telemetry.detach(handler) end)
+
+      squatter = Identity.from_seed("squatter", "demo-admit-squatter-named")
+      assert {:ok, conn} = connect(fixture, squatter, "demo-key-squatter")
+      :ok = WebSocket.close(conn)
+
+      # A realm the manifest does not list is still reported by class only.
+      assert {:error, {:peer_error, "unauthenticated"}} = connect_demo(fixture, disposable())
+
+      assert_receive {:carrier_telemetry, [:lattice, :carrier, :disconnect], _,
+                      %{side: :server, peer_realm: "demo-key-squatter"}},
+                     2_000
+
+      assert_receive {:carrier_telemetry, [:lattice, :carrier, :auth_failure], _,
+                      %{side: :server, peer_realm: "demo-key"}},
+                     2_000
+    end
+
     test "demo telemetry carries no key material", %{manifest: manifest, space: space} do
       boot!(manifest, demo_config())
       handler = {__MODULE__, make_ref()}
