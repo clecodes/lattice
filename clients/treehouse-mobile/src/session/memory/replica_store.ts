@@ -113,7 +113,13 @@ export class MemoryReplicaStore implements ReplicaStore {
       if (updated === null) return false;
       this.disk.replicas.set(replica, copy(updated));
       this.held.set(replica, updated);
-      for (const listener of [...this.listeners]) listener(replica);
+      // The write is committed: a listener that throws is reported, and neither fails it nor skips the others.
+      for (const listener of [...this.listeners])
+        try {
+          listener(replica);
+        } catch (error) {
+          console.error("replica store listener failed", error);
+        }
       return true;
     };
     const result = this.queue.then(run, run);

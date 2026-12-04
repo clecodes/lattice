@@ -191,6 +191,7 @@ export const relay = {
     live: "Connected",
     reconnecting: "Reconnecting",
     refused: "Relay refused this phone",
+    full: "Paused: this phone could not hold more. Sync now to try again",
   } satisfies Record<LinkRouteStatus["connection"], string>,
   row: (label: string | number, connection: string | number, waiting: number) =>
     waiting > 0 ? `${label}: ${connection} · ${waiting} waiting` : `${label}: ${connection}`,
@@ -280,7 +281,9 @@ export const people = {
   you: "you",
   startedGroup: "Started this group",
   confirmRemoveMember: (name: string | number) =>
-    `Remove ${name}? They can't post or receive new messages once this reaches the relay. They keep everything already on their phone.`,
+    `Remove ${name} from the group? Their posts already on this phone keep counting. Any this phone has not received yet, and any they make later, stop counting for everyone. ` +
+    `This can't be undone in this app: it can't admit their key again. They keep everything already on their phone, ` +
+    `and the relay may still let their key connect.`,
   confirmMakeModerator: (name: string | number) => `Make ${name} the moderator? The current moderator loses that role.`,
   confirmTransferAdmin: (name: string | number) =>
     `Make ${name} the admin? You stop being admin. This can only be reversed by ${name}.`,

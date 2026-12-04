@@ -13,7 +13,7 @@ import { NO_GROUP_YET, NO_RELAY_ACCESS, relayAccess } from "./trust_card";
 
 export function SessionBanner({ compact = false }: { compact?: boolean }): React.JSX.Element {
   const c = usePalette();
-  const { session, loading, error, notice, exportHeld, confirmResync, demo, identity } = useSession();
+  const { session, loading, error, notice, exportHeld, confirmResync, resyncing, demo, identity } = useSession();
   const status = useReadModel((m) => m.status);
   const linkStatus = useReadModel((m) => m.linkStatus);
   const feed = useReadModel((m) => m.link);
@@ -42,7 +42,8 @@ export function SessionBanner({ compact = false }: { compact?: boolean }): React
         </View>
       )}
       {access === "no_relay_access" ? <Text testID="no-relay-access" style={[styles.banner, { backgroundColor: c.error }]}>{NO_RELAY_ACCESS}</Text> : null}
-      {error && access !== "no_relay_access" ? <Text style={[styles.banner, { backgroundColor: c.error }]}>{error}</Text> : null}
+      {/* Shown with the relay banner too: a refused route is never a command error (link_commands), so the error is another fact. */}
+      {error ? <Text style={[styles.banner, { backgroundColor: c.error }]}>{error}</Text> : null}
       {notice ? <Text style={[styles.banner, { backgroundColor: c.warn }]}>{notice}</Text> : null}
       {problem && status ? (
         <View testID="problem" style={[styles.card, { backgroundColor: c.surface, borderColor: c.error }]}>
@@ -58,7 +59,7 @@ export function SessionBanner({ compact = false }: { compact?: boolean }): React
             <Text style={{ color: c.text }}>{recovery.export}</Text>
           </Pressable>
           {phase === "history_invalid" ? (
-            <Pressable accessibilityRole="button" onPress={confirmResync} style={[styles.button, { borderColor: c.border }]}>
+            <Pressable accessibilityRole="button" disabled={resyncing} onPress={confirmResync} style={[styles.button, { borderColor: c.border }]}>
               <Text style={{ color: c.text }}>{recovery.resync}</Text>
             </Pressable>
           ) : null}

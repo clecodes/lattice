@@ -19,7 +19,7 @@ export interface ThreadListItem {
   /** The last counted message, or a removed placeholder; null when there is none. */
   last: { text: string; author: string; authorPetname: string | null; removed: Removed | null } | null;
   unreadCount: number;
-  /** Authored ids not yet acknowledged by the relay. */
+  /** Authored ids not yet acknowledged by the relay, or refused by it in the last sync. */
   waitingCount: number;
   connection: RouteConnection | null;
   /** The link is up but this thread's route is not live (04: a quiet mark; the thread still opens). */
@@ -52,10 +52,14 @@ export function projectThreadList(inputs: ThreadListInputs): ThreadList {
   const threads = replicas.map(({ replica, title }): ThreadListItem => {
     const timeline = inputs.timelines[replica];
     const profile = inputs.profiles[replica];
-    const acked = new Set(profile?.acked ?? []);
+    const route = inputs.feed.routes.find((r) => r.replica === replica);
+    // As shell-kit counts pending: an id the relay refused in the last sync is not acknowledged, whatever the
+    // saved set says (carry-over keeps old acks).
+    const refused = new Set((route?.refused ?? []).map(([id]) => id));
+    const acked = new Set((profile?.acked ?? []).filter((id) => !refused.has(id)));
     const counted = timeline?.messages.filter((m) => m.standing === "honored") ?? [];
     const last = counted[counted.length - 1];
-    const connection = inputs.feed.routes.find((r) => r.replica === replica)?.connection ?? null;
+    const connection = route?.connection ?? null;
     return {
       replica,
       title: timeline?.title || title,

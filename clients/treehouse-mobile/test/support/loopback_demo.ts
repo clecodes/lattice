@@ -82,9 +82,13 @@ export async function startLoopbackDemo(opts: { port?: number } = {}): Promise<L
       );
     send(404, { error: "not_found" });
   });
+  // A failed bind (the port is taken) leaves the caller no stop(), so the relay started above is killed here.
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(opts.port ?? 0, "127.0.0.1", () => resolve());
+  }).catch(async (error: unknown) => {
+    await relay.kill().catch(() => undefined);
+    throw error;
   });
   const { port } = server.address() as AddressInfo;
   return {

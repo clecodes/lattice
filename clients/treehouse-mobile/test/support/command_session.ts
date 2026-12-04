@@ -1,7 +1,7 @@
 import { carrierOpsToSemanticOps, treehouseCommandDecoders } from "@treetopdevs/lattice-client";
 import type { CarrierOpFrame, CarrierOpSigner } from "@treetopdevs/lattice-client";
 import { createTreehouseSession } from "../../src/session/session";
-import type { TreehouseSession } from "../../src/session/session";
+import type { SessionHost, TreehouseSession } from "../../src/session/session";
 import { MemoryReplicaDisk, MemoryReplicaStore } from "../../src/session/memory/replica_store";
 import { MemoryKeyCustody } from "../../src/session/memory/key_custody";
 import { ManualClock } from "../../src/session/memory/clock";
@@ -61,11 +61,15 @@ export async function openPhone(
   await store.mergeSync(group.thread.replica, group.thread.frames, []);
   const { custody, signs } = counting(who.signer);
   let link!: RelayLink;
+  let host!: SessionHost;
   const session = createTreehouseSession({
     custody,
     store,
     clock: new ManualClock(2_000),
-    link: () => (link = opts.link ? opts.link() : new MemoryRelayLink()),
+    link: (h) => {
+      host = h;
+      return (link = opts.link ? opts.link() : new MemoryRelayLink());
+    },
     local: opts.local ?? (await openMemoryLocalStore()),
   });
   await session.open();
@@ -78,8 +82,9 @@ export async function openPhone(
     link,
     signs,
     threadProfile,
+    // Through the session host, as a pull: the candidate history is verified before the store sees it.
     async deliver(replica, frames) {
-      await store.mergeSync(replica, [...frames], []);
+      await host.mergeSync(replica, [...frames], []);
     },
     close: () => session.close(),
   };

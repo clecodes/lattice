@@ -13,6 +13,12 @@ export interface LinkContext {
   historyOk(): boolean;
   /** False when the key and the held history disagree (02 Invariant 8): nothing goes online. */
   identityOk(): boolean;
+  /**
+   * True while the session keeps the link stopped for a reason that is not the person's choice: the app is in
+   * the background, or the session has closed. goOnline asks after its settings write, so a stop that landed
+   * during the write is not undone by the start that follows it.
+   */
+  stopped(): boolean;
 }
 
 async function attempt(step: () => Promise<FeedState>): Promise<Outcome<FeedState, LinkRefusal>> {
@@ -38,6 +44,9 @@ export async function goOnline(ctx: LinkContext): Promise<Outcome<FeedState, Lin
   if (!ctx.identityOk()) return refuse("identity_mismatch");
   const failed = await setSync(ctx, true);
   if (failed) return refuse(failed);
+  // The app went to the background, or the session closed, while the setting was being saved: the link stays
+  // stopped. The choice is saved, so the next foreground (or the next session) starts it.
+  if (ctx.stopped()) return ok(ctx.link.state());
   return attempt(async () => {
     await ctx.link.start();
     return ctx.link.state();
@@ -74,10 +83,17 @@ export async function background(ctx: LinkContext): Promise<Outcome<FeedState, L
   });
 }
 
-/** Sync now. While sync is off the link dials nothing and reports its idle state. */
+/**
+ * Sync now. While sync is off the link dials nothing and reports its idle state. While sync is on, the feed is
+ * started first, as on foreground: a start that failed (goOnline or foreground with the relay unreachable) left
+ * `syncEnabled` on and no feed, and Sync now is how the person retries it. start() does nothing to a running feed.
+ */
 export async function syncNow(ctx: LinkContext): Promise<Outcome<FeedState, LinkRefusal>> {
   if (!ctx.historyOk()) return refuse("history_invalid");
   if (!ctx.identityOk()) return refuse("identity_mismatch");
   if (!ctx.local.setting("syncEnabled")) return ok(ctx.link.state());
-  return attempt(() => ctx.link.syncNow());
+  return attempt(async () => {
+    await ctx.link.start();
+    return ctx.link.syncNow();
+  });
 }
