@@ -4,6 +4,7 @@ import { ceremonyRefusal, ok, refuse } from "../outcomes";
 import type { Outcome } from "../outcomes";
 import type { RouteConfig } from "../ports";
 import type { IssuedInvitation, TreehouseSession } from "../session";
+import { relayAccess } from "../projections/link_status";
 import { defaultJoinerRealm, offerRoute, validateJoinerRealm } from "./offer_routes";
 import { adminCeremonyId, ADMIN_STEPS, atOrAfter } from "./types";
 import type { AdminStep, CeremonyRefusal } from "./types";
@@ -110,8 +111,28 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
 
   const synced = async (): Promise<CeremonyRefusal | null> => {
     const outcome = await session.syncNow();
-    return outcome.ok ? null : ceremonyRefusal(outcome.reason === "link_failed" ? "relay_refused" : outcome.reason);
+    if (!outcome.ok) return ceremonyRefusal(outcome.reason === "link_failed" ? "relay_refused" : outcome.reason);
+    // A refused Space route is an ok sync with that route state: nothing authored here can reach the relay, so
+    // the waits say so instead of answering "not yet" forever (as the joiner's check does).
+    const space = ports.routes().routes.find((r) => r.replica.startsWith("replica:treehouse:space:"))?.replica ?? null;
+    return relayAccess(session.read().link, space) === "no_relay_access" ? "relay_refused" : null;
   };
+
+  /**
+   * The saved invitation can no longer admit this key (a Thread was added since, or it was revoked): back to
+   * request_scanned without the invitation, its offer and any acceptance, so createInvitation issues the
+   * replacement instead of returning the dead one.
+   */
+  async function release(recipient: string, rec: CeremonyRecord): Promise<CeremonyRefusal | null> {
+    const { invitationId: _id, threads: _threads, offer: _offer, acceptance: _acceptance, admitId: _admit, grantIds: _grants, ...kept } = rec;
+    try {
+      await local.saveCeremony(adminCeremonyId(recipient), { ...kept, step: "request_scanned" });
+      return null;
+    } catch {
+      return "storage_failed";
+    }
+  }
+  const DEAD_INVITATION: ReadonlySet<CeremonyRefusal> = new Set<CeremonyRefusal>(["stale_scope", "revoked"]);
 
   function offerText(rec: CeremonyRecord, issued: IssuedInvitation): string {
     const config = ports.routes();
@@ -143,6 +164,12 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         const prior = record(recipient);
         const savedRealm = prior ? (prior.joinerRealm ?? defaultJoinerRealm(recipient)) : null;
         const joinerRealm = validateJoinerRealm(opts.joinerRealm ?? savedRealm ?? defaultJoinerRealm(recipient));
+        if (opts.petname) {
+          // Before any ceremony record: the name the admin just typed is saved or the scan refuses and leaves
+          // nothing a relaunch could continue under a lost name.
+          const named = await session.setPetname(recipient, opts.petname);
+          if (!named.ok) return refuse(ceremonyRefusal(named.reason));
+        }
         if (prior === null || prior.step === "admission_on_relay") {
           // A finished ceremony is never reused: scanning that key's request again (say, after a removal) starts
           // a fresh record, keeping only the realm and the petname, so a new invitation is issued (row 624).
@@ -159,11 +186,6 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
           if (prior.step !== "request_scanned") return refuse("not_open");
           const failed = await save(recipient, "request_scanned", { joinerRealm });
           if (failed) return refuse(failed);
-        }
-        if (opts.petname) {
-          // The name the admin just typed is saved or the scan refuses: never an invitation under a lost name.
-          const named = await session.setPetname(recipient, opts.petname);
-          if (!named.ok) return refuse(ceremonyRefusal(named.reason));
         }
         return ok({ recipient, joinerRealm });
       }),
@@ -194,18 +216,12 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         if (failed) return refuse(failed);
         const facts = session.admissionFacts(recipient, rec.invitationId);
         if (!facts) {
-          // The saved invitation can no longer admit this key (a Thread was added since, or it was revoked on
-          // another device): waiting would never end. Say why, and for those two go back to request_scanned
-          // so createInvitation issues the replacement instead of returning the dead one.
+          // The saved invitation is no longer usable: waiting would never end, so say why.
           const problem = rec.invitationId ? session.invitationProblem(recipient, rec.invitationId) : null;
           if (problem === null) return ok(false);
-          if (problem === "stale_scope" || problem === "revoked") {
-            const { invitationId: _id, threads: _threads, offer: _offer, ...kept } = rec;
-            try {
-              await local.saveCeremony(adminCeremonyId(recipient), { ...kept, step: "request_scanned" });
-            } catch {
-              return refuse("storage_failed");
-            }
+          if (DEAD_INVITATION.has(problem)) {
+            const failedRelease = await release(recipient, rec);
+            if (failedRelease) return refuse(failedRelease);
           }
           return refuse(problem);
         }
@@ -245,7 +261,14 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         if (rec.step === "acceptance_scanned") {
           // Retry-safe: parts already held are skipped, so a resumed admit authors only what is missing.
           const authored = await session.admitAndGrant(rec.acceptance);
-          if (!authored.ok) return authored;
+          if (!authored.ok) {
+            // Stale or revoked since the offer went out: nothing was signed, and the ceremony is freed.
+            if (DEAD_INVITATION.has(authored.reason)) {
+              const failedRelease = await release(recipient, rec);
+              if (failedRelease) return refuse(failedRelease);
+            }
+            return authored;
+          }
         }
         const facts = session.admissionFacts(recipient, rec.invitationId);
         if (!facts || facts.admitId === null || facts.grantIds.length !== facts.threads.length) return refuse("quarantined");

@@ -114,6 +114,8 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   let busy = false;
   let session: TreehouseSession | null = null;
   let openedFor: string | null = null;
+  /** The openGroup in flight (settled, never rejected). */
+  let opening: Promise<void> | null = null;
   let view: JoinerView = { step: "no_key", publicKey: null, review: null, acceptance: null, refusal: null, busy: false };
 
   const record = (): CeremonyRecord | null => {
@@ -183,7 +185,13 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     if (session && openedFor === key) return ok(session);
     if (session) await session.close();
     session = null;
-    session = await ports.openGroup(group);
+    // close() waits for this, so a session that opens while the ceremony is being dropped is still closed.
+    const open = ports.openGroup(group);
+    opening = open.then(
+      () => undefined,
+      () => undefined,
+    );
+    session = await open;
     openedFor = key;
     return ok(session);
   }
@@ -235,6 +243,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     },
     session: () => session,
     async close() {
+      await opening;
       const open = session;
       session = null;
       openedFor = null;
@@ -315,11 +324,11 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
         if (replacing && !(await savedInvitationDead())) return refuse("not_open");
         const read = readOffer(text);
         if (replacing && read.review.invitationId === record()!.invitationId) return refuse("not_open");
-        // The Group is fixed once its invitation verified here. A saved offer that never verified (the wrong
-        // Group, or a relay that refused) can still be replaced by another Group's offer: confirmOffer saves the
-        // new Group over it and reopens. The key is never replaced.
+        // One Group per saved ceremony, from the first confirmed offer: this key's replica store then holds that
+        // Group's Space, and a second Space in it fails the history check. Replacing a Group that never verified
+        // needs a fresh store first (plans row 666); until then another Group's offer refuses.
         const held = local.group();
-        if (held && atOrAfter(JOINER_STEPS, savedStep(), "invitation_verified") && held.space !== read.group.space) return refuse("wrong_replica");
+        if (held && atOrAfter(JOINER_STEPS, savedStep(), "routes_saved") && held.space !== read.group.space) return refuse("wrong_replica");
         pending = { text: text.trim(), ...read };
         return ok(read.review);
       }),

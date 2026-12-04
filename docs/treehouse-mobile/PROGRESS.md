@@ -164,6 +164,20 @@ Welcome. What remains for M1, plainly:
 
 Newest first.
 
+### 2026-12-04 · fix(mobile): second review round on the M2 ceremony (#267)
+
+Second hosted review round on PR #267: five Codex and two CodeRabbit findings. The one-Group lock is back at
+`routes_saved`: lifting it left the first Group's Space row in the per-key replica store, so a replacement
+Group opened `history_invalid`. A joiner who confirmed a wrong, unverified Group is therefore still held to it
+until app data is cleared; the discard path is plans row 666 and is added to Known gaps by that row, not
+here. Admin: the petname is saved before the ceremony record; a refused Space route reports `relay_refused`
+from both waits; `admit` on a stale or revoked invitation returns the ceremony to `request_scanned`. Joiner:
+`close()` waits for an open in flight; admission polling runs only while the app is active. Ran:
+`npm run typecheck` clean; the ceremony, lifecycle and joiner-guard Core files 62 of 62 run one file at a
+time. The full `npm run test:core` on the same loaded Mac had 25 relay-backed failures, the ones inspected
+being `carrier connect timeout`; hosted CI is the full-suite result. No dedicated test for the polling or
+refused-route change. Tier: Core. Not run: Simulator.
+
 ### 2026-12-04 · fix(mobile): address the Codex and CodeRabbit review of the M2 ceremony (#267)
 
 First hosted review round on PR #267: four Codex and six CodeRabbit findings, all changed in code.

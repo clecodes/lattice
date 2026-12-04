@@ -84,10 +84,11 @@ export async function closeJoiner(
   installed: unknown,
 ): Promise<void> {
   if (!joiner) return;
-  const held = joiner.app();
   try {
     await joiner.ceremony.close();
   } finally {
+    // Read after the ceremony's close, which waits for an open still in flight: that session is closed too.
+    const held = joiner.app();
     if (held && held !== installed) await held.close();
   }
 }

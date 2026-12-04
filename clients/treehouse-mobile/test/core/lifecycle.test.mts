@@ -347,6 +347,11 @@ test("dropping a join ceremony closes the app session it opened, once (#267 revi
   await closeJoiner(joiner(null), null);
   await closeJoiner(null, null);
   assert.deepEqual(log, ["ceremony"]);
+  // A session that opens while the ceremony closes (its close waits for the open in flight) is closed too.
+  log.length = 0;
+  let late: typeof app | null = null;
+  await closeJoiner({ ceremony: { close: async () => void ((late = app), log.push("ceremony")) }, app: () => late }, null);
+  assert.deepEqual(log, ["ceremony", "app"]);
   log.length = 0;
   await assert.rejects(closeJoiner(joiner(app, true), null), /close_failed/);
   assert.deepEqual(log, ["ceremony", "app"], "the handle is released even when the ceremony's close rejects");
