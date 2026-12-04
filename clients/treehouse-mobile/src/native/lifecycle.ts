@@ -74,6 +74,25 @@ export function openSessionTarget(sessions: () => readonly (LifecycleTarget | nu
 }
 
 /**
+ * Closes a join ceremony that is being dropped (a reconnect, or a connect that was superseded), with the app
+ * session it opened: the ceremony's own close stops only the Treehouse session, and the replica database handle
+ * belongs to the app session. `installed` is the app session the caller closes itself (the ceremony's session
+ * once Open installed it), so that one is not closed twice.
+ */
+export async function closeJoiner(
+  joiner: { ceremony: { close(): Promise<void> }; app(): { close(): Promise<void> } | null } | null | undefined,
+  installed: unknown,
+): Promise<void> {
+  if (!joiner) return;
+  const held = joiner.app();
+  try {
+    await joiner.ceremony.close();
+  } finally {
+    if (held && held !== installed) await held.close();
+  }
+}
+
+/**
  * Watches a join ceremony's session before Open installs it, and calls `reconcile` (a LifecycleBinding's)
  * whenever a session other than the installed one becomes open, so one that opened while the app was in the
  * background is stopped (03 Lifecycle). The session already open when watching starts counts as new: connect's

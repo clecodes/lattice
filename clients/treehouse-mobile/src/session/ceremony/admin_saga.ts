@@ -160,7 +160,11 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
           const failed = await save(recipient, "request_scanned", { joinerRealm });
           if (failed) return refuse(failed);
         }
-        if (opts.petname) await session.setPetname(recipient, opts.petname);
+        if (opts.petname) {
+          // The name the admin just typed is saved or the scan refuses: never an invitation under a lost name.
+          const named = await session.setPetname(recipient, opts.petname);
+          if (!named.ok) return refuse(ceremonyRefusal(named.reason));
+        }
         return ok({ recipient, joinerRealm });
       }),
     createInvitation: (recipient) =>
@@ -189,7 +193,23 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         const failed = await synced();
         if (failed) return refuse(failed);
         const facts = session.admissionFacts(recipient, rec.invitationId);
-        if (!facts || !facts.invitationOnRelay) return ok(false);
+        if (!facts) {
+          // The saved invitation can no longer admit this key (a Thread was added since, or it was revoked on
+          // another device): waiting would never end. Say why, and for those two go back to request_scanned
+          // so createInvitation issues the replacement instead of returning the dead one.
+          const problem = rec.invitationId ? session.invitationProblem(recipient, rec.invitationId) : null;
+          if (problem === null) return ok(false);
+          if (problem === "stale_scope" || problem === "revoked") {
+            const { invitationId: _id, threads: _threads, offer: _offer, ...kept } = rec;
+            try {
+              await local.saveCeremony(adminCeremonyId(recipient), { ...kept, step: "request_scanned" });
+            } catch {
+              return refuse("storage_failed");
+            }
+          }
+          return refuse(problem);
+        }
+        if (!facts.invitationOnRelay) return ok(false);
         const saveFailed = await save(recipient, "invitation_on_relay");
         if (saveFailed) return refuse(saveFailed);
         return ok(true);

@@ -142,6 +142,8 @@ export interface TreehouseSession {
    * ceremony passes its `invitationId`, so a later invitation for the same key never replaces it.
    */
   admissionFacts(recipient: string, invitationId?: string): AdmissionFacts | null;
+  /** Admin: why the saved invitation can no longer admit `recipient` (revoked, stale_scope), or null. */
+  invitationProblem(recipient: string, invitationId: string): CeremonyRefusal | null;
 }
 
 export type { AdmissionFacts, InvitationReview, IssuedInvitation, SpaceExport };
@@ -472,6 +474,8 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     if (models.status.phase === "removed") return Promise.resolve(refuse("no_capability" as const));
     return run();
   };
+  /** The issueInvitation in flight (settled, never rejected): the next one starts after it. */
+  let issuing: Promise<void> = Promise.resolve();
   const whenOpen = <T, R extends string>(run: () => Promise<Outcome<T, R>>) =>
     opened ? run() : Promise.resolve(refuse("not_open" as const));
 
@@ -594,12 +598,22 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
         return outcome;
       }),
     exportSpaceFrames: () => whenOpen(() => exportSpaceFramesCommand(store)),
-    issueInvitation: (recipient, routed) => signed(() => enrollment.issueInvitation(ctx, recipient, routed)),
+    // One at a time: issuing checks for a held invitation, signs, then saves, so two overlapping calls for one
+    // recipient would both find none and author two. The second now runs after the first saved, and reuses it.
+    issueInvitation: (recipient, routed) => {
+      const next = issuing.then(() => signed(() => enrollment.issueInvitation(ctx, recipient, routed)));
+      issuing = next.then(
+        () => undefined,
+        () => undefined,
+      );
+      return next;
+    },
     admitAndGrant: (text) => signed(() => enrollment.admitAndGrant(ctx, text)),
     signAcceptance: (invitationId, offerThreads) => signed(() => enrollment.signAcceptance(ctx, invitationId, offerThreads)),
     reviewInvitation: (invitationId, offerThreads) =>
       whenOpen(async () => (history.ok ? enrollment.reviewInvitation(ctx, invitationId, offerThreads) : refuse("history_invalid" as const))),
     admissionFacts: (recipient, invitationId) => (opened && history.ok ? enrollment.admissionFacts(ctx, recipient, invitationId) : null),
+    invitationProblem: (recipient, invitationId) => (opened && history.ok ? enrollment.invitationProblem(ctx, recipient, invitationId) : null),
   };
 }
 

@@ -164,6 +164,17 @@ Welcome. What remains for M1, plainly:
 
 Newest first.
 
+### 2026-12-04 · fix(mobile): address the Codex and CodeRabbit review of the M2 ceremony (#267)
+
+First hosted review round on PR #267: four Codex and six CodeRabbit findings, all changed in code.
+Joiner: a check turns a device-wide sync-off back on before it syncs; the one-Group lock was moved to
+`invitation_verified` (reverted in the next entry). Admin: a wait on a stale or revoked invitation refuses
+with the reason and returns the ceremony to `request_scanned`; a failed petname save refuses the scan;
+overlapping `issueInvitation` calls author one invitation. App: the tabs hand back to `/` once a stage
+other than the Group is known; dropping a join ceremony closes the app session it opened; Review lists
+the offered threads; the M2 milestone table is contiguous. Ran: `npm run typecheck` clean and
+`npm run test:core` 317 of 317 on a development Mac. Tier: Core. Not run: Simulator.
+
 ### 2026-12-01 · fix(treehouse-mobile): address the seventh Codex review of PR #239
 
 Seventh review round: four Codex findings. Two are bugs and are fixed; two are filed as row 664.

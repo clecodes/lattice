@@ -189,6 +189,13 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   }
 
   async function sync(s: TreehouseSession): Promise<CeremonyRefusal | null> {
+    // Sync is a device setting, and one left off (by an earlier Group on this phone) makes syncNow report the idle
+    // state without dialing. Joining needs the relay and this screen has no sync switch, so a check here turns
+    // sync back on: Retry and Sync now are the person asking for it.
+    if (!s.read().linkStatus.syncEnabled) {
+      const on = await s.goOnline();
+      if (!on.ok) return on.reason === "link_failed" ? "relay_refused" : ceremonyRefusal(on.reason);
+    }
     const synced = await s.syncNow();
     if (!synced.ok) return synced.reason === "link_failed" ? "relay_refused" : ceremonyRefusal(synced.reason);
     const space = record()?.offer ? readOffer(record()!.offer!).group.space : null;
@@ -308,8 +315,11 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
         if (replacing && !(await savedInvitationDead())) return refuse("not_open");
         const read = readOffer(text);
         if (replacing && read.review.invitationId === record()!.invitationId) return refuse("not_open");
+        // The Group is fixed once its invitation verified here. A saved offer that never verified (the wrong
+        // Group, or a relay that refused) can still be replaced by another Group's offer: confirmOffer saves the
+        // new Group over it and reopens. The key is never replaced.
         const held = local.group();
-        if (held && atOrAfter(JOINER_STEPS, savedStep(), "routes_saved") && held.space !== read.group.space) return refuse("wrong_replica");
+        if (held && atOrAfter(JOINER_STEPS, savedStep(), "invitation_verified") && held.space !== read.group.space) return refuse("wrong_replica");
         pending = { text: text.trim(), ...read };
         return ok(read.review);
       }),

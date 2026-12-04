@@ -5,7 +5,7 @@ import type { AppSession } from "../native/app_session";
 import { pubkeyFingerprint } from "../native/custody";
 import type { MobileIdentity } from "../native/custody";
 import { writeExportFile } from "../native/export_file";
-import { bindLifecycle, openSessionTarget, watchCeremonySession } from "../native/lifecycle";
+import { bindLifecycle, closeJoiner, openSessionTarget, watchCeremonySession } from "../native/lifecycle";
 import type { LifecycleBinding } from "../native/lifecycle";
 import type { TreehouseSession } from "../session/session";
 import type { JoinerCeremony } from "../session/ceremony/joiner_saga";
@@ -170,12 +170,14 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
         return;
       }
       try {
+        const installed = appRef.current;
         await install(null);
-        // A join ceremony's session that was never installed (still joining) is closed by a reconnect too.
+        // A join ceremony's session that was never installed (still joining) is closed by a reconnect too, with
+        // the app session it opened (the replica database handle).
         const previousJoiner = joinerRef.current;
         joinerRef.current = null;
         setJoiner(null);
-        await previousJoiner?.ceremony.close();
+        await closeJoiner(previousJoiner, installed);
         // The previous session is gone, so its key and route line go with it: a connect that then fails must not
         // leave the Group tab and the banner showing a key that has no session.
         if (!stale()) {
@@ -189,7 +191,7 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
         const connected = await boot.connect(targetOrigin, targetRole);
         if (stale()) {
           await connected.app?.close();
-          await connected.joiner?.ceremony.close();
+          await closeJoiner(connected.joiner, connected.app);
           return;
         }
         setIdentity(connected.identity);
