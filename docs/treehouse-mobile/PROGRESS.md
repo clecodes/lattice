@@ -164,6 +164,14 @@ Welcome. What remains for M1, plainly:
 
 Newest first.
 
+### 2026-12-04 · fix(mobile): a closed join ceremony opens no session (#267)
+
+CodeRabbit's follow-up on the second round: `close()` waited for an open already in flight, but a Confirm
+still waiting on its `routes_saved` write (or the verify after it) could open a session after the ceremony
+was dropped. A closed ceremony now stays closed and its steps refuse `not_open`. Ran: `npm run typecheck`
+clean; the joiner-guard, ceremony, lifecycle and onboarding Core files pass run one file at a time, with a
+new case that holds the save across the close. Tier: Core. Not run: Simulator, full `npm run test:core`.
+
 ### 2026-12-04 · fix(mobile): second review round on the M2 ceremony (#267)
 
 Second hosted review round on PR #267: five Codex and two CodeRabbit findings. The one-Group lock is back at

@@ -71,7 +71,7 @@ export interface JoinerCeremony {
   cancel(): void;
   /** The session opened for the saved Group, once one is open. */
   session(): TreehouseSession | null;
-  /** Close the opened session (a relaunch in tests; the app hands it to the provider instead). */
+  /** Close the opened session, for good: a closed ceremony opens no session again (a relaunch makes a new one). */
   close(): Promise<void>;
 }
 
@@ -114,6 +114,8 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   let busy = false;
   let session: TreehouseSession | null = null;
   let openedFor: string | null = null;
+  /** Set by close(), for good: the provider drops a closed ceremony and connects a new one. */
+  let closed = false;
   /** The openGroup in flight (settled, never rejected). */
   let opening: Promise<void> | null = null;
   let view: JoinerView = { step: "no_key", publicKey: null, review: null, acceptance: null, refusal: null, busy: false };
@@ -182,6 +184,9 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
       }
     }
     const key = JSON.stringify(group);
+    // A closed ceremony opens nothing: a step still running when it was dropped (Confirm waiting on its save,
+    // or the verify after it) must not leave a session, and its replica handle, that nobody closes.
+    if (closed) return refuse("not_open");
     if (session && openedFor === key) return ok(session);
     if (session) await session.close();
     session = null;
@@ -243,6 +248,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     },
     session: () => session,
     async close() {
+      closed = true;
       await opening;
       const open = session;
       session = null;
