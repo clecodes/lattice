@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, TextInput } from "react-native";
 import { useLocalSearchParams } from "expo-router";
-import { normalizePetname } from "../../local/local_store";
-import { pubkeyFingerprint } from "../../ui/key_check";
+import { normalizePetname } from "../../session/petname";
+import { pubkeyFingerprint } from "../../session/key_check";
 import { keyFromParam } from "../../ui/route_param";
 import { Body, Button, ErrorLine, Page } from "../../ui/OnboardingParts";
 import { useSession } from "../../ui/SessionProvider";
