@@ -24,6 +24,8 @@ Start the shared relay (`127.0.0.1:4200..4205`), the live **Township Phoenix Liv
 scripts/demo_ecosystem_up.sh --reset
 ```
 
+`--reset` regenerates the fixture and **discards the demo logs** from any earlier run. To keep them, run `scripts/demo_ecosystem_up.sh` without `--reset`.
+
 Then open:
 
 - **Tab 1 (Founder — root / clerk / steward / custody holder):** `http://127.0.0.1:5180/?role=founder`

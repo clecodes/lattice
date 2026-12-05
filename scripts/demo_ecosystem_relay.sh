@@ -80,6 +80,16 @@ if [[ "$ADMIT_PORT_SET" == 1 && "$DEMO_ADMISSION" != 1 ]]; then
   usage
 fi
 
+# Checked here, before preparation: with --reset preparation deletes and regenerates the
+# fixture, and the relay entrypoint would only refuse a bad port after that. 0 asks for an
+# ephemeral port.
+if [[ "$DEMO_ADMISSION" == 1 ]]; then
+  if [[ ! "$ADMIT_PORT" =~ ^[0-9]{1,5}$ ]] || ((10#$ADMIT_PORT > 65535)); then
+    echo "--admit-port must be an integer from 0 to 65535" >&2
+    usage
+  fi
+fi
+
 "$MIX" run scripts/demo_ecosystem_prepare.exs ${PREPARE_ARGS[@]+"${PREPARE_ARGS[@]}"}
 
 MANIFEST_PATH="$ROOT_DIR/$DEMO_DIR/manifest.json"

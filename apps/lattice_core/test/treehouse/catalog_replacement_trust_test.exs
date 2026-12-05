@@ -316,6 +316,78 @@ defmodule Treehouse.CatalogReplacementTrustTest do
       assert v3["accepted"] == "R1/K1"
     end
 
+    test "a numeric-alias revoke frame decides as its canonical spelling (row 610 step 1)", c do
+      %{w: w, log_r1: log, installed: d1, labels: labels, old: old} = c
+      d2 = W.evaluate(d1.next, W.page(logs: [log], proofs: [w.proof], catalogs: [w.k1]))
+      base = w.base
+
+      rv =
+        Treehouse.CatalogBindingGraphFixtures.revoke(
+          base,
+          Lattice.Log.frontier(base.log),
+          base.delegation.id
+        )
+
+      canonical = W.page(logs: [Lattice.Log.append!(log, rv)])
+
+      [history] = canonical.histories
+
+      frames =
+        Enum.map(history.frames, fn frame ->
+          if frame["id"] == rv.id, do: Map.put(frame, "v", 1.0), else: frame
+        end)
+
+      assert Enum.any?(frames, &(&1["v"] === 1.0))
+      decimal = %{canonical | histories: [%{history | frames: frames}]}
+
+      expected = W.evaluate(d2.next, canonical)
+      d3 = W.evaluate(d2.next, decimal)
+      v3 = W.view(d3, labels, old)
+
+      assert {d3.kind, Map.get(d3, :reason)} == {expected.kind, Map.get(expected, :reason)}
+      assert d3.routes == []
+      assert d3.next.binding == expected.next.binding
+      assert v3["origin"] == nil
+      assert v3["accepted"] == "R1/K1"
+
+      # The retained alias frame stays readable on the next evaluation.
+      d4 = W.evaluate(d3.next, W.page())
+      assert d4.routes == []
+      assert W.view(d4, labels, old)["accepted"] == "R1/K1"
+    end
+
+    test "a wrapped safe-float accepted revision decides as its integer (row 610 step 1)", c do
+      %{w: w, log_r1: log, installed: d1, labels: labels, old: old} = c
+      trust = d1.next.trust
+      assert trust.accepted.revision === 0
+      float = CatalogReplacementTrust.wrap(put_in(trust.accepted.revision, 0.0))
+      assert float.binding.accepted.revision === 0
+
+      aliased = Map.put(trust.accepted, :generation, 0.0)
+
+      assert CatalogReplacementTrust.wrap(%{trust | accepted: aliased}).binding.accepted.generation ===
+               0
+
+      # A stored binding watermark that already holds the alias is read the same way.
+      stored = put_in(CatalogReplacementTrust.wrap(trust).binding.accepted.revision, 0.0)
+      page = W.page(logs: [log], proofs: [w.proof], catalogs: [w.k1])
+      assert W.view(W.evaluate(stored, page), labels, old)["accepted"] == "R1/K1"
+
+      page = W.page(logs: [log], proofs: [w.proof], catalogs: [w.k1])
+      expected = W.evaluate(CatalogReplacementTrust.wrap(trust), page)
+      d2 = W.evaluate(float, page)
+      v2 = W.view(d2, labels, old)
+
+      assert {v2["accepted"], v2["routes"]} == {"R1/K1", 1}
+      assert {d2.kind, Map.get(d2, :reason)} == {expected.kind, Map.get(expected, :reason)}
+      assert d2.next.binding == expected.next.binding
+      assert d2.routes == expected.routes
+
+      # The persisted result keeps serving on an empty retry.
+      d3 = W.evaluate(W.persist(float, d2), W.page())
+      assert W.view(d3, labels, old)["routes"] == 1
+    end
+
     test "a non-admin replacement is refused and the old routes are kept", c do
       %{w: w, installed: d1, labels: labels, old: old} = c
       log = W.with_ops(w.base, [w.rn.op])

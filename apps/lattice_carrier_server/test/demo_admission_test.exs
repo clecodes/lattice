@@ -368,20 +368,8 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
       [socket] = Map.keys(holder_state(space).subscribers)
       assert {:ok, resident} = connect(space, space.relay_identity)
 
-      # Hold the socket so the hint is queued while the row is live, then let
-      # it run exactly until the queue is drained: the flush timer is pending.
-      true = :erlang.suspend_process(socket)
-
-      assert {:ok, %{accepted: [_]}, resident} =
-               WebSocket.relay(resident, post_op(space, space.relay_identity, "hint"))
-
-      await(fn ->
-        match?({:message_queue_len, n} when n >= 1, Process.info(socket, :message_queue_len))
-      end)
-
-      true = :erlang.resume_process(socket)
-      drained(socket)
-      true = :erlang.suspend_process(socket)
+      # Leave the socket suspended with the hint queued for flush while the row is live.
+      resident = hold_queued_hint(space, socket, resident, ref, 20)
       assert Map.has_key?(:sys.get_state(Holder.via(space.name)).subscribers, socket)
 
       expire(DemoAdmission.realm_for(key.pub))
@@ -423,7 +411,7 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
   end
 
   describe "bounds" do
-    test "the per-key budget counts accepted growth only and then refuses with read_only", %{
+    test "the per-key budget counts persisted growth only and then refuses with read_only", %{
       manifest: manifest,
       space: space,
       thread: thread
@@ -446,6 +434,15 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
       wrong = post_op(thread, key, "wrong replica")
       assert {:ok, %{rejected: [_]}, conn} = WebSocket.relay(conn, wrong)
       assert used(realm) == grown
+
+      # A structural quarantine entry is persisted, so the key that relayed it pays for it:
+      # otherwise one key could fill the instance ceiling without spending its budget.
+      before = File.stat!(space.log_path).size
+      forged = %{post_op(space, key, "forged") | sig: <<0::512>>}
+      assert {:ok, %{quarantined: [{_id, :bad_signature}]}, conn} = WebSocket.relay(conn, forged)
+      quarantined = File.stat!(space.log_path).size - before
+      assert quarantined > 0
+      assert used(realm) == grown + quarantined
 
       assert {:ok, %{accepted: [_]}, conn} =
                WebSocket.relay(conn, post_op(space, key, String.duplicate("b", 3_000)))
@@ -692,6 +689,42 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
       end
     end
 
+    test "a manifest realm with the demo prefix keeps its name in telemetry when admission is off",
+         %{tmp_dir: tmp_dir} do
+      fixture =
+        instance_fixture(tmp_dir, "named", "replica:treehouse:test:named",
+          extra_peer_realm: "demo-key-squatter"
+        )
+
+      boot!(write_manifest(tmp_dir, [fixture.entry]), nil)
+      handler = {__MODULE__, make_ref()}
+
+      :ok =
+        Telemetry.attach_many(
+          handler,
+          [[:lattice, :carrier, :auth_failure], [:lattice, :carrier, :disconnect]],
+          &__MODULE__.handle_telemetry/4,
+          self()
+        )
+
+      on_exit(fn -> Telemetry.detach(handler) end)
+
+      squatter = Identity.from_seed("squatter", "demo-admit-squatter-named")
+      assert {:ok, conn} = connect(fixture, squatter, "demo-key-squatter")
+      :ok = WebSocket.close(conn)
+
+      # A realm the manifest does not list is still reported by class only.
+      assert {:error, {:peer_error, "unauthenticated"}} = connect_demo(fixture, disposable())
+
+      assert_receive {:carrier_telemetry, [:lattice, :carrier, :disconnect], _,
+                      %{side: :server, peer_realm: "demo-key-squatter"}},
+                     2_000
+
+      assert_receive {:carrier_telemetry, [:lattice, :carrier, :auth_failure], _,
+                      %{side: :server, peer_realm: "demo-key"}},
+                     2_000
+    end
+
     test "demo telemetry carries no key material", %{manifest: manifest, space: space} do
       boot!(manifest, demo_config())
       handler = {__MODULE__, make_ref()}
@@ -828,6 +861,38 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
     case Process.info(pid, [:message_queue_len, :status]) do
       [message_queue_len: 0, status: :waiting] -> :ok
       _busy -> drained(pid)
+    end
+  end
+
+  # Suspends the socket with one availability hint handled and its flush still
+  # pending. The flush timer starts no earlier than the resume and runs for the
+  # 50 ms coalescing window, so a second suspend taken within 25 ms of the
+  # resume proves the flush has not run. A slower attempt proves nothing: let
+  # that hint through and queue another.
+  defp hold_queued_hint(_space, _socket, _resident, _ref, 0),
+    do: flunk("the socket was never suspended inside the coalescing window")
+
+  defp hold_queued_hint(space, socket, resident, ref, attempts) do
+    true = :erlang.suspend_process(socket)
+
+    assert {:ok, %{accepted: [_]}, resident} =
+             WebSocket.relay(resident, post_op(space, space.relay_identity, "hint #{attempts}"))
+
+    await(fn ->
+      match?({:message_queue_len, n} when n >= 1, Process.info(socket, :message_queue_len))
+    end)
+
+    resumed = System.monotonic_time(:millisecond)
+    true = :erlang.resume_process(socket)
+    drained(socket)
+    true = :erlang.suspend_process(socket)
+
+    if System.monotonic_time(:millisecond) - resumed < 25 do
+      resident
+    else
+      true = :erlang.resume_process(socket)
+      assert_receive {:lattice_carrier, ^ref, _hint}, 1_000
+      hold_queued_hint(space, socket, resident, ref, attempts - 1)
     end
   end
 

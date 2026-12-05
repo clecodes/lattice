@@ -117,6 +117,26 @@ test("issueInvitation reuse and admissionFacts name the same invitation, and a s
   }
 });
 
+test("overlapping issueInvitation calls for one recipient author one invitation (#267 review)", async () => {
+  const phone = await openPhone({ members: 0 });
+  try {
+    const joiner = testIdentity("joiner");
+    const signs = phone.signs.count;
+    const [first, second] = await Promise.all([
+      phone.session.issueInvitation(joiner.pubkey, routed(phone.group)),
+      phone.session.issueInvitation(joiner.pubkey, routed(phone.group)),
+    ]);
+    assert.ok(first.ok && second.ok, JSON.stringify([first, second]));
+    assert.equal(first.value.invitationId, second.value.invitationId);
+    assert.deepEqual([first.value.reused, second.value.reused], [false, true], "the second waits and reuses");
+    assert.equal(phone.signs.count, signs + 1, "one invitation signed");
+    const held = phone.store.profile(phone.group.space.replica)!.frames.filter((f) => f.id === first.value.invitationId);
+    assert.equal(held.length, 1);
+  } finally {
+    await phone.close();
+  }
+});
+
 test("reusing an invitation whose scoped Thread is not held refuses thread_not_available", async () => {
   const group = await buildGroup({ members: 0 });
   const phone = await openPhone({ group, holdThread: false });

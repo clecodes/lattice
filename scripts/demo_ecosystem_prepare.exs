@@ -30,13 +30,13 @@ defmodule DemoEcosystemPrepare do
     dir = Path.expand(opts.dir)
 
     if opts.reset and File.exists?(dir) do
-      File.rm_rf!(dir)
+      reset!(dir)
     end
 
     case prepared_base_port(dir) do
       {:ok, prepared_port} when opts.base_port in [nil, prepared_port] ->
         IO.puts("Demo ecosystem already prepared at #{dir} (pass --reset to regenerate).")
-        :ok
+        refresh_publication(dir, prepared_port, opts.public_origin, opts.export_demo_seeds)
 
       {:ok, prepared_port} ->
         Mix.raise(
@@ -57,6 +57,27 @@ defmodule DemoEcosystemPrepare do
           opts.base_port || @default_base_port,
           opts.public_origin,
           opts.export_demo_seeds
+        )
+    end
+  end
+
+  # --reset deletes recursively, so it only ever deletes a directory this script recognizes as its
+  # own: one holding the completion marker or the fixture's own entries, or an empty one. A mistaken
+  # --dir (the checkout, a home directory) is refused untouched.
+  defp reset!(dir) do
+    entries = if File.dir?(dir), do: File.ls!(dir), else: :not_a_directory
+
+    cond do
+      entries == :not_a_directory ->
+        Mix.raise("#{dir} exists and is not a directory; --reset will not delete it.")
+
+      entries == [] or @marker in entries or Enum.all?(@fixture_entries, &(&1 in entries)) ->
+        File.rm_rf!(dir)
+
+      true ->
+        Mix.raise(
+          "#{dir} does not look like a demo fixture directory (no #{@marker} and not the " <>
+            "fixture's own files); --reset will not delete it. Remove it yourself or use another --dir."
         )
     end
   end
@@ -219,6 +240,74 @@ defmodule DemoEcosystemPrepare do
 
     endpoints = Enum.map(instances_with_meta, &elem(&1, 1))
 
+    endpoints_path =
+      write_publication!(
+        dir,
+        base_port,
+        {founder, neighbor, observer},
+        endpoints,
+        export_demo_seeds
+      )
+
+    File.write!(Path.join(dir, @marker), Jason.encode!(%{"base_port" => base_port}) <> "\n")
+
+    IO.puts("Prepared unified demo ecosystem in #{dir}")
+    IO.puts("  manifest:  #{manifest_path}")
+    IO.puts("  endpoints: #{endpoints_path}")
+    :ok
+  end
+
+  # A completion marker keeps the identities, logs and manifest, but a fixture prepared without
+  # --public-origin or --export-demo-seeds (or adopted from before the marker) still lacks them.
+  # Rewrite the publication files from the retained endpoints and identities when a requested option
+  # is missing from them. The logs, identities, manifest and marker are never touched, and nothing is
+  # written when the files already match, so a repeated boot leaves the fixture byte-identical.
+  defp refresh_publication(dir, base_port, public_origin, export_demo_seeds) do
+    summary = dir |> Path.join("demo-endpoints.json") |> File.read!() |> Jason.decode!()
+    manifest = dir |> Path.join("manifest.json") |> File.read!() |> Jason.decode!()
+    ports = Map.new(manifest["instances"], &{&1["name"], &1["listener"]["port"]})
+
+    endpoints =
+      Enum.map(summary["endpoints"], fn ep ->
+        if public_origin in [nil, ""],
+          do: ep,
+          else: Map.put(ep, "ws_url", public_ws_url(public_origin, ep["name"], ports[ep["name"]]))
+      end)
+
+    missing_seeds? =
+      export_demo_seeds and
+        not Enum.all?(
+          ["founder", "neighbor", "observer"],
+          &File.exists?(Path.join([dir, "public_seeds", "#{&1}.json"]))
+        )
+
+    if endpoints != summary["endpoints"] or missing_seeds? do
+      identities_dir = Path.join(dir, "identities")
+
+      participants =
+        {read_identity(identities_dir, "participant_founder", "demo-founder"),
+         read_identity(identities_dir, "participant_neighbor", "demo-neighbor"),
+         read_identity(identities_dir, "participant_observer", "demo-observer")}
+
+      write_publication!(dir, base_port, participants, endpoints, export_demo_seeds)
+      IO.puts("Refreshed the endpoint and seed files in #{dir}; logs and identities kept.")
+    end
+
+    :ok
+  end
+
+  # Everything the fixture publishes: the endpoint summary, the route and pairing files, and the
+  # optional public seed exports. Returns the endpoint summary path.
+  defp write_publication!(
+         dir,
+         base_port,
+         {founder, neighbor, observer},
+         endpoints,
+         export_demo_seeds
+       ) do
+    identities_dir = Path.join(dir, "identities")
+    manifest_path = Path.join(dir, "manifest.json")
+
     treehouse_routes =
       endpoints
       |> Enum.filter(&(&1["product"] in ["Treehouse.Space", "Treehouse.Thread"]))
@@ -260,10 +349,6 @@ defmodule DemoEcosystemPrepare do
       "endpoints" => endpoints,
       "treehouse_routes" => treehouse_routes
     }
-
-    endpoints_path = Path.join(dir, "demo-endpoints.json")
-    File.write!(endpoints_path, Jason.encode!(summary, pretty: true) <> "\n")
-    File.chmod!(endpoints_path, 0o644)
 
     # Ready-to-paste static route configs for Treehouse EnrollmentPanel (parseRouteList shape)
     for role <- [founder, neighbor] do
@@ -326,18 +411,25 @@ defmodule DemoEcosystemPrepare do
           "notice" => "Public WSS demo testbed seed only — never use for private data."
         }
 
+        # Replaced by rename, never written in place: refresh_publication/4 only checks that the three
+        # exports exist, so a truncated one would be served for good once the endpoints match.
         out_path = Path.join(public_seeds_dir, "#{role_name}.json")
-        File.write!(out_path, Jason.encode!(payload, pretty: true) <> "\n")
-        File.chmod!(out_path, 0o644)
+        tmp_seed_path = out_path <> ".tmp"
+        File.write!(tmp_seed_path, Jason.encode!(payload, pretty: true) <> "\n", [:sync])
+        File.chmod!(tmp_seed_path, 0o644)
+        File.rename!(tmp_seed_path, out_path)
       end
     end
 
-    File.write!(Path.join(dir, @marker), Jason.encode!(%{"base_port" => base_port}) <> "\n")
-
-    IO.puts("Prepared unified demo ecosystem in #{dir}")
-    IO.puts("  manifest:  #{manifest_path}")
-    IO.puts("  endpoints: #{endpoints_path}")
-    :ok
+    # Written last: refresh_publication/4 judges staleness from this file, so an interrupted
+    # rewrite is retried on the next run. It is replaced by rename, never truncated in place: the
+    # next boot decodes it, so a half-written summary would stop every later boot.
+    endpoints_path = Path.join(dir, "demo-endpoints.json")
+    tmp_path = endpoints_path <> ".tmp"
+    File.write!(tmp_path, Jason.encode!(summary, pretty: true) <> "\n", [:sync])
+    File.chmod!(tmp_path, 0o644)
+    File.rename!(tmp_path, endpoints_path)
+    endpoints_path
   end
 
   defp public_ws_url(nil, _name, port), do: "ws://127.0.0.1:#{port}/carrier"
@@ -369,6 +461,18 @@ defmodule DemoEcosystemPrepare do
     path = Path.join(dir, "#{filename}.seed")
     File.write!(path, Base.encode16(seed, case: :lower) <> "\n")
     File.chmod!(path, 0o600)
+    {pub, priv} = :crypto.generate_key(:eddsa, :ed25519, seed)
+    %Identity{realm_id: realm, pub: pub, priv: priv}
+  end
+
+  defp read_identity(dir, filename, realm) do
+    seed =
+      dir
+      |> Path.join("#{filename}.seed")
+      |> File.read!()
+      |> String.trim()
+      |> Base.decode16!(case: :lower)
+
     {pub, priv} = :crypto.generate_key(:eddsa, :ed25519, seed)
     %Identity{realm_id: realm, pub: pub, priv: priv}
   end
