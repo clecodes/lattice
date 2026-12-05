@@ -30,9 +30,12 @@ export interface Connected {
   app: AppSession | null;
   /** One dev line about the routes, or null. */
   detail: string | null;
-  /** Where the launch goes (04 Navigation map, M2.1). The demo is always "group". */
+  /** Where the launch goes (04 Navigation map, M2.1). The demo's public roles are always "group"; its own-key choice (row 632) is not. */
   stage: LaunchStage;
-  /** The join ceremony, without the demo. `app()` is the session it opened for the saved Group, if any. */
+  /**
+   * The join ceremony: without the demo, and in the demo's own-key choice (row 632); null for the demo's public
+   * roles. `app()` is the session it opened for the saved Group, if any.
+   */
   joiner: { ceremony: JoinerCeremony; custody: KeyCustody & { identity(realm: string): MobileIdentity | null }; app(): AppSession | null } | null;
   /**
    * Builds the admin's Invite ceremony over an app session (M2.4): its LocalStore and its route book. Called again
@@ -101,7 +104,7 @@ export interface SessionContextValue {
   demo: DemoControls | null;
   /** The launch stage (M2.1). Null while the first connect runs. */
   stage: LaunchStage | null;
-  /** The join ceremony in a build without the demo; null in the demo. */
+  /** The join ceremony without the demo and in the demo's own-key choice (row 632); null for the demo's public roles. */
   joiner: JoinerCeremony | null;
   /** The admin's Invite ceremony over the current app session (M2.4); null with no session. */
   admin: AdminCeremony | null;

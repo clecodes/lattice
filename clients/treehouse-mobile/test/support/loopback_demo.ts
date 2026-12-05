@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { observeRelay } from "./ceremony_harness";
 import type { RelayObservation } from "./ceremony_harness";
@@ -21,6 +22,8 @@ import { connectAs, startLocalRelay } from "./local_relay";
 
 export interface LoopbackDemo {
   origin: string;
+  /** Row 632: kill -9 and boot the relay again on the same manifest and ports (admitted keys are forgotten). */
+  restartRelay(): Promise<void>;
   relayIds(label: "space" | "thread"): Promise<string[]>;
   /** With `observer`: the relay log for `recipient`, pulled independently and judged by observeTreehouse. */
   observe(recipient: string): Promise<RelayObservation>;
@@ -32,7 +35,14 @@ export interface LoopbackDemoOptions {
   /** Extra keys the relay manifest admits (realm and public key only; no seed). */
   admit?: { realm: string; pubkey: string }[];
   observer?: boolean;
+  /**
+   * Row 632 (demo scaffolding): run the relay with demo admission and forward `POST /demo/admit` (at most 256
+   * bytes) to its loopback admit endpoint, passing the status and body through. Without it, any POST is 405.
+   */
+  demoAdmission?: boolean;
 }
+
+const ADMIT_BODY_LIMIT = 256;
 
 export async function startLoopbackDemo(opts: LoopbackDemoOptions = {}): Promise<LoopbackDemo> {
   const seeds = { founder: randomBytes(32), neighbor: randomBytes(32) };
@@ -42,7 +52,9 @@ export async function startLoopbackDemo(opts: LoopbackDemoOptions = {}): Promise
   const observer = opts.observer ? testIdentity("observer") : null;
   // A key admitted by the manifest only: the relay checks its realm and public key at the hello, nothing else.
   const extra = (opts.admit ?? []).map((k) => ({ realm: k.realm, pubkey: k.pubkey }) as TestIdentity);
-  const relay = await startLocalRelay(group, [founder, neighbor, ...(observer ? [observer] : []), ...extra]);
+  const relay = await startLocalRelay(group, [founder, neighbor, ...(observer ? [observer] : []), ...extra], {
+    demoAdmission: opts.demoAdmission === true,
+  });
   const routeOf = (label: "space" | "thread") =>
     relay.routes.find((r) => r.replica === (label === "space" ? group.space : group.thread).replica)!;
 
@@ -61,7 +73,9 @@ export async function startLoopbackDemo(opts: LoopbackDemoOptions = {}): Promise
   };
   const manifest = {
     mode: "loopback",
-    notice: "Loopback demo relay for simulator runs. Demo keys are public to this machine.",
+    notice: opts.demoAdmission
+      ? "Loopback demo relay for simulator runs, with demo admission: anyone on this machine can admit a key and get a copy of the demo group. Demo keys are public to this machine, and whoever runs it can read everything on it and withhold any of it."
+      : "Loopback demo relay for simulator runs. Demo keys are public to this machine.",
     manifest_path: "",
     health: { livez: "", readyz: "" },
     participants: {
@@ -87,6 +101,7 @@ export async function startLoopbackDemo(opts: LoopbackDemoOptions = {}): Promise
       res.end(JSON.stringify(body));
     };
     const path = (req.url ?? "").split("?")[0];
+    if (req.method === "POST" && path === "/demo/admit" && relay.admitOrigin) return void forwardAdmit(req, res, relay.admitOrigin);
     if (req.method !== "GET") return send(405, { error: "method" });
     if (path === "/demo-endpoints.json") return send(200, manifest);
     const seed = /^\/demo-seed\/(founder|neighbor)$/.exec(path ?? "");
@@ -114,6 +129,7 @@ export async function startLoopbackDemo(opts: LoopbackDemoOptions = {}): Promise
   return {
     origin: `http://127.0.0.1:${port}`,
     relayIds,
+    restartRelay: () => relay.restart(),
     async observe(recipient) {
       if (!observer) throw new Error("started without an observer");
       return observeRelay({ group, relay, observer }, recipient);
@@ -123,4 +139,51 @@ export async function startLoopbackDemo(opts: LoopbackDemoOptions = {}): Promise
       await relay.kill();
     },
   };
+}
+
+/** Forward one admit request to the relay's loopback admit endpoint; the status, body and retry-after pass through. */
+function forwardAdmit(req: IncomingMessage, res: ServerResponse, admitOrigin: string): void {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  let refused = false;
+  req.on("data", (chunk: Buffer) => {
+    size += chunk.length;
+    if (size > ADMIT_BODY_LIMIT && !refused) {
+      refused = true;
+      const tooLarge = JSON.stringify({ error: "too_large" });
+      // React Native's fetch has no body stream, so the app reads a reply only when its length is announced.
+      res.writeHead(413, { "content-type": "application/json", "cache-control": "no-store", "content-length": String(Buffer.byteLength(tooLarge)) });
+      // The rest of the body is read and dropped, so the reply is not cut off by a reset.
+      res.end(tooLarge);
+    } else if (!refused) chunks.push(chunk);
+  });
+  req.on("end", () => {
+    if (refused) return;
+    void (async () => {
+      let status = 502;
+      let headers: Record<string, string> = { "content-type": "application/json", "cache-control": "no-store" };
+      let body = JSON.stringify({ error: "relay" });
+      try {
+        const upstream = await fetch(`${admitOrigin}/demo/admit`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: Buffer.concat(chunks).toString("utf8"),
+          signal: AbortSignal.timeout(10_000),
+        });
+        // The whole body is read before any header is sent, so a failed read is still a 502.
+        const text = await upstream.text();
+        status = upstream.status;
+        headers = { "content-type": upstream.headers.get("content-type") ?? "application/json", "cache-control": "no-store" };
+        const retryAfter = upstream.headers.get("retry-after");
+        if (retryAfter) headers["retry-after"] = retryAfter;
+        body = text;
+      } catch {
+        // The 502 above.
+      }
+      // Announced, as the app's bounded read on React Native (no body stream) requires.
+      headers["content-length"] = String(Buffer.byteLength(body));
+      res.writeHead(status, headers);
+      res.end(body);
+    })();
+  });
 }

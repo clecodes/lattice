@@ -34,6 +34,9 @@ test("the loopback demo server serves the manifest and seeds the demo code reads
   }
   const missing = await fetch(`${server.origin}/demo-seed/observer`);
   assert.equal(missing.status, 404);
+  // Row 632: without demo admission the loopback server answers any POST, /demo/admit included, with 405.
+  const noAdmit = await fetch(`${server.origin}/demo/admit`, { method: "POST", body: JSON.stringify({ pubkey: Buffer.alloc(32, 3).toString("base64") }) });
+  assert.equal(noAdmit.status, 405);
 
   // The neighbor posts through the app session; the relay (through the server's own peer) holds it.
   const { openAppSession } = await import("../../src/native/app_session");
@@ -133,4 +136,48 @@ test("a join request's key in admit can dial the loopback relay with its default
   const seen = await server.observe(pubkey);
   assert.equal(seen.honoredInvitations, 0);
   assert.ok(seen.spaceFrames.length > 0);
+});
+
+test("the loopback demo server forwards POST /demo/admit, and answers 405 without demo admission", { timeout: 180_000 }, async (t) => {
+  // The 405 half runs in the first test of this file, over its relay without demo admission.
+  const { startLoopbackDemo } = await import("../support/loopback_demo");
+  const { fetchDemoEndpoints } = await import("../../src/demo/manifest");
+  const { demoTransportRealm, requestDemoAdmission } = await import("../../src/demo/admission");
+  const { testIdentity } = await import("../support/group_fixture");
+  const { connectAs } = await import("../support/local_relay");
+  const server = await startLoopbackDemo({ port: 0, demoAdmission: true });
+  t.after(() => server.stop());
+  const manifest = await fetchDemoEndpoints(server.origin);
+  assert.match(manifest.notice, /anyone on this machine can admit a key/);
+  const key = testIdentity("ignored");
+  const realm = demoTransportRealm(key.pubkey);
+  const admitted = await requestDemoAdmission(server.origin, key.pubkey);
+  assert.ok(admitted.ok, JSON.stringify(admitted));
+  assert.equal(admitted.realm, realm);
+  assert.equal(admitted.budgetLeftBytes, 32 * 1024);
+  // A body over 256 bytes is refused before it reaches the relay; a malformed one passes the relay's 400 through.
+  const big = await fetch(`${server.origin}/demo/admit`, { method: "POST", body: "x".repeat(300) });
+  assert.equal(big.status, 413);
+  const malformed = await fetch(`${server.origin}/demo/admit`, { method: "POST", body: "{}" });
+  assert.equal(malformed.status, 400);
+  // React Native's fetch has no body stream, so the app reads a reply only when its length is announced (agy
+  // confirming review): every forwarded reply, the 413 included, says how long it is.
+  for (const reply of [big, malformed]) assert.equal(reply.headers.get("content-length"), String((await reply.text()).length));
+  const streamless = (async (url: string, init?: unknown) => {
+    const res = await fetch(url, init as RequestInit);
+    return { ok: res.ok, status: res.status, headers: res.headers, body: null, text: () => res.text() };
+  }) as unknown as Parameters<typeof requestDemoAdmission>[2];
+  const second = testIdentity("streamless");
+  const viaNative = await requestDemoAdmission(server.origin, second.pubkey, streamless);
+  assert.ok(viaNative.ok, JSON.stringify(viaNative));
+  const space = manifest.endpoints.find((e) => e.product === "Treehouse.Space")!;
+  const client = await connectAs(
+    { ...key, realm },
+    { replica: space.replica, url: space.ws_url, expectedPeerRealm: space.peer_realm, expectedPeerPubkey: space.peer_pubkey },
+  );
+  try {
+    assert.ok([...(await client.advertise())].length > 0, "the admitted key reads the Space");
+  } finally {
+    client.close();
+  }
 });
