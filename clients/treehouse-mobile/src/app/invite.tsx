@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, Alert, StyleSheet, Text, TextInput } from "react-native";
+import { AccessibilityInfo, Alert, AppState, StyleSheet, Text, TextInput } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import type { AdminCeremonyView } from "../session/ceremony/admin_saga";
 import type { CeremonyRefusal } from "../session/outcomes";
@@ -88,6 +88,8 @@ export default function Invite(): React.JSX.Element {
     if (!admin || !recipient || poll === null) return;
     let live = true;
     const timer = setInterval(() => {
+      // 03 Lifecycle: no background work. A tick while backgrounded would sync and reopen the stopped link.
+      if (AppState.currentState !== "active") return;
       if (admin.state().some((v) => v.busy)) return;
       if (poll === "invitation") void admin.waitOnRelay(recipient);
       else if (poll === "admission") void admin.waitAdmissionOnRelay(recipient);

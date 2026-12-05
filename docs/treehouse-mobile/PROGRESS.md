@@ -168,6 +168,18 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-05 · fix(treehouse-mobile): Codex review of PR #271 (row 624, row 667)
+
+Three findings from Codex on the ready PR, all fixed. Row 667: the admin saga now subscribes to the Thread
+grants' ids and states, so a revoked grant alone marks an admitted invitation stale and Done stops promising
+that they can finish; a new `admin_scope.test.mts` case changes only the grant and fails without the fix (the
+scripted session now keeps its invitation desk's identity, as the real read model does, and lists Threads, so
+the existing "Thread added" case adds one instead of relying on a rebuilt desk). The Invite screen's 2 s poll
+skips ticks while the app is not active (03 Lifecycle: no background work; typecheck only, no render
+harness). The Person screen takes the petname rule from the application layer (`session/petname.ts`), not
+from the LocalStore. Ran: `npm run typecheck` clean; `admin_scope.test.mts` 13 of 13. Tier: Core. Not run:
+Simulator.
+
 ### 2026-12-05 · merge main into row 624 (#271), and the confirming review's merge follow-ups
 
 Main (#239, #267 and their review rounds) merged into this branch. Conflicts resolved: `admin_saga.ts` keeps
