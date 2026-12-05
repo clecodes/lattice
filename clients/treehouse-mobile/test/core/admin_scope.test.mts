@@ -31,6 +31,8 @@ async function scripted(initial: Partial<World>) {
       members: [...(world.me ? [world.me] : []), ...world.members].map((pubkey) => ({ pubkey, isMe: pubkey === world.me, petname: null })),
     },
     invitations: { ceremonies: [], outstandingInvitations: world.outstanding, admittedInvitations: world.admitted },
+    // The saga's waits read the Space route's state since #267 (a refused route is relay_refused): live here.
+    link: { configured: true, routes: world.space ? [{ replica: world.space, connection: "live" }] : [] },
     abilities: {
       replicas: world.space ? { [world.space]: { issue_invitation: { allowed: world.me !== null && world.inviters.includes(world.me) } } } : {},
     },
@@ -349,7 +351,9 @@ test("Done never promises joining once the admitted invitation is stale", async 
   assert.equal(saved.poll, null);
 });
 
-test("a stale scope refusing Admit before any admit: Revoke is offered on the Admit panel", async () => {
+test("a stale scope refusing Admit before any admit frees the ceremony: Create issues the replacement", async () => {
+  // Since #267 a stale or revoked invitation refused at Admit is released (back to request_scanned without it),
+  // so the Admit panel's Revoke gives way to Create, which issues a fresh invitation instead of the dead one.
   const { inviteScreen } = await import("../../src/ui/invite_view");
   const t = await setup();
   const invitationId = await t.toOffer(t.recipient);
@@ -357,10 +361,14 @@ test("a stale scope refusing Admit before any admit: Revoke is offered on the Ad
   const { refuse } = await import("../../src/session/outcomes");
   (t.s.session as unknown as { admitAndGrant: () => Promise<unknown> }).admitAndGrant = async () => refuse("stale_scope");
   assert.deepEqual(await t.admin.admit(t.recipient), { ok: false, reason: "stale_scope" });
-  const screen = inviteScreen(t.admin.state()[0]!, { keyCheck: "1", online: true, offer: null });
-  assert.deepEqual(screen.actions.map((a) => a.id), ["admit", "paste_acceptance", "revoke"]);
-  assert.ok((await t.admin.revoke(t.recipient)).ok);
-  assert.deepEqual(t.s.calls.revoke, [invitationId]);
+  const view = t.admin.state()[0]!;
+  assert.equal(view.step, "request_scanned");
+  assert.equal(view.invitationId, null);
+  const screen = inviteScreen(view, { keyCheck: "1", online: true, offer: null });
+  assert.deepEqual(screen.actions.map((a) => a.id), ["create", "cancel"]);
+  const replaced = await t.admin.createInvitation(t.recipient);
+  assert.ok(replaced.ok && !replaced.value.reused && replaced.value.invitationId !== invitationId, JSON.stringify(replaced));
+  assert.deepEqual(t.s.calls.revoke, []);
 });
 
 test("the Invite screen asks the saga for nothing once this key can no longer invite", async () => {
