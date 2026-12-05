@@ -181,6 +181,17 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-05 · merge into row 625 (#274), one background flag
+
+Main and row 632 merged in; `session.ts` keeps this row's held-copy check and send beside main's activation,
+`invitationProblem` and failed-start cleanup. The merge first kept two background flags (main's
+`backgrounded`, set inside `whenOpen`, and this row's `inBackground`, set before it); the agy confirming
+review showed they could disagree, so a `background()` refused `not_open` blocked the held-copy check of a
+session opened later. The held-copy guards now read `backgrounded` only; `whenOpen` runs its callback at once
+while open, so the flag is still set before the first await. New case in `relay_reseed.test.mts` fails
+without the fix. Ran: `npm run typecheck` clean; `relay_reseed.test.mts` 25 of 25; the stack tip (#276) 425 of
+425. Tier: Core. Not run: Simulator.
+
 ### 2026-12-05 · merge main and row 624 into row 632 (#272), and the confirming review's follow-ups
 
 Main (through #267) and the refreshed rows 621 and 624 merged in; `(tabs)/_layout.tsx` takes main's
