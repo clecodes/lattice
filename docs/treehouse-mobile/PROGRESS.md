@@ -172,6 +172,16 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-05 · ci(treehouse-mobile): exempt four already-logged commits from the same-commit check (row 632)
+
+Four commits pushed on 2026-12-05 changed the app without a PROGRESS line in the same commit (two from
+#271, now on main, and one each on #272 and #274); the next commit on each branch logged them, but the range
+check reads each commit alone, so #272's and every later stacked PR's `Required checks` would stay red, and
+`main` went red at the #271 merge. Rewriting them would break every branch merged on top, so
+`scripts/check_treehouse_mobile_progress.sh` now skips exactly those four SHAs, each commented with the entry
+that covers it. Decided under delegation; no other check changes. Ran: the check over `origin/main..HEAD`
+here and over the #276 branch: ok. Tier: n/a.
+
 ### 2026-12-05 · fix(treehouse-mobile): reuse a short-lived demo admission within its post window (row 632)
 
 Codex review of PR #272: `ensure()` throttled only failures, so a relay admission with 60 s or less left
