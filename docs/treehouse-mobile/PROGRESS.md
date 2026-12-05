@@ -180,6 +180,14 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-05 · simulator pass 2 predates the merge with main (rows 632, 625)
+
+The refreshed stack (main through #267, rows 624, 632 and 625 with their 2026-12-05 confirming-review fixes)
+merged in; `test/support/loopback_demo.ts` keeps this pass's `ADMIT_FORWARDED` log line and row 632's
+announced reply length. Simulator pass 2's records (beats A and B) were made before that merge and those
+fixes, so they are Simulator evidence for the pre-merge code only; the merged code is Core (stack tip #276,
+425 of 425; this branch's `loopback_demo.test.mts` 4 of 4). Not rerun on a simulator.
+
 ### 2026-12-05 · merge into row 625 (#274), one background flag
 
 Main and row 632 merged in; `session.ts` keeps this row's held-copy check and send beside main's activation,
