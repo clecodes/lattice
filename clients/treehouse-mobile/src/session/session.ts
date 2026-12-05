@@ -516,14 +516,12 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     sleep: ports.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))),
     // Closing the session or pausing sync stops a running check or send at the next frame or connection.
     // Backgrounding stops it too (03 Lifecycle: no background work); link.stop() also closes its socket.
-    interrupted: () => (!opened ? "not_open" : inBackground ? "backgrounded" : !local.setting("syncEnabled") ? "sync_paused" : null),
+    interrupted: () => (!opened ? "not_open" : backgrounded ? "backgrounded" : !local.setting("syncEnabled") ? "sync_paused" : null),
   };
   let copyBusy = false;
-  // Set synchronously by background() and cleared by foreground(), so a running check or send sees it at once.
-  let inBackground = false;
   const heldCopy = async <T>(run: () => Promise<Outcome<T, SendCopyRefusal>>): Promise<Outcome<T, SendCopyRefusal>> => {
     if (!opened) return refuse("not_open");
-    if (inBackground) return refuse("backgrounded");
+    if (backgrounded) return refuse("backgrounded");
     if (!history.ok) return refuse("history_invalid");
     // Taken before the first await, so a second call while the check below runs is busy too.
     if (copyBusy) return refuse("busy");
@@ -535,7 +533,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
         verifier,
       );
       if (!opened) return refuse("not_open");
-      if (inBackground) return refuse("backgrounded");
+      if (backgrounded) return refuse("backgrounded");
       if (!now.ok) return refuse("history_invalid");
       if (mismatched()) return refuse("identity_mismatch");
       const space = store.replicas().find((r) => r.product === "Treehouse.Space");
@@ -654,9 +652,10 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
         }
         return outcome;
       }),
-    foreground: () => {
-      inBackground = false;
-      return whenOpen(async () => {
+    // `backgrounded` is set before the first await (whenOpen runs the callback at once while open), so a running
+    // held-copy check or send sees it at once; a refused not_open call changes nothing.
+    foreground: () =>
+      whenOpen(async () => {
         backgrounded = false;
         const outcome = await linkCommands.foreground(linkCtx);
         if (outcome.ok) {
@@ -664,17 +663,14 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
           recompute(outcome.value);
         }
         return outcome;
-      });
-    },
-    background: () => {
-      inBackground = true;
-      return whenOpen(async () => {
+      }),
+    background: () =>
+      whenOpen(async () => {
         backgrounded = true;
         const outcome = await linkCommands.background(linkCtx);
         if (outcome.ok) recompute(outcome.value);
         return outcome;
-      });
-    },
+      }),
     exportSpaceFrames: () => whenOpen(() => exportSpaceFramesCommand(store)),
     // One at a time: issuing checks for a held invitation, signs, then saves, so two overlapping calls for one
     // recipient would both find none and author two. The second now runs after the first saved, and reuses it.

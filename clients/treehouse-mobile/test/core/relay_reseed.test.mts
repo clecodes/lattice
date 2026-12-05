@@ -666,3 +666,14 @@ test("the feed link's stop closes an open withRoute connection and refuses a dia
   await link!.stop();
   await assert.rejects(dialing);
 });
+
+test("a background or foreground refused not_open leaves the held copy check as the session's own state (agy confirming review)", async () => {
+  // One background flag since the merge with main: a background() before open() is refused and changes nothing,
+  // so the opened session checks.
+  const group = await buildGroup({ members: 1 });
+  const early = await fakePhone(group, { open: false, relay: { space: group.space.frames, thread: group.thread.frames } });
+  assert.deepEqual(await early.session.background(), { ok: false, reason: "not_open" });
+  await early.session.open();
+  const check = await early.session.checkRelayCopy();
+  assert.ok(check.ok, JSON.stringify(check));
+});

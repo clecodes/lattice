@@ -320,13 +320,17 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         const prior = record(sc, recipient);
         const savedRealm = prior ? (prior.joinerRealm ?? defaultJoinerRealm(recipient)) : null;
         const joinerRealm = validateJoinerRealm(opts.joinerRealm ?? savedRealm ?? defaultJoinerRealm(recipient));
+        const fresh = prior === null || prior.step === "admission_on_relay" || blocked(prior) !== null;
+        // A realm change after the invitation refuses below; it refuses before the petname is saved, so a refused
+        // scan changes nothing.
+        if (!fresh && joinerRealm !== savedRealm && prior.step !== "request_scanned") return refuse("not_open");
         if (opts.petname) {
           // Before any ceremony record: the name the admin just typed is saved or the scan refuses and leaves
           // nothing a relaunch could continue under a lost name.
           const named = await session.setPetname(recipient, opts.petname);
           if (!named.ok) return refuse(ceremonyRefusal(named.reason));
         }
-        if (prior === null || prior.step === "admission_on_relay" || blocked(prior) !== null) {
+        if (fresh) {
           // A finished ceremony is never reused: scanning that key's request again (say, after a removal) starts
           // a fresh record, keeping only the realm and the petname, so a new invitation is issued (row 624). So is
           // one whose admitted invitation can no longer let them finish (removed, or stale): it would never advance
@@ -350,7 +354,6 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
           // before the invitation (and its offer text) is; after that it refuses, so the returned realm is
           // always the one the offer carries. Cancel and scan again to change it (row 624). A new petname is
           // saved on the record at any step, so the desk shows the name the admin gave.
-          if (joinerRealm !== savedRealm && prior.step !== "request_scanned") return refuse("not_open");
           const failed = await save(sc, recipient, prior.step as AdminStep, { joinerRealm, ...(opts.petname ? { petname: opts.petname } : {}) });
           if (failed) return refuse(failed);
         }
