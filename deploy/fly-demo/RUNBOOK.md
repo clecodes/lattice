@@ -99,7 +99,9 @@ Clients must treat 404, 405 and any non-JSON reply as "no demo admission".
 ## 1. Snapshot
 
 Re-run the step 0 op-count one-liner immediately before the snapshot and record its output as
-the snapshot's counts; step 8 checks a restore against them.
+the snapshot's floor. Writers are not paused, so an op relayed between the count and the snapshot
+can be in the snapshot too: the logs are append-only, so the snapshot holds at least these counts
+per replica, never fewer. Step 8 checks a restore against that floor, not for equality.
 
 ```sh
 fly volumes snapshots create vol_vly3o1jlg856jxp4 -a lattice-demo-wss
@@ -145,7 +147,9 @@ Expect 200, 204, 200, 200.
 
 ## 5. Admit smoke with a throwaway key
 
-This smoke is read-only. It runs in the VM over loopback, through Caddy:
+This smoke writes no relay log (`--no-post`), but it is not read-only: it admits one fresh
+disposable key, which holds one admission row and its share of the admission capacity until the
+row expires or the relay restarts. Do not loop it. It runs in the VM over loopback, through Caddy:
 
 ```sh
 fly ssh console -a lattice-demo-wss -C "setpriv --reuid=1000 --regid=1000 --clear-groups -- sh -c 'cd /app && HOME=/home/lattice MIX_ENV=prod SECRET_KEY_BASE=\$(openssl rand -hex 48) LIVE_VIEW_SIGNING_SALT=\$(openssl rand -hex 16) mix run --no-compile --no-start scripts/demo_admit_smoke.exs --dir /data/demo_ecosystem --admit-url http://127.0.0.1:8080/demo/admit --routes-origin http://127.0.0.1:8080 --no-post'"
@@ -230,11 +234,27 @@ onto machine `85762e9f022508`. Replace the machine instead.
    The clone runs the old machine's image: the new image after step 3, the pre-admission image
    after step 6.
 
+   The clone must stay out of public routing until step 4. A clone may or may not carry the
+   cordon over, so cordon it at once (cordoning a cordoned machine changes nothing) and confirm
+   the status says so before going on:
+
+   ```sh
+   fly machine cordon <new machine id> -a lattice-demo-wss
+   fly machine status <new machine id> -a lattice-demo-wss
+   ```
+
+   The clone starts before that cordon lands, so for a few seconds Fly Proxy could route to it.
+   An op it accepted then shows up in step 3 as a count above the step 1 floor on a replica that
+   should be unchanged; if so, stop and decide before step 4, since that op is on the restored
+   volume only.
+
 3. Validate the new machine from inside, naming it on every command so nothing lands on the old
    machine. Two volumes now share the name `lattice_demo_data`; `fly volumes list` must show the
    restored volume attached to the new machine.
    - Re-run the step 0 op-count one-liner with `--machine <new machine id>` added after
-     `fly ssh console`. The counts must equal those recorded in step 1, not step 0 or today's.
+     `fly ssh console`. Every count must be at least the step 1 floor (not step 0's or today's).
+     A count above the floor is an op relayed while the snapshot was taken; it is expected only
+     on a replica that had live writers then.
    - The checks that depend on the image:
 
      | Clone runs | Check |
@@ -242,8 +262,8 @@ onto machine `85762e9f022508`. Replace the machine instead.
      | New image (after step 3) | `fly logs -a lattice-demo-wss --machine <new machine id>` shows "Demo admission ON" or "Demo admission off." as set; `.prepared.json` exists (the entrypoint adopts the snapshot's fixture and writes it on this boot); run the step 5 in-VM smoke with `--machine <new machine id>` if admission is on. |
      | Pre-admission image (after step 6) | No admission lines, no marker check and no step 5 smoke: that image has neither the smoke script nor the admit endpoint, and a pre-deploy snapshot has no `.prepared.json`. The op counts are the whole check. |
 
-4. Let the new machine serve. A clone may carry the cordon over; uncordoning a machine that is
-   not cordoned changes nothing:
+4. Let the new machine serve: this uncordon is the cutover, and the only point where the clone
+   joins public routing:
 
    ```sh
    fly machine uncordon <new machine id> -a lattice-demo-wss
@@ -274,12 +294,30 @@ script derives the service keys, role seeds and replica ids deterministically, s
 the endpoints, `peer_pubkey` values and demo seeds are the same as before, and any client
 holding the old demo seeds is still trusted. Ops relayed since the last prepare are gone.
 
-1. Take a snapshot (step 1).
-2. Remove the fixture:
+1. Take a snapshot (step 1). Ops relayed after it are lost with the wipe, as intended.
+2. Fence the machine from public routing before touching its state, so no new client reaches a
+   relay whose fixture is being removed, and an interruption before step 4 leaves nothing public
+   serving against missing state:
+
+   ```sh
+   fly machine cordon 85762e9f022508 -a lattice-demo-wss
+   fly machine status 85762e9f022508 -a lattice-demo-wss
+   ```
+
+   Connections already open stay up until the restart; anything they write after this point is
+   discarded with the fixture.
+3. Remove the fixture and restart at once:
 
    ```sh
    fly ssh console -a lattice-demo-wss -C 'rm -rf /data/demo_ecosystem'
+   fly machine restart 85762e9f022508 -a lattice-demo-wss
    ```
 
-3. Restart the machine with `fly machine restart 85762e9f022508 -a lattice-demo-wss`. The
-   entrypoint then prepares a fresh fixture and writes its completion marker.
+   The entrypoint then prepares a fresh fixture and writes its completion marker.
+4. Check the fresh fixture from inside (the step 0 op-count one-liner shows only the fixture's
+   initial ops; `fly logs` shows the prepare and the relay start), then return the machine to
+   public routing and run the step 4 public health loop:
+
+   ```sh
+   fly machine uncordon 85762e9f022508 -a lattice-demo-wss
+   ```
