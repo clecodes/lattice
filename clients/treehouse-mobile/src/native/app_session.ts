@@ -33,14 +33,28 @@ export interface AppSessionDeps {
 export interface AppSessionConfig {
   identity: MobileIdentity;
   routes: readonly AppRoute[];
+  /**
+   * The realm the link dials under, when the relay assigned this key another transport realm than the identity's
+   * (row 632). Only the link uses it: the identity, the carry-over namespace and the saved Group keep their own.
+   */
+  transportRealm?: string;
 }
 
 /**
  * Opens the app session for the Group this phone joined (M2.2): the routes and the transport realm the admin
  * assigned come from the saved Group, the key from the device key store.
  */
-export function openSavedGroup(deps: AppSessionDeps, identity: MobileIdentity, group: SavedGroup): Promise<AppSession> {
-  return openAppSession(deps, { identity: { ...identity, realm: group.localRealm }, routes: group.routes });
+export function openSavedGroup(
+  deps: AppSessionDeps,
+  identity: MobileIdentity,
+  group: SavedGroup,
+  opts: { transportRealm?: string } = {},
+): Promise<AppSession> {
+  return openAppSession(deps, {
+    identity: { ...identity, realm: group.localRealm },
+    routes: group.routes,
+    ...(opts.transportRealm === undefined ? {} : { transportRealm: opts.transportRealm }),
+  });
 }
 
 /** The carry-over result, or why the M0 snapshot could not be read at all. Null when there was nothing to carry. */
@@ -179,7 +193,7 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     blockedHistory: blocked,
   });
   const routeConfig: RouteConfig = {
-    localRealm: identity.realm,
+    localRealm: config.transportRealm ?? identity.realm,
     routes: config.routes.map(({ replica, url, expectedPeerRealm, expectedPeerPubkey }) => ({
       replica,
       url,

@@ -8,6 +8,7 @@ import { startLoopbackDemo } from "./loopback_demo";
 //
 //   node_modules/.bin/tsx --preserve-symlinks test/support/loopback_demo_server.mts [port]
 //   npm run ceremony:relay -- [port] --join-request '<text>' --watch [public key]
+//   npm run ceremony:relay -- [port] --demo-admission --watch <public key>
 //
 // then start Metro with EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN=<origin> and --clear. Keep this one process alive
 // across app relaunches: its relay logs and demo keys exist only for its lifetime.
@@ -36,7 +37,11 @@ if (request && requestKey) {
   admit.push({ realm, pubkey });
   console.log(`joiner realm ${realm} in the relay manifest`);
 }
-const demo = await startLoopbackDemo({ port, admit, observer: watch !== undefined });
+// Row 632 (demo scaffolding): `--demo-admission` runs the relay with open demo admission and forwards
+// POST /demo/admit, so the app's "This phone's key" demo choice can join with its own key.
+const demoAdmission = args.includes("--demo-admission");
+if (demoAdmission) console.log("demo admission on: anyone on this machine can admit a key to this relay");
+const demo = await startLoopbackDemo({ port, admit, observer: watch !== undefined, demoAdmission });
 console.log(`LOOPBACK_DEMO_ORIGIN=${demo.origin}`);
 console.log(`relay ids: ${demo.origin}/relay-ids/space ${demo.origin}/relay-ids/thread`);
 let stopping = false;

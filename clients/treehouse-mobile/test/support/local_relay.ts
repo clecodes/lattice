@@ -7,6 +7,7 @@ import type { CarrierRoute } from "@treetopdevs/lattice-shell-kit";
 import { freeTcpPort, makeGateRoot, runBeamSupport } from "@treetopdevs/lattice-shell-kit/testing/beam";
 import { spawnPilotManifestServer, writePilotManifest } from "@treetopdevs/lattice-shell-kit/testing/relay";
 import type { PilotRelay } from "@treetopdevs/lattice-shell-kit/testing/relay";
+import { spawnDemoRelayNode } from "./demo_relay_node";
 import type { Group, TestIdentity } from "./group_fixture";
 
 // The local BEAM relay: `pilot_node.exs` on loopback with a hand-written manifest, one route per
@@ -25,6 +26,14 @@ const MANIFEST_NAME = "treehouse-mobile-manifest.json";
 
 export interface LocalRelay {
   routes: CarrierRoute[];
+  /**
+   * Row 632 (demo scaffolding): with `demoAdmission`, the loopback admit endpoint's origin
+   * (`http://127.0.0.1:<port>`, POST /demo/admit), else null. The port is picked before the first boot, so the
+   * origin survives `restart()`.
+   */
+  admitOrigin: string | null;
+  /** kill -9, then the same manifest, logs and ports again (no cleanup between). Admission rows are forgotten. */
+  restart(): Promise<void>;
   /** Stdin EOF path; test-only, no controlled-stop claim. */
   stop(): Promise<void>;
   /** SIGKILL, as a crashed host. */
@@ -33,7 +42,12 @@ export interface LocalRelay {
 
 let started = 0;
 
-export async function startLocalRelay(group: Group, admit: TestIdentity[]): Promise<LocalRelay> {
+export interface LocalRelayOptions {
+  /** Row 632: run `scripts/demo_relay_node.exs` with demo admission on both routes. */
+  demoAdmission?: boolean;
+}
+
+export async function startLocalRelay(group: Group, admit: TestIdentity[], opts: LocalRelayOptions = {}): Promise<LocalRelay> {
   if (!admit.some((identity) => identity.pubkey === group.admin.pubkey))
     throw new Error("the admin must be admitted to seed the relay");
   const root = makeGateRoot(`treehouse-mobile-relay-${++started}`);
@@ -59,7 +73,9 @@ export async function startLocalRelay(group: Group, admit: TestIdentity[]): Prom
         relayRealms: admit.map((identity) => identity.realm),
       })),
     });
-    relay = await spawnPilotManifestServer(manifest, PILOT_SCRIPT);
+    const admitPort = opts.demoAdmission ? await freeTcpPort() : null;
+    const boot = () => (admitPort === null ? spawnPilotManifestServer(manifest, PILOT_SCRIPT) : spawnDemoRelayNode(manifest, admitPort));
+    relay = await boot();
     const routes: CarrierRoute[] = logs.map((log) => {
       const instance = relay!.instances[log.label];
       if (!instance || instance.port !== ports[log.label]) throw new Error(`relay did not start ${log.label}`);
@@ -82,9 +98,31 @@ export async function startLocalRelay(group: Group, admit: TestIdentity[]): Prom
         client.close();
       }
     }
-    const running = relay;
+    let running: PilotRelay = relay;
     return {
       routes,
+      admitOrigin: admitPort === null ? null : `http://127.0.0.1:${admitPort}`,
+      async restart() {
+        await running.kill();
+        // The ports were just released by a kill -9; a bind that still races the close is retried.
+        let lastError: unknown = null;
+        for (let attempt = 0; attempt < 5; attempt++) {
+          try {
+            const next = await boot();
+            for (const log of logs)
+              if (next.instances[log.label]?.port !== ports[log.label]) {
+                await next.kill();
+                throw new Error(`relay restarted ${log.label} on another port`);
+              }
+            running = next;
+            return;
+          } catch (error) {
+            lastError = error;
+            await new Promise((r) => setTimeout(r, 500));
+          }
+        }
+        throw lastError instanceof Error ? lastError : new Error(String(lastError));
+      },
       async stop() {
         try {
           await running.stop();
