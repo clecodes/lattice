@@ -277,7 +277,8 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
     notify();
     const resync = opened.resync.bind(opened);
     // The re-synced session keeps the same config, so the same realm; the watch moves to it.
-    opened.resync = async () => track(await resync(), demoRealm);
+    // The supersede check travels through: a role switch or Reconnect mid-re-sync must still save nothing.
+    opened.resync = async (current) => track(await resync(current), demoRealm);
     return opened;
   }
 

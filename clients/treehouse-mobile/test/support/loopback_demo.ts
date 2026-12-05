@@ -150,9 +150,11 @@ function forwardAdmit(req: IncomingMessage, res: ServerResponse, admitOrigin: st
     size += chunk.length;
     if (size > ADMIT_BODY_LIMIT && !refused) {
       refused = true;
-      res.writeHead(413, { "content-type": "application/json", "cache-control": "no-store" });
+      const tooLarge = JSON.stringify({ error: "too_large" });
+      // React Native's fetch has no body stream, so the app reads a reply only when its length is announced.
+      res.writeHead(413, { "content-type": "application/json", "cache-control": "no-store", "content-length": String(Buffer.byteLength(tooLarge)) });
       // The rest of the body is read and dropped, so the reply is not cut off by a reset.
-      res.end(JSON.stringify({ error: "too_large" }));
+      res.end(tooLarge);
     } else if (!refused) chunks.push(chunk);
   });
   req.on("end", () => {
@@ -178,6 +180,8 @@ function forwardAdmit(req: IncomingMessage, res: ServerResponse, admitOrigin: st
       } catch {
         // The 502 above.
       }
+      // Announced, as the app's bounded read on React Native (no body stream) requires.
+      headers["content-length"] = String(Buffer.byteLength(body));
       res.writeHead(status, headers);
       res.end(body);
     })();
