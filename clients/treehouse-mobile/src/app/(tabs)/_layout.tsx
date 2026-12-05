@@ -1,5 +1,6 @@
 import React from "react";
 import { Redirect, Tabs } from "expo-router";
+import { tabsLeaveFor } from "../../ui/onboarding_view";
 import { useSession } from "../../ui/SessionProvider";
 import { tabs } from "../../ui/strings";
 import { usePalette } from "../../ui/theme";
@@ -9,9 +10,9 @@ import { usePalette } from "../../ui/theme";
 export default function TabLayout(): React.JSX.Element {
   const c = usePalette();
   const { stage } = useSession();
-  // Row 632: a connect that leaves the group stage (the demo's switch to this phone's key, before it has joined
-  // a Group) goes back to `/`, which routes the launch by stage.
-  if (stage !== null && stage !== "group") return <Redirect href="/" />;
+  // A launch whose connect failed lands here with no stage (the error banner). When the retry on the next
+  // foreground finds onboarding, a join in progress or a key problem, `/` routes it; the tabs are the Group's.
+  if (tabsLeaveFor(stage)) return <Redirect href="/" />;
   return (
     <Tabs screenOptions={{ tabBarActiveTintColor: c.accent, tabBarIcon: () => null }}>
       {/* M1b.1: the Threads tab draws its own header (Group name and the pill, 04), which grows with dynamic type. */}

@@ -12,6 +12,12 @@ import { HOSTING_SENTENCE, identityMismatchCopy, KEY_CREATION_FAILED, onboarding
  */
 export type LaunchStage = "onboarding" | "joining" | "group" | "key_unavailable" | "key_mismatch";
 
+/**
+ * True when the tabs must hand back to `/`: a stage is known and it is not the Group. No stage yet (connecting,
+ * or a failed connect showing its banner) stays, as does the demo, which is always the group stage.
+ */
+export const tabsLeaveFor = (stage: LaunchStage | null): boolean => stage !== null && stage !== "group";
+
 export interface LaunchFacts {
   custody: "none" | "available" | "unavailable";
   /** The joiner ceremony's saved step, or null when there is no record. */
