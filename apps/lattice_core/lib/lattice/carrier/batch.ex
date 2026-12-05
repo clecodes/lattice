@@ -44,7 +44,7 @@ defmodule Lattice.Carrier.Batch do
     end
   end
 
-  @spec merge_reports([Lattice.Sync.report()]) :: Lattice.Sync.report()
+  @spec merge_reports([Lattice.Sync.outcome()]) :: Lattice.Sync.outcome()
   def merge_reports(reports) do
     %{
       accepted: Enum.flat_map(reports, & &1.accepted),

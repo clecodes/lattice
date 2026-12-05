@@ -274,8 +274,8 @@ defmodule LatticeCarrierServer.WebSocket do
       %{},
       %{
         reason: auth_failure_reason(reason),
-        expected_realm: telemetry_realm(peer_realm),
-        peer_realm: telemetry_realm(peer_realm),
+        expected_realm: telemetry_realm(state, peer_realm),
+        peer_realm: telemetry_realm(state, peer_realm),
         side: :server
       }
     )
@@ -335,7 +335,7 @@ defmodule LatticeCarrierServer.WebSocket do
         Telemetry.execute(
           [:lattice, :carrier, :rate_limited],
           %{},
-          %{peer_realm: telemetry_realm(state.peer_realm), side: :server}
+          %{peer_realm: telemetry_realm(state, state.peer_realm), side: :server}
         )
 
         {%{type: "error", reason: "rate_limited"}, state}
@@ -421,7 +421,7 @@ defmodule LatticeCarrierServer.WebSocket do
     Telemetry.execute(
       [:lattice, :carrier, :relay_failure],
       %{},
-      %{reason: reason, peer_realm: telemetry_realm(state.peer_realm), side: :server}
+      %{reason: reason, peer_realm: telemetry_realm(state, state.peer_realm), side: :server}
     )
 
     %{type: "error", reason: "unavailable"}
@@ -518,7 +518,7 @@ defmodule LatticeCarrierServer.WebSocket do
         %{},
         %{
           realm: state.realm,
-          peer_realm: telemetry_realm(state.peer_realm),
+          peer_realm: telemetry_realm(state, state.peer_realm),
           reason: disconnect_reason(reason),
           side: :server
         }
@@ -537,12 +537,18 @@ defmodule LatticeCarrierServer.WebSocket do
   defp unsubscribe_on_terminate(_state), do: :ok
 
   # A derived demo realm encodes the admitted public key; server telemetry
-  # names only its class. Every other realm is reported unchanged.
-  defp telemetry_realm(realm) when is_binary(realm) do
-    if String.starts_with?(realm, DemoAdmission.prefix()), do: "demo-key", else: realm
+  # names only its class. Every other realm is reported unchanged, and so is
+  # a realm this route's manifest trusts even when its name has the demo
+  # prefix: without demo admission nothing reserves that prefix, and such a
+  # peer keeps its own identity in telemetry.
+  defp telemetry_realm(state, realm) when is_binary(realm) do
+    if not Map.has_key?(Map.get(state, :trusted_peers, %{}), realm) and
+         String.starts_with?(realm, DemoAdmission.prefix()),
+       do: "demo-key",
+       else: realm
   end
 
-  defp telemetry_realm(realm), do: realm
+  defp telemetry_realm(_state, realm), do: realm
 
   defp disconnect_reason({:remote, code, _payload}), do: {:remote, code}
   defp disconnect_reason({:error, reason}), do: {:error, reason}

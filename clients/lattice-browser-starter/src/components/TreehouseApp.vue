@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import type { CarrierOpFrame } from "@treetopdevs/lattice-client";
 import type { DemoIdentity } from "../lib/custody";
 import type { DemoEndpoint } from "../lib/browser_host";
@@ -28,6 +28,16 @@ const editText = ref("");
 const status = ref("");
 const error = ref("");
 const busy = ref(false);
+
+// An editor opened under one identity must not stay open for the next: Save would sign another
+// key's edit, which cannot apply, and the draft would be discarded.
+watch(
+  () => props.identity?.publicKeyBase64 ?? null,
+  () => {
+    editingPostId.value = null;
+    editText.value = "";
+  },
+);
 
 const spaceView = computed(() => {
   if (!props.spaceEndpoint || props.spaceFrames.length === 0) return null;

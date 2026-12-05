@@ -1,3 +1,4 @@
+import { MESSAGE_MAX_CHARS } from "../session/outcomes";
 import type { Ability } from "../session/projections/abilities";
 import type { MessageLineage, MessageView, ThreadTimeline } from "../session/projections/thread_timeline";
 import { actions } from "./strings";
@@ -33,14 +34,15 @@ const allowed = (abilities: Abilities, command: string) => abilities?.[command]?
  * 04: Copy for any message with text (a placeholder has none). Edit and Delete for my honored message (the
  * abilities say whether the thread still takes them); Remove as moderator for others' messages when this key
  * may remove. A not-counted message offers only Copy, so it can be posted again: the judge would refuse a
- * change to it as a quarantined target, and a removed one as already tombstoned.
+ * change to it as a quarantined target, and a removed one as already tombstoned. Edit needs the composer too
+ * (`composerShown`, the screen's footer): under the cannot-post bar no editor could open, so Edit is not offered.
  */
-export function sheetItems(m: MessageView, abilities: Abilities): SheetItem[] {
+export function sheetItems(m: MessageView, abilities: Abilities, composerShown: boolean = true): SheetItem[] {
   if (m.removed !== null) return [];
   const items: SheetItem[] = m.text !== "" ? ["copy"] : [];
   if (m.standing !== "honored") return items;
   if (m.mine) {
-    if (allowed(abilities, "author_edit")) items.push("edit");
+    if (composerShown && allowed(abilities, "author_edit")) items.push("edit");
     if (allowed(abilities, "author_tombstone")) items.push("delete");
     return items;
   }
@@ -57,10 +59,11 @@ export function sheetFor(
   timeline: ThreadTimeline | null,
   abilities: Abilities,
   id: string,
+  composerShown: boolean = true,
 ): { message: MessageView; items: SheetItem[] } | null {
   const message = timeline?.messages.find((m) => m.id === id);
   if (!message) return null;
-  const items = sheetItems(message, abilities);
+  const items = sheetItems(message, abilities, composerShown);
   return items.length === 0 ? null : { message, items };
 }
 
@@ -83,6 +86,16 @@ export interface ComposerState {
 }
 
 export const composerText = (s: ComposerState): string => (s.edit ? s.edit.text : s.draft);
+
+/**
+ * The composer's length cap, counted as the command layer counts it (O-10: code points). React Native's
+ * `maxLength` counts UTF-16 units, so it stopped a draft of emoji at half the limit the commands accept.
+ */
+export function clampMessageText(text: string): string {
+  if (text.length <= MESSAGE_MAX_CHARS) return text; // a code point is at least one unit
+  const points = [...text];
+  return points.length <= MESSAGE_MAX_CHARS ? text : points.slice(0, MESSAGE_MAX_CHARS).join("");
+}
 
 /** A keystroke: goes to the edit when editing, else to the draft and its saver. */
 export function composerChange(s: ComposerState, text: string, saver: DraftSaver): ComposerState {

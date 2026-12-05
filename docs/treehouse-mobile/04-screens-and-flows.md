@@ -239,7 +239,7 @@ ops, 8 MiB), Archive (moderator), Continue in a new thread (moderator and admin 
 
 | Action | Confirmation copy |
 |---|---|
-| Remove from group | "Remove {name}? They can't post or receive new messages once this reaches the relay. They keep everything already on their phone." |
+| Remove from group | "Remove {name} from the group? Their posts already on this phone keep counting. Any this phone has not received yet, and any they make later, stop counting for everyone. This can't be undone in this app: it can't admit their key again. They keep everything already on their phone, and the relay may still let their key connect." |
 | Make moderator | "Make {name} the moderator? The current moderator loses that role." |
 | Transfer admin | "Make {name} the admin? You stop being admin. This can only be reversed by {name}." |
 

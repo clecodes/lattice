@@ -159,6 +159,14 @@ export async function openSqliteLocalStore(db: LocalSqliteDb): Promise<LocalStor
 export async function openExpoLocalStore(): Promise<LocalStore> {
   const { openDatabaseAsync } = await import("expo-sqlite");
   const db = await openDatabaseAsync(LOCAL_DB_NAME);
-  await db.execAsync("PRAGMA journal_mode = WAL;");
-  return openSqliteLocalStore(fitsExpo(db));
+  try {
+    await db.execAsync("PRAGMA journal_mode = WAL;");
+    return await openSqliteLocalStore(fitsExpo(db));
+  } catch (error) {
+    // Nothing owns the handle yet, and the caller forgets a failed open so Reconnect can open again: close it
+    // here, or every retry holds one more native handle. A failed close never replaces the setup error. (The
+    // replica adapter's closeOnSetupFailure does the same; src/local imports nothing outside itself.)
+    await db.closeAsync().catch(() => undefined);
+    throw error;
+  }
 }

@@ -156,7 +156,9 @@ export function projectThreadTimeline(inputs: ThreadTimelineInputs): ThreadTimel
 
   const delivery = (id: string, mine: boolean): Delivery | null => {
     if (!mine) return null;
-    if (outbox.has(id) && refused.has(id) && !acked.has(id)) return "relay_refused";
+    // A current refusal wins over a saved acknowledgment (shell-kit counts a refused id as pending, never as
+    // acknowledged): carry-over keeps old acks, and the relay can refuse the same id on a later sync.
+    if (outbox.has(id) && refused.has(id)) return "relay_refused";
     // A post of mine not in this phone's outbox was pulled, so the relay held it.
     if (acked.has(id) || !outbox.has(id)) return "on_relay";
     if (inputs.route?.submitStopped === "unavailable" || inputs.route?.submitStopped === "read_only") return "stopped";
