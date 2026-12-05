@@ -106,7 +106,10 @@ test("after a relay restart the phone re-admits once and syncs again", { timeout
     // Settle: a late refusal of the other route needs a redial, not another POST.
     await pause(2_000);
     await session.syncNow();
-    assert.equal(joiner.ownKey.admission.state().posts, before + 1, "exactly one more POST");
+    // The carrier can accept the redial before the restarted relay's admission listener binds (it starts
+    // later in the supervision tree), so one unreachable POST may precede the one that admits.
+    const more = joiner.ownKey.admission.state().posts - before;
+    assert.ok(more >= 1 && more <= 2, `one admitting POST, at most one refused before it (saw ${more})`);
     assert.equal(joiner.ownKey.status(), "admitted");
 
     const second = "second post after the relay restarted";

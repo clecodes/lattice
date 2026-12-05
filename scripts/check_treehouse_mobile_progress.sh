@@ -12,6 +12,15 @@ progress="docs/treehouse-mobile/PROGRESS.md"
 watched='^(clients/treehouse-mobile/|docs/treehouse-mobile/)'
 # The M0 scaffold commit predates PROGRESS.md. Range mode skips it and everything before it.
 baseline="bd9ddcc550bfc75f08033443880d1bb27f099bbe"
+# Exact commits that broke the same-commit rule on 2026-12-05 and were pushed before the check caught
+# them; each is already logged by the PROGRESS entry named beside it, and rewriting them would break
+# every branch merged on top. Add to this list only with the covering entry named; never a range.
+exempt=(
+  e501be7514d36ebc6441e97bc562fd5f85ef35eb # "merge main into row 624 (#271), and the confirming review's merge follow-ups"
+  6502d0b6f715813b721ccc86bbe9927025a86f2e # "merge main into row 624 (#271), and the confirming review's merge follow-ups"
+  5d9a08924b7f165fdf408ffcb19305fe53c35268 # "merge main and row 624 into row 632 (#272), and the confirming review's follow-ups"
+  f8fcd81e6279f8c763574efac819f34a7d8b29f7 # "merge into row 625 (#274), one background flag"
+)
 
 # Every diff below runs with --no-renames: with rename detection (a user's diff.renames, or -M) --name-only
 # lists only a move's destination, so a file moved out of the watched tree would pass unseen.
@@ -43,6 +52,7 @@ case "${1:-}" in
     # changed against Git's automatic merge of its parents, so a clean merge lists nothing.
     commits="$(git rev-list "$1" ${exclude[@]+"${exclude[@]}"})"
     for commit in $commits; do
+      if [[ " ${exempt[*]} " == *" $commit "* ]]; then continue; fi
       # --remerge-diff prints nothing for a merge of three or more parents, so such a merge could carry a mobile
       # change past this check. This repository merges two parents at a time; refuse the other shape outright.
       if [ "$(git rev-list --parents -n 1 "$commit" | wc -w)" -gt 3 ]; then

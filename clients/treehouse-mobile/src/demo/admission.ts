@@ -288,6 +288,14 @@ export function createDemoAdmission(opts: CreateDemoAdmissionOptions): DemoAdmis
         });
       const kept = terminal() ?? (lastFailure && windowLeft() > 0 ? lastFailure : null);
       if (kept) return Promise.resolve(kept);
+      // A short-lived admission is reused for its post window too: one POST a minute, success or not.
+      if (windowLeft() > 0 && state.status === "admitted" && state.realm !== null && state.expiresAtMs !== null)
+        return Promise.resolve({
+          ok: true,
+          realm: state.realm,
+          budgetLeftBytes: state.budgetLeftBytes ?? 0,
+          expiresInS: Math.max(0, Math.floor((state.expiresAtMs - now()) / 1_000)),
+        });
       return post("admitting");
     },
     readmit() {
