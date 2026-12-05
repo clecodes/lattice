@@ -180,6 +180,44 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-05 · merge into row 625 (#274), one background flag
+
+Main and row 632 merged in; `session.ts` keeps this row's held-copy check and send beside main's activation,
+`invitationProblem` and failed-start cleanup. The merge first kept two background flags (main's
+`backgrounded`, set inside `whenOpen`, and this row's `inBackground`, set before it); the agy confirming
+review showed they could disagree, so a `background()` refused `not_open` blocked the held-copy check of a
+session opened later. The held-copy guards now read `backgrounded` only; `whenOpen` runs its callback at once
+while open, so the flag is still set before the first await. New case in `relay_reseed.test.mts` fails
+without the fix. Ran: `npm run typecheck` clean; `relay_reseed.test.mts` 25 of 25; the stack tip (#276) 425 of
+425. Tier: Core. Not run: Simulator.
+
+### 2026-12-05 · merge main and row 624 into row 632 (#272), and the confirming review's follow-ups
+
+Main (through #267) and the refreshed rows 621 and 624 merged in; `(tabs)/_layout.tsx` takes main's
+`tabsLeaveFor`, which is the same check. An agy confirming review found three faults, all fixed: the own-key
+path's tracked `resync` dropped the supersede check main added, so a superseded re-sync could still save the
+store pointer (one line, typecheck only); the own-key connect did not forget a failed LocalStore open as the
+other connects do since main (typecheck only); and the loopback relay sent forwarded `/demo/admit` replies
+and its 413 without a length, which the app's bounded read needs when fetch has no body stream (React
+Native). That last one is Core hardening, not a reproduced device fault: the simulator pass in row 644 ran
+own-key admission against this relay. A new case admits through a streamless fetch and fails without the
+fix. Ran: `npm run typecheck` clean; the four demo admission and loopback Core files 23 of 23; the stack tip
+(#276) 425 of 425. Tier: Core. Not run: Simulator.
+
+### 2026-12-05 · merge main into row 624 (#271), and the confirming review's merge follow-ups
+
+Main (#239, #267 and their review rounds) merged into this branch. Conflicts resolved: `admin_saga.ts` keeps
+this row's per-Space `AdminScope` and main's `release()`, dead-invitation handling and petname-first scan;
+`app_session.ts` keeps `routeConfig` inside main's open/close-on-failure structure. #267's merged behaviour
+wins where they disagree: a stale-scope or revoked Admit now releases the ceremony to `request_scanned`, so
+the Admit panel offers Create (a replacement invitation) instead of Revoke, and `admin_scope.test.mts` asserts
+that. Its scripted session gained a live Space route, which the waits read since #267. An agy confirming
+review then found two merge faults, both fixed: the Invite screen kept the dead invitation's offer and Next
+after a release (`invite.tsx`, typecheck only, no render harness), and a refused realm change saved the
+petname first (test added). Its third finding predates the merge and is row 667. Ran: `npm run typecheck`
+clean; `npm run test:core` 354 of 354 after the merge, `admin_scope.test.mts` 12 of 12 after the fixes, and
+425 of 425 on the stack tip (#276) carrying them. Tier: Core. Not run: Simulator.
+
 ### 2026-12-04 · fix(mobile): a closed join ceremony opens no session (#267)
 
 CodeRabbit's follow-up on the second round: `close()` waited for an open already in flight, but a Confirm
