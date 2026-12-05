@@ -192,6 +192,30 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-05 · fix(treehouse-mobile): the relay-copy card tracks its session in a layout effect (row 625)
+
+CodeRabbit on PR #274: the previous fix wrote the card's current-session ref during render, and a render React
+discards would leave it pointing at a session never shown, so the shown session's reply is dropped and the card
+stays on checking or sending. The ref now moves in a `useLayoutEffect`, which runs during the commit, before any
+pending reply can settle. Not changed: the trailing ordinary `syncNow()` after a send can submit this member's own
+posts authored since the check; that is ordinary sync, which sends them anyway, not the held copy. Ran: `npx tsc
+--noEmit` clean. Tier: Core (typecheck only; no render harness). Not run: Simulator.
+
+### 2026-12-05 · fix(treehouse-mobile): the relay-copy send carries only the confirmed frames, stops on any background, and drops stale replies (row 625)
+
+Codex review of PR #274, three findings. Fixed: the confirmation counted the check's missing frames, but the send
+re-checked and sent whatever the relay lacked by then, so a post authored while the dialog was open went to the
+relay operator unapproved; `RelayCopyRoute` now carries `missingIds` and `sendHeldCopyToRelay(approved)` sends only
+those (new `relay_reseed` case: a Thread post after the check is not offered). And `RelayCopyCard` now moves its
+current-session ref during the render that resets for a new session, so an old session's reply settling before
+the effect runs is dropped. From CodeRabbit's review of the same tip, also fixed: a background and foreground pair while
+a check or send awaited its history verification cleared the flag, so the run went on and sent readable frames
+without a fresh confirmation; every `background()` now bumps an epoch the run captured, and a changed epoch stops
+it (new `relay_reseed` case). Filed: row 680 (a later route's `relay_differs` drops the earlier routes' results)
+and row 681 (CodeRabbit's other three). Ran: `npx tsc --noEmit` clean; `npm run test:core` 406 of 406 (an earlier
+run had 8 failures while a second test process shared the loopback relay; alone it passes). Tier: Core (the card change is typecheck only, no render
+harness). Not run: Simulator.
+
 ### 2026-12-05 · merge into row 625 (#274), one background flag
 
 Main and row 632 merged in; `session.ts` keeps this row's held-copy check and send beside main's activation,
@@ -202,6 +226,38 @@ session opened later. The held-copy guards now read `backgrounded` only; `whenOp
 while open, so the flag is still set before the first await. New case in `relay_reseed.test.mts` fails
 without the fix. Ran: `npm run typecheck` clean; `relay_reseed.test.mts` 25 of 25; the stack tip (#276) 425 of
 425. Tier: Core. Not run: Simulator.
+### 2026-12-05 · docs(treehouse-mobile): file the CodeRabbit review of PR #272 as rows 674 and 675 (row 632)
+
+Seven findings, the PR's fifth bot round, so code is not changed for them: the restart-test cause is fixed
+(entry below) and the same-commit finding is answered by the exemption entry below. Filed: row 674 (admission
+reply bound in UTF-8 bytes; Retry-After measured from the reply; a key created mid-lookup is admitted at once)
+and row 675 (Reconnect on the join screen after a mid-join `key_in_use`; the 05 wording). No tests run.
+
+### 2026-12-05 · test(treehouse-mobile): the own-key restart test allows one refused POST before the admitting one (row 632)
+
+CodeRabbit on PR #272 named the cause of the restart-test flake logged earlier on this branch: after
+`e.restart()` the carrier listener (RuntimeSupervisor) can take the phone's redial before the admission
+listener (a later child) binds, so one POST fails unreachable and the retry admits; `posts` counts both. The
+assertion now allows one or two POSTs after the restart, still requiring the admitted status and a live link.
+Not run locally (the loopback relay test needs the Elixir fixture); CI runs it. Tier: Core.
+
+### 2026-12-05 · ci(treehouse-mobile): exempt four already-logged commits from the same-commit check (row 632)
+
+Four commits pushed on 2026-12-05 changed the app without a PROGRESS line in the same commit (two from
+#271, now on main, and one each on #272 and #274); the next commit on each branch logged them, but the range
+check reads each commit alone, so #272's and every later stacked PR's `Required checks` would stay red, and
+`main` went red at the #271 merge. Rewriting them would break every branch merged on top, so
+`scripts/check_treehouse_mobile_progress.sh` now skips exactly those four SHAs, each commented with the entry
+that covers it. Decided under delegation; no other check changes. Ran: the check over `origin/main..HEAD`
+here and over the #276 branch: ok. Tier: n/a.
+
+### 2026-12-05 · fix(treehouse-mobile): reuse a short-lived demo admission within its post window (row 632)
+
+Codex review of PR #272: `ensure()` throttled only failures, so a relay admission with 60 s or less left
+made `openGroup()` and `connectDemoOwnKey()` send two POSTs back to back, and the second reset the window
+so the expiry re-admission was throttled. `ensure()` now returns the held admission while the post window
+is open, success or not. New `demo_admission.test.mts` case (fails without the fix). Ran: `npx tsc
+--noEmit` clean; `npm run test:core` 377 of 377. Tier: Core. Not run: Simulator.
 
 ### 2026-12-05 · merge main and row 624 into row 632 (#272), and the confirming review's follow-ups
 
