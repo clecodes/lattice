@@ -13,7 +13,7 @@ import type { KeyCustody } from "../session/ports";
 import { runExportHeld } from "./export_held";
 import type { LaunchStage } from "./onboarding_view";
 import { recovery, threadsTab } from "./strings";
-import { pubkeyFingerprint } from "./key_check";
+import { pubkeyFingerprint } from "../session/key_check";
 import { HISTORY_INVALID } from "./trust_card";
 import type { Palette } from "./theme";
 
