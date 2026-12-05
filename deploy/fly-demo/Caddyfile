@@ -12,6 +12,16 @@
     reverse_proxy 127.0.0.1:4200
   }
 
+  # Demo admission (row 621, demo scaffolding). Off unless DEMO_ADMISSION=1.
+  handle /demo/admit {
+    @admission_off expression `"{$DEMO_ADMISSION:0}" != "1"`
+    respond @admission_off 404
+    request_body {
+      max_size 256B
+    }
+    reverse_proxy 127.0.0.1:4210
+  }
+
   # Carrier WebSocket routes (Fly edge terminates TLS -> wss://<app>.fly.dev/ws/<name>)
   handle /ws/treehouse_space {
     rewrite * /carrier

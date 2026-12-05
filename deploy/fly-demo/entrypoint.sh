@@ -17,6 +17,19 @@ export MIX_ENV=prod
 export SECRET_KEY_BASE="${SECRET_KEY_BASE:-$(openssl rand -hex 48)}"
 export LIVE_VIEW_SIGNING_SALT="${LIVE_VIEW_SIGNING_SALT:-$(openssl rand -hex 16)}"
 
+# Demo admission (row 621, demo scaffolding). Only an exact "1" turns it on; anything else
+# fails closed to off, so the Caddyfile only ever sees exactly 0 or 1.
+case "${DEMO_ADMISSION:-0}" in
+  1) ADMIT=1 ;;
+  0 | "") ADMIT=0 ;;
+  *)
+    echo "DEMO_ADMISSION must be 0 or 1 (got '${DEMO_ADMISSION}'); demo admission stays off." >&2
+    ADMIT=0
+    ;;
+esac
+export DEMO_ADMISSION="$ADMIT"
+ADMIT_PORT=4210
+
 DEMO_DIR="${DEMO_ECOSYSTEM_DIR:-/data/demo_ecosystem}"
 FLY_HOST="${PHX_HOST:-${FLY_APP_NAME:+${FLY_APP_NAME}.fly.dev}}"
 PUBLIC_ORIGIN="${DEMO_PUBLIC_ORIGIN:-${FLY_HOST:+https://${FLY_HOST}}}"
@@ -45,10 +58,17 @@ mkfifo "$RELAY_IN"
 exec 4<> "$RELAY_IN"
 
 echo "Starting LatticeCarrierServer (all 5 replicas on loopback 4201..4205, health on 4200)..."
-mix run --no-compile --no-start -e '
+if [[ "$DEMO_ADMISSION" == 1 ]]; then
+  echo "Demo admission ON (demo scaffolding): POST /demo/admit admits any public key to treehouse_space and treehouse_thread; admit listener 127.0.0.1:${ADMIT_PORT}. The relay operator can read every stored operation and can withhold any of them."
+  mix run --no-compile --no-start scripts/demo_relay_node.exs "${DEMO_DIR}/manifest.json" \
+    --admit-instances treehouse_space,treehouse_thread --admit-port "$ADMIT_PORT" < "$RELAY_IN" &
+else
+  echo "Demo admission off."
+  mix run --no-compile --no-start -e '
   Enum.each([Treehouse.Space, Treehouse.Thread, Township.Matter, Toolshed.Shed, Toolshed.Tool], &Code.ensure_loaded!/1)
   Code.require_file("apps/lattice_carrier_server/priv/pilot_node.exs")
 ' -- "${DEMO_DIR}/manifest.json" < "$RELAY_IN" &
+fi
 RELAY_PID=$!
 
 cleanup() {
@@ -80,6 +100,24 @@ if [[ "$READY" -ne 1 ]]; then
   exit 1
 fi
 echo "Carrier relay ready (/readyz=204)."
+
+if [[ "$DEMO_ADMISSION" == 1 ]]; then
+  # A GET never admits; the listener answers it 405.
+  ADMIT_READY=0
+  for _ in $(seq 1 15); do
+    CODE="$(curl -s --max-time 5 -o /dev/null -w "%{http_code}" "http://127.0.0.1:${ADMIT_PORT}/demo/admit" || echo 0)"
+    if [[ "$CODE" == "405" ]]; then
+      ADMIT_READY=1
+      break
+    fi
+    sleep 1
+  done
+  if [[ "$ADMIT_READY" -ne 1 ]]; then
+    echo "Demo admit listener failed to become ready (GET /demo/admit != 405)" >&2
+    exit 1
+  fi
+  echo "Demo admit listener ready (GET=405)."
+fi
 
 export PORT=4120
 export PHX_SERVER=true
