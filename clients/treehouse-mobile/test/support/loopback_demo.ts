@@ -1,7 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { buildGroup, identityFromSeed } from "./group_fixture";
+import { observeRelay } from "./ceremony_harness";
+import type { RelayObservation } from "./ceremony_harness";
+import { buildGroup, identityFromSeed, testIdentity } from "./group_fixture";
+import type { TestIdentity } from "./group_fixture";
 import { connectAs, startLocalRelay } from "./local_relay";
 
 // The loopback demo server (M1a.7): the local BEAM relay fixture plus the two HTTP routes the app's demo code
@@ -10,19 +13,36 @@ import { connectAs, startLocalRelay } from "./local_relay";
 // public one. The two demo seeds are random per process and are served only to the app, as the public demo
 // relay serves its own; they are never printed or logged. `/relay-ids/<space|thread>` lists the relay's own
 // advertised ids (through a separate carrier session), the reference for "on relay".
+//
+// Row 624 (M2 exit): `admit` adds public keys (a joiner's key and its transport realm, read from its join request)
+// to the relay manifest, which is fixed at start (G-1), so a phone that joins through the app can dial this relay.
+// With `observer`, an observer identity is admitted too and `observe(recipient)` pulls both logs over its own
+// connection and judges them with lattice-client's observeTreehouse (ceremony_harness observeRelay).
 
 export interface LoopbackDemo {
   origin: string;
   relayIds(label: "space" | "thread"): Promise<string[]>;
+  /** With `observer`: the relay log for `recipient`, pulled independently and judged by observeTreehouse. */
+  observe(recipient: string): Promise<RelayObservation>;
   stop(): Promise<void>;
 }
 
-export async function startLoopbackDemo(opts: { port?: number } = {}): Promise<LoopbackDemo> {
+export interface LoopbackDemoOptions {
+  port?: number;
+  /** Extra keys the relay manifest admits (realm and public key only; no seed). */
+  admit?: { realm: string; pubkey: string }[];
+  observer?: boolean;
+}
+
+export async function startLoopbackDemo(opts: LoopbackDemoOptions = {}): Promise<LoopbackDemo> {
   const seeds = { founder: randomBytes(32), neighbor: randomBytes(32) };
   const founder = identityFromSeed("demo-founder", seeds.founder);
   const neighbor = identityFromSeed("demo-neighbor", seeds.neighbor);
   const group = await buildGroup({ identities: { admin: founder, members: [neighbor] } });
-  const relay = await startLocalRelay(group, [founder, neighbor]);
+  const observer = opts.observer ? testIdentity("observer") : null;
+  // A key admitted by the manifest only: the relay checks its realm and public key at the hello, nothing else.
+  const extra = (opts.admit ?? []).map((k) => ({ realm: k.realm, pubkey: k.pubkey }) as TestIdentity);
+  const relay = await startLocalRelay(group, [founder, neighbor, ...(observer ? [observer] : []), ...extra]);
   const routeOf = (label: "space" | "thread") =>
     relay.routes.find((r) => r.replica === (label === "space" ? group.space : group.thread).replica)!;
 
@@ -94,6 +114,10 @@ export async function startLoopbackDemo(opts: { port?: number } = {}): Promise<L
   return {
     origin: `http://127.0.0.1:${port}`,
     relayIds,
+    async observe(recipient) {
+      if (!observer) throw new Error("started without an observer");
+      return observeRelay({ group, relay, observer }, recipient);
+    },
     async stop() {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await relay.kill();

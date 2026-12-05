@@ -79,6 +79,11 @@ export type EditRefusal = ThreadCommandRefusal | TextRefusal;
 export type DeleteRefusal = ThreadCommandRefusal;
 export type RemoveRefusal = ThreadCommandRefusal;
 export type ArchiveRefusal = ThreadCommandRefusal;
+/**
+ * revokeInvitation (M2.4, admin): the signed-command reasons, `already_revoked` when the held Space already counts a
+ * revoke of that invitation (nothing is signed), and `no_space` when no Space is held.
+ */
+export type RevokeRefusal = ThreadCommandRefusal | "already_revoked" | "no_space";
 
 /** Device-local commands (petname, draft, read marker). `not_open` before the session has opened. */
 export type LocalRefusal = "storage_failed" | "not_open";
@@ -95,6 +100,7 @@ export type AnyCommandRefusal =
   | DeleteRefusal
   | RemoveRefusal
   | ArchiveRefusal
+  | RevokeRefusal
   | LocalRefusal
   | LinkRefusal
   | ExportRefusal;

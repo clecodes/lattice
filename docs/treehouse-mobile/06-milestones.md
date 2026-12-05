@@ -74,6 +74,19 @@ As built (row 624): M2.1 ran on the simulator for the joiner side only, against 
 (`npm run ceremony:admin`) and a local relay; the admin's screens belong to M2.4. M2.2's crash matrix covers
 14 joiner and 14 admin cases plus the memory-only `offer_reviewed` step, judged against the relay log.
 
+As built (row 624, M2.4 cut): the admin's Invite screens, the People tab with invitations in progress and
+revoke, and the Person screen are in the app at Core tier. The exit's Core twin (`admin_app_ceremony.test.mts`)
+builds the admin saga from an app session's `routeConfig` as the loopback founder; a joiner saga verifies the
+offer, is admitted and posts, judged by an observer over its own pull. The two-simulator exit run (joiner on one
+simulator, admin on another, local relay from `npm run ceremony:relay`) did not run in two earlier attempts on
+2026-11-30 (the device tools could not reach either simulator under a machine load average of 300 to 800). A
+third attempt the same day ran it at Simulator tier (`evidence/m2_exit_record.md`): a fresh install (uninstalled,
+Keychain reset) created its key, showed its join request, was invited, admitted and posted through the app, with
+a relaunch at Show your acceptance; the admin side was the loopback demo-founder role in the app (People, Invite,
+Is this them? with a name, Admit, the roster, the Person screen, Revoke of a second, unused invitation). The
+joiner's key reached the relay manifest through the relay script at start (G-1 scaffolding), QR was not used,
+and the read-only observer shares lattice-client's judge with the app; no `Lattice.Sim` comparison ran.
+
 Exit: a fresh install with its own key joins a Group on a local relay through the app alone
 and posts. Doing the same on the public demo relay additionally needs M2.0.
 

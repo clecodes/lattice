@@ -17,6 +17,8 @@ export interface DeskCeremonyInput {
 export interface InvitationDesk {
   ceremonies: { id: string; side: "joiner" | "admin"; step: string; recipient?: string; petname?: string; refusal?: string }[];
   outstandingInvitations: { id: string; recipient: string; revoked: boolean }[];
+  /** Invitations the judged Space counts an honored admit_member for (spent: never offered or revoked again). */
+  admittedInvitations: string[];
 }
 
 export function projectInvitationDesk(inputs: { ceremonies: readonly DeskCeremonyInput[]; space: ReplicaView | null }): InvitationDesk {
@@ -32,11 +34,11 @@ export function projectInvitationDesk(inputs: { ceremonies: readonly DeskCeremon
       ...(c.refusal ? { refusal: c.refusal } : {}),
     }));
   const space = inputs.space;
-  if (space === null) return { ceremonies, outstandingInvitations: [] };
+  if (space === null) return { ceremonies, outstandingInvitations: [], admittedInvitations: [] };
   const admitted = new Set(honoredCommands(space, "admit_member").map((op) => op.commandArgs?.[0] as string));
   const revoked = new Set(Array.isArray(space.state.revoked_invitations) ? (space.state.revoked_invitations as unknown[]) : []);
   const outstandingInvitations = honoredCommands(space, "issue_invitation")
     .filter((op) => !admitted.has(op.id))
     .map((op) => ({ id: op.id, recipient: op.commandArgs?.[0] as string, revoked: revoked.has(op.id) }));
-  return { ceremonies, outstandingInvitations };
+  return { ceremonies, outstandingInvitations, admittedInvitations: [...admitted].sort() };
 }

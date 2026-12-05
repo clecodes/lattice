@@ -1,3 +1,4 @@
+import type { AdminStep } from "../session/ceremony/types";
 import type { AnyCommandRefusal, CeremonyRefusal } from "../session/outcomes";
 import type { AbilityRefusal } from "../session/projections/abilities";
 import type { LinkPill, LinkRouteStatus } from "../session/projections/link_status";
@@ -276,11 +277,28 @@ export const audit = {
   empty: "No group data on this phone yet.",
 } as const;
 
-/** People tab (04). */
+/** People tab (04, M2.4). */
 export const people = {
   onlyMe: "Just you so far.",
   you: "you",
   startedGroup: "Started this group",
+  admin: "Admin",
+  moderator: "Moderator",
+  removing: "Removing…",
+  invite: "Invite",
+  inProgress: "Invitations in progress",
+  outstanding: "Invitations not yet used",
+  resume: "Resume",
+  revoke: "Revoke",
+  /** An outstanding invitation with no ceremony on this phone (made on another phone, or its ceremony was cancelled). */
+  outstandingLine: (name: string | number) => `Invitation for ${name}`,
+  personTitle: "Person",
+  keyCheckLine: (check: string | number) => `Key check ${check}`,
+  nameYouGave: "Name you gave",
+  namePlaceholder: "A name only this phone shows",
+  save: "Save",
+  clear: "Clear",
+  saved: "Saved on this phone",
   confirmRemoveMember: (name: string | number) =>
     `Remove ${name} from the group? Their posts already on this phone keep counting. Any this phone has not received yet, and any they make later, stop counting for everyone. ` +
     `This can't be undone in this app: it can't admit their key again. They keep everything already on their phone, ` +
@@ -353,7 +371,9 @@ export const refusalCopy: Record<AllRefusalReasons, string> = {
   not_open: "Treehouse is still opening.",
   link_failed: "The relay connection hit an error. Try again.",
   identity_mismatch: "The key on this phone doesn't match the saved group. Nothing was signed or sent.",
-  no_space: "There is no group data on this phone to save.",
+  // Export and revoke both refuse no_space; the line covers both.
+  no_space: "There is no group data on this phone yet.",
+  already_revoked: "That invitation was already revoked.",
   export_failed: "The group data on this phone failed its check, so no file was made.",
   // The six pinned application denials, in 03's wording.
   "missing or not-causal target": "That message isn't on this phone yet.",
@@ -440,6 +460,67 @@ export const joinFlow = {
   tryAgain: "Try again",
   startOver: "Start over",
 } as const;
+
+/** The admin's Invite ceremony (04 Invite ceremony, M2.4), text hand-offs (Paste, Share, Copy). */
+export const inviteFlow = {
+  screenTitle: "Invite",
+  pasteRequestTitle: "Paste their join request",
+  pasteRequestBody: "Ask the person joining to send you the join request their phone shows. Copy it, then paste it here.",
+  paste: "Paste",
+  pasteEmpty: "There is no text to paste. Copy their text first.",
+  confirmTitle: "Is this them?",
+  confirmBody: (check: string | number) =>
+    `Key check ${check}. Ask them to say the key check their phone shows, and compare the two aloud before you go on.`,
+  nameLabel: "Name you give them",
+  namePlaceholder: "Their name, shown only on this phone",
+  createInvitation: "Create invitation",
+  cancel: "Cancel",
+  onRelayTitle: "Putting the invitation on the relay",
+  onRelayBody: "Their phone can only check the invitation once the relay holds it.",
+  offlineLine: "This phone is not connected to the relay. The invitation waits here until it reaches the relay.",
+  syncNow: "Sync now",
+  offerTitle: "Show the offer",
+  offerBody: "Send this offer to them. It names this group's relay and their invitation, and holds no key.",
+  share: "Share",
+  copy: "Copy",
+  copied: "Copied",
+  next: "Next",
+  pasteAcceptanceTitle: "Paste their acceptance",
+  pasteAcceptanceBody: "Their phone shows an acceptance once it has checked the invitation. Copy it, then paste it here.",
+  admitTitle: "Admit",
+  admitBody: (name: string | number) => `Admit ${name} as a member. They can post in every thread the invitation covers.`,
+  levelMember: "Member",
+  admit: "Admit",
+  doneTitle: "Done",
+  doneSaved: "Saved on this phone. Their phone can finish once the relay has the admission.",
+  doneOnRelay: "On relay. Their phone can now finish joining.",
+  doneRemoved: "They are no longer a member of this group, so their phone cannot finish joining with this invitation.",
+  doneStale:
+    "This invitation no longer matches the group (a thread was added since, or they can no longer post in one of its threads). If their phone has not finished joining, it cannot finish with this invitation.",
+  removedStep: "No longer a member",
+  staleStep: "Invitation out of date",
+  close: "Close",
+  revokeInvitation: "Revoke invitation",
+  revokedTitle: "Invitation revoked",
+  revokedBody: "This invitation was revoked. Its offer no longer works. Cancel ends this invitation on this phone.",
+  confirmRevoke: (name: string | number) => `Revoke the invitation for ${name}? Their offer stops working.`,
+  revokeConfirm: "Revoke",
+  revokedStep: "Invitation revoked",
+  admittedTitle: "Already admitted",
+  admittedBody: "The group already admitted them with this invitation, so there is nothing left to do here. Cancel ends it on this phone.",
+  admittedStep: "Already admitted",
+} as const;
+
+/** Step labels on the People tab's Invitations in progress, one per saved admin step (M2.4). */
+export const adminStepLabel: Record<AdminStep, string> = {
+  request_scanned: "Is this them?",
+  invitation_saved: "Putting the invitation on the relay",
+  invitation_on_relay: "Offer ready",
+  offer_shown: "Waiting for their acceptance",
+  acceptance_scanned: "Ready to admit",
+  admission_saved: "Admitted, saved on this phone",
+  admission_on_relay: "Admitted, on relay",
+};
 
 /**
  * One line per way a ceremony step can stop (03, Enrollment ceremony). A reason without a line fails `tsc`.

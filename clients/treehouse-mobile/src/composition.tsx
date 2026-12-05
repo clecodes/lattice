@@ -8,6 +8,7 @@ import type { LegacyDb } from "./native/legacy_snapshot";
 import { openExpoReplicaDb } from "./native/sqlite_replica_store";
 import { openExpoLocalStore } from "./local/sqlite_local_store";
 import type { LocalStore } from "./local/local_store";
+import { createAdminCeremony } from "./session/ceremony/admin_saga";
 import { createJoinerCeremony } from "./session/ceremony/joiner_saga";
 import { JOINER_CEREMONY_ID } from "./session/ceremony/types";
 import { systemClock } from "./session/memory/clock";
@@ -57,6 +58,11 @@ function appDeps(store: LocalStore): AppSessionDeps {
   };
 }
 
+/** The admin's Invite ceremony over an app session (M2.4): the offer's routes are the ones this phone dials. */
+function adminOpener(store: LocalStore): (app: AppSession) => ReturnType<typeof createAdminCeremony> {
+  return (app) => createAdminCeremony({ session: app.session, local: store, routes: () => app.routeConfig });
+}
+
 function routesOf(manifest: DemoManifest): AppRoute[] {
   return manifest.endpoints
     .filter((ep) => ep.product === "Treehouse.Space" || ep.product === "Treehouse.Thread")
@@ -103,7 +109,7 @@ async function connectOwn(): Promise<Connected> {
   const custody = keychainCustody(keyStore);
   const status = await custody.status();
   if (status === "unavailable")
-    return { identity: null, app: null, detail: identityMismatchCopy.key_unavailable, stage: "key_unavailable", joiner: null };
+    return { identity: null, app: null, detail: identityMismatchCopy.key_unavailable, stage: "key_unavailable", joiner: null, openAdmin: null };
   let opened: AppSession | null = null;
   const ceremony = createJoinerCeremony({
     custody,
@@ -129,7 +135,7 @@ async function connectOwn(): Promise<Connected> {
   });
   // A saved Group for a key this phone does not hold: the problem card, and no session over that history.
   if (stage === "key_mismatch")
-    return { identity: null, app: null, detail: problemLine(stage, custodyNow), stage, joiner: null };
+    return { identity: null, app: null, detail: problemLine(stage, custodyNow), stage, joiner: null, openAdmin: null };
   const group = store.group();
   const identity = custody.identity(group?.localRealm ?? "mobile-device");
   if (stage === "group" && opened === null && group && identity) opened = await openSavedGroup(appDeps(store), identity, group);
@@ -139,6 +145,7 @@ async function connectOwn(): Promise<Connected> {
     detail: null,
     stage,
     joiner: { ceremony, custody, app: () => opened },
+    openAdmin: adminOpener(store),
   };
 }
 
@@ -152,12 +159,16 @@ async function connect(origin: string, role: string): Promise<Connected> {
   local ??= forgetOnReject(openExpoLocalStore(), (failed) => {
     if (local === failed) local = null;
   });
-  const app = await openAppSession(appDeps(await local), { identity, routes: routesOf(manifest) });
+  const store = await local;
+  const app = await openAppSession(appDeps(store), { identity, routes: routesOf(manifest) });
   return {
     identity,
     app,
     stage: "group",
     joiner: null,
+    // The demo roles share one LocalStore: the saga reads only the ceremonies of the Space and key it holds now,
+    // and the People tab and the Invite screen show them only to a key that can invite.
+    openAdmin: adminOpener(store),
     detail: `Mode: ${manifest.mode} · Routes: ${routesOf(manifest).length}${__DEV__ ? ` · store ${app.epoch}` : ""}`,
   };
 }
