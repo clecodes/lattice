@@ -181,6 +181,15 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-05 · fix(treehouse-mobile): the relay-copy card tracks its session in a layout effect (row 625)
+
+CodeRabbit on PR #274: the previous fix wrote the card's current-session ref during render, and a render React
+discards would leave it pointing at a session never shown, so the shown session's reply is dropped and the card
+stays on checking or sending. The ref now moves in a `useLayoutEffect`, which runs during the commit, before any
+pending reply can settle. Not changed: the trailing ordinary `syncNow()` after a send can submit this member's own
+posts authored since the check; that is ordinary sync, which sends them anyway, not the held copy. Ran: `npx tsc
+--noEmit` clean. Tier: Core (typecheck only; no render harness). Not run: Simulator.
+
 ### 2026-12-05 · fix(treehouse-mobile): the relay-copy send carries only the confirmed frames, stops on any background, and drops stale replies (row 625)
 
 Codex review of PR #274, three findings. Fixed: the confirmation counted the check's missing frames, but the send

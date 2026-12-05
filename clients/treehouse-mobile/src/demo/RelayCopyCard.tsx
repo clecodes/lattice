@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { RelayCopyCheck, TreehouseSession } from "../session/session";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -31,13 +31,12 @@ export function RelayCopyCard({ session, colors: c, addresses }: RelayCopyProps)
   // The session a check or send is running on, set before the first await: a second tap before React commits
   // the busy phase is ignored, so it never clobbers the running one's state (row 625 review).
   const inFlight = useRef<TreehouseSession | null>(null);
-  useEffect(() => {
+  // A layout effect runs during the commit, before any pending reply can settle, and never for a render React
+  // discards (a render-phase write could strand a reply of the session still shown) (row 625 review).
+  useLayoutEffect(() => {
     current.current = session;
   }, [session]);
   if (owner !== session) {
-    // Before any effect runs: a reply from the old session that settles between this render's commit and the
-    // effect above must already be stale (row 625 review).
-    current.current = session;
     setOwner(session);
     setPhase("idle");
     setCheck(null);
