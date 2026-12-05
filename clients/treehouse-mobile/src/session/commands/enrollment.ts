@@ -298,6 +298,17 @@ export async function signAcceptance(
 }
 
 /**
+ * Admin: why the invitation a saved ceremony names can no longer admit `recipient` in the held Space (revoked,
+ * stale_scope, ...), or null while it can, or while no Space is held to say.
+ */
+export function invitationProblem(ctx: CommandContext, recipient: string, invitationId: string): CeremonyRefusal | null {
+  const space = spaceOf(ctx);
+  if (space === null) return null;
+  const review = reviewTreehouseInvitation({ replica: space.replica, frames: space.frames, invitationId, recipient });
+  return review.ok ? null : ceremonyRefusal(review.reason);
+}
+
+/**
  * Admin: the held facts about `recipient`'s invitation and admission, or null when no usable invitation is held.
  * `invitationId` is the one a saved ceremony names; without it the same choice as issueInvitation's reuse.
  * Only honored ops count: an admit_member the judge quarantines (a stranger's) is never the admission.

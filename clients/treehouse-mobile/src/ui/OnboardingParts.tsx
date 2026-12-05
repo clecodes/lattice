@@ -12,6 +12,8 @@ export function Page({ title, children, testID }: { title: string; children: Rea
   const insets = useSafeAreaInsets();
   return (
     <ScrollView
+      // Without this, a tap on a button while a text field is focused only closes the keyboard.
+      keyboardShouldPersistTaps="handled"
       testID={testID}
       style={{ backgroundColor: c.bg }}
       contentContainerStyle={[styles.page, { paddingTop: 24 + insets.top, paddingBottom: 32 + insets.bottom }]}

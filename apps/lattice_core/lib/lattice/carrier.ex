@@ -44,8 +44,8 @@ defmodule Lattice.Carrier do
   @type stats :: %{
           sent: non_neg_integer(),
           received: non_neg_integer(),
-          pushed: Sync.report(),
-          pulled: Sync.report()
+          pushed: Sync.outcome(),
+          pulled: Sync.outcome()
         }
 
   @doc "Announce `log` to the peer and return the peer's current op-id set."
@@ -55,7 +55,7 @@ defmodule Lattice.Carrier do
   @callback pull(conn(), MapSet.t(Op.id())) :: {:ok, [Op.t()], conn()} | {:error, term()}
 
   @doc "Transfer `ops` to the peer; returns the peer's acceptance report."
-  @callback push(conn(), [Op.t()]) :: {:ok, Sync.report(), conn()} | {:error, term()}
+  @callback push(conn(), [Op.t()]) :: {:ok, Sync.outcome(), conn()} | {:error, term()}
 
   @doc "Deliver an ephemeral message. Must never be written to any log."
   @callback live(conn(), term()) :: {:ok, conn()} | {:error, term()}
