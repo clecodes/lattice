@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { RelayCopyCheck, TreehouseSession } from "../session/session";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -31,7 +31,9 @@ export function RelayCopyCard({ session, colors: c, addresses }: RelayCopyProps)
   // The session a check or send is running on, set before the first await: a second tap before React commits
   // the busy phase is ignored, so it never clobbers the running one's state (row 625 review).
   const inFlight = useRef<TreehouseSession | null>(null);
-  useEffect(() => {
+  // A layout effect runs during the commit, before any pending reply can settle, and never for a render React
+  // discards (a render-phase write could strand a reply of the session still shown) (row 625 review).
+  useLayoutEffect(() => {
     current.current = session;
   }, [session]);
   if (owner !== session) {
@@ -88,7 +90,9 @@ export function RelayCopyCard({ session, colors: c, addresses }: RelayCopyProps)
   const runSend = async () => {
     if (!session || inFlight.current === session) return;
     setPhase("sending");
-    const outcome = await once((s) => s.sendHeldCopyToRelay());
+    // Only the frames the confirmation counted: one authored since the check stays on this phone (row 625 review).
+    const approved = check ? check.routes.flatMap((r) => r.missingIds) : [];
+    const outcome = await once((s) => s.sendHeldCopyToRelay(approved));
     if (outcome === null) return;
     setPhase("idle");
     const unroutedAtCheck = check?.unrouted.length ?? 0;
