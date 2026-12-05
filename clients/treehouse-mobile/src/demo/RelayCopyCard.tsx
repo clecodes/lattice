@@ -35,6 +35,9 @@ export function RelayCopyCard({ session, colors: c, addresses }: RelayCopyProps)
     current.current = session;
   }, [session]);
   if (owner !== session) {
+    // Before any effect runs: a reply from the old session that settles between this render's commit and the
+    // effect above must already be stale (row 625 review).
+    current.current = session;
     setOwner(session);
     setPhase("idle");
     setCheck(null);
@@ -88,7 +91,9 @@ export function RelayCopyCard({ session, colors: c, addresses }: RelayCopyProps)
   const runSend = async () => {
     if (!session || inFlight.current === session) return;
     setPhase("sending");
-    const outcome = await once((s) => s.sendHeldCopyToRelay());
+    // Only the frames the confirmation counted: one authored since the check stays on this phone (row 625 review).
+    const approved = check ? check.routes.flatMap((r) => r.missingIds) : [];
+    const outcome = await once((s) => s.sendHeldCopyToRelay(approved));
     if (outcome === null) return;
     setPhase("idle");
     const unroutedAtCheck = check?.unrouted.length ?? 0;

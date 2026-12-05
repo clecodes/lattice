@@ -162,7 +162,7 @@ export interface TreehouseSession {
    * Row 625: check again, then send the held frames the relay lacks back to it, unchanged, when the relay holds
    * nothing this phone lacks. Nothing new is signed, nothing is written to the store or the outbox.
    */
-  sendHeldCopyToRelay(): Promise<Outcome<SendCopyResult, SendCopyRefusal>>;
+  sendHeldCopyToRelay(approved?: readonly string[]): Promise<Outcome<SendCopyResult, SendCopyRefusal>>;
   /** Admin: why the saved invitation can no longer admit `recipient` (revoked, stale_scope), or null. */
   invitationProblem(recipient: string, invitationId: string): CeremonyRefusal | null;
 }
@@ -489,6 +489,10 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
   const mismatched = () => models.status.phase === "identity_mismatch";
   /** Set by background(), cleared by foreground(): a goOnline still saving its setting then does not start the link. */
   let backgrounded = false;
+  // Bumped by every background(): a held-copy run started before a background and foreground pair still sees it
+  // (the flag alone is cleared again by foreground), so it never sends without a fresh confirmation (row 625 review).
+  let backgroundEpoch = 0;
+  let copyEpoch = 0;
   const linkCtx: LinkContext = { link, local, historyOk: () => history.ok, identityOk: () => !mismatched(), stopped: () => !opened || backgrounded };
 
   /** Every signed command: refused before open, with history_invalid, and with identity_mismatch. */
@@ -513,7 +517,8 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     sleep: ports.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))),
     // Closing the session or pausing sync stops a running check or send at the next frame or connection.
     // Backgrounding stops it too (03 Lifecycle: no background work); link.stop() also closes its socket.
-    interrupted: () => (!opened ? "not_open" : backgrounded ? "backgrounded" : !local.setting("syncEnabled") ? "sync_paused" : null),
+    interrupted: () =>
+      !opened ? "not_open" : backgrounded || backgroundEpoch !== copyEpoch ? "backgrounded" : !local.setting("syncEnabled") ? "sync_paused" : null,
   };
   let copyBusy = false;
   const heldCopy = async <T>(run: () => Promise<Outcome<T, SendCopyRefusal>>): Promise<Outcome<T, SendCopyRefusal>> => {
@@ -523,6 +528,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     // Taken before the first await, so a second call while the check below runs is busy too.
     if (copyBusy) return refuse("busy");
     copyBusy = true;
+    copyEpoch = backgroundEpoch;
     try {
       // The opened verdict, then the current store checked again: only frames this phone has checked are sent.
       const now = await verify(
@@ -530,7 +536,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
         verifier,
       );
       if (!opened) return refuse("not_open");
-      if (backgrounded) return refuse("backgrounded");
+      if (backgrounded || backgroundEpoch !== copyEpoch) return refuse("backgrounded");
       if (!now.ok) return refuse("history_invalid");
       if (mismatched()) return refuse("identity_mismatch");
       const space = store.replicas().find((r) => r.product === "Treehouse.Space");
@@ -664,6 +670,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     background: () =>
       whenOpen(async () => {
         backgrounded = true;
+        backgroundEpoch++;
         const outcome = await linkCommands.background(linkCtx);
         if (outcome.ok) recompute(outcome.value);
         return outcome;
@@ -685,7 +692,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
       whenOpen(async () => (history.ok ? enrollment.reviewInvitation(ctx, invitationId, offerThreads) : refuse("history_invalid" as const))),
     admissionFacts: (recipient, invitationId) => (opened && history.ok ? enrollment.admissionFacts(ctx, recipient, invitationId) : null),
     checkRelayCopy: () => heldCopy(() => sendCopy.checkRelayCopy(copyCtx)),
-    sendHeldCopyToRelay: () => heldCopy(() => sendCopy.sendHeldCopy(copyCtx)),
+    sendHeldCopyToRelay: (approved) => heldCopy(() => sendCopy.sendHeldCopy(copyCtx, approved)),
     invitationProblem: (recipient, invitationId) => (opened && history.ok ? enrollment.invitationProblem(ctx, recipient, invitationId) : null),
   };
 }

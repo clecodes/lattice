@@ -336,6 +336,27 @@ test("a relay holding a strict subset (a founder re-sent its own frames) gets on
   assert.deepEqual(phone.feed.relay(group.thread.replica).judged, []);
 });
 
+test("a confirmed send carries only the checked frames: one authored after the check stays on this phone", async () => {
+  const group = await buildGroup({ members: 2 });
+  const prefix = group.space.frames.slice(0, 2);
+  const phone = await fakePhone(group, { relay: { space: prefix, thread: group.thread.frames } });
+  const check = await phone.session.checkRelayCopy();
+  assert.ok(check.ok && check.value.overall === "can_send");
+  if (!check.ok) return;
+  const approved = check.value.routes.flatMap((r) => r.missingIds);
+  assert.deepEqual(approved.sort(), ids(group.space.frames.slice(2)));
+  // While the confirmation is open the member posts on the Thread: the relay lacks it, but it was never approved.
+  const [late] = await posts(group, group.members[0]!, 1);
+  await phone.store.appendAuthored(group.thread.replica, late!);
+  const sent = await phone.session.sendHeldCopyToRelay(approved);
+  assert.ok(sent.ok, JSON.stringify(sent));
+  if (!sent.ok) return;
+  assert.equal(sent.value.routes[1]!.offered, 0, "the unapproved Thread post is not offered");
+  assert.equal(sent.value.routes[1]!.complete, false);
+  assert.ok(!relayIds(phone, group.thread.replica).includes(late!.id));
+  assert.deepEqual(phone.feed.relay(group.space.replica).judged.sort(), approved.sort());
+});
+
 test("frames go in causal order, Space first", async () => {
   const group = await buildGroup({ members: 3 });
   const extra = await posts(group, group.members[0]!, 4);
@@ -630,6 +651,26 @@ test("backgrounding the app during a send stops it at the next frame; a later ca
   await phone.session.foreground();
   const check = await phone.session.checkRelayCopy();
   assert.ok(check.ok, JSON.stringify(check));
+});
+
+test("a background and foreground pair during a send still stops it: no send continues without a fresh confirmation", async () => {
+  const group = await buildGroup({ members: 1 });
+  let phone: FakePhone | null = null;
+  let waits = 0;
+  phone = await fakePhone(group, {
+    async sleep() {
+      if (++waits === 1) {
+        await phone!.session.background();
+        await phone!.session.foreground();
+      }
+    },
+  });
+  phone.feed.relay(group.space.replica).errors.set("*", "rate_limited");
+  assert.deepEqual(await phone.session.sendHeldCopyToRelay(), { ok: false, reason: "backgrounded" });
+  assert.equal(phone.feed.relay(group.space.replica).events.filter((e) => e.startsWith("relay:")).length, 1, "one try, then stopped");
+  phone.feed.relay(group.space.replica).errors.clear();
+  const check = await phone.session.checkRelayCopy();
+  assert.ok(check.ok, "a new call after foreground runs");
 });
 
 test("the feed link's stop closes an open withRoute connection and refuses a dial still in flight", { timeout: 600_000 }, async (t) => {

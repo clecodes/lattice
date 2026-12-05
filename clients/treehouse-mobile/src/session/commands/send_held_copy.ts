@@ -27,6 +27,8 @@ export interface RelayCopyRoute {
   relayOnly: string[];
   /** Held frames the relay does not advertise. */
   missingOnRelay: number;
+  /** Their ids, sorted: what a confirmation of this check approves sending (row 625 review). */
+  missingIds: string[];
   verdict: RelayCopyVerdict;
 }
 
@@ -188,10 +190,11 @@ function refusedHello(error: unknown): boolean {
 function compare(replica: string, product: TreehouseProduct, heldIds: Set<string>, relayIds: readonly string[]): RelayCopyRoute {
   const relay = new Set(relayIds);
   const relayOnly = [...relay].filter((id) => !heldIds.has(id)).sort();
-  const missingOnRelay = [...heldIds].filter((id) => !relay.has(id)).length;
+  const missingIds = [...heldIds].filter((id) => !relay.has(id)).sort();
+  const missingOnRelay = missingIds.length;
   const verdict: RelayCopyVerdict =
     relayOnly.length > 0 ? "relay_differs" : missingOnRelay === 0 ? "same" : relay.size === 0 ? "relay_empty" : "relay_behind";
-  return { replica, product, held: heldIds.size, relayHolds: relay.size, relayOnly, missingOnRelay, verdict };
+  return { replica, product, held: heldIds.size, relayHolds: relay.size, relayOnly, missingOnRelay, missingIds, verdict };
 }
 
 const heldFrames = (store: ReplicaStore, replica: string) => store.profile(replica)?.frames ?? [];
@@ -236,7 +239,16 @@ export async function checkRelayCopy(ctx: SendCopyContext): Promise<Outcome<Rela
  * stop (read_only, unavailable, rate_limited past the retry bound, a pending or refused frame) ends the run and
  * is reported in `stopped`; what the relay took stays.
  */
-export async function sendHeldCopy(ctx: SendCopyContext): Promise<Outcome<SendCopyResult, SendCopyRefusal>> {
+export async function sendHeldCopy(
+  ctx: SendCopyContext,
+  /**
+   * The frame ids the user approved (a confirmed check's `missingIds`). Only these are sent: a frame authored or
+   * received after the confirmation was shown is never handed to the relay operator unapproved. Omitted: every
+   * held frame the relay lacks.
+   */
+  approved?: readonly string[],
+): Promise<Outcome<SendCopyResult, SendCopyRefusal>> {
+  const allowed = approved === undefined ? null : new Set(approved);
   const check = await checkRelayCopy(ctx);
   if (!check.ok) return check;
   if (check.value.overall === "relay_differs") return refuse("relay_differs");
@@ -257,7 +269,7 @@ export async function sendHeldCopy(ctx: SendCopyContext): Promise<Outcome<SendCo
       if ([...before].some((id) => !heldIds.has(id))) throw new Interrupted("relay_differs");
       const result: SendCopyRouteResult = { replica: target.replica, offered: 0, accepted: 0, alreadyThere: 0, relayNowHolds: 0, complete: false };
       let stop: SendCopyStop | null = null;
-      for (const frame of causalOrder(frames.filter((f) => !before.has(f.id)))) {
+      for (const frame of causalOrder(frames.filter((f) => !before.has(f.id) && (allowed === null || allowed.has(f.id))))) {
         let stalls = 0;
         let counted = false;
         for (;;) {

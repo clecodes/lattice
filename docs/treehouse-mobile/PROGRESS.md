@@ -181,6 +181,21 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-05 · fix(treehouse-mobile): the relay-copy send carries only the confirmed frames, stops on any background, and drops stale replies (row 625)
+
+Codex review of PR #274, three findings. Fixed: the confirmation counted the check's missing frames, but the send
+re-checked and sent whatever the relay lacked by then, so a post authored while the dialog was open went to the
+relay operator unapproved; `RelayCopyRoute` now carries `missingIds` and `sendHeldCopyToRelay(approved)` sends only
+those (new `relay_reseed` case: a Thread post after the check is not offered). And `RelayCopyCard` now moves its
+current-session ref during the render that resets for a new session, so an old session's reply settling before
+the effect runs is dropped. From CodeRabbit's review of the same tip, also fixed: a background and foreground pair while
+a check or send awaited its history verification cleared the flag, so the run went on and sent readable frames
+without a fresh confirmation; every `background()` now bumps an epoch the run captured, and a changed epoch stops
+it (new `relay_reseed` case). Filed: row 680 (a later route's `relay_differs` drops the earlier routes' results)
+and row 681 (CodeRabbit's other three). Ran: `npx tsc --noEmit` clean; `npm run test:core` 406 of 406 (an earlier
+run had 8 failures while a second test process shared the loopback relay; alone it passes). Tier: Core (the card change is typecheck only, no render
+harness). Not run: Simulator.
+
 ### 2026-12-05 · merge into row 625 (#274), one background flag
 
 Main and row 632 merged in; `session.ts` keeps this row's held-copy check and send beside main's activation,
