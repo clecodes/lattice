@@ -142,7 +142,12 @@ row in the Relay tab), `src/native/selfcheck.ts` (new).
    - `crypto`: `crypto.getRandomValues`, SHA-256 and Ed25519 against a fixed known answer.
 3. Build and launch with `npx expo run:ios`. Drive the simulator through the Device panel
    tools, as the repo's device rules require.
-4. Scenario: launch, Founder identity connects, post a message, force-quit, relaunch, the
+4. Before the scenario, start the loopback demo server
+   (`test/support/loopback_demo_server.mts`, added in M1a.7) and start Metro with `--clear` and
+   `EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN` set to its origin. With that variable unset the app posts
+   to the public demo relay, which the STOP conditions forbid for a gate; a post there needs the
+   operator's go-ahead. The M0.1 scenario was run this way (PROGRESS row M0.1).
+5. Scenario: launch, Founder identity connects, post a message, force-quit, relaunch, the
    message is still there and shows on relay. Then run Self-check and screenshot it.
 
 **Gate.** Self-check shows three passes with `storage: sqlite` (not `memory`); the scenario
@@ -464,8 +469,11 @@ object when the result is structurally equal, so subscribers do not re-render.
 **Files.** New: `src/app/_layout.tsx`, `src/app/(tabs)/_layout.tsx`, `threads.tsx`,
 `people.tsx`, `group.tsx`, `src/app/thread/[replica].tsx`, `src/native/lifecycle.ts`,
 `src/ui/SessionProvider.tsx`, `src/ui/useReadModel.ts`. Deleted: `src/App.tsx`. Edited:
-  `index.ts` (it imports `src/App.tsx`; point the entry at Expo Router, `expo-router/entry`, and
-  set `main` in `package.json` to match, in the same change that deletes `App.tsx`).
+  `index.ts` (it imports `src/App.tsx`; in the same change that deletes `App.tsx`, make it import
+  `./src/polyfills` first and then `expo-router/entry`, the SDK 58 custom-entry variant, and
+  keep `main` in `package.json` at `index.ts`). Do not set `main` to `expo-router/entry`: that
+  skips the polyfills, and without the Hermes SHA-256 shim sync never merges anything (PROGRESS,
+  M0.1 simulator gate).
 
 - Read the SDK 58 Expo Router docs first; install with `npx expo install`.
 - `useReadModel(select)` wraps `session.subscribe` with `useSyncExternalStore`.
@@ -490,9 +498,11 @@ existing classifier).
   `clients/lattice-shell-kit/**`, `docs/treehouse-mobile/**`.
 - Steps: `npm ci` in the three packages, build `clients/lattice-client` (the mobile package
   consumes its build output), build the BEAM relay itself (do not assume another job's build),
-  `tsc --noEmit`, `test:core`, and `scripts/check_treehouse_mobile_progress.sh` over the same
-  `BASE..HEAD` range `flagship.yml` already computes for its other checks, not
-  `origin/main..HEAD`.
+  `tsc --noEmit` and `test:core`.
+- `scripts/check_treehouse_mobile_progress.sh` runs in its own job, `treehouse_mobile_progress`,
+  on every event, over the same `BASE..HEAD` range `flagship.yml` already computes for its other
+  checks, not `origin/main..HEAD`. It is not path-gated: a commit can change a mobile file that a
+  later commit restores, and the final diff then names no mobile path.
 - No simulator job yet; that comes with M3.
 
 **Gate.** The job is green on the slice's own PR. **Tier.** Core. **PROGRESS row.** M1a.8.

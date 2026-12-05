@@ -186,6 +186,44 @@ defmodule LatticeCarrierServer.HolderTest do
   end
 
   @tag :tmp_dir
+  test "a tampered resend of a held id is quarantined evidence and never replaces the held op",
+       %{tmp_dir: tmp_dir} do
+    author = Identity.from_seed("author", "carrier-holder-held-id-author")
+    relay_identity = Identity.from_seed("resident", "carrier-holder-held-id-client")
+    server_identity = Identity.from_seed("town-node", "carrier-holder-held-id-server")
+    base = Op.new(author, @replica, [], :command, {:post, "base"})
+    path = Path.join(tmp_dir, "matter.log")
+    assert :ok = @replica |> Log.new() |> Log.append!(base) |> Log.dump(path)
+    holder = start_holder(server_identity, path, [relay_identity.realm_id])
+    assert {:ok, %{generation: 1}} = Holder.subscribe(holder, self())
+
+    tampered = %{base | body: {:post, "forged"}}
+
+    assert {:ok, %{accepted: [], quarantined: [{id, :bad_signature}]}} =
+             Holder.relay(holder, relay_identity.realm_id, tampered)
+
+    assert id == base.id
+
+    # Like any structural forgery, the evidence is persisted and counted in the
+    # generation; the op set and frontier are unchanged.
+    assert_receive {:lattice_carrier_ops_available, ^holder,
+                    %{generation: 2, frontier: [frontier]}}
+
+    assert frontier == base.id
+    assert {:ok, persisted} = Log.restore(path)
+    assert {:ok, ^base} = Log.fetch(persisted, base.id)
+    assert [%{op: ^tampered, reason: :bad_signature}] = Log.quarantine(persisted)
+
+    again = %{base | body: {:post, "forged again"}}
+    assert {:ok, nil} = Holder.acknowledge(holder, self(), 2)
+
+    assert {:ok, %{quarantined: [{_id, :already_quarantined}]}} =
+             Holder.relay(holder, relay_identity.realm_id, again)
+
+    refute_receive {:lattice_carrier_ops_available, ^holder, _availability}, 50
+  end
+
+  @tag :tmp_dir
   test "a slow subscriber has one outstanding hint and acknowledges the latest generation", %{
     tmp_dir: tmp_dir
   } do
