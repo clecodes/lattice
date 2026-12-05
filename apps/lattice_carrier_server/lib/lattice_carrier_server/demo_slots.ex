@@ -83,7 +83,7 @@ defmodule LatticeCarrierServer.DemoSlots do
   @owner __MODULE__.Owner
   @body_limit 8 * 1_024
   @max_slots 16
-  @origin ~r"\Ahttps://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::(\d{1,5}))?/?\z"
+  @origin ~r"\Ahttps://(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?::(\d{1,5}))?/?\z"
 
   @defaults %{slots: @max_slots, claims_per_hour: 6}
 

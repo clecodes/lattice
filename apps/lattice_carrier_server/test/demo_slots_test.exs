@@ -203,7 +203,12 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
             "https://user@demo.example",
             "https://demo.example?x=1",
             "https://demo.example#x",
-            "https://"
+            "https://",
+            "https://demo..example",
+            "https://demo-.example",
+            "https://-demo.example",
+            "https://.demo.example",
+            "https://demo.example."
           ] do
         assert DemoSlots.parse_config(dir: "x", public_origin: origin) == :error, origin
       end
