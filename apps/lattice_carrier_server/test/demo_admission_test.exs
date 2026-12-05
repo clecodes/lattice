@@ -11,7 +11,7 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
   alias Lattice.Carrier.{Telemetry, WebSocket}
   alias Lattice.{Identity, Log, Op}
   alias Lattice.Transport.WebSocket.Client
-  alias LatticeCarrierServer.{DemoAdmission, Holder, Runtime}
+  alias LatticeCarrierServer.{DemoAdmission, Durability, Holder, Runtime}
 
   @moduletag :tmp_dir
   @moduletag timeout: 120_000
@@ -75,6 +75,37 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
       assert DemoAdmission.port() == nil
       refute DemoAdmission.scoped?("space")
       assert {:error, {:peer_error, "unauthenticated"}} = connect_demo(space, key)
+    end
+  end
+
+  describe "config" do
+    test "configuration may only lower the bounds and the admitted cutoff never exceeds half the ceiling" do
+      defaults = DemoAdmission.defaults()
+      base = [instances: ["space"], port: 0]
+
+      assert defaults.admitted_cutoff_bytes == div(defaults.ceiling_bytes, 2)
+      assert defaults.admitted_cutoff_ops == div(defaults.ceiling_ops, 2)
+
+      assert {:ok, %{limits: ^defaults}} =
+               DemoAdmission.parse_config(
+                 base ++
+                   [
+                     key_budget_bytes: defaults.key_budget_bytes * 16,
+                     admits_per_minute: defaults.admits_per_minute * 10,
+                     admitted_cutoff_ops: defaults.ceiling_ops * 10
+                   ]
+               )
+
+      assert {:ok, %{limits: %{ceiling_ops: 100, admitted_cutoff_ops: 50}}} =
+               DemoAdmission.parse_config(base ++ [ceiling_ops: 100])
+
+      assert {:ok, %{limits: %{ceiling_bytes: 1_000, admitted_cutoff_bytes: 500}}} =
+               DemoAdmission.parse_config(
+                 base ++ [ceiling_bytes: 1_000, admitted_cutoff_bytes: 900]
+               )
+
+      assert :error = DemoAdmission.parse_config(base ++ [admitted_reserve_ops: 10])
+      assert :error = DemoAdmission.parse_config(base ++ [admitted_cutoff_ops: -1])
     end
   end
 
@@ -147,7 +178,7 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
       assert body["realm"] == DemoAdmission.realm_for(pub)
       assert body["scaffolding"] == "demo"
       assert body["expires_in_s"] in 86_399..86_400
-      assert body["budget_left_bytes"] == 512 * 1024
+      assert body["budget_left_bytes"] == 32 * 1024
       assert Map.keys(body) |> Enum.sort() == ~w(budget_left_bytes expires_in_s realm scaffolding)
       assert headers["content-type"] == "application/json"
     end
@@ -169,7 +200,7 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
       # Repeat admits cost no rate token: the configured bucket holds 3.
       for _ <- 1..5 do
         assert {200, body, _} = post_admit(key.pub)
-        assert body["budget_left_bytes"] == 512 * 1024 - used
+        assert body["budget_left_bytes"] == 32 * 1024 - used
       end
 
       assert [{^realm, _, ^expires_at, ^used, ^admission}] =
@@ -444,13 +475,22 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
       assert quarantined > 0
       assert used(realm) == grown + quarantined
 
-      assert {:ok, %{accepted: [_]}, conn} =
-               WebSocket.relay(conn, post_op(space, key, String.duplicate("b", 3_000)))
+      grown = grown + quarantined
 
-      assert used(realm) > 4_000
+      # The check counts the candidate's own durable growth, so an op that
+      # would take the row past its budget is refused before it is written.
+      at_budget_check = File.stat!(space.log_path).size
 
       assert {:error, {:peer_error, "read_only"}} =
-               WebSocket.relay(conn, post_op(space, key, "over budget"))
+               WebSocket.relay(conn, post_op(space, key, String.duplicate("b", 3_000)))
+
+      assert used(realm) == grown
+      assert File.stat!(space.log_path).size == at_budget_check
+
+      assert {:ok, %{accepted: [_]}, conn} =
+               WebSocket.relay(conn, post_op(space, key, "small"))
+
+      assert used(realm) <= 4_000
 
       # Read access and the manifest realms are untouched.
       assert {:ok, _ids, conn} = WebSocket.advertise(conn, nil)
@@ -562,7 +602,8 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
 
     test "the scoped ceiling refuses every realm with read_only, holds across restart, and a relay at the ceiling does not fence",
          %{manifest: manifest, space: space, other: other} do
-      config = demo_config(@scope, ceiling_ops: 3)
+      # The ceiling is 4 entries, so the admitted cutoff is 2; the base log holds 1.
+      config = demo_config(@scope, ceiling_ops: 4)
       boot!(manifest, config)
       key = disposable()
       assert {200, _, _} = post_admit(key.pub)
@@ -575,14 +616,22 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
                WebSocket.relay(resident, post_op(space, space.relay_identity, "two"))
 
       assert map_size(holder_state(space).log.ops) == 3
+
+      assert {:error, {:peer_error, "read_only"}} =
+               WebSocket.relay(demo, post_op(space, key, "x"))
+
+      assert {:ok, %{accepted: [_]}, resident} =
+               WebSocket.relay(resident, post_op(space, space.relay_identity, "three"))
+
+      assert map_size(holder_state(space).log.ops) == 4
       refute holder_state(space).persistence_fenced
       assert :ok = Holder.ready?(Holder.via("space"))
 
       assert {:error, {:peer_error, "read_only"}} =
-               WebSocket.relay(resident, post_op(space, space.relay_identity, "three"))
+               WebSocket.relay(resident, post_op(space, space.relay_identity, "four"))
 
       assert {:error, {:peer_error, "read_only"}} =
-               WebSocket.relay(demo, post_op(space, key, "four"))
+               WebSocket.relay(demo, post_op(space, key, "five"))
 
       :ok = WebSocket.close(demo)
       :ok = WebSocket.close(resident)
@@ -606,11 +655,12 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
       :ok = WebSocket.close(resident)
     end
 
-    test "structurally quarantined entries count toward the scoped ceiling", %{
+    test "structurally quarantined entries count toward the admitted cutoff", %{
       manifest: manifest,
       space: space
     } do
-      boot!(manifest, demo_config(@scope, ceiling_ops: 3))
+      # The ceiling is 6 entries, so the admitted cutoff is 3.
+      boot!(manifest, demo_config(@scope, ceiling_ops: 6))
       key = disposable()
       assert {200, _, _} = post_admit(key.pub)
       assert {:ok, conn} = connect_demo(space, key)
@@ -630,6 +680,247 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
                WebSocket.relay(conn, post_op(space, key, "after forgeries"))
 
       :ok = WebSocket.close(conn)
+    end
+
+    test "admitted keys stop at the admitted cutoff while manifest realms keep the reserve", %{
+      manifest: manifest,
+      space: space
+    } do
+      # The ceiling is 6 entries, so the admitted cutoff is 3; the base log holds 1.
+      boot!(manifest, demo_config(@scope, ceiling_ops: 6))
+      handler = {__MODULE__, make_ref()}
+
+      :ok =
+        Telemetry.attach_many(
+          handler,
+          [[:lattice, :carrier, :demo_admission]],
+          &__MODULE__.handle_telemetry/4,
+          self()
+        )
+
+      on_exit(fn -> Telemetry.detach(handler) end)
+
+      key = disposable()
+      assert {200, _, _} = post_admit(key.pub)
+      assert {:ok, demo} = connect_demo(space, key)
+
+      for text <- ~w(one two) do
+        assert {:ok, %{accepted: [_]}, ^demo} = WebSocket.relay(demo, post_op(space, key, text))
+      end
+
+      assert map_size(holder_state(space).log.ops) == 3
+      at_cutoff = File.stat!(space.log_path).size
+
+      assert {:error, {:peer_error, "read_only"}} =
+               WebSocket.relay(demo, post_op(space, key, "three"))
+
+      assert_receive {:carrier_telemetry, _event, _m, %{stage: :relay, outcome: :admitted_cutoff}}
+
+      # A fresh admitted key is cut off too: the bound is on the class, not the key.
+      late = disposable()
+      assert {200, %{"budget_left_bytes" => budget}, _} = post_admit(late.pub)
+      assert budget == DemoAdmission.limits().key_budget_bytes
+      assert {:ok, late_conn} = connect_demo(space, late)
+
+      assert {:error, {:peer_error, "read_only"}} =
+               WebSocket.relay(late_conn, post_op(space, late, "late"))
+
+      assert_receive {:carrier_telemetry, _event, _m, %{stage: :relay, outcome: :admitted_cutoff}}
+      assert File.stat!(space.log_path).size == at_cutoff
+      :ok = WebSocket.close(late_conn)
+      :ok = WebSocket.close(demo)
+
+      # The manifest realm spends the reserve up to the ceiling.
+      assert {:ok, resident} = connect(space, space.relay_identity)
+
+      for text <- ~w(four five six) do
+        assert {:ok, %{accepted: [_]}, ^resident} =
+                 WebSocket.relay(resident, post_op(space, space.relay_identity, text))
+      end
+
+      assert map_size(holder_state(space).log.ops) == 6
+
+      assert {:error, {:peer_error, "read_only"}} =
+               WebSocket.relay(resident, post_op(space, space.relay_identity, "seven"))
+
+      assert_receive {:carrier_telemetry, _event, _m, %{stage: :relay, outcome: :ceiling}}
+      refute holder_state(space).persistence_fenced
+      :ok = WebSocket.close(resident)
+    end
+
+    test "a single admitted op that would cross the lowered byte cutoff is refused before it is written",
+         %{manifest: manifest, space: space} do
+      # The byte cutoff is clamped to 5,000; the per-key budget stays at 32 KiB.
+      config = demo_config(@scope, ceiling_bytes: 10_000)
+      boot!(manifest, config)
+      assert DemoAdmission.limits().admitted_cutoff_bytes == 5_000
+      handler = {__MODULE__, make_ref()}
+
+      :ok =
+        Telemetry.attach_many(
+          handler,
+          [[:lattice, :carrier, :demo_admission]],
+          &__MODULE__.handle_telemetry/4,
+          self()
+        )
+
+      on_exit(fn -> Telemetry.detach(handler) end)
+
+      key = disposable()
+      realm = DemoAdmission.realm_for(key.pub)
+      assert {200, _, _} = post_admit(key.pub)
+      assert {:ok, demo} = connect_demo(space, key)
+      before = File.stat!(space.log_path).size
+      assert before < 5_000
+
+      assert {:error, {:peer_error, "read_only"}} =
+               WebSocket.relay(demo, post_op(space, key, String.duplicate("x", 12_000)))
+
+      assert_receive {:carrier_telemetry, _event, _m, %{stage: :relay, outcome: :admitted_cutoff}}
+      assert File.stat!(space.log_path).size == before
+      assert used(realm) == 0
+
+      # A small admitted op still fits under the cutoff.
+      assert {:ok, %{accepted: [_]}, demo} = WebSocket.relay(demo, post_op(space, key, "small"))
+      assert File.stat!(space.log_path).size <= 5_000
+      :ok = WebSocket.close(demo)
+
+      # The manifest realm keeps the reserve, including after a restart.
+      boot!(manifest, config)
+      assert {:ok, resident} = connect(space, space.relay_identity)
+
+      assert {:ok, %{accepted: [_]}, resident} =
+               WebSocket.relay(resident, post_op(space, space.relay_identity, "reserve"))
+
+      :ok = WebSocket.close(resident)
+    end
+
+    test "a single admitted op whose durable growth exceeds the key budget is refused", %{
+      manifest: manifest,
+      space: space
+    } do
+      boot!(manifest, demo_config(@scope, key_budget_bytes: 4_000))
+      handler = {__MODULE__, make_ref()}
+
+      :ok =
+        Telemetry.attach_many(
+          handler,
+          [[:lattice, :carrier, :demo_admission]],
+          &__MODULE__.handle_telemetry/4,
+          self()
+        )
+
+      on_exit(fn -> Telemetry.detach(handler) end)
+
+      key = disposable()
+      realm = DemoAdmission.realm_for(key.pub)
+      assert {200, _, _} = post_admit(key.pub)
+      assert {:ok, demo} = connect_demo(space, key)
+      before = File.stat!(space.log_path).size
+
+      assert {:error, {:peer_error, "read_only"}} =
+               WebSocket.relay(demo, post_op(space, key, String.duplicate("x", 6_000)))
+
+      assert_receive {:carrier_telemetry, _event, _m, %{stage: :relay, outcome: :key_budget}}
+      assert File.stat!(space.log_path).size == before
+      assert used(realm) == 0
+      :ok = WebSocket.close(demo)
+    end
+
+    test "relay_check applies the admitted cutoff to bytes and entries but never to manifest realms",
+         %{manifest: manifest, space: space} do
+      boot!(manifest, demo_config())
+      limits = DemoAdmission.limits()
+      key = disposable()
+      realm = DemoAdmission.realm_for(key.pub)
+      assert {200, _, _} = post_admit(key.pub)
+      [{^realm, _pub, _expires_at, 0, admission}] = :ets.lookup(DemoAdmission.table(), realm)
+
+      demo = &DemoAdmission.relay_check(space.name, realm, false, admission, &1)
+      resident = &DemoAdmission.relay_check(space.name, "resident-space", true, nil, &1)
+
+      assert {:ok, ^admission} = demo.({limits.admitted_cutoff_bytes - 1, 0})
+      assert {:ok, ^admission} = demo.({0, limits.admitted_cutoff_ops - 1})
+      assert {:error, :admitted_cutoff} = demo.({limits.admitted_cutoff_bytes, 0})
+      assert {:error, :admitted_cutoff} = demo.({0, limits.admitted_cutoff_ops})
+
+      for sizes <- [
+            {limits.admitted_cutoff_bytes - 1, 0},
+            {limits.admitted_cutoff_bytes, 0},
+            {0, limits.admitted_cutoff_ops},
+            {limits.ceiling_bytes - 1, limits.ceiling_ops - 1}
+          ] do
+        assert {:ok, nil} = resident.(sizes)
+      end
+
+      for check <- [demo, resident],
+          sizes <- [{limits.ceiling_bytes, 0}, {0, limits.ceiling_ops}] do
+        assert {:error, :ceiling} = check.(sizes)
+      end
+    end
+
+    # Row 634: a persist that has passed relay_check and is in flight when its
+    # admission is replaced. These tests pin two internal details on purpose, so
+    # a rename fails them loudly instead of letting them pass vacuously: the
+    # Holder waits in the private `bounded_persistence/3` while its worker
+    # persists, and that worker takes `Durability.with_target_lock/3` on the
+    # log path before writing. The yield and size checks before the release
+    # prove the write was still blocked on that lock.
+    for {how, label} <- [expiry: "expiry", owner_restart: "owner restart"] do
+      @tag how: how
+      test "growth from a persist in flight through the Holder is never charged to a re-admitted key (#{label})",
+           %{manifest: manifest, space: space, how: how} do
+        previous = Application.get_env(:lattice_carrier_server, :persistence_timeout_ms)
+        Application.put_env(:lattice_carrier_server, :persistence_timeout_ms, 8_000)
+
+        on_exit(fn ->
+          if previous,
+            do: Application.put_env(:lattice_carrier_server, :persistence_timeout_ms, previous),
+            else: Application.delete_env(:lattice_carrier_server, :persistence_timeout_ms)
+        end)
+
+        boot!(manifest, demo_config())
+        key = disposable()
+        realm = DemoAdmission.realm_for(key.pub)
+        assert {200, _, _} = post_admit(key.pub)
+        [{^realm, _pub, _expires_at, 0, first}] = :ets.lookup(DemoAdmission.table(), realm)
+        assert {:ok, conn} = connect_demo(space, key)
+        holder = GenServer.whereis(Holder.via(space.name))
+        before = File.stat!(space.log_path).size
+        test_pid = self()
+
+        locker =
+          spawn_link(fn ->
+            Durability.with_target_lock(space.log_path, fn ->
+              send(test_pid, :locked)
+
+              receive do
+                :release -> :ok
+              end
+            end)
+          end)
+
+        on_exit(fn -> Process.exit(locker, :kill) end)
+        assert_receive :locked, 5_000
+
+        relay = Task.async(fn -> WebSocket.relay(conn, post_op(space, key, "in flight")) end)
+
+        # relay_check has passed against `first`; the persist is pending.
+        await(fn ->
+          Process.info(holder, :current_function) ==
+            {:current_function, {Holder, :bounded_persistence, 3}}
+        end)
+
+        second = replace_in_flight(how, realm, key, locker, relay, space.log_path, before)
+        assert second != first
+
+        assert {:ok, %{accepted: [_]}, _conn} =
+                 Task.await(relay, Holder.relay_call_timeout_ms() + 5_000)
+
+        assert File.stat!(space.log_path).size > before
+        assert used(realm) == 0
+        refute holder_state(space).persistence_fenced
+      end
     end
 
     test "while the admission table is missing a scoped instance refuses every relay", %{
@@ -838,6 +1129,45 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
   defp expire(realm) do
     [{^realm, pub, _expires_at, used, id}] = :ets.lookup(DemoAdmission.table(), realm)
     :ets.insert(DemoAdmission.table(), {realm, pub, DemoAdmission.now() - 1, used, id})
+  end
+
+  # Replace the admission a blocked persist was checked against, release the
+  # target lock, and return the replacement row's admission.
+  defp replace_in_flight(:expiry, realm, key, locker, relay, log_path, before) do
+    # The re-admission lands while the write is still blocked, so a charge
+    # that ignored the admission would land on the replacement row.
+    expire(realm)
+    assert {200, _, _} = post_admit(key.pub)
+    [{^realm, _pub, _expires_at, 0, second}] = :ets.lookup(DemoAdmission.table(), realm)
+    still_blocked!(relay, log_path, before)
+    send(locker, :release)
+    second
+  end
+
+  defp replace_in_flight(:owner_restart, realm, key, locker, relay, log_path, before) do
+    # Owner.init asks every scoped Holder for its session context before it
+    # creates the table, so a restart cannot finish while this Holder is
+    # mid-persist: the charge always meets a missing table. This case is safe
+    # by construction and does not depend on charge/3 matching the admission;
+    # the expiry case and the primitive charge test above cover that.
+    old_owner = Process.whereis(DemoAdmission.Owner)
+    Process.exit(old_owner, :kill)
+
+    await(fn ->
+      not Process.alive?(old_owner) and :ets.whereis(DemoAdmission.table()) == :undefined
+    end)
+
+    still_blocked!(relay, log_path, before)
+    send(locker, :release)
+    await(fn -> owner_restarted?(old_owner) and DemoAdmission.port() != nil end, 800)
+    assert {200, _, _} = post_admit(key.pub)
+    [{^realm, _pub, _expires_at, 0, second}] = :ets.lookup(DemoAdmission.table(), realm)
+    second
+  end
+
+  defp still_blocked!(relay, log_path, before) do
+    assert Task.yield(relay, 0) == nil
+    assert File.stat!(log_path).size == before
   end
 
   defp owner_restarted?(old) do

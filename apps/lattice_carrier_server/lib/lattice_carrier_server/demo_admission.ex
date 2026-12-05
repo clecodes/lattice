@@ -32,16 +32,34 @@ defmodule LatticeCarrierServer.DemoAdmission do
 
   Bounds (unmeasured on any hosted machine):
 
-    * 1,024 live rows, 30 new rows per minute, 24 hours per row from first
-      admission; re-posting a live key is idempotent and free.
-    * 512 KiB of accepted durable log growth per row; exhaustion is
-      `read_only`, never `rate_limited`.
+    * 1,024 live rows, 10 new rows per minute (the bucket starts full, so
+      also a burst of 10), 24 hours per row from first admission; re-posting
+      a live key is idempotent and free. These rows live in memory only.
+    * 32 KiB of accepted durable log growth per row; exhaustion is
+      `read_only`, never `rate_limited`. Before the write the Holder measures
+      the exact bytes the candidate would persist and refuses a relay whose
+      growth would take the row past its budget. Each scoped Holder checks
+      the row independently and charges only after persistence, so
+      concurrent relays on different scoped logs may each spend up to the
+      budget against the same stale charge: the worst case per row is the
+      budget times the number of scoped instances.
+    * Admitted cutoff: every admitted (non-manifest) realm is refused
+      `read_only` when the candidate log would exceed 4 MiB or 1,000
+      entries. Configuration may only lower the cutoff, and it is always
+      clamped to at most half the ceiling, so the manifest realms keep a
+      reserve of at least half the log for themselves. The check is on the
+      candidate's exact bytes and relays on one log are serialized by its
+      Holder, so the admitted class never passes the cutoff.
     * While admission is enabled, every relay on a scoped instance, whatever
       its realm, is refused `read_only` once the log file is at least 8 MiB
       or holds at least 2,000 entries (served operations plus structurally
-      quarantined ones). The ceiling is measured from the log
-      itself, so it survives restarts; once it is reached the reset is an
-      operator wipe.
+      quarantined ones). This check runs before the write only, so a
+      manifest realm may pass the ceiling by one op's durable growth.
+
+  Both log bounds are measured from the log itself, so they survive restarts;
+  once one is reached the reset is an operator snapshot restore or wipe. The
+  cutoff protects the manifest realms only from admitted keys: anyone holding
+  a manifest relay key can still spend the reserve.
   """
 
   alias Lattice.Carrier.Telemetry
@@ -54,10 +72,12 @@ defmodule LatticeCarrierServer.DemoAdmission do
   @defaults %{
     ttl_ms: 24 * 60 * 60 * 1_000,
     max_keys: 1_024,
-    admits_per_minute: 30,
-    key_budget_bytes: 512 * 1_024,
+    admits_per_minute: 10,
+    key_budget_bytes: 32 * 1_024,
     ceiling_bytes: 8 * 1_024 * 1_024,
-    ceiling_ops: 2_000
+    ceiling_ops: 2_000,
+    admitted_cutoff_bytes: 4 * 1_024 * 1_024,
+    admitted_cutoff_ops: 1_000
   }
 
   @type admitted :: %{
@@ -143,12 +163,15 @@ defmodule LatticeCarrierServer.DemoAdmission do
 
   @doc """
   Decide one relay on a scoped instance before it is delivered. The ceiling
-  applies to every realm; a non-manifest realm must also hold a live row with
+  applies to every realm; a non-manifest realm is also refused at the
+  admitted cutoff (`:admitted_cutoff`), and must hold a live row with
   budget left, and that row must be `session_admission`, the exact row the
   relaying session authenticated against; a replacement row (re-admission
   after expiry, or an owner restart) is `:expired`. A demo realm's success
   carries that admission, so the growth is charged to that row only
-  (`charge/3`); a manifest realm's success carries `nil`.
+  (`charge/3`); a manifest realm's success carries `nil`. This is the check
+  on the current log; an admitted relay must then also pass
+  `candidate_check/4` on the candidate it would persist.
   """
   @spec relay_check(
           term(),
@@ -157,7 +180,8 @@ defmodule LatticeCarrierServer.DemoAdmission do
           integer() | nil,
           {non_neg_integer(), non_neg_integer()}
         ) ::
-          {:ok, integer() | nil} | {:error, :ceiling | :expired | :key_budget | :not_admitted}
+          {:ok, integer() | nil}
+          | {:error, :admitted_cutoff | :ceiling | :expired | :key_budget | :not_admitted}
   def relay_check(instance, realm, manifest_relay?, session_admission, {log_bytes, op_count}) do
     limits = limits()
 
@@ -177,6 +201,9 @@ defmodule LatticeCarrierServer.DemoAdmission do
       not is_integer(session_admission) ->
         {:error, :expired}
 
+      log_bytes >= limits.admitted_cutoff_bytes or op_count >= limits.admitted_cutoff_ops ->
+        {:error, :admitted_cutoff}
+
       true ->
         demo_relay_check(instance, realm, session_admission, limits)
     end
@@ -189,6 +216,43 @@ defmodule LatticeCarrierServer.DemoAdmission do
       if used >= limits.key_budget_bytes, do: {:error, :key_budget}, else: {:ok, admission}
     else
       _miss -> {:error, :expired}
+    end
+  end
+
+  @doc """
+  Decide an admitted relay against the candidate log it would persist, after
+  `relay_check/5` passed and before anything is written. `after_bytes` is the
+  exact size of the candidate's dump and `after_ops` its served plus
+  quarantined entries. The candidate may reach but never pass the admitted
+  cutoff, and the row's charged growth plus `after_bytes - before_bytes` may
+  reach but never pass the key budget; the row must still be `admission`.
+  """
+  @spec candidate_check(
+          term(),
+          integer(),
+          non_neg_integer(),
+          {non_neg_integer(), non_neg_integer()}
+        ) :: :ok | {:error, :admitted_cutoff | :expired | :key_budget | :not_admitted}
+  def candidate_check(realm, admission, before_bytes, {after_bytes, after_ops}) do
+    limits = limits()
+
+    cond do
+      limits == nil ->
+        {:error, :not_admitted}
+
+      after_bytes > limits.admitted_cutoff_bytes or after_ops > limits.admitted_cutoff_ops ->
+        {:error, :admitted_cutoff}
+
+      true ->
+        case safe(fn -> :ets.lookup(@table, realm) end) do
+          [{^realm, _pubkey, _expires_at, used, ^admission}] ->
+            if used + max(after_bytes - before_bytes, 0) > limits.key_budget_bytes,
+              do: {:error, :key_budget},
+              else: :ok
+
+          _miss ->
+            {:error, :expired}
+        end
     end
   end
 
@@ -274,12 +338,15 @@ defmodule LatticeCarrierServer.DemoAdmission do
 
   def parse_config(_config), do: :error
 
-  # Overrides may only lower a default, never raise it.
+  # Overrides may only lower a default, never raise it. The admitted cutoff is
+  # then clamped to half the effective ceiling, so lowering the ceiling alone
+  # never erases the manifest realms' reserve.
   defp parse_limits(config) do
     allowed = Map.keys(@defaults) ++ [:instances, :port]
 
     if Enum.all?(Keyword.keys(config), &(&1 in allowed)) do
-      Enum.reduce_while(@defaults, {:ok, %{}}, fn {key, default}, {:ok, acc} ->
+      @defaults
+      |> Enum.reduce_while({:ok, %{}}, fn {key, default}, {:ok, acc} ->
         case Keyword.get(config, key, default) do
           value when is_integer(value) and value >= 0 ->
             {:cont, {:ok, Map.put(acc, key, min(value, default))}}
@@ -288,10 +355,22 @@ defmodule LatticeCarrierServer.DemoAdmission do
             {:halt, :error}
         end
       end)
+      |> clamp_cutoff()
     else
       :error
     end
   end
+
+  defp clamp_cutoff({:ok, limits}) do
+    {:ok,
+     %{
+       limits
+       | admitted_cutoff_bytes: min(limits.admitted_cutoff_bytes, div(limits.ceiling_bytes, 2)),
+         admitted_cutoff_ops: min(limits.admitted_cutoff_ops, div(limits.ceiling_ops, 2))
+     }}
+  end
+
+  defp clamp_cutoff(:error), do: :error
 
   @doc false
   @spec validate_scope([String.t()]) :: :ok | {:error, term()}

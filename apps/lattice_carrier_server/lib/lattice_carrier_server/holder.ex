@@ -487,9 +487,9 @@ defmodule LatticeCarrierServer.Holder do
              manifest?,
              session_admission,
              {before, map_size(state.log.ops) + length(state.log.quarantine)}
-           ) do
-      {log, report} = Sync.deliver(state.log, [op])
-
+           ),
+         {log, report} = Sync.deliver(state.log, [op]),
+         :ok <- admitted_candidate(manifest?, peer_realm, admission, before, log, state.log) do
       case persist_relay(log, report, state) do
         {:reply, {:ok, report}, _next} = persisted when not manifest? ->
           charge_growth(peer_realm, admission, before, state.source)
@@ -504,6 +504,22 @@ defmodule LatticeCarrierServer.Holder do
         DemoAdmission.telemetry(:relay, reason)
         {:reply, {:error, :read_only}, state}
     end
+  end
+
+  # An admitted relay is also checked against the exact bytes it would persist,
+  # so one op can never carry the log past the admitted cutoff or its row past
+  # the key budget. An unchanged candidate (a duplicate or a rejected op) writes
+  # nothing and is not serialized; manifest realms skip this check.
+  defp admitted_candidate(true, _realm, _admission, _before, _log, _current), do: :ok
+  defp admitted_candidate(false, _realm, _admission, _before, log, log), do: :ok
+
+  defp admitted_candidate(false, realm, admission, before, log, _current) do
+    DemoAdmission.candidate_check(
+      realm,
+      admission,
+      before,
+      {byte_size(Log.dump_bytes(log)), map_size(log.ops) + length(log.quarantine)}
+    )
   end
 
   defp log_bytes({:path, path}) do
