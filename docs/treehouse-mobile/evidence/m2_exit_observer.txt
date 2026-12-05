@@ -1,0 +1,44 @@
+M2 exit observer (lattice-client observeTreehouse over its own pull; imports no app code)
+origin: http://127.0.0.1:4177
+at: 2026-11-30T20:06:49.299Z
+joiner key: LfRF+Jqis5Rz+yBkhg6Gq7NtHWbuMZm2RtyB2Nlc2iw=
+
+== space (Treehouse.Space)
+replica: replica:treehouse:space:bxktAsdbbyZFPVjU#root:t3BKPPdFkKFCtD15eIu2xpy_uJPSXZ_TXR2XLIvyGfk
+frames pulled: 9; judge operationCount: 9
+honored ops in pull order:
+  OTiakYAaan5p1I0n by demo-founder: authority genesis admin []
+  BuxnV87wKgVntkl0 by demo-founder: command create_space ["Canopy"]
+  mr1MP5t5sXJg9OcW by demo-founder: command create_thread ["replica:treehouse:thread:eJafL74NDWBpcdzf#ro…","General"]
+  4SBTU4nntLlgpSLk by demo-founder: command issue_invitation ["+Xy5bkI2J4LNg2a4Kk4OOwq02ePuuT5rCjQGiJFsqJI=",["replica:treehouse:thread:eJafL74NDWBpcdzf#root:t3BKPPdFkKFCtD15eIu2xpy_uJPSXZ_TXR2XLIvyGfk"]] (names demo-neighbor)
+  aVlhfcwPQDlOZbeY by demo-founder: command admit_member ["4SBTU4nntLlgpSLk9lZ2MI2I8VwFVclTlMyGC5_5cHQ","+Xy5bkI2J4LNg2a4Kk4OOwq02ePuuT5rCjQGiJFsqJI=","member","BbGqiwd4jugHfL0lN5SN56LBhlr2RA/VVP5WvO7+Lh5I…"] (names demo-neighbor)
+  3bunZRUAJApLjmn5 by demo-founder: command issue_invitation ["LfRF+Jqis5Rz+yBkhg6Gq7NtHWbuMZm2RtyB2Nlc2iw=",["replica:treehouse:thread:eJafL74NDWBpcdzf#root:t3BKPPdFkKFCtD15eIu2xpy_uJPSXZ_TXR2XLIvyGfk"]] (names joiner)
+  fOFXD4R-pjvV76uL by demo-founder: command admit_member ["3bunZRUAJApLjmn56jq4nWVc3U1Ae491tEc3C-la6B8","LfRF+Jqis5Rz+yBkhg6Gq7NtHWbuMZm2RtyB2Nlc2iw=","member","SW08iH2iLoTCm+XajDPD7Y17oLsmCxmnyhmfDtoAe5WD…"] (names joiner)
+  yUJ7BTEOf5USDxFJ by demo-founder: command issue_invitation ["0sNpCnJQeBJmxJizBmu08wu+cJ/tv7ySJ8uTmO3m5dA=",["replica:treehouse:thread:eJafL74NDWBpcdzf#root:t3BKPPdFkKFCtD15eIu2xpy_uJPSXZ_TXR2XLIvyGfk"]]
+  mlmFfNmwcVWaYMlB by demo-founder: command revoke_invitation ["yUJ7BTEOf5USDxFJcfQj5a2Y7ajLy2djxKS-Gs7KLG4"]
+honored counts: {"authority genesis admin":1,"command create_space":1,"command create_thread":1,"command issue_invitation":3,"command admit_member":2,"command revoke_invitation":1}
+delegations (grants) in frames: 1
+  to demo-founder from demo-founder ops ["admit_member","create_space","create_thread","issue_invitation","remove_member","revoke_invitation"]
+members (judge state): ["demo-neighbor","joiner"]
+joiner: issue_invitation 1, admit_member 1, revokes of the joiner's invitation 0; revoke_invitation in the Space 1
+  revoke mlmFfNmwcVWaYMlB revokes invitation yUJ7BTEOf5USDxFJ issued to key 0sNpCnJQeB
+not counted (0):
+
+== thread (Treehouse.Thread)
+replica: replica:treehouse:thread:eJafL74NDWBpcdzf#root:t3BKPPdFkKFCtD15eIu2xpy_uJPSXZ_TXR2XLIvyGfk
+frames pulled: 5; judge operationCount: 5
+honored ops in pull order:
+  -D0SkbV1pdmvbWHc by demo-founder: authority genesis moderator []
+  6AKxVOlBhepW3Al3 by demo-founder: command create_thread ["General"]
+  z5Z0kRAs6dHUQ0XD by demo-founder: authority grant +Xy5bkI2J4LNg2a4Kk4OOwq02ePuuT5rCjQGiJFsqJI= []
+  Dn_zFKMEewUN4bPW by demo-founder: authority grant LfRF+Jqis5Rz+yBkhg6Gq7NtHWbuMZm2RtyB2Nlc2iw= []
+  tZCqJ2kpDxxSQ1JL by joiner: command post ["m2x-1 first post from the fresh install afte…"]
+honored counts: {"authority genesis moderator":1,"command create_thread":1,"authority grant +Xy5bkI2J4LNg2a4Kk4OOwq02ePuuT5rCjQGiJFsqJI=":1,"authority grant LfRF+Jqis5Rz+yBkhg6Gq7NtHWbuMZm2RtyB2Nlc2iw=":1,"command post":1}
+delegations (grants) in frames: 3
+  to demo-founder from demo-founder ops ["archive_thread","author_edit","author_tombstone","create_thread","moderator_tombstone","post"]
+  to demo-neighbor from demo-founder ops ["author_edit","author_tombstone","post"]
+  to joiner from demo-founder ops ["author_edit","author_tombstone","post"]
+thread grants with joiner audience: 1
+live posts in order (1):
+  1. tZCqJ2kpDxxSQ1JL joiner: "m2x-1 first post from the fresh install after joining"
+not counted (0):

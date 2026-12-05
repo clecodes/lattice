@@ -64,6 +64,7 @@ defmodule Treehouse.CatalogReplacementTrust do
     CatalogBindingGraph,
     CatalogBootstrap,
     CatalogJSON,
+    CatalogRawJson,
     CatalogTrust,
     TransportCatalog
   }
@@ -117,10 +118,28 @@ defmodule Treehouse.CatalogReplacementTrust do
       end)
       |> elem(0)
 
-    Map.put(accepted, :routes, routes)
+    accepted |> canonical() |> Map.put(:routes, routes)
   end
 
   defp watermark(_trust), do: nil
+
+  defp canonical(nil), do: nil
+  defp canonical(accepted), do: accepted |> integral(:revision) |> integral(:generation)
+
+  # CatalogTrust admits a safe integral alias such as `revision: 0.0` in its saved watermark; the
+  # graph's watermark is integer-only, so the alias is carried (and handed to the graph) as its
+  # canonical integer. An unsafe or fractional float is left as is, and the graph refuses it.
+  defp integral(accepted, key) do
+    case Map.fetch(accepted, key) do
+      {:ok, value} when is_float(value) ->
+        if CatalogRawJson.safe_integer?(value),
+          do: Map.put(accepted, key, trunc(value)),
+          else: accepted
+
+      _ ->
+        accepted
+    end
+  end
 
   defp rotation_priors(binding, rotations, seen) do
     case rotations[binding] do
@@ -169,9 +188,17 @@ defmodule Treehouse.CatalogReplacementTrust do
   # Anything else is not this module's input; CatalogTrust refuses it as it always has.
   def evaluate(input), do: CatalogTrust.evaluate(input)
 
+  # A held history CatalogTrust accepted but this module cannot rebuild is refused, never read as
+  # "no replacement op": that fallback would bypass the binding graph and rewind its watermark.
   defp settle(installed, decision, trust, extra) do
-    with {:ok, logs} <- logs(trust.histories),
-         %Log{} = space <- logs[trust.review.space],
+    case logs(trust.histories) do
+      {:ok, logs} -> settle_logs(installed, decision, trust, extra, logs)
+      :error -> malformed()
+    end
+  end
+
+  defp settle_logs(installed, decision, trust, extra, logs) do
+    with %Log{} = space <- logs[trust.review.space],
          [_ | _] = ops <- replace_ids(space) do
       try do
         composed(installed, decision, trust, extra, {logs, space, ops})
@@ -382,7 +409,7 @@ defmodule Treehouse.CatalogReplacementTrust do
          catalogs: catalogs,
          proven_cutoffs:
            Enum.map(trust.cutoff_proofs, &Map.take(&1.cutoff, [:replica, :frontier, :log_digest])),
-         accepted: installed.binding.accepted,
+         accepted: canonical(installed.binding.accepted),
          histories: Map.delete(logs, trust.review.space)
        }}
     else
@@ -399,10 +426,13 @@ defmodule Treehouse.CatalogReplacementTrust do
     end)
   end
 
+  # CatalogTrust admits frames through the bounded numeric view (plan 281), so the rebuild reads
+  # them through the same view: a safe integral alias such as "v": 1.0 decodes as its canonical
+  # spelling, and anything that view refuses fails the rebuild.
   defp restore(%{replica: replica, frames: frames}) do
     ops =
       for frame <- frames do
-        {:ok, %Op{} = op} = Wire.decode_op(frame)
+        {:ok, %Op{} = op} = CatalogRawJson.decode_frame(frame)
         op
       end
 

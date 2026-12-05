@@ -46,6 +46,9 @@ export function joinScreen(view: JoinerView): JoinScreen {
               joinFlow.reviewGroup(groupCheck(view.review.space)),
               ...view.review.relayAddresses.map((a) => joinFlow.reviewRelay(a)),
               joinFlow.reviewThreads(view.review.threads.length),
+              // 04 Review: the thread list, each by the same short check as the Group, so two offers with the
+              // same count but different threads read differently.
+              ...view.review.threads.map((t) => joinFlow.reviewThread(groupCheck(t.replica), t.archived)),
             ].join("\n")
           : "",
         hosting: HOSTING_SENTENCE,

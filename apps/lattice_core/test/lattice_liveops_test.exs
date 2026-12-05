@@ -3,6 +3,9 @@ defmodule LatticeCore.LiveOpsTest do
 
   alias LatticeCore.TestTabClient
 
+  # Probes per measurement in `emit_reductions/2`; the floor is compared.
+  @emit_probes 5
+
   setup do
     Lattice.reset!()
     :ok
@@ -490,10 +493,19 @@ defmodule LatticeCore.LiveOpsTest do
       :ok = Lattice.LiveOps.record_denial("tab-#{n}", :publish, :cap_required, %{})
     end
 
-    {:reductions, before} = Process.info(liveops, :reductions)
-    :ok = Lattice.LiveOps.record_denial("tab-probe", :publish, :cap_required, %{})
-    {:reductions, after_emit} = Process.info(liveops, :reductions)
-    after_emit - before
+    # A garbage collection of the LiveOps heap that lands inside one probe is
+    # charged to that probe's reductions and grows with the heap, so a single
+    # sample failed in CI (run 46744086227: 196 -> 3366). The floor over a few
+    # probes is the cost of the emit itself; a scan of the backlog raises
+    # every probe, so the floor still catches it.
+    1..@emit_probes
+    |> Enum.map(fn probe ->
+      {:reductions, before} = Process.info(liveops, :reductions)
+      :ok = Lattice.LiveOps.record_denial("tab-probe-#{probe}", :publish, :cap_required, %{})
+      {:reductions, after_emit} = Process.info(liveops, :reductions)
+      after_emit - before
+    end)
+    |> Enum.min()
   end
 
   defp eventually(fun, timeout_ms \\ 5_000) do

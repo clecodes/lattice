@@ -75,6 +75,13 @@ function heldFacts(view: ReplicaView) {
   return facts;
 }
 
+/**
+ * A live route whose last sync failed (Sync now, a poll, or a Thread sync after its Space). shell-kit keeps the
+ * old matchesRelay and says so only in the route message ("Sync failed: …", "Poll sync failed: …") until the
+ * next completed sync puts the live message back; RouteFeedState carries no other mark of it.
+ */
+const syncFailed = (message: string): boolean => /^(Poll sync|Sync) failed: /.test(message);
+
 export function projectAuditView(inputs: AuditViewInputs): AuditView {
   const replicas = inputs.views.map((view): AuditReplica => {
     const route = inputs.feed.routes.find((r) => r.replica === view.replica);
@@ -97,7 +104,9 @@ export function projectAuditView(inputs: AuditViewInputs): AuditView {
       // Only a retained "Yes" is doubted: a "No" stays "No" (a relay-refused op counts as pending, and syncing
       // would not clear it), so the screen never hides a mismatch behind "changed since".
       comparisonCurrent:
-        route !== undefined && route.matchesRelay !== null && (route.matchesRelay === false || (route.connection === "live" && route.pending === 0)),
+        route !== undefined &&
+        route.matchesRelay !== null &&
+        (route.matchesRelay === false || (route.connection === "live" && route.pending === 0 && !syncFailed(route.message))),
     };
   });
   return { replicas };

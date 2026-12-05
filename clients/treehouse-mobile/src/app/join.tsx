@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, AppState } from "react-native";
 import { Redirect, router } from "expo-router";
 import { copyText, pasteText, shareText } from "../ui/handoff";
 import { joinScreen } from "../ui/join_view";
@@ -42,7 +42,8 @@ export default function Join(): React.JSX.Element {
   useEffect(() => {
     if (!joiner || view.step !== "acceptance_shown") return;
     const timer = setInterval(() => {
-      if (!joiner.state().busy) void joiner.checkAdmitted();
+      // Only while the app is in front: a tick after the lifecycle stopped the feed would dial the relay again.
+      if (AppState.currentState === "active" && !joiner.state().busy) void joiner.checkAdmitted();
     }, WAIT_MS);
     return () => clearInterval(timer);
   }, [joiner, view.step]);

@@ -152,7 +152,16 @@ export function createCachedLocalStore(snapshot: LocalSnapshot, backend: LocalBa
     const run = queue.then(step);
     queue = run.catch(() => undefined);
     return run.then((changed) => {
-      if (changed) for (const listener of [...listeners]) listener(kind);
+      if (!changed) return;
+      // The write is already durable and cached: a listener that throws must not turn it into a failed write,
+      // nor keep the remaining listeners from hearing of it.
+      for (const listener of [...listeners]) {
+        try {
+          listener(kind);
+        } catch (error) {
+          console.error("local store listener failed", error);
+        }
+      }
     });
   }
 
@@ -231,6 +240,24 @@ export function createCachedLocalStore(snapshot: LocalSnapshot, backend: LocalBa
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+  };
+}
+
+/**
+ * One identity's view of a shared LocalStore: drafts and read markers are kept per key, so a second identity on
+ * this phone (the demo's role switch) never sees or submits the first one's draft, nor finds its messages read.
+ * Petnames and settings stay device-wide (the re-sync pointer is already per key). Every other member passes
+ * through unchanged, so the view is the inner store's object with only these four replaced.
+ */
+export function identityLocalStore(inner: LocalStore, publicKeyBase64: string): LocalStore {
+  // A base64 key never contains "#", so the prefix cannot collide with another key's.
+  const scoped = (thread: string) => `${publicKeyBase64}#${thread}`;
+  return {
+    ...inner,
+    draft: (thread) => inner.draft(scoped(thread)),
+    saveDraft: (thread, draft) => inner.saveDraft(scoped(thread), draft),
+    readIds: (thread) => inner.readIds(scoped(thread)),
+    markRead: (thread, ids) => inner.markRead(scoped(thread), ids),
   };
 }
 
