@@ -53,6 +53,14 @@ export default function Invite(): React.JSX.Element {
     setNotice(null);
   }, [admin]);
 
+  // A dead invitation released by Admit (#267: back to request_scanned without it) takes its offer and the Next
+  // step with it, so the replacement's offer is fetched and shown instead of the old one.
+  const invitationId = view?.invitationId ?? null;
+  useEffect(() => {
+    setOffer(null);
+    setNext(false);
+  }, [invitationId]);
+
   // The name field starts from the name already saved for this person, once their record is read.
   const viewReady = view !== null;
   useEffect(() => {
