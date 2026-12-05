@@ -172,6 +172,13 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-05 · docs(treehouse-mobile): file the CodeRabbit review of PR #272 as rows 674 and 675 (row 632)
+
+Seven findings, the PR's fifth bot round, so code is not changed for them: the restart-test cause is fixed
+(entry below) and the same-commit finding is answered by the exemption entry below. Filed: row 674 (admission
+reply bound in UTF-8 bytes; Retry-After measured from the reply; a key created mid-lookup is admitted at once)
+and row 675 (Reconnect on the join screen after a mid-join `key_in_use`; the 05 wording). No tests run.
+
 ### 2026-12-05 · test(treehouse-mobile): the own-key restart test allows one refused POST before the admitting one (row 632)
 
 CodeRabbit on PR #272 named the cause of the restart-test flake logged earlier on this branch: after
