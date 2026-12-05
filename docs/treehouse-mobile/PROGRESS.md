@@ -172,6 +172,20 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-05 · merge main into row 624 (#271), and the confirming review's merge follow-ups
+
+Main (#239, #267 and their review rounds) merged into this branch. Conflicts resolved: `admin_saga.ts` keeps
+this row's per-Space `AdminScope` and main's `release()`, dead-invitation handling and petname-first scan;
+`app_session.ts` keeps `routeConfig` inside main's open/close-on-failure structure. #267's merged behaviour
+wins where they disagree: a stale-scope or revoked Admit now releases the ceremony to `request_scanned`, so
+the Admit panel offers Create (a replacement invitation) instead of Revoke, and `admin_scope.test.mts` asserts
+that. Its scripted session gained a live Space route, which the waits read since #267. An agy confirming
+review then found two merge faults, both fixed: the Invite screen kept the dead invitation's offer and Next
+after a release (`invite.tsx`, typecheck only, no render harness), and a refused realm change saved the
+petname first (test added). Its third finding predates the merge and is row 667. Ran: `npm run typecheck`
+clean; `npm run test:core` 354 of 354 after the merge, `admin_scope.test.mts` 12 of 12 after the fixes, and
+425 of 425 on the stack tip (#276) carrying them. Tier: Core. Not run: Simulator.
+
 ### 2026-12-04 · fix(mobile): a closed join ceremony opens no session (#267)
 
 CodeRabbit's follow-up on the second round: `close()` waited for an open already in flight, but a Confirm
