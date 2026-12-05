@@ -51,18 +51,24 @@ export default function ThreadScreen(): React.JSX.Element {
   // deleted elsewhere or the thread is archived while it is open. The same goes for an edit in progress.
   const [sheetId, setSheetId] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; ref: MessageLineage; text: string } | null>(null);
-  const sheet = useMemo(() => (sheetId ? sheetFor(timeline, abilities, sheetId) : null), [timeline, abilities, sheetId]);
+  // Edit is offered only where the editor can open: under the composer footer, never the cannot-post bar.
+  const footer = timeline ? threadFooter({ timeline, phase }) : null;
+  const composerShown = footer?.kind === "composer";
+  const sheet = useMemo(
+    () => (sheetId ? sheetFor(timeline, abilities, sheetId, composerShown) : null),
+    [timeline, abilities, sheetId, composerShown],
+  );
   useEffect(() => {
     if (sheetId && !sheet) setSheetId(null);
   }, [sheetId, sheet]);
   const editable = useMemo(() => {
-    const now = editing ? sheetFor(timeline, abilities, editing.id) : null;
+    const now = editing ? sheetFor(timeline, abilities, editing.id, composerShown) : null;
     return now?.items.includes("edit") ? now.message : null;
-  }, [timeline, abilities, editing]);
+  }, [timeline, abilities, editing, composerShown]);
   useEffect(() => {
     if (editing && !editable) setEditing(null);
   }, [editing, editable]);
-  const canOpenSheet = useCallback((m: MessageView) => sheetItems(m, abilities).length > 0, [abilities]);
+  const canOpenSheet = useCallback((m: MessageView) => sheetItems(m, abilities, composerShown).length > 0, [abilities, composerShown]);
 
   // M1b.4: the divider and the arrived-later ids are taken during render, from the timeline as it was before
   // the read marker below is written (after commit), and held while the screen is open.
@@ -129,7 +135,6 @@ export default function ThreadScreen(): React.JSX.Element {
   );
 
   const copy = useCallback((text: string) => void copyText(text).catch(() => setError(messageCopy.copyFailed)), [setError]);
-  const footer = timeline ? threadFooter({ timeline, phase }) : null;
   const openInfo = useCallback(() => router.push({ pathname: "/thread-info/[replica]", params: { replica } }), [replica]);
   const headerRight = useCallback(
     () =>

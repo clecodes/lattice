@@ -1,0 +1,17 @@
+name = "LatticeFormal"
+defaultTargets = ["LatticeFormal", "oracle", "reduce_oracle", "authority_oracle"]
+
+[[lean_lib]]
+name = "LatticeFormal"
+
+[[lean_exe]]
+name = "oracle"
+root = "Oracle"
+
+[[lean_exe]]
+name = "reduce_oracle"
+root = "ReduceOracle"
+
+[[lean_exe]]
+name = "authority_oracle"
+root = "AuthorityOracle"

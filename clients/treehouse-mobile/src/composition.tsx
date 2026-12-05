@@ -1,7 +1,7 @@
 import React, { useSyncExternalStore } from "react";
 import { ExpoSecureStoreKeyStore } from "./native/custody";
 import { keychainCustody } from "./native/keychain_custody";
-import { openAppSession, openSavedGroup } from "./native/app_session";
+import { forgetOnReject, openAppSession, openSavedGroup } from "./native/app_session";
 import type { AppRoute, AppSession, AppSessionDeps } from "./native/app_session";
 import type { MobileIdentity } from "./native/custody";
 import { openExpoLegacyDb, readLegacyProfiles } from "./native/legacy_snapshot";
@@ -85,7 +85,9 @@ function appDeps(store: LocalStore): AppSessionDeps {
     clock: systemClock,
     openReplicaDb: openExpoReplicaDb,
     async readLegacyProfiles(namespace) {
-      legacyDb ??= openExpoLegacyDb();
+      legacyDb ??= forgetOnReject(openExpoLegacyDb(), (failed) => {
+        if (legacyDb === failed) legacyDb = null;
+      });
       return readLegacyProfiles(await legacyDb, namespace);
     },
   };
@@ -137,7 +139,10 @@ function demoBarSlot(modules: DemoModules): React.ComponentType<DemoBarSlotProps
  * for the saved Group; the provider installs that same session once the joiner is in.
  */
 async function connectOwn(): Promise<Connected> {
-  local ??= openExpoLocalStore();
+  // A failed open is not kept, so Retry opens the file again (as the demo connect does).
+  local ??= forgetOnReject(openExpoLocalStore(), (failed) => {
+    if (local === failed) local = null;
+  });
   const store = await local;
   return connectJoiner(store, keychainCustody(keyStore), (identity, group) => openSavedGroup(appDeps(store), identity, group));
 }
@@ -250,7 +255,10 @@ async function connect(origin: string, role: string): Promise<Connected> {
   const demoRole = choice;
   const manifest = await demo.manifest.fetchDemoEndpoints(origin);
   const identity = await demo.identities.loadDemoIdentity(origin, demoRole);
-  local ??= openExpoLocalStore();
+  // A failed open is not kept, so Reconnect opens the file again (no restart needed).
+  local ??= forgetOnReject(openExpoLocalStore(), (failed) => {
+    if (local === failed) local = null;
+  });
   const store = await local;
   const app = await openAppSession(appDeps(store), { identity, routes: routesOf(manifest) });
   return {
