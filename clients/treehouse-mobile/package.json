@@ -12,7 +12,8 @@
     "test": "tsx --preserve-symlinks --test \"test/core/**/*.test.mts\"",
     "test:core": "tsx --preserve-symlinks --test \"test/core/**/*.test.mts\"",
     "test:smoke": "tsx --preserve-symlinks test/smoke/demo_relay.mts",
-    "ceremony:admin": "tsx --preserve-symlinks test/support/ceremony_admin.mts"
+    "ceremony:admin": "tsx --preserve-symlinks test/support/ceremony_admin.mts",
+    "ceremony:relay": "tsx --preserve-symlinks test/support/loopback_demo_server.mts"
   },
   "dependencies": {
     "@noble/curves": "2.2.0",

@@ -105,7 +105,7 @@ if [[ "$DEMO_ADMISSION" == 1 ]]; then
   # A GET never admits; the listener answers it 405.
   ADMIT_READY=0
   for _ in $(seq 1 15); do
-    CODE="$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:${ADMIT_PORT}/demo/admit" || echo 0)"
+    CODE="$(curl -s --max-time 5 -o /dev/null -w "%{http_code}" "http://127.0.0.1:${ADMIT_PORT}/demo/admit" || echo 0)"
     if [[ "$CODE" == "405" ]]; then
       ADMIT_READY=1
       break

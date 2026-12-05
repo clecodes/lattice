@@ -18,6 +18,7 @@ import type { LinkContext } from "./commands/link_commands";
 import * as localCommands from "./commands/local_commands";
 import { postMessage as postMessageCommand } from "./commands/post_message";
 import { removeMessage as removeMessageCommand } from "./commands/remove_message";
+import { revokeInvitation as revokeInvitationCommand } from "./commands/revoke_invitation";
 import type { CommandContext } from "./commands/pipeline";
 import { refuse } from "./outcomes";
 import type {
@@ -31,6 +32,7 @@ import type {
   Outcome,
   PostRefusal,
   RemoveRefusal,
+  RevokeRefusal,
 } from "./outcomes";
 import type { Clock, FeedState, KeyCustody, RelayLink, ReplicaStore, RouteConfig, TreehouseProduct } from "./ports";
 import { createCachedLocalStore } from "../local/local_store";
@@ -55,6 +57,7 @@ import { projectThreadList } from "./projections/thread_list";
 import type { ThreadList } from "./projections/thread_list";
 import { projectThreadTimeline } from "./projections/thread_timeline";
 import type { MessageLineage, ThreadTimeline } from "./projections/thread_timeline";
+import { adminCeremonyId } from "./ceremony/types";
 import { strictOpVerifier, verifyHeld } from "./verify_held";
 import type { HeldEntry, VerifyHeldResult } from "./verify_held";
 
@@ -108,6 +111,11 @@ export interface TreehouseSession {
   /** Remove anyone's message as the moderator holder (moderator_tombstone). */
   removeMessage(thread: string, ref: MessageLineage): Promise<Outcome<{ id: string }, RemoveRefusal>>;
   archiveThread(thread: string): Promise<Outcome<{ id: string }, ArchiveRefusal>>;
+  /**
+   * Revoke an invitation in the held Space (M2.4, admin holder). `no_space` when no Space frame is held;
+   * `already_revoked`, with nothing signed, when the held Space already counts a revoke of it.
+   */
+  revokeInvitation(invitationId: string): Promise<Outcome<{ id: string }, RevokeRefusal>>;
   setPetname(pubkey: string, name: string | null): Promise<Outcome<null, LocalRefusal>>;
   saveDraft(thread: string, draft: Draft | null): Promise<Outcome<null, LocalRefusal>>;
   markRead(thread: string, ids: readonly string[]): Promise<Outcome<null, LocalRefusal>>;
@@ -400,7 +408,11 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
       }),
       audit: projectAuditView({ views: heldViews, feed: state }),
       invitations: projectInvitationDesk({
-        ceremonies: local.ceremonies().map((c) => ({ id: c.side === "admin" ? `admin:${c.recipient}` : "joiner", ...c })),
+        // An admin ceremony shows only to the key and Space that started it (row 624 review).
+        ceremonies: local
+          .ceremonies()
+          .filter((c) => c.side === "joiner" || (space !== null && myKey !== null && c.space === space.replica && c.admin === myKey))
+          .map((c) => ({ id: c.side === "admin" ? adminCeremonyId({ space: c.space!, admin: c.admin! }, c.recipient) : "joiner", ...c })),
         space,
       }),
       timelines: sameTimelines ? previous!.timelines : timelines,
@@ -566,6 +578,12 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     deleteMessage: (thread, ref) => signed(() => deleteMessageCommand(ctx, thread, ref)),
     removeMessage: (thread, ref) => signed(() => removeMessageCommand(ctx, thread, ref)),
     archiveThread: (thread) => signed(() => archiveThreadCommand(ctx, thread)),
+    revokeInvitation: (invitationId) =>
+      signed(async () => {
+        const space = store.replicas().find((r) => r.product === "Treehouse.Space");
+        if (!space || (store.profile(space.replica)?.frames.length ?? 0) === 0) return refuse("no_space" as const);
+        return revokeInvitationCommand(ctx, space.replica, invitationId);
+      }),
     setPetname: (pubkey, name) => whenOpen(() => localCommands.setPetname(local, pubkey, name)),
     saveDraft: (thread, draft) => whenOpen(() => localCommands.saveDraft(local, thread, draft)),
     markRead: (thread, ids) => whenOpen(() => localCommands.markRead(local, thread, ids)),

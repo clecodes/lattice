@@ -334,6 +334,53 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   (`member_removed`) lets the joiner paste a replacement offer for the same Group at `acceptance_shown` or
   `admitted` (not at `ready`, which launches into the Group).
 
+### As built at M2.4 (row 624)
+
+- **Commands.** `beginInvitation(joinRequest)` above is built as `AdminCeremony.scanRequest` plus
+  `createInvitation`. `revokeInvitation(id)` is `TreehouseSession.revokeInvitation(invitationId)`
+  (`src/session/commands/revoke_invitation.ts`) through the command pipeline. `RevokeRefusal` is the signed
+  command reasons plus `already_revoked` (the judged Space already counts a revoke of that id; nothing is signed)
+  and `no_space`. An admitted invitation is not refused early; the judge decides, and the UI offers no revoke
+  for one.
+- **Admin saga additions.** Steps run one at a time, so a 2 s relay poll and a tap never interleave, and a
+  save only updates a record that still exists. The view is cached for `useSyncExternalStore` and is
+  republished when `ReadModels.invitations`, the held Space, this key or the roster changes. `AdminCeremonyView` adds `busy` and `invitationRevoked`
+  (the desk's revoked flag for the saved invitation). `name(recipient, petname)` saves the name on the record at
+  any step and as the petname (empty clears it); a rescan with a new name saves it too. `revoke(recipient)` signs
+  `revoke_invitation` first (durable in the outbox), then deletes the record; with no invitation saved it deletes
+  the record and signs nothing; an `already_revoked` answer still deletes it; refused `not_open` once the admit
+  is saved or an admit is held for the invitation (a crash before `admission_saved`). A crash between the revoke and the deletion leaves a record whose invitation is revoked: `offer`
+  and `waitOnRelay` refuse `revoked` and Cancel clears it. `scanRequest` and `scanAcceptance` keep a refusal
+  on the recipient's record once the text decoded; text that never decodes has no record, so the screen keeps
+  that refusal. `close()` stops listening to the session.
+- **Review fixes (row 624).** `cancel()` signs nothing (PR review round 1 reverted the earlier silent revoke at
+  `request_scanned`, which could revoke another admin phone's live invitation): it deletes the record and answers
+  `revokeOffered` when a usable invitation is still held for the recipient, which People then lists under
+  invitations not yet used with Revoke and its confirmation. `name()` saves
+  the petname before the record, and both `name()` and `scanRequest` normalize it as the LocalStore does
+  (trimmed, at most 40 code points). The Admit panel offers Paste after a refusal, so a damaged acceptance can
+  be replaced. Keys travel in routes as base64url (`src/ui/route_param.ts`), since a standard base64 key's `+`,
+  `/` and `=` are not safe in a path segment or query.
+- **Composition.** `AppSession.routeConfig` is the realm and routes passed to `RelayLink.configure`; the offer's
+  routes are taken from it. `Connected.openAdmin(app)` builds the saga over the app session's LocalStore and
+  `routeConfig`, and the provider rebuilds `admin` (context) whenever the app session changes. The demo roles
+  share one LocalStore: the People tab lists admin ceremonies only to a key that can issue an invitation.
+- **Ceremony scope (row 624 PR review round 1).** An admin ceremony belongs to the Space and the admin key that
+  started it: its record id is `admin:<space>:<admin key>:<recipient>` and the record saves `space` and `admin`.
+  The saga reads the scope from the session (the held Space and this key in its roster), lists and acts on only
+  that scope's records, and refuses every step `not_open` with no scope; a record without both fields is never
+  read. `ReadModels.invitations.ceremonies` is filtered the same way. `InvitationDesk.admittedInvitations` lists
+  the invitations the judged Space counts an honored admit for; `AdminCeremonyView.invitationAdmitted` reads it,
+  so a spent invitation (admitted on another admin phone, or before a crash saved `admission_saved`) is never
+  offered (`offer` refuses `not_open`), never revoked, and shows "Already admitted" with only Cancel, even when
+  its review no longer passes. `offer` refuses `invitation_not_found` for an invitation the held Space does not
+  know. `AdminCeremonyView.recipientRemoved` (past the admit, not in the roster) replaces Done's "can finish
+  joining" with a line saying they cannot. `scanAcceptance(text, expected)` refuses `invalid_acceptance` for
+  another person's acceptance without touching their ceremony. `scanRequest` refuses `no_capability` to a key
+  without `issue_invitation` in the held Space, so it saves nothing; the Invite screen is shown only to such a key
+  and resets its offer when the saga changes. `inviteScreen(...).poll` names what the screen polls (the invitation,
+  the offer or the admission on the relay), null once revoked, spent elsewhere or the recipient was removed.
+
 ### Decisions recorded at M1a.7
 
 - **Composition root.** `src/composition.tsx` wires the real adapters and is the only file that

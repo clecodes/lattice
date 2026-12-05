@@ -47,8 +47,13 @@ export type { CeremonyRefusal };
 
 /** The joiner's own ceremony record id. One joiner ceremony per install (one Group, O-2). */
 export const JOINER_CEREMONY_ID = "joiner";
-/** An admin ceremony's record id: one open ceremony per recipient key. */
-export const adminCeremonyId = (recipient: string): string => `admin:${recipient}`;
+/** The Space and the admin key an admin ceremony belongs to (row 624 review: never shared across either). */
+export interface AdminScope {
+  space: string;
+  admin: string;
+}
+/** An admin ceremony's record id: one open ceremony per recipient key, per Space and admin key. */
+export const adminCeremonyId = (scope: AdminScope, recipient: string): string => `admin:${scope.space}:${scope.admin}:${recipient}`;
 
 export const atOrAfter = <S extends string>(steps: readonly S[], step: S | null | undefined, target: S): boolean =>
   step !== null && step !== undefined && steps.indexOf(step) >= steps.indexOf(target);

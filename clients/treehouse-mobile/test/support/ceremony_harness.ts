@@ -109,7 +109,8 @@ function faultyLocal(disk: MemoryLocalDisk, fault: FaultPlan): LocalStore {
     putDraft: (...a) => fault.guard(null, () => inner.putDraft(...a)),
     addRead: (...a) => fault.guard(null, () => inner.addRead(...a)),
     putSetting: (...a) => fault.guard(null, () => inner.putSetting(...a)),
-    putCeremony: (id: string, record: CeremonyRecord | null) => fault.guard(record?.step ?? null, () => inner.putCeremony(id, record)),
+    // A record deletion (Cancel, Revoke) is tagged "deleted", so a crash can be placed right before it.
+    putCeremony: (id: string, record: CeremonyRecord | null) => fault.guard(record?.step ?? "deleted", () => inner.putCeremony(id, record)),
     putGroup: (...a) => fault.guard(null, () => inner.putGroup(...a)),
   };
   return createCachedLocalStore(JSON.parse(JSON.stringify(disk.snapshot)), backend);
@@ -271,6 +272,10 @@ export interface RelayObservation {
   honoredInvitations: number;
   /** Honored admit_member ops naming the recipient. */
   admits: number;
+  /** Honored revoke_invitation ops whose target is an invitation naming the recipient. */
+  revokes: number;
+  /** Honored revoke_invitation ops in the Space, for any recipient. */
+  spaceRevokes: number;
   /** Delegation frames in the Thread naming the recipient as audience. */
   grants: number;
   /** The recipient's honored posts' texts in the Thread (the judge's visible posts). */
@@ -287,7 +292,7 @@ async function pull(identity: TestIdentity, route: CarrierRoute): Promise<Carrie
 }
 
 /** Pull both logs as the observer (its own connection, not the app's link) and judge them with observeTreehouse. */
-export async function observeRelay(env: CeremonyEnv, recipient: string): Promise<RelayObservation> {
+export async function observeRelay(env: Pick<CeremonyEnv, "group" | "relay" | "observer">, recipient: string): Promise<RelayObservation> {
   const spaceRoute = env.relay.routes.find((r) => r.replica === env.group.space.replica)!;
   const threadRoute = env.relay.routes.find((r) => r.replica === env.group.thread.replica)!;
   const spaceFrames = await pull(env.observer, spaceRoute);
@@ -297,11 +302,15 @@ export async function observeRelay(env: CeremonyEnv, recipient: string): Promise
   const honored = spaceOps.filter((op) => !space.quarantineReasons.has(op.id) && op.kind === "command");
   const threadOps = carrierOpsToSemanticOps(threadFrames, {}, treehouseCommandDecoders("Treehouse.Thread"));
   const thread = observeTreehouse("Treehouse.Thread", threadOps);
+  const invitationsFor = new Set(honored.filter((op) => op.command === "issue_invitation" && op.commandArgs?.[0] === recipient).map((op) => op.id));
+  const revokeOps = honored.filter((op) => op.command === "revoke_invitation");
   const posts = (thread.posts as { author: string; text: unknown }[]).filter((p) => p.author === recipient).map((p) => String(p.text));
   return {
     spaceFrames,
     threadFrames,
     honoredInvitations: honored.filter((op) => op.command === "issue_invitation" && op.commandArgs?.[0] === recipient).length,
+    revokes: revokeOps.filter((op) => invitationsFor.has(op.commandArgs?.[0] as string)).length,
+    spaceRevokes: revokeOps.length,
     admits: honored.filter((op) => op.command === "admit_member" && op.commandArgs?.[1] === recipient).length,
     grants: threadFrames.filter((f) => carrierDelegationsFromFrames([f]).some((d) => d.audience === recipient)).length,
     posts,
