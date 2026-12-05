@@ -143,7 +143,9 @@ Expect 200, 204, 200, 200.
   - "Demo admit listener ready".
 - `fly ssh console -a lattice-demo-wss -C 'cat /data/demo_ecosystem/.prepared.json'` shows
   `{"base_port":4200}`.
-- Re-run the op-count one-liner from step 0. The counts must equal step 0's.
+- Re-run the op-count one-liner from step 0. Every count must be at least step 0's: the logs
+  are append-only and public writers are live, so a higher count is a relayed op, not a fault.
+  A lower count, or a quarantined count that grew, is a fault.
 
 ## 5. Admit smoke with a throwaway key
 
@@ -225,36 +227,47 @@ onto machine `85762e9f022508`. Replace the machine instead.
    fly machine status 85762e9f022508 -a lattice-demo-wss
    ```
 
-2. Clone it onto the restored volume and record the new machine id:
+2. Count the restored volume before anything can serve it. Run a throwaway inspector on it with
+   no `--port`, so it has no services and Fly Proxy never routes to it, and with `sleep` as its
+   entrypoint, so no relay starts and nothing can write:
+
+   ```sh
+   fly machine run <old machine image> --volume <new volume id>:/data --entrypoint sleep -r iad --restart no -a lattice-demo-wss inf
+   fly machine status <inspector id> -a lattice-demo-wss
+   ```
+
+   `<old machine image>` is the Image line of `fly machine status 85762e9f022508`, so the
+   inspector has the same Elixir. `fly machine status` must list no services for the inspector. Re-run the step 0 op-count
+   one-liner with `--machine <inspector id>` added after `fly ssh console`. These are the
+   snapshot's exact counts: each must be at least the step 1 floor, and they are the counts the
+   restore is judged by. Then free the volume:
+
+   ```sh
+   fly machine destroy <inspector id> --force -a lattice-demo-wss
+   ```
+
+3. Clone the old machine onto the restored volume, record the new machine id, and cordon it at
+   once (a clone may or may not carry the cordon over; cordoning a cordoned machine changes
+   nothing), then confirm the status says so:
 
    ```sh
    fly machine clone 85762e9f022508 --attach-volume <new volume id>:/data -r iad -a lattice-demo-wss
-   ```
-
-   The clone runs the old machine's image: the new image after step 3, the pre-admission image
-   after step 6.
-
-   The clone must stay out of public routing until step 4. A clone may or may not carry the
-   cordon over, so cordon it at once (cordoning a cordoned machine changes nothing) and confirm
-   the status says so before going on:
-
-   ```sh
    fly machine cordon <new machine id> -a lattice-demo-wss
    fly machine status <new machine id> -a lattice-demo-wss
    ```
 
-   The clone starts before that cordon lands, so for a few seconds Fly Proxy could route to it.
-   An op it accepted then shows up in step 3 as a count above the step 1 floor on a replica that
-   should be unchanged; if so, stop and decide before step 4, since that op is on the restored
-   volume only.
+   The clone runs the old machine's image: the new image after step 3, the pre-admission image
+   after step 6. The volume's contents were checked in step 2, before the clone existed, so what
+   is left to check on the clone is only its image and admission mode, which a write cannot
+   change. The clone can still answer for the seconds before its cordon lands; with the old
+   machine fenced, an op it accepts then is a real post-restore write on the checked log, and it
+   shows up below as a count above step 2's.
 
-3. Validate the new machine from inside, naming it on every command so nothing lands on the old
+4. Validate the new machine from inside, naming it on every command so nothing lands on the old
    machine. Two volumes now share the name `lattice_demo_data`; `fly volumes list` must show the
    restored volume attached to the new machine.
-   - Re-run the step 0 op-count one-liner with `--machine <new machine id>` added after
-     `fly ssh console`. Every count must be at least the step 1 floor (not step 0's or today's).
-     A count above the floor is an op relayed while the snapshot was taken; it is expected only
-     on a replica that had live writers then.
+   - Re-run the step 0 op-count one-liner with `--machine <new machine id>`. Every count must be
+     at least step 2's; a higher count is a write from the window above.
    - The checks that depend on the image:
 
      | Clone runs | Check |
@@ -262,8 +275,7 @@ onto machine `85762e9f022508`. Replace the machine instead.
      | New image (after step 3) | `fly logs -a lattice-demo-wss --machine <new machine id>` shows "Demo admission ON" or "Demo admission off." as set; `.prepared.json` exists (the entrypoint adopts the snapshot's fixture and writes it on this boot); run the step 5 in-VM smoke with `--machine <new machine id>` if admission is on. |
      | Pre-admission image (after step 6) | No admission lines, no marker check and no step 5 smoke: that image has neither the smoke script nor the admit endpoint, and a pre-deploy snapshot has no `.prepared.json`. The op counts are the whole check. |
 
-4. Let the new machine serve: this uncordon is the cutover, and the only point where the clone
-   joins public routing:
+5. Let the new machine serve: this uncordon is the cutover:
 
    ```sh
    fly machine uncordon <new machine id> -a lattice-demo-wss
@@ -274,7 +286,7 @@ onto machine `85762e9f022508`. Replace the machine instead.
    new image, 405 on the pre-admission image. With the old machine cordoned, every public answer
    comes from the new machine.
 
-5. Only then destroy the old machine and then the old volume:
+6. Only then destroy the old machine and then the old volume:
 
    ```sh
    fly machine destroy 85762e9f022508 -a lattice-demo-wss
