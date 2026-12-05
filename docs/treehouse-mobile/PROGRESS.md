@@ -172,6 +172,19 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-05 · merge main and row 624 into row 632 (#272), and the confirming review's follow-ups
+
+Main (through #267) and the refreshed rows 621 and 624 merged in; `(tabs)/_layout.tsx` takes main's
+`tabsLeaveFor`, which is the same check. An agy confirming review found three faults, all fixed: the own-key
+path's tracked `resync` dropped the supersede check main added, so a superseded re-sync could still save the
+store pointer (one line, typecheck only); the own-key connect did not forget a failed LocalStore open as the
+other connects do since main (typecheck only); and the loopback relay sent forwarded `/demo/admit` replies
+and its 413 without a length, which the app's bounded read needs when fetch has no body stream (React
+Native). That last one is Core hardening, not a reproduced device fault: the simulator pass in row 644 ran
+own-key admission against this relay. A new case admits through a streamless fetch and fails without the
+fix. Ran: `npm run typecheck` clean; the four demo admission and loopback Core files 23 of 23; the stack tip
+(#276) 425 of 425. Tier: Core. Not run: Simulator.
+
 ### 2026-12-05 · merge main into row 624 (#271), and the confirming review's merge follow-ups
 
 Main (#239, #267 and their review rounds) merged into this branch. Conflicts resolved: `admin_saga.ts` keeps
