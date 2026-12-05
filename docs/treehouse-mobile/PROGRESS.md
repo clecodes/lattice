@@ -172,6 +172,14 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-05 · test(treehouse-mobile): the own-key restart test allows one refused POST before the admitting one (row 632)
+
+CodeRabbit on PR #272 named the cause of the restart-test flake logged earlier on this branch: after
+`e.restart()` the carrier listener (RuntimeSupervisor) can take the phone's redial before the admission
+listener (a later child) binds, so one POST fails unreachable and the retry admits; `posts` counts both. The
+assertion now allows one or two POSTs after the restart, still requiring the admitted status and a live link.
+Not run locally (the loopback relay test needs the Elixir fixture); CI runs it. Tier: Core.
+
 ### 2026-12-05 · ci(treehouse-mobile): exempt four already-logged commits from the same-commit check (row 632)
 
 Four commits pushed on 2026-12-05 changed the app without a PROGRESS line in the same commit (two from
