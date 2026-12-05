@@ -172,6 +172,14 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-05 · fix(treehouse-mobile): reuse a short-lived demo admission within its post window (row 632)
+
+Codex review of PR #272: `ensure()` throttled only failures, so a relay admission with 60 s or less left
+made `openGroup()` and `connectDemoOwnKey()` send two POSTs back to back, and the second reset the window
+so the expiry re-admission was throttled. `ensure()` now returns the held admission while the post window
+is open, success or not. New `demo_admission.test.mts` case (fails without the fix). Ran: `npx tsc
+--noEmit` clean; `npm run test:core` 377 of 377. Tier: Core. Not run: Simulator.
+
 ### 2026-12-05 · merge main and row 624 into row 632 (#272), and the confirming review's follow-ups
 
 Main (through #267) and the refreshed rows 621 and 624 merged in; `(tabs)/_layout.tsx` takes main's
