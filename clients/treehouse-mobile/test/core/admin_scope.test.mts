@@ -380,3 +380,22 @@ test("the Invite screen asks the saga for nothing once this key can no longer in
   assert.equal(inviteScreen(view, { keyCheck: "1", online: true, offer: null }).poll, "invitation");
   assert.equal(inviteScreen(view, { keyCheck: "1", online: true, offer: null, canInvite: false }).poll, null);
 });
+
+test("a realm change refused after the invitation saves no petname either (agy confirming review)", async () => {
+  // The petname is saved before the ceremony record (#267), so the realm refusal must come first: a refused scan
+  // changes nothing on this phone.
+  const t = await setup();
+  await t.toOffer(t.recipient);
+  const named: string[] = [];
+  (t.s.session as unknown as { setPetname: (k: string, n: string) => Promise<unknown> }).setPetname = async (_k, n) => {
+    named.push(n);
+    const { ok } = await import("../../src/session/outcomes");
+    return ok(null);
+  };
+  assert.deepEqual(await t.admin.scanRequest(t.request(t.recipient), { joinerRealm: "m-other", petname: "New name" }), {
+    ok: false,
+    reason: "not_open",
+  });
+  assert.deepEqual(named, []);
+  assert.equal(t.admin.state()[0]!.petname, null);
+});

@@ -122,6 +122,14 @@ if [[ "$DEMO_ADMISSION" == 1 ]]; then
     usage
   fi
 fi
+# The slot listeners take base..base+15, so DemoSlots accepts 0 or 1..65519; checked here for
+# the same reason as the admit port.
+if [[ "$DEMO_SLOTS" == 1 ]]; then
+  if [[ ! "$SLOT_BASE_PORT" =~ ^[0-9]{1,5}$ ]] || ((10#$SLOT_BASE_PORT > 65519)); then
+    echo "--slot-base-port must be an integer from 0 to 65519" >&2
+    usage
+  fi
+fi
 
 "$MIX" run scripts/demo_ecosystem_prepare.exs ${PREPARE_ARGS[@]+"${PREPARE_ARGS[@]}"}
 

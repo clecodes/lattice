@@ -201,7 +201,9 @@ async function connectJoiner(
  */
 async function connectDemoOwnKey(modules: DemoModules, origin: string): Promise<Connected> {
   const generation = connectGeneration;
-  local ??= openExpoLocalStore();
+  local ??= forgetOnReject(openExpoLocalStore(), (failed) => {
+    if (local === failed) local = null;
+  });
   const store = await local;
   // A later connect superseded this one while the store opened: it must not install a stale own-key choice.
   if (generation !== connectGeneration) throw new Error("connect_superseded");
