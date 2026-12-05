@@ -15,7 +15,8 @@ defmodule LatticeCarrierServer.DemoRelayNodeTest do
   use ExUnit.Case, async: false
 
   alias Lattice.{Authority, Identity, Log, Sim, Sync}
-  alias Lattice.Carrier.WebSocket
+  alias Lattice.Carrier.{WebSocket, Wire}
+  alias LatticeCarrierServer.DemoSlotFixture, as: Slots
   alias Treehouse.{Space, Thread}
 
   @moduletag timeout: 180_000
@@ -134,7 +135,12 @@ defmodule LatticeCarrierServer.DemoRelayNodeTest do
             "--seed",
             "x"
           ],
-          [fixture.manifest_path, "extra", "--admit-instances", "space", "--admit-port", "0"]
+          [fixture.manifest_path, "extra", "--admit-instances", "space", "--admit-port", "0"],
+          [fixture.manifest_path, "--admit-instances", "space", "--admit-port", "0"] ++
+            ["--slots-dir", Path.join(dir, "slots"), "--slot-base-port", "65520"],
+          [fixture.manifest_path, "--admit-instances", "space", "--admit-port", "0"] ++
+            ["--slots-dir", Path.join(dir, "slots")] ++
+            ["--slot-public-origin", "https://demo.example/extra"]
         ] do
       {output, status} = run_script(args)
       assert status == 64, "args #{inspect(args)} exited #{status}:\n#{output}"
@@ -148,6 +154,206 @@ defmodule LatticeCarrierServer.DemoRelayNodeTest do
     assert output =~ "PILOT_REFUSED"
     assert output =~ ~s({:demo_admission_refused, {:unknown_instance, "nope"}}), output
     refute output =~ "DEMO_ADMIT_READY"
+  end
+
+  describe "demo slots (row 623)" do
+    test "the demo relay script with --slots-dir claims, joins and posts across kill -9 and restart",
+         %{tmp_dir: dir} do
+      eco = Slots.ecosystem(dir)
+      slots_dir = Path.join(dir, "slots")
+      args = slot_args(eco, slots_dir)
+      server = Slots.spawn_node(args, [:admit, :slots])
+      assert server.slots == "0/16"
+
+      a = Slots.disposable()
+      t = Slots.disposable()
+      j = Slots.disposable()
+      s = Slots.disposable()
+      for key <- [a, t, j, s], do: assert({200, _} = slot_admit(server, key))
+
+      prepared = Slots.space_genesis(a)
+      oracle = Slots.thread_oracle(t, j, s)
+      assert {200, %{"slot" => 1} = space_slot} = slot_claim(server, prepared.genesis)
+      assert {200, %{"slot" => 2} = thread_slot} = slot_claim(server, oracle.genesis)
+
+      space_ops = Slots.space_join_ops(a, j, prepared, oracle.replica)
+      slot_relay!(space_slot, a, "demo-slot-root", space_ops)
+      slot_relay!(thread_slot, t, "demo-slot-root", oracle.root_ops)
+
+      logs = Map.new([1, 2], &{&1, File.read!(Path.join([slots_dir, "slot_0#{&1}", "log"]))})
+
+      # kill -9 and restart: claims and logs survive, admission rows do not.
+      Slots.kill(server)
+      restarted = Slots.spawn_node(args, [:admit, :slots])
+      assert restarted.slots == "2/16"
+
+      for n <- [1, 2],
+          do: assert(File.read!(Path.join([slots_dir, "slot_0#{n}", "log"])) == logs[n])
+
+      assert {403, %{"error" => "not_admitted"}} = slot_claim(restarted, prepared.genesis)
+      assert {200, _} = slot_admit(restarted, a)
+      assert {200, space_again} = slot_claim(restarted, prepared.genesis)
+      assert Map.delete(space_again, "url") == Map.delete(space_slot, "url")
+
+      assert {200, _} = slot_admit(restarted, t)
+      assert {200, thread_again} = slot_claim(restarted, oracle.genesis)
+
+      # J re-admits, pulls both slots and posts; the stranger's post is stored, not judged.
+      for key <- [j, s], do: assert({200, _} = slot_admit(restarted, key))
+      j_realm = Slots.demo_realm(j.pub)
+
+      space_log = slot_log(space_again, j, j_realm)
+
+      assert Enum.sort(Map.keys(space_log.ops)) == Enum.sort(Enum.map(space_ops, & &1.id))
+      assert Authority.analyze(Space, space_log).reasons == %{}
+      assert Base.encode64(j.pub) in Lattice.state(Space, space_log).members
+
+      slot_relay!(thread_again, j, j_realm, [oracle.post])
+      slot_relay!(thread_again, s, Slots.demo_realm(s.pub), [oracle.stranger_post])
+
+      thread_log = slot_log(thread_again, t, "demo-slot-root")
+      reasons = Authority.analyze(Thread, thread_log).reasons
+      refute Map.has_key?(reasons, oracle.post.id)
+      assert reasons[oracle.stranger_post.id] == :no_capability
+      assert oracle.sim_verdicts[oracle.post.id] == false
+      assert oracle.sim_verdicts[oracle.stranger_post.id] == {true, :no_capability}
+
+      # The founder seed is refused on the slots and cannot admit.
+      for reply <- [space_again, thread_again],
+          realm <- [eco.founder.realm_id, Slots.demo_realm(eco.founder.pub), "demo-slot-root"] do
+        assert {:error, {:peer_error, "unauthenticated"}} =
+                 slot_connect(reply, eco.founder, realm)
+      end
+
+      assert {409, %{"error" => "key_in_use"}} = slot_admit(restarted, eco.founder)
+      Slots.stop(restarted)
+    end
+
+    test "pilot_node.exs alone serves no /demo/slots/claim and no slot listener", %{tmp_dir: dir} do
+      eco = Slots.ecosystem(dir)
+      slots_dir = Path.join(dir, "slots")
+
+      server = Slots.spawn_node([@pilot_script, eco.manifest_path])
+      Process.sleep(500)
+      output = Slots.output(server) <> Slots.drain(server.port)
+      refute output =~ "DEMO_ADMIT_READY"
+      refute output =~ "DEMO_SLOTS_READY"
+      refute File.exists?(slots_dir)
+      Slots.stop(server)
+
+      # Admission without --slots-dir serves the admit route only.
+      admitting =
+        Slots.spawn_node(
+          [
+            Slots.demo_script(),
+            eco.manifest_path,
+            "--admit-instances",
+            "treehouse_space,treehouse_thread",
+            "--admit-port",
+            "0"
+          ],
+          [:admit]
+        )
+
+      a = Slots.disposable()
+      assert {200, _} = slot_admit(admitting, a)
+      assert {404, _} = raw_post(admitting, "/demo/slots/claim", "{}")
+      refute Slots.drain(admitting.port) =~ "DEMO_SLOTS_READY"
+      refute File.exists?(slots_dir)
+      Slots.stop(admitting)
+    end
+
+    test "the --slot-* flags exit 64 on bad arguments", %{tmp_dir: dir} do
+      eco = Slots.ecosystem(dir)
+      base = [eco.manifest_path, "--admit-instances", "treehouse_space", "--admit-port", "0"]
+
+      for extra <- [
+            ["--slot-base-port", "4220"],
+            ["--slot-public-origin", "https://demo.example"],
+            ["--slots-dir", ""],
+            ["--slots-dir", dir, "--slot-base-port", "70000"],
+            ["--slots-dir", dir, "--slot-base-port", "x"],
+            ["--slots-dir", dir, "--slot-public-origin", "http://demo.example"],
+            ["--slots-dir"]
+          ] do
+        {output, status} = Slots.run_script(Slots.demo_script(), base ++ extra)
+        assert status == 64, "args #{inspect(extra)} exited #{status}:\n#{output}"
+        assert output =~ "usage: demo_relay_node.exs"
+      end
+
+      refute File.exists?(Path.join(dir, "slots"))
+    end
+  end
+
+  defp slot_args(eco, slots_dir) do
+    [
+      Slots.demo_script(),
+      eco.manifest_path,
+      "--admit-instances",
+      "treehouse_space,treehouse_thread",
+      "--admit-port",
+      "0",
+      "--slots-dir",
+      slots_dir,
+      "--slot-base-port",
+      "0"
+    ]
+  end
+
+  defp slot_admit(server, key),
+    do: Slots.post(server.admit_port, "/demo/admit", %{pubkey: Base.encode64(key.pub)})
+
+  defp slot_claim(server, genesis),
+    do:
+      Slots.post(server.admit_port, "/demo/slots/claim", %{
+        genesis: Wire.encode_op(genesis)
+      })
+
+  defp raw_post(server, path, body) do
+    url = ~c"http://127.0.0.1:#{server.admit_port}#{path}"
+
+    {:ok, {{_http, status, _reason}, _headers, response}} =
+      :httpc.request(:post, {url, [], ~c"application/json", body}, [timeout: 10_000],
+        body_format: :binary
+      )
+
+    {status, response}
+  end
+
+  defp slot_connect(reply, identity, realm) do
+    uri = URI.parse(reply["url"])
+
+    WebSocket.connect(
+      hostname: uri.host,
+      port: uri.port,
+      path: uri.path,
+      identity: identity,
+      realm: realm,
+      peer_realm: reply["peer_realm"],
+      peer_pubkey: Base.decode64!(reply["peer_pubkey"]),
+      replica: reply["replica"]
+    )
+  end
+
+  defp slot_relay!(reply, who, realm, ops) do
+    assert {:ok, conn} = slot_connect(reply, who, realm)
+
+    for op <- ops do
+      assert {:ok, %{accepted: [id], quarantined: [], rejected: [], pending: []}, ^conn} =
+               WebSocket.relay(conn, op)
+
+      assert id == op.id
+    end
+
+    :ok = WebSocket.close(conn)
+  end
+
+  defp slot_log(reply, who, realm) do
+    assert {:ok, conn} = slot_connect(reply, who, realm)
+    assert {:ok, ops, conn} = WebSocket.pull(conn, MapSet.new())
+    :ok = WebSocket.close(conn)
+    {log, %{pending: []}} = Sync.deliver(Log.new(reply["replica"]), ops)
+    log
   end
 
   # --- Sim oracle ---------------------------------------------------------------------

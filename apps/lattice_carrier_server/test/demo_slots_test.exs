@@ -1,0 +1,1250 @@
+defmodule LatticeCarrierServer.DemoSlotsTest do
+  @moduledoc """
+  Row 623: the demo slot pool (demo scaffolding). These tests boot a real
+  manifest deployment with demo admission and demo slots in this BEAM and
+  connect over loopback with real sockets. Every key here is a disposable key
+  generated for the test. `Lattice.Sim` and `Lattice.Authority.analyze/2` are
+  the oracles; the relay never judges authority. The macOS run uses the
+  dev-only directory-sync approximation, so no durable-ack claim is made for
+  macOS.
+  """
+
+  use ExUnit.Case, async: false
+
+  alias Lattice.{Authority, Identity, Log, Op, Sync}
+  alias Lattice.Authority.Delegation
+  alias Lattice.Carrier.{Telemetry, WebSocket, Wire}
+  alias LatticeCarrierServer.{DemoAdmission, DemoSlots, Durability, Holder, Runtime}
+  alias Treehouse.{Space, Thread}
+
+  import LatticeCarrierServer.DemoSlotFixture,
+    only: [disposable: 0, space_genesis: 1, space_join_ops: 4, thread_oracle: 3]
+
+  @moduletag :tmp_dir
+  @moduletag timeout: 180_000
+
+  setup %{tmp_dir: tmp_dir} do
+    previous = Map.new([:manifest, :operator_root], &{&1, app_env(&1)})
+
+    on_exit(fn ->
+      :ok = safe_stop()
+      Application.delete_env(:lattice_carrier_server, :demo_admission)
+      Application.delete_env(:lattice_carrier_server, :demo_slots)
+      System.delete_env("RELEASE_ROOT")
+      Enum.each(previous, fn {key, value} -> restore_env(key, value) end)
+      {:ok, _apps} = Application.ensure_all_started(:lattice_carrier_server)
+    end)
+
+    {:ok, _inets} = Application.ensure_all_started(:inets)
+
+    space = instance_fixture(tmp_dir, "space", "replica:treehouse:test:space")
+    thread = instance_fixture(tmp_dir, "thread", "replica:treehouse:test:thread")
+    manifest = write_manifest(tmp_dir, [space.entry, thread.entry])
+    slots_dir = Path.join(tmp_dir, "slots")
+
+    %{space: space, thread: thread, manifest: manifest, slots_dir: slots_dir}
+  end
+
+  describe "off by default" do
+    test "off by default: no claim route, scoped?({:demo_slot,1}) false", %{manifest: manifest} do
+      boot!(manifest, admission_config(), nil)
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+
+      refute DemoSlots.enabled?()
+      refute DemoAdmission.scoped?({:demo_slot, 1})
+      assert DemoSlots.status() == nil
+      assert {404, _, _} = post_claim(space_genesis(a).genesis)
+      assert {:error, :unavailable} = DemoSlots.claim(space_genesis(a).genesis, :space)
+    end
+
+    test "a manifest carrying a demo_slots field does not enable it", %{
+      tmp_dir: tmp_dir,
+      space: space
+    } do
+      path = Path.join(tmp_dir, "field-manifest.json")
+
+      File.write!(
+        path,
+        Jason.encode!(%{
+          "version" => 1,
+          "demo_slots" => %{"dir" => Path.join(tmp_dir, "x"), "base_port" => 0},
+          "instances" => [space.entry]
+        })
+      )
+
+      boot!(path, admission_config(["space"]), nil)
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+      refute DemoSlots.enabled?()
+      assert {404, _, _} = post_claim(space_genesis(a).genesis)
+      refute File.exists?(Path.join(tmp_dir, "x"))
+    end
+  end
+
+  describe "boot refusals" do
+    test "demo_slots without demo_admission refuses with :demo_slots_without_admission", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      assert refused_boot(manifest, nil, slots_config(slots_dir)) =~
+               "demo_slots_without_admission"
+
+      refute File.exists?(slots_dir)
+    end
+
+    test "RELEASE_ROOT refuses with :demo_slots_in_release", %{
+      tmp_dir: tmp_dir,
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      System.put_env("RELEASE_ROOT", tmp_dir)
+
+      assert refused_boot(manifest, admission_config(), slots_config(slots_dir)) =~
+               "demo_slots_in_release"
+
+      # Slots alone in a release name the slot refusal first.
+      assert refused_boot(manifest, nil, slots_config(slots_dir)) =~ "demo_slots_in_release"
+    end
+
+    test "operator_root still refuses with :demo_admission_with_operator_root", %{
+      tmp_dir: tmp_dir,
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      Application.put_env(:lattice_carrier_server, :operator_root, tmp_dir)
+
+      assert refused_boot(manifest, admission_config(), slots_config(slots_dir)) =~
+               "demo_admission_with_operator_root"
+    end
+
+    test "an invalid slot config or an unreadable claims file refuses start", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      for bad <- [
+            [base_port: 0],
+            [dir: slots_dir, base_port: 70_000],
+            [dir: slots_dir, public_origin: "http://example.test"],
+            [dir: slots_dir, public_origin: "https://example.test/path"],
+            [dir: slots_dir, slots: -1],
+            [dir: slots_dir, reclaim: true]
+          ] do
+        assert refused_boot(manifest, admission_config(), bad) =~
+                 "{:demo_slots_refused, :invalid_config}"
+      end
+
+      File.mkdir_p!(slots_dir)
+      File.write!(Path.join(slots_dir, "claims.json"), "{not json")
+
+      assert refused_boot(manifest, admission_config(), slots_config(slots_dir)) =~
+               "{:demo_slots_refused, :claims_unreadable}"
+    end
+
+    test "a symlinked slots dir is refused before its target's mode changes", %{
+      tmp_dir: tmp_dir,
+      manifest: manifest
+    } do
+      target = Path.join(tmp_dir, "target")
+      File.mkdir_p!(target)
+      File.chmod!(target, 0o755)
+      link = Path.join(tmp_dir, "slots-link")
+      :ok = File.ln_s(target, link)
+
+      assert refused_boot(manifest, admission_config(), slots_config(link)) =~
+               "{:demo_slots_refused, :slots_dir}"
+
+      assert mode(target) == 0o755
+    end
+
+    test "a slot count lowered below the claims on disk refuses boot and keeps the claims", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      boot!(manifest, admission_config(), slots_config(slots_dir, slots: 2))
+      [a, b] = for _ <- 1..2, do: disposable()
+      for key <- [a, b], do: assert({200, _, _} = post_admit(key.pub))
+      assert {200, %{"slot" => 1}, _} = post_claim(space_genesis(a).genesis)
+      assert {200, %{"slot" => 2}, _} = post_claim(space_genesis(b).genesis)
+      claims = File.read!(Path.join(slots_dir, "claims.json"))
+      logs = Map.new([1, 2], &{&1, File.read!(slot_log(&1))})
+
+      for slots <- [1, 0] do
+        assert refused_boot(manifest, admission_config(), slots_config(slots_dir, slots: slots)) =~
+                 "{:demo_slots_refused, :claims_exceed_slots}"
+      end
+
+      assert File.read!(Path.join(slots_dir, "claims.json")) == claims
+      boot!(manifest, admission_config(), slots_config(slots_dir, slots: 2))
+      assert DemoSlots.status() == {2, 2}
+      for n <- [1, 2], do: assert(File.read!(slot_log(n)) == logs[n])
+    end
+
+    test "a slot port range that overlaps a live listener refuses boot before any claim", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      {:ok, held} = :gen_tcp.listen(0, [:binary, ip: {127, 0, 0, 1}])
+      {:ok, port} = :inet.port(held)
+
+      try do
+        assert refused_boot(
+                 manifest,
+                 admission_config(),
+                 slots_config(slots_dir, base_port: port - 2, slots: 2)
+               ) =~ "{:demo_slots_refused, :slot_port_in_use}"
+
+        refute File.exists?(Path.join(slots_dir, "claims.json"))
+      after
+        :gen_tcp.close(held)
+      end
+    end
+
+    test "configuration may only lower the bounds" do
+      assert {:ok, %{limits: %{slots: 16, claims_per_hour: 6}}} =
+               DemoSlots.parse_config(dir: "x", slots: 64, claims_per_hour: 600)
+
+      assert {:ok, %{limits: %{slots: 2, claims_per_hour: 1}}} =
+               DemoSlots.parse_config(dir: "x", slots: 2, claims_per_hour: 1)
+
+      assert {:ok, %{public_origin: "https://demo.example"}} =
+               DemoSlots.parse_config(dir: "x", public_origin: "https://demo.example/")
+
+      assert {:ok, %{public_origin: "https://demo.example:8443"}} =
+               DemoSlots.parse_config(dir: "x", public_origin: "https://demo.example:8443/")
+
+      longest =
+        Enum.map_join(1..3, ".", fn _ -> String.duplicate("a", 63) end) <>
+          "." <> String.duplicate("b", 61)
+
+      assert byte_size(longest) == 253
+
+      assert {:ok, _} =
+               DemoSlots.parse_config(dir: "x", public_origin: "https://" <> longest <> ":443")
+    end
+
+    test "a public origin with an invalid port or authority is refused" do
+      for origin <- [
+            "https://demo.example:banana",
+            "https://demo.example:65536",
+            "https://demo.example:0",
+            "https://demo.example:",
+            "https://user@demo.example",
+            "https://demo.example?x=1",
+            "https://demo.example#x",
+            "https://",
+            "https://demo..example",
+            "https://demo-.example",
+            "https://-demo.example",
+            "https://.demo.example",
+            "https://demo.example.",
+            "https://" <> Enum.map_join(1..4, ".", fn _ -> String.duplicate("a", 63) end)
+          ] do
+        assert DemoSlots.parse_config(dir: "x", public_origin: origin) == :error, origin
+      end
+    end
+
+    test "boot syncs the parent of every slots-dir ancestor it creates; a failed sync refuses boot",
+         %{tmp_dir: tmp_dir, manifest: manifest} do
+      Application.put_env(
+        :lattice_carrier_server,
+        :demo_slots_durability,
+        __MODULE__.RecordingDir
+      )
+
+      on_exit(fn ->
+        __MODULE__.RecordingDir.reset()
+        Application.delete_env(:lattice_carrier_server, :demo_slots_durability)
+      end)
+
+      __MODULE__.RecordingDir.record(self(), nil)
+      nested = Path.join([tmp_dir, "a", "b", "slots"])
+      boot!(manifest, admission_config(), slots_config(nested))
+      a_dir = Path.join(tmp_dir, "a")
+      b_dir = Path.join(a_dir, "b")
+
+      # Deepest parent first, then the slots dir itself before claims.json is read.
+      assert synced() == [b_dir, a_dir, tmp_dir, nested]
+
+      # A new slot directory is synced before the claims.json commit syncs the slots dir.
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+      assert {200, %{"slot" => 1}, _} = post_claim(space_genesis(a).genesis)
+      assert Enum.take(synced(), 2) == [Path.join(nested, "slot_01"), nested]
+
+      :ok = safe_stop()
+      fresh = Path.join([tmp_dir, "c", "slots"])
+      __MODULE__.RecordingDir.record(self(), tmp_dir)
+
+      assert refused_boot(manifest, admission_config(), slots_config(fresh)) =~
+               "{:demo_slots_refused, :slots_dir_unsynced}"
+    end
+
+    test "a failed slot-directory sync before the commit answers 503 and commits no claim",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      Application.put_env(
+        :lattice_carrier_server,
+        :demo_slots_durability,
+        __MODULE__.RecordingDir
+      )
+
+      on_exit(fn ->
+        __MODULE__.RecordingDir.reset()
+        Application.delete_env(:lattice_carrier_server, :demo_slots_durability)
+      end)
+
+      __MODULE__.RecordingDir.record(self(), Path.join(slots_dir, "slot_01"))
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+      assert {503, %{"error" => "unavailable"}, _} = post_claim(space_genesis(a).genesis)
+      refute File.exists?(Path.join(slots_dir, "claims.json"))
+      assert DemoSlots.status() == {0, 16}
+    end
+  end
+
+  describe "claims and slots" do
+    setup %{manifest: manifest, slots_dir: slots_dir} do
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+    end
+
+    test "an admitted fresh key claims a Space slot; the slot log is the empty replica log, mode 0600, in a 0700 dir",
+         %{slots_dir: slots_dir} do
+      a = disposable()
+      prepared = space_genesis(a)
+      assert {200, _, _} = post_admit(a.pub)
+      assert {200, reply, headers} = post_claim(prepared.genesis)
+      assert headers["content-type"] == "application/json"
+
+      assert Map.keys(reply) |> Enum.sort() ==
+               ~w(peer_pubkey peer_realm product replica root_realm scaffolding slot url)
+
+      assert %{
+               "scaffolding" => "demo",
+               "slot" => 1,
+               "product" => "space",
+               "root_realm" => "demo-slot-root",
+               "peer_realm" => "relay-demo-slot-01"
+             } = reply
+
+      assert reply["replica"] == prepared.replica
+      assert reply["url"] =~ ~r{^ws://127\.0\.0\.1:\d+/carrier$}
+      assert reply == stringify(DemoSlots.route(1))
+
+      slot_dir = Path.join(slots_dir, "slot_01")
+      assert mode(slots_dir) == 0o700
+      assert mode(slot_dir) == 0o700
+
+      for file <- ["identity", "log"], do: assert(mode(Path.join(slot_dir, file)) == 0o600)
+
+      assert mode(Path.join(slots_dir, "claims.json")) == 0o600
+      assert File.read!(Path.join(slot_dir, "log")) == Log.dump_bytes(Log.new(prepared.replica))
+
+      {server, replica} = Holder.session_context(Holder.via({:demo_slot, 1}))
+      assert replica == prepared.replica
+      assert Base.encode64(server.pub) == reply["peer_pubkey"]
+      assert DemoAdmission.scoped?({:demo_slot, 1})
+      assert DemoSlots.status() == {1, 16}
+
+      # The genesis is never stored by the claim.
+      assert {:ok, conn} = connect_slot(reply, a, "demo-slot-root")
+      assert {:ok, [], conn} = WebSocket.pull(conn, MapSet.new())
+      :ok = WebSocket.close(conn)
+    end
+
+    test "the claimant creates its Space through Space.prepare_bounded_creation and relays it as demo-slot-root; pulled ids equal the prepared ids" do
+      a = disposable()
+      prepared = space_genesis(a)
+      assert {200, _, _} = post_admit(a.pub)
+      assert {200, reply, _} = post_claim(prepared.genesis)
+
+      assert {:ok, conn} = connect_slot(reply, a, "demo-slot-root")
+
+      for op <- prepared.pending do
+        assert {:ok, %{accepted: [id], quarantined: [], rejected: [], pending: []}, ^conn} =
+                 WebSocket.relay(conn, op)
+
+        assert id == op.id
+      end
+
+      assert {:ok, pulled, conn} = WebSocket.pull(conn, MapSet.new())
+      :ok = WebSocket.close(conn)
+
+      assert Enum.sort(Enum.map(pulled, & &1.id)) ==
+               Enum.sort(Enum.map(prepared.pending, & &1.id))
+
+      {log, _report} = Sync.deliver(Log.new(prepared.replica), pulled)
+      assert Authority.analyze(Space, log).reasons == %{}
+      assert Space.initialization(log) == :ready
+    end
+
+    test "a second admitted key joins by issue_invitation/accept/admit_member and posts in a claimed Thread slot; verdicts match Sim (post honored, stranger no_capability)" do
+      a = disposable()
+      t = disposable()
+      j = disposable()
+      s = disposable()
+      for key <- [a, t, j, s], do: assert({200, _, _} = post_admit(key.pub))
+
+      oracle = thread_oracle(t, j, s)
+      prepared = space_genesis(a)
+
+      assert {200, %{"slot" => 1, "product" => "space"} = space_slot, _} =
+               post_claim(prepared.genesis)
+
+      assert {200, %{"slot" => 2, "product" => "thread"} = thread_slot, _} =
+               post_claim(oracle.genesis)
+
+      assert thread_slot["replica"] == oracle.replica
+
+      # The Space root creates the Space, lists the Thread, invites and admits J.
+      space_ops = space_join_ops(a, j, prepared, oracle.replica)
+      relay_all!(space_slot, a, "demo-slot-root", space_ops)
+
+      # The Thread root relays its genesis, creation and J's grant.
+      relay_all!(thread_slot, t, "demo-slot-root", oracle.root_ops)
+
+      # J pulls both slots under its admitted realm and posts.
+      j_realm = DemoAdmission.realm_for(j.pub)
+      space_pulled = pull!(space_slot, j, j_realm)
+
+      assert Enum.sort(Enum.map(space_pulled, & &1.id)) ==
+               Enum.sort(Enum.map(space_ops, & &1.id))
+
+      {space_log, _} = Sync.deliver(Log.new(prepared.replica), space_pulled)
+      assert Authority.analyze(Space, space_log).reasons == %{}
+      assert Base.encode64(j.pub) in Lattice.state(Space, space_log).members
+
+      assert Enum.sort(Enum.map(pull!(thread_slot, j, j_realm), & &1.id)) ==
+               Enum.sort(Enum.map(oracle.root_ops, & &1.id))
+
+      relay_all!(thread_slot, j, j_realm, [oracle.post])
+      relay_all!(thread_slot, s, DemoAdmission.realm_for(s.pub), [oracle.stranger_post])
+
+      {thread_log, %{pending: []}} =
+        Sync.deliver(Log.new(oracle.replica), pull!(thread_slot, t, "demo-slot-root"))
+
+      reasons = Authority.analyze(Thread, thread_log).reasons
+      refute Map.has_key?(reasons, oracle.post.id)
+      assert reasons[oracle.stranger_post.id] == :no_capability
+      assert oracle.sim_verdicts[oracle.post.id] == false
+      assert oracle.sim_verdicts[oracle.stranger_post.id] == {true, :no_capability}
+    end
+
+    test "founder and neighbor seeds are unauthenticated on a slot and their keys cannot admit (409)",
+         %{space: space} do
+      a = disposable()
+      prepared = space_genesis(a)
+      assert {200, _, _} = post_admit(a.pub)
+      assert {200, reply, _} = post_claim(prepared.genesis)
+
+      for who <- [space.founder, space.neighbor] do
+        for realm <- [who.realm_id, DemoAdmission.realm_for(who.pub), "demo-slot-root"] do
+          assert {:error, {:peer_error, "unauthenticated"}} = connect_slot(reply, who, realm)
+        end
+
+        assert {409, %{"error" => "key_in_use"}, _} = post_admit(who.pub)
+        refute DemoAdmission.admitted?(who.pub)
+
+        # Their own valid genesis is refused before any slot is touched.
+        assert {403, %{"error" => "not_admitted"}, _} = post_claim(space_genesis(who).genesis)
+      end
+
+      assert DemoSlots.status() == {1, 16}
+    end
+
+    test "an un-admitted key's valid genesis is refused 403 not_admitted", %{slots_dir: slots_dir} do
+      a = disposable()
+      assert {403, %{"error" => "not_admitted"}, _} = post_claim(space_genesis(a).genesis)
+      assert DemoSlots.status() == {0, 16}
+      refute File.exists?(Path.join(slots_dir, "claims.json"))
+
+      # An expired row is not admitted either.
+      assert {200, _, _} = post_admit(a.pub)
+      expire(DemoAdmission.realm_for(a.pub))
+      assert {403, %{"error" => "not_admitted"}, _} = post_claim(space_genesis(a).genesis)
+    end
+
+    test "bad signature, non-empty deps, non-genesis kind, legacy or unsupported family, and a genesis whose author does not match the commitment are each refused 400" do
+      a = disposable()
+      b = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+      assert {200, _, _} = post_admit(b.pub)
+      prepared = space_genesis(a)
+      genesis = prepared.genesis
+      {:genesis, delegation, policies} = genesis.body
+
+      tampered = %{genesis | sig: :binary.copy(<<0>>, 64)}
+
+      with_deps =
+        Op.new(a, prepared.replica, [hd(tl(prepared.pending)).id], :authority, genesis.body)
+
+      command = hd(tl(prepared.pending))
+      not_genesis = Op.new(a, prepared.replica, [], :authority, {:grant, delegation})
+
+      {:ok, legacy} =
+        Space.prepare_creation(
+          a,
+          "replica:treehouse:space:legacy-#{System.unique_integer()}",
+          "L"
+        )
+
+      unsupported_replica =
+        Authority.bind_replica(
+          "replica:treehouse:space:short#authority:bounded-continuation-v1",
+          a.pub
+        )
+
+      unsupported =
+        Op.new(
+          a,
+          unsupported_replica,
+          [],
+          :authority,
+          {:genesis, Delegation.genesis(a, unsupported_replica, ops: [:create_space]), %{}}
+        )
+
+      other_product = Authority.bind_replica("replica:township:matter:x", a.pub)
+
+      other =
+        Op.new(
+          a,
+          other_product,
+          [],
+          :authority,
+          {:genesis, Delegation.genesis(a, other_product, ops: [:post]), %{}}
+        )
+
+      # b signs a genesis for the replica that commits to a's key.
+      foreign = Op.new(b, prepared.replica, [], :authority, {:genesis, delegation, policies})
+
+      for {op, error} <- [
+            {tampered, "bad_genesis"},
+            {with_deps, "bad_genesis"},
+            {command, "bad_genesis"},
+            {not_genesis, "bad_genesis"},
+            {hd(legacy.pending), "unsupported_family"},
+            {unsupported, "unsupported_family"},
+            {other, "unsupported_family"},
+            {foreign, "not_bound"}
+          ] do
+        assert {400, %{"error" => ^error}, _} = post_claim(op)
+      end
+
+      assert DemoSlots.status() == {0, 16}
+    end
+
+    test "re-claiming the same replica is idempotent; the same key with another replica is 409 key_claimed" do
+      a = disposable()
+      prepared = space_genesis(a)
+      assert {200, _, _} = post_admit(a.pub)
+      assert {200, first, _} = post_claim(prepared.genesis)
+
+      for _ <- 1..8, do: assert({200, ^first, _} = post_claim(prepared.genesis))
+
+      assert {409, %{"error" => "key_claimed"}, _} = post_claim(space_genesis(a).genesis)
+      assert DemoSlots.status() == {1, 16}
+    end
+
+    test "the claim bucket answers 429 with retry-after", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      boot!(manifest, admission_config(), slots_config(slots_dir, claims_per_hour: 1))
+      a = disposable()
+      b = disposable()
+      for key <- [a, b], do: assert({200, _, _} = post_admit(key.pub))
+      prepared = space_genesis(a)
+      assert {200, first, _} = post_claim(prepared.genesis)
+
+      assert {429, %{"error" => "rate_limited"}, headers} = post_claim(space_genesis(b).genesis)
+      assert String.to_integer(headers["retry-after"]) in 1..3_600
+
+      # A repeat claim of a held slot spends no token.
+      assert {200, ^first, _} = post_claim(prepared.genesis)
+    end
+
+    test "bodies over 8 KiB answer 413, malformed JSON 400, GET 405" do
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+      frame = Wire.encode_op(space_genesis(a).genesis)
+
+      for body <- [
+            "not json",
+            "[]",
+            Jason.encode!(%{"genesis" => 1}),
+            Jason.encode!(%{"genesis" => frame, "product" => "space"}),
+            Jason.encode!(%{"op" => frame}),
+            Jason.encode!(%{"genesis" => Map.delete(frame, "sig")})
+          ] do
+        assert {400, %{"error" => "malformed"}, _} = request(:post, "/demo/slots/claim", body)
+      end
+
+      padded = Jason.encode!(%{"genesis" => frame, "pad" => String.duplicate("a", 8_200)})
+      assert {413, %{"error" => "too_large"}, _} = request(:post, "/demo/slots/claim", padded)
+      assert {405, _, headers} = request(:get, "/demo/slots/claim", nil)
+      assert headers["allow"] == "POST"
+      assert DemoSlots.status() == {0, 16}
+    end
+
+    test "an admitted key on a slot meets the key budget and admitted cutoff; the claimant keeps the reserve to the ceiling",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      # Ceiling 6 entries, so the admitted cutoff is 3.
+      boot!(
+        manifest,
+        admission_config(["space", "thread"], ceiling_ops: 6),
+        slots_config(slots_dir)
+      )
+
+      handler = attach_relay_telemetry()
+      a = disposable()
+      j = disposable()
+      k = disposable()
+      for key <- [a, j, k], do: assert({200, _, _} = post_admit(key.pub))
+      prepared = space_genesis(a)
+      assert {200, reply, _} = post_claim(prepared.genesis)
+
+      relay_all!(reply, a, "demo-slot-root", prepared.pending)
+
+      # J's row has spent its budget: refused before the cutoff is reached.
+      j_realm = DemoAdmission.realm_for(j.pub)
+      :ets.update_element(DemoAdmission.table(), j_realm, {4, 32 * 1_024})
+      assert {:ok, conn} = connect_slot(reply, j, j_realm)
+
+      assert {:error, {:peer_error, "read_only"}} =
+               WebSocket.relay(conn, stray(j, prepared.replica, "j"))
+
+      assert_receive {:relay, :key_budget}
+      :ok = WebSocket.close(conn)
+
+      # K may take the log to the admitted cutoff and no further.
+      k_realm = DemoAdmission.realm_for(k.pub)
+      assert {:ok, conn} = connect_slot(reply, k, k_realm)
+
+      assert {:ok, %{accepted: [_]}, conn} =
+               WebSocket.relay(conn, stray(k, prepared.replica, "k1"))
+
+      assert_receive {:relay, :accepted}
+
+      assert {:error, {:peer_error, "read_only"}} =
+               WebSocket.relay(conn, stray(k, prepared.replica, "k2"))
+
+      assert_receive {:relay, :admitted_cutoff}
+      :ok = WebSocket.close(conn)
+
+      # The claimant keeps the reserve up to the ceiling.
+      assert {:ok, conn} = connect_slot(reply, a, "demo-slot-root")
+
+      for n <- 1..3 do
+        assert {:ok, %{accepted: [_]}, ^conn} =
+                 WebSocket.relay(conn, stray(a, prepared.replica, "a#{n}"))
+      end
+
+      assert {:error, {:peer_error, "read_only"}} =
+               WebSocket.relay(conn, stray(a, prepared.replica, "a4"))
+
+      assert_receive {:relay, :ceiling}
+      :ok = WebSocket.close(conn)
+      Telemetry.detach(handler)
+    end
+
+    test "with the admission table missing a slot refuses every relay read_only" do
+      a = disposable()
+      prepared = space_genesis(a)
+      assert {200, _, _} = post_admit(a.pub)
+      assert {200, reply, _} = post_claim(prepared.genesis)
+      assert {:ok, conn} = connect_slot(reply, a, "demo-slot-root")
+
+      :ok =
+        Supervisor.terminate_child(
+          LatticeCarrierServer.ApplicationSupervisor,
+          DemoAdmission.Supervisor
+        )
+
+      assert :ets.whereis(DemoAdmission.table()) == :undefined
+      assert DemoAdmission.scoped?({:demo_slot, 1})
+
+      assert {:error, {:peer_error, "read_only"}} =
+               WebSocket.relay(conn, hd(prepared.pending))
+
+      {:ok, _pid} =
+        Supervisor.restart_child(
+          LatticeCarrierServer.ApplicationSupervisor,
+          DemoAdmission.Supervisor
+        )
+
+      assert {:ok, %{accepted: [_]}, conn} = WebSocket.relay(conn, hd(prepared.pending))
+      :ok = WebSocket.close(conn)
+    end
+
+    test "a fenced slot holder does not fence the manifest instances", %{space: space} do
+      previous = Application.get_env(:lattice_carrier_server, :persistence_timeout_ms)
+      Application.put_env(:lattice_carrier_server, :persistence_timeout_ms, 500)
+
+      on_exit(fn ->
+        if previous,
+          do: Application.put_env(:lattice_carrier_server, :persistence_timeout_ms, previous),
+          else: Application.delete_env(:lattice_carrier_server, :persistence_timeout_ms)
+      end)
+
+      a = disposable()
+      prepared = space_genesis(a)
+      assert {200, _, _} = post_admit(a.pub)
+      assert {200, reply, _} = post_claim(prepared.genesis)
+      log_path = slot_log(1)
+      test_pid = self()
+
+      locker =
+        spawn(fn ->
+          Durability.with_target_lock(log_path, fn ->
+            send(test_pid, :locked)
+
+            receive do
+              :release -> :ok
+            end
+          end)
+        end)
+
+      on_exit(fn -> Process.exit(locker, :kill) end)
+      assert_receive :locked, 5_000
+
+      assert {:ok, conn} = connect_slot(reply, a, "demo-slot-root")
+
+      assert {:error, {:peer_error, "unavailable"}} =
+               WebSocket.relay(conn, hd(prepared.pending))
+
+      send(locker, :release)
+      assert :sys.get_state(Holder.via({:demo_slot, 1})).persistence_fenced
+
+      assert {:error, {:peer_error, "unavailable"}} =
+               WebSocket.relay(conn, hd(prepared.pending))
+
+      :ok = WebSocket.close(conn)
+
+      # The manifest instance still relays; its release gate is untouched.
+      assert {:ok, resident} = connect(space, space.founder)
+
+      assert {:ok, %{accepted: [_]}, resident} =
+               WebSocket.relay(resident, post_op(space, space.founder, "after the slot fenced"))
+
+      :ok = WebSocket.close(resident)
+      refute :sys.get_state(Holder.via("space")).persistence_fenced
+      assert :ok = Holder.ready?(Holder.via("space"))
+    end
+
+    test "an owner restart restores every running slot and keeps its claim" do
+      a = disposable()
+      prepared = space_genesis(a)
+      assert {200, _, _} = post_admit(a.pub)
+      assert {200, first, _} = post_claim(prepared.genesis)
+      relay_all!(first, a, "demo-slot-root", prepared.pending)
+
+      old = Process.whereis(DemoSlots.Owner)
+      ref = Process.monitor(old)
+      Process.exit(old, :kill)
+      assert_receive {:DOWN, ^ref, :process, ^old, :killed}
+
+      await(fn ->
+        owner = Process.whereis(DemoSlots.Owner)
+        is_pid(owner) and owner != old and DemoSlots.route(1) != nil
+      end)
+
+      assert DemoSlots.status() == {1, 16}
+      assert {200, again, _} = post_claim(prepared.genesis)
+      assert Map.delete(again, "url") == Map.delete(first, "url")
+
+      assert Enum.sort(Enum.map(pull!(again, a, "demo-slot-root"), & &1.id)) ==
+               Enum.sort(Enum.map(prepared.pending, & &1.id))
+    end
+
+    test "a crashed slot instance stays down without restarting the application supervisor" do
+      a = disposable()
+      b = disposable()
+      for key <- [a, b], do: assert({200, _, _} = post_admit(key.pub))
+      prepared = space_genesis(a)
+      assert {200, %{"slot" => 1}, _} = post_claim(prepared.genesis)
+      assert {200, %{"slot" => 2} = second, _} = post_claim(space_genesis(b).genesis)
+
+      app_sup = Process.whereis(LatticeCarrierServer.ApplicationSupervisor)
+      owner = Process.whereis(DemoSlots.Owner)
+      holder = GenServer.whereis(Holder.via({:demo_slot, 1}))
+
+      [instance] =
+        for {_, pid, _, _} <- DynamicSupervisor.which_children(DemoSlots.Instances),
+            Enum.any?(Supervisor.which_children(pid), &(elem(&1, 1) == holder)),
+            do: pid
+
+      ref = Process.monitor(instance)
+      Process.exit(instance, :kill)
+      assert_receive {:DOWN, ^ref, :process, ^instance, :killed}
+
+      await(fn -> GenServer.whereis(Holder.via({:demo_slot, 1})) == nil end)
+      Process.sleep(200)
+      assert GenServer.whereis(Holder.via({:demo_slot, 1})) == nil
+      assert DemoSlots.route(1) == nil
+      assert stringify(DemoSlots.route(2)) == second
+      assert Process.whereis(LatticeCarrierServer.ApplicationSupervisor) == app_sup
+      assert Process.whereis(DemoSlots.Owner) == owner
+      assert DemoSlots.status() == {2, 16}
+
+      # The down slot is still claimed: re-claiming it answers unavailable.
+      assert {503, %{"error" => "unavailable"}, _} = post_claim(prepared.genesis)
+    end
+  end
+
+  describe "pool limits" do
+    test "the pool exhausts cleanly: slots lowered to 2, the third claim is 503 full and writes no file",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      boot!(manifest, admission_config(), slots_config(slots_dir, slots: 2))
+      keys = for _ <- 1..3, do: disposable()
+      for key <- keys, do: assert({200, _, _} = post_admit(key.pub))
+      [a, b, c] = keys
+      assert {200, %{"slot" => 1}, _} = post_claim(space_genesis(a).genesis)
+      assert {200, %{"slot" => 2}, _} = post_claim(space_genesis(b).genesis)
+
+      before = File.ls!(slots_dir) |> Enum.sort()
+      claims = File.read!(Path.join(slots_dir, "claims.json"))
+      assert before == ["claims.json", "slot_01", "slot_02"]
+
+      assert {503, %{"error" => "full"}, _} = post_claim(space_genesis(c).genesis)
+      assert File.ls!(slots_dir) |> Enum.sort() == before
+      assert File.read!(Path.join(slots_dir, "claims.json")) == claims
+      assert DemoSlots.status() == {2, 2}
+    end
+
+    test "with a public origin the claim reply names the wss slot route", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      boot!(
+        manifest,
+        admission_config(),
+        slots_config(slots_dir, public_origin: "https://demo.example")
+      )
+
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+      assert {200, reply, _} = post_claim(space_genesis(a).genesis)
+      assert reply["url"] == "wss://demo.example/ws/slot/01"
+    end
+
+    test "a failed directory sync after the claims rename answers 503 and fences new claims until the next boot",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      Application.put_env(:lattice_carrier_server, :demo_slots_durability, __MODULE__.UnsyncedDir)
+
+      on_exit(fn ->
+        __MODULE__.UnsyncedDir.fail(false)
+        Application.delete_env(:lattice_carrier_server, :demo_slots_durability)
+      end)
+
+      __MODULE__.UnsyncedDir.fail(false)
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+
+      [a, b] = for _ <- 1..2, do: disposable()
+      for key <- [a, b], do: assert({200, _, _} = post_admit(key.pub))
+      prepared = space_genesis(a)
+
+      __MODULE__.UnsyncedDir.fail(true)
+      assert {503, %{"error" => "unavailable"}, _} = post_claim(prepared.genesis)
+      # The rename landed, so the claim is held claimed and down, never handed out.
+      assert File.read!(Path.join(slots_dir, "claims.json")) =~ prepared.replica
+      assert DemoSlots.route(1) == nil
+      assert GenServer.whereis(Holder.via({:demo_slot, 1})) == nil
+      assert DemoSlots.status() == {1, 16}
+
+      # Fenced: no other key gets a slot, and nothing new is written.
+      before = File.ls!(slots_dir) |> Enum.sort()
+      assert {503, %{"error" => "unavailable"}, _} = post_claim(space_genesis(b).genesis)
+      assert {503, %{"error" => "unavailable"}, _} = post_claim(prepared.genesis)
+      assert File.ls!(slots_dir) |> Enum.sort() == before
+      assert DemoSlots.status() == {1, 16}
+
+      # A boot (the same Owner.init an owner restart runs) whose directory sync
+      # still fails is refused, so the unsynced claim is never restored and
+      # handed out; the claims file is left as it is.
+      claims = File.read!(Path.join(slots_dir, "claims.json"))
+
+      assert refused_boot(manifest, admission_config(), slots_config(slots_dir)) =~
+               "{:demo_slots_refused, :slots_dir_unsynced}"
+
+      assert File.read!(Path.join(slots_dir, "claims.json")) == claims
+
+      # Once the sync succeeds, the boot re-reads claims.json and slot 1 restores.
+      __MODULE__.UnsyncedDir.fail(false)
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+      for key <- [a, b], do: assert({200, _, _} = post_admit(key.pub))
+      assert {200, %{"slot" => 1}, _} = post_claim(prepared.genesis)
+      assert {200, %{"slot" => 2}, _} = post_claim(space_genesis(b).genesis)
+    end
+
+    test "a replica claimed by a different root answers 409 replica_claimed (hand-edited claims file)",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      a = disposable()
+      other = disposable()
+      prepared = space_genesis(a)
+      File.mkdir_p!(slots_dir)
+      File.chmod!(slots_dir, 0o700)
+
+      File.write!(
+        Path.join(slots_dir, "claims.json"),
+        Jason.encode!(%{
+          "version" => 1,
+          "claims" => [
+            %{
+              "slot" => 1,
+              "replica" => prepared.replica,
+              "root" => Base.encode64(other.pub),
+              "product" => "space"
+            }
+          ]
+        })
+      )
+
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+      assert {200, _, _} = post_admit(a.pub)
+      assert {409, %{"error" => "replica_claimed"}, _} = post_claim(prepared.genesis)
+      # The hand-edited slot has no files, so it is down but still claimed.
+      assert DemoSlots.route(1) == nil
+      assert DemoSlots.status() == {1, 16}
+    end
+  end
+
+  describe "restart" do
+    test "restart restores claimed slots with byte-identical logs and keeps one-claim-per-key; a corrupt slot log stays down and its slot is not reassigned",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      config = slots_config(slots_dir)
+      boot!(manifest, admission_config(), config)
+      a = disposable()
+      t = disposable()
+      for key <- [a, t], do: assert({200, _, _} = post_admit(key.pub))
+      prepared = space_genesis(a)
+      oracle = thread_oracle(t, disposable(), disposable())
+      assert {200, space_slot, _} = post_claim(prepared.genesis)
+      assert {200, thread_slot, _} = post_claim(oracle.genesis)
+      relay_all!(space_slot, a, "demo-slot-root", prepared.pending)
+      relay_all!(thread_slot, t, "demo-slot-root", oracle.root_ops)
+      before = Map.new([1, 2], &{&1, File.read!(slot_log(&1))})
+      identities = Map.new([1, 2], &{&1, File.read!(slot_identity(&1))})
+
+      boot!(manifest, admission_config(), config)
+      assert DemoSlots.status() == {2, 16}
+      for n <- [1, 2], do: assert(File.read!(slot_log(n)) == before[n])
+      for n <- [1, 2], do: assert(File.read!(slot_identity(n)) == identities[n])
+
+      # Admission rows do not survive a restart: the root re-admits first.
+      assert {403, _, _} = post_claim(prepared.genesis)
+      assert {200, _, _} = post_admit(a.pub)
+      assert {200, again, _} = post_claim(prepared.genesis)
+      assert Map.delete(again, "url") == Map.delete(space_slot, "url")
+      assert {409, %{"error" => "key_claimed"}, _} = post_claim(space_genesis(a).genesis)
+
+      assert Enum.sort(Enum.map(pull!(again, a, "demo-slot-root"), & &1.id)) ==
+               Enum.sort(Enum.map(prepared.pending, & &1.id))
+
+      # A corrupt slot log stays down; its slot is never reassigned or rewritten.
+      :ok = safe_stop()
+      File.write!(slot_log(2), "corrupt")
+      boot!(manifest, admission_config(), config)
+      assert DemoSlots.status() == {2, 16}
+      assert DemoSlots.route(2) == nil
+      assert File.read!(slot_log(2)) == "corrupt"
+      assert DemoSlots.route(1) != nil
+
+      fresh = disposable()
+      assert {200, _, _} = post_admit(fresh.pub)
+      assert {200, %{"slot" => 3}, _} = post_claim(space_genesis(fresh).genesis)
+      assert {200, _, _} = post_admit(t.pub)
+      assert {503, %{"error" => "unavailable"}, _} = post_claim(oracle.genesis)
+    end
+  end
+
+  defmodule UnsyncedDir do
+    @moduledoc false
+    # Real file sync and rename; the directory sync after the rename fails
+    # (a new slot_NN directory, synced before the rename, still syncs).
+    @behaviour LatticeCarrierServer.Durability
+    alias LatticeCarrierServer.Durability.Posix
+
+    @impl true
+    def sync_file(path), do: Posix.sync_file(path)
+    @impl true
+    def rename(temp, path), do: Posix.rename(temp, path)
+    @impl true
+    def sync_directory(dir) do
+      if :persistent_term.get({__MODULE__, :fail}, false) and
+           not String.starts_with?(Path.basename(dir), "slot_"),
+         do: {:error, :injected_directory_sync_failure},
+         else: Posix.sync_directory(dir)
+    end
+
+    def fail(on?), do: :persistent_term.put({__MODULE__, :fail}, on?)
+  end
+
+  defmodule RecordingDir do
+    @moduledoc false
+    # Real file sync and rename; every directory sync is reported to the test
+    # process, and the sync of one chosen directory fails.
+    @behaviour LatticeCarrierServer.Durability
+    alias LatticeCarrierServer.Durability.Posix
+
+    @impl true
+    def sync_file(path), do: Posix.sync_file(path)
+    @impl true
+    def rename(temp, path), do: Posix.rename(temp, path)
+    @impl true
+    def sync_directory(dir) do
+      {pid, failing} = :persistent_term.get({__MODULE__, :config}, {nil, nil})
+      if pid, do: send(pid, {:synced_dir, dir})
+
+      if dir == failing,
+        do: {:error, :injected_directory_sync_failure},
+        else: Posix.sync_directory(dir)
+    end
+
+    def record(pid, failing), do: :persistent_term.put({__MODULE__, :config}, {pid, failing})
+    def reset, do: :persistent_term.erase({__MODULE__, :config})
+  end
+
+  defp synced(acc \\ []) do
+    receive do
+      {:synced_dir, dir} -> synced([dir | acc])
+    after
+      0 -> Enum.reverse(acc)
+    end
+  end
+
+  # --- builders -------------------------------------------------------------------------
+
+  # An op any key may relay; readers judge it, the relay only stores it.
+  defp stray(who, replica, text), do: Op.new(who, replica, [], :command, {:create_space, [text]})
+
+  defp post_op(fixture, who, text),
+    do: Op.new(who, fixture.replica, [fixture.base.id], :command, {:post, [text]})
+
+  # --- carrier helpers -------------------------------------------------------------------
+
+  defp connect_slot(reply, identity, realm) do
+    uri = URI.parse(reply["url"])
+
+    WebSocket.connect(
+      hostname: uri.host,
+      port: uri.port,
+      path: uri.path,
+      identity: identity,
+      realm: realm,
+      peer_realm: reply["peer_realm"],
+      peer_pubkey: Base.decode64!(reply["peer_pubkey"]),
+      replica: reply["replica"]
+    )
+  end
+
+  defp relay_all!(reply, who, realm, ops) do
+    assert {:ok, conn} = connect_slot(reply, who, realm)
+
+    for op <- ops do
+      assert {:ok, %{accepted: [id], quarantined: [], rejected: [], pending: []}, ^conn} =
+               WebSocket.relay(conn, op)
+
+      assert id == op.id
+    end
+
+    :ok = WebSocket.close(conn)
+  end
+
+  defp pull!(reply, who, realm) do
+    assert {:ok, conn} = connect_slot(reply, who, realm)
+    assert {:ok, ops, conn} = WebSocket.pull(conn, MapSet.new())
+    :ok = WebSocket.close(conn)
+    ops
+  end
+
+  defp connect(fixture, identity) do
+    WebSocket.connect(
+      hostname: "127.0.0.1",
+      port: LatticeCarrierServer.port(fixture.name),
+      identity: identity,
+      realm: identity.realm_id,
+      peer_realm: fixture.server_identity.realm_id,
+      peer_pubkey: fixture.server_identity.pub,
+      replica: fixture.replica
+    )
+  end
+
+  defp attach_relay_telemetry do
+    handler = {__MODULE__, make_ref()}
+
+    :ok =
+      Telemetry.attach_many(
+        handler,
+        [[:lattice, :carrier, :demo_admission]],
+        &__MODULE__.handle_telemetry/4,
+        self()
+      )
+
+    on_exit(fn -> Telemetry.detach(handler) end)
+    handler
+  end
+
+  @doc false
+  def handle_telemetry(_event, _measurements, %{stage: :relay, outcome: outcome}, pid),
+    do: send(pid, {:relay, outcome})
+
+  def handle_telemetry(_event, _measurements, _metadata, _pid), do: :ok
+
+  # --- HTTP helpers ----------------------------------------------------------------------
+
+  defp post_admit(pub),
+    do: request(:post, "/demo/admit", Jason.encode!(%{pubkey: Base.encode64(pub)}))
+
+  defp post_claim(%Op{} = op),
+    do: request(:post, "/demo/slots/claim", Jason.encode!(%{genesis: Wire.encode_op(op)}))
+
+  defp request(method, path, body) do
+    url = ~c"http://127.0.0.1:#{DemoAdmission.port()}#{path}"
+
+    request =
+      if body,
+        do: {url, [], ~c"application/json", body},
+        else: {url, []}
+
+    {:ok, {{_http, status, _reason}, headers, response}} =
+      :httpc.request(method, request, [timeout: 60_000], body_format: :binary)
+
+    headers = Map.new(headers, fn {k, v} -> {List.to_string(k), List.to_string(v)} end)
+
+    decoded =
+      case Jason.decode(response) do
+        {:ok, map} when is_map(map) -> map
+        _other -> response
+      end
+
+    {status, decoded, headers}
+  end
+
+  # --- misc helpers ----------------------------------------------------------------------
+
+  defp stringify(nil), do: nil
+  defp stringify(map), do: map |> Jason.encode!() |> Jason.decode!()
+
+  defp slot_log(n), do: Path.join(slot_dir(n), "log")
+  defp slot_identity(n), do: Path.join(slot_dir(n), "identity")
+
+  defp slot_dir(n) do
+    {:ok, parsed} =
+      DemoSlots.parse_config(Application.get_env(:lattice_carrier_server, :demo_slots))
+
+    Path.join(parsed.dir, "slot_" <> DemoSlots.label(n))
+  end
+
+  defp mode(path), do: Bitwise.band(File.stat!(path).mode, 0o777)
+
+  defp expire(realm) do
+    [{^realm, pub, _expires_at, used, id}] = :ets.lookup(DemoAdmission.table(), realm)
+    :ets.insert(DemoAdmission.table(), {realm, pub, DemoAdmission.now() - 1, used, id})
+  end
+
+  defp await(fun, attempts \\ 200) do
+    cond do
+      fun.() ->
+        :ok
+
+      attempts == 0 ->
+        flunk("condition never held")
+
+      true ->
+        Process.sleep(25)
+        await(fun, attempts - 1)
+    end
+  end
+
+  # --- deployment fixture ----------------------------------------------------------------
+
+  defp admission_config(instances \\ ["space", "thread"], overrides \\ []),
+    do: [instances: instances, port: 0] ++ overrides
+
+  defp slots_config(dir, overrides \\ []), do: Keyword.merge([dir: dir, base_port: 0], overrides)
+
+  defp instance_fixture(tmp_dir, name, replica) do
+    author = Identity.from_seed("author", "demo-slot-author-#{name}")
+    founder = Identity.from_seed("founder-#{name}", "demo-slot-founder-#{name}")
+    neighbor = Identity.from_seed("neighbor-#{name}", "demo-slot-neighbor-#{name}")
+    base = Op.new(author, replica, [], :command, {:post, ["base #{name}"]})
+
+    dir = Path.join(tmp_dir, name)
+    File.mkdir_p!(dir)
+    log_path = Path.join(dir, "#{name}.log")
+    assert :ok = replica |> Log.new() |> Log.append!(base) |> Log.dump(log_path)
+
+    seed = :crypto.hash(:sha256, "demo-slot-server-#{name}-#{Path.basename(tmp_dir)}")
+    {pub, priv} = :crypto.generate_key(:eddsa, :ed25519, seed)
+    server_identity = %Identity{realm_id: "relay-#{name}", pub: pub, priv: priv}
+
+    identity_path = Path.join(dir, "identity")
+    File.write!(identity_path, Base.encode16(seed, case: :lower))
+    File.chmod!(identity_path, 0o600)
+
+    entry = %{
+      "name" => name,
+      "realm" => server_identity.realm_id,
+      "identity_file" => identity_path,
+      "log_file" => log_path,
+      "listener" => %{"ip" => "127.0.0.1", "port" => 0},
+      "trusted_peers" =>
+        Enum.map(
+          [founder, neighbor],
+          &%{"realm" => &1.realm_id, "pubkey" => Base.encode64(&1.pub)}
+        ),
+      "relay_realms" => [founder.realm_id, neighbor.realm_id]
+    }
+
+    %{
+      name: name,
+      replica: replica,
+      base: base,
+      founder: founder,
+      neighbor: neighbor,
+      server_identity: server_identity,
+      entry: entry
+    }
+  end
+
+  defp write_manifest(tmp_dir, entries) do
+    path = Path.join(tmp_dir, "manifest-#{System.unique_integer([:positive])}.json")
+    File.write!(path, Jason.encode!(%{"version" => 1, "instances" => entries}))
+    path
+  end
+
+  defp boot!(manifest_path, admission, slots) do
+    :ok = safe_stop()
+    Application.put_env(:lattice_carrier_server, :manifest, manifest_path)
+    put_or_delete(:demo_admission, admission)
+    put_or_delete(:demo_slots, slots)
+    {:ok, _apps} = Application.ensure_all_started(:lattice_carrier_server)
+    assert %{} = Runtime.deployment()
+    :ok
+  end
+
+  defp refused_boot(manifest_path, admission, slots) do
+    :ok = safe_stop()
+    Application.put_env(:lattice_carrier_server, :manifest, manifest_path)
+    put_or_delete(:demo_admission, admission)
+    put_or_delete(:demo_slots, slots)
+    assert {:error, reason} = Application.ensure_all_started(:lattice_carrier_server)
+    assert DemoAdmission.port() == nil
+    inspect(reason)
+  end
+
+  defp put_or_delete(key, nil), do: Application.delete_env(:lattice_carrier_server, key)
+  defp put_or_delete(key, value), do: Application.put_env(:lattice_carrier_server, key, value)
+
+  defp safe_stop do
+    case Application.stop(:lattice_carrier_server) do
+      :ok -> :ok
+      {:error, {:not_started, :lattice_carrier_server}} -> :ok
+    end
+  end
+
+  defp app_env(key), do: Application.get_env(:lattice_carrier_server, key, :missing)
+
+  defp restore_env(key, :missing), do: Application.delete_env(:lattice_carrier_server, key)
+  defp restore_env(key, value), do: Application.put_env(:lattice_carrier_server, key, value)
+end

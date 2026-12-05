@@ -30,6 +30,23 @@ esac
 export DEMO_ADMISSION="$ADMIT"
 ADMIT_PORT=4210
 
+# Demo slots (row 623, demo scaffolding), parsed exactly like DEMO_ADMISSION. Slots ride on the
+# admit listener, so DEMO_SLOTS=1 with admission off stays off. fly.toml does not set it.
+case "${DEMO_SLOTS:-0}" in
+  1) SLOTS=1 ;;
+  0 | "") SLOTS=0 ;;
+  *)
+    echo "DEMO_SLOTS must be 0 or 1 (got '${DEMO_SLOTS}'); demo slots stay off." >&2
+    SLOTS=0
+    ;;
+esac
+if [[ "$SLOTS" == 1 && "$ADMIT" != 1 ]]; then
+  echo "DEMO_SLOTS=1 needs DEMO_ADMISSION=1; demo slots stay off." >&2
+  SLOTS=0
+fi
+export DEMO_SLOTS="$SLOTS"
+SLOT_BASE_PORT=4220
+
 DEMO_DIR="${DEMO_ECOSYSTEM_DIR:-/data/demo_ecosystem}"
 FLY_HOST="${PHX_HOST:-${FLY_APP_NAME:+${FLY_APP_NAME}.fly.dev}}"
 PUBLIC_ORIGIN="${DEMO_PUBLIC_ORIGIN:-${FLY_HOST:+https://${FLY_HOST}}}"
@@ -60,8 +77,19 @@ exec 4<> "$RELAY_IN"
 echo "Starting LatticeCarrierServer (all 5 replicas on loopback 4201..4205, health on 4200)..."
 if [[ "$DEMO_ADMISSION" == 1 ]]; then
   echo "Demo admission ON (demo scaffolding): POST /demo/admit admits any public key to treehouse_space and treehouse_thread; admit listener 127.0.0.1:${ADMIT_PORT}. The relay operator can read every stored operation and can withhold any of them."
+  SLOT_ARGS=()
+  if [[ "$DEMO_SLOTS" == 1 ]]; then
+    SLOT_ARGS=(--slots-dir "${DEMO_DIR}/slots" --slot-base-port "$SLOT_BASE_PORT")
+    if [[ -n "$PUBLIC_ORIGIN" ]]; then
+      SLOT_ARGS+=(--slot-public-origin "$PUBLIC_ORIGIN")
+    fi
+    echo "Demo slots ON (demo scaffolding): POST /demo/slots/claim lets an admitted key claim one of 16 slots (loopback 127.0.0.1:$((SLOT_BASE_PORT + 1))..$((SLOT_BASE_PORT + 16)), routed at /ws/slot/NN). The relay operator can read every operation stored in a slot and can withhold any of them."
+  else
+    echo "Demo slots off."
+  fi
   mix run --no-compile --no-start scripts/demo_relay_node.exs "${DEMO_DIR}/manifest.json" \
-    --admit-instances treehouse_space,treehouse_thread --admit-port "$ADMIT_PORT" < "$RELAY_IN" &
+    --admit-instances treehouse_space,treehouse_thread --admit-port "$ADMIT_PORT" \
+    ${SLOT_ARGS[@]+"${SLOT_ARGS[@]}"} < "$RELAY_IN" &
 else
   echo "Demo admission off."
   mix run --no-compile --no-start -e '
@@ -117,6 +145,14 @@ if [[ "$DEMO_ADMISSION" == 1 ]]; then
     exit 1
   fi
   echo "Demo admit listener ready (GET=405)."
+  if [[ "$DEMO_SLOTS" == 1 ]]; then
+    CODE="$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:${ADMIT_PORT}/demo/slots/claim" || echo 0)"
+    if [[ "$CODE" != "405" ]]; then
+      echo "Demo slot claim route failed to answer (GET /demo/slots/claim != 405)" >&2
+      exit 1
+    fi
+    echo "Demo slot claim route ready (GET=405)."
+  fi
 fi
 
 export PORT=4120
