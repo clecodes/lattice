@@ -424,9 +424,16 @@ the next boot.
 **Slot-only reset** (operator only, not rehearsed on Fly). It leaves the main demo logs alone:
 
 1. Take a snapshot (step 1).
-2. `fly ssh console -a lattice-demo-wss -C 'rm -rf /data/demo_ecosystem/slots'`
-3. `fly machine restart 85762e9f022508 -a lattice-demo-wss`; the log then shows
-   `DEMO_SLOTS_READY 0/16`.
+2. Fence the machine from public routing first (as in the wipe above), so no claim races the
+   delete and no client is handed a route to a slot about to vanish:
+   `fly machine cordon 85762e9f022508 -a lattice-demo-wss`
+3. Remove the slots and restart at once:
+   `fly ssh console -a lattice-demo-wss -C 'rm -rf /data/demo_ecosystem/slots'`, then
+   `fly machine restart 85762e9f022508 -a lattice-demo-wss`; the log then shows
+   `DEMO_SLOTS_READY 0/16`. Claims or slot writes accepted between the cordon and the restart
+   are discarded with the slots.
+4. After `/readyz` answers from inside, return the machine to public routing:
+   `fly machine uncordon 85762e9f022508 -a lattice-demo-wss`.
 
 **In-VM smoke** (uses 2 slots and 2 hourly claim tokens; through the loopback Caddy only):
 

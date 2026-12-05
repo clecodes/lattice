@@ -180,6 +180,26 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       for n <- [1, 2], do: assert(File.read!(slot_log(n)) == logs[n])
     end
 
+    test "a slot port range that overlaps a live listener refuses boot before any claim", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      {:ok, held} = :gen_tcp.listen(0, [:binary, ip: {127, 0, 0, 1}])
+      {:ok, port} = :inet.port(held)
+
+      try do
+        assert refused_boot(
+                 manifest,
+                 admission_config(),
+                 slots_config(slots_dir, base_port: port - 2, slots: 2)
+               ) =~ "{:demo_slots_refused, :slot_port_in_use}"
+
+        refute File.exists?(Path.join(slots_dir, "claims.json"))
+      after
+        :gen_tcp.close(held)
+      end
+    end
+
     test "configuration may only lower the bounds" do
       assert {:ok, %{limits: %{slots: 16, claims_per_hour: 6}}} =
                DemoSlots.parse_config(dir: "x", slots: 64, claims_per_hour: 600)
@@ -192,6 +212,15 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
 
       assert {:ok, %{public_origin: "https://demo.example:8443"}} =
                DemoSlots.parse_config(dir: "x", public_origin: "https://demo.example:8443/")
+
+      longest =
+        Enum.map_join(1..3, ".", fn _ -> String.duplicate("a", 63) end) <>
+          "." <> String.duplicate("b", 61)
+
+      assert byte_size(longest) == 253
+
+      assert {:ok, _} =
+               DemoSlots.parse_config(dir: "x", public_origin: "https://" <> longest <> ":443")
     end
 
     test "a public origin with an invalid port or authority is refused" do
@@ -208,7 +237,8 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
             "https://demo-.example",
             "https://-demo.example",
             "https://.demo.example",
-            "https://demo.example."
+            "https://demo.example.",
+            "https://" <> Enum.map_join(1..4, ".", fn _ -> String.duplicate("a", 63) end)
           ] do
         assert DemoSlots.parse_config(dir: "x", public_origin: origin) == :error, origin
       end
@@ -1131,7 +1161,7 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
   defp admission_config(instances \\ ["space", "thread"], overrides \\ []),
     do: [instances: instances, port: 0] ++ overrides
 
-  defp slots_config(dir, overrides \\ []), do: [dir: dir, base_port: 0] ++ overrides
+  defp slots_config(dir, overrides \\ []), do: Keyword.merge([dir: dir, base_port: 0], overrides)
 
   defp instance_fixture(tmp_dir, name, replica) do
     author = Identity.from_seed("author", "demo-slot-author-#{name}")
