@@ -160,6 +160,16 @@ test("the loopback demo server forwards POST /demo/admit, and answers 405 withou
   assert.equal(big.status, 413);
   const malformed = await fetch(`${server.origin}/demo/admit`, { method: "POST", body: "{}" });
   assert.equal(malformed.status, 400);
+  // React Native's fetch has no body stream, so the app reads a reply only when its length is announced (agy
+  // confirming review): every forwarded reply, the 413 included, says how long it is.
+  for (const reply of [big, malformed]) assert.equal(reply.headers.get("content-length"), String((await reply.text()).length));
+  const streamless = (async (url: string, init?: unknown) => {
+    const res = await fetch(url, init as RequestInit);
+    return { ok: res.ok, status: res.status, headers: res.headers, body: null, text: () => res.text() };
+  }) as unknown as Parameters<typeof requestDemoAdmission>[2];
+  const second = testIdentity("streamless");
+  const viaNative = await requestDemoAdmission(server.origin, second.pubkey, streamless);
+  assert.ok(viaNative.ok, JSON.stringify(viaNative));
   const space = manifest.endpoints.find((e) => e.product === "Treehouse.Space")!;
   const client = await connectAs(
     { ...key, realm },
