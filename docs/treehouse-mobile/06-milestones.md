@@ -66,13 +66,13 @@ admits any key written into its manifest. G-1 blocks only the public demo relay 
 | M2.0 | G-1 option (b) on the public demo relay, or a recorded decision to use manual admission (substrate track; not needed for M2.1 to M2.5 against a local relay) | device key connects to the public demo | Core |
 | M2.1 | Onboarding: welcome, trust card, key creation, choose | simulator | Simulator |
 | M2.2 | Ceremony saga, both sides, text artifacts via paste and share | Node test of the full saga incl. crash at every step | Core |
+| M2.3 | QR show and scan for request, single-thread offer, acceptance | two simulators or one phone and one simulator | Simulator |
+| M2.4 | People tab: roster, petnames, key check, invitations in progress, revoke | simulator | Simulator |
+| M2.5 | Remove member, change moderator, transfer admin with confirmations; removed and problem screens | Sim-compared | Simulator |
 
 As built (row 624): M2.1 ran on the simulator for the joiner side only, against a Node admin
 (`npm run ceremony:admin`) and a local relay; the admin's screens belong to M2.4. M2.2's crash matrix covers
 14 joiner and 14 admin cases plus the memory-only `offer_reviewed` step, judged against the relay log.
-| M2.3 | QR show and scan for request, single-thread offer, acceptance | two simulators or one phone and one simulator | Simulator |
-| M2.4 | People tab: roster, petnames, key check, invitations in progress, revoke | simulator | Simulator |
-| M2.5 | Remove member, change moderator, transfer admin with confirmations; removed and problem screens | Sim-compared | Simulator |
 
 Exit: a fresh install with its own key joins a Group on a local relay through the app alone
 and posts. Doing the same on the public demo relay additionally needs M2.0.

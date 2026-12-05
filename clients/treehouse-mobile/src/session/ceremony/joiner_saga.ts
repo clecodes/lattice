@@ -71,7 +71,7 @@ export interface JoinerCeremony {
   cancel(): void;
   /** The session opened for the saved Group, once one is open. */
   session(): TreehouseSession | null;
-  /** Close the opened session (a relaunch in tests; the app hands it to the provider instead). */
+  /** Close the opened session, for good: a closed ceremony opens no session again (a relaunch makes a new one). */
   close(): Promise<void>;
 }
 
@@ -114,6 +114,10 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   let busy = false;
   let session: TreehouseSession | null = null;
   let openedFor: string | null = null;
+  /** Set by close(), for good: the provider drops a closed ceremony and connects a new one. */
+  let closed = false;
+  /** The openGroup in flight (settled, never rejected). */
+  let opening: Promise<void> | null = null;
   let view: JoinerView = { step: "no_key", publicKey: null, review: null, acceptance: null, refusal: null, busy: false };
 
   const record = (): CeremonyRecord | null => {
@@ -180,15 +184,31 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
       }
     }
     const key = JSON.stringify(group);
+    // A closed ceremony opens nothing: a step still running when it was dropped (Confirm waiting on its save,
+    // or the verify after it) must not leave a session, and its replica handle, that nobody closes.
+    if (closed) return refuse("not_open");
     if (session && openedFor === key) return ok(session);
     if (session) await session.close();
     session = null;
-    session = await ports.openGroup(group);
+    // close() waits for this, so a session that opens while the ceremony is being dropped is still closed.
+    const open = ports.openGroup(group);
+    opening = open.then(
+      () => undefined,
+      () => undefined,
+    );
+    session = await open;
     openedFor = key;
     return ok(session);
   }
 
   async function sync(s: TreehouseSession): Promise<CeremonyRefusal | null> {
+    // Sync is a device setting, and one left off (by an earlier Group on this phone) makes syncNow report the idle
+    // state without dialing. Joining needs the relay and this screen has no sync switch, so a check here turns
+    // sync back on: Retry and Sync now are the person asking for it.
+    if (!s.read().linkStatus.syncEnabled) {
+      const on = await s.goOnline();
+      if (!on.ok) return on.reason === "link_failed" ? "relay_refused" : ceremonyRefusal(on.reason);
+    }
     const synced = await s.syncNow();
     if (!synced.ok) return synced.reason === "link_failed" ? "relay_refused" : ceremonyRefusal(synced.reason);
     const space = record()?.offer ? readOffer(record()!.offer!).group.space : null;
@@ -228,6 +248,8 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     },
     session: () => session,
     async close() {
+      closed = true;
+      await opening;
       const open = session;
       session = null;
       openedFor = null;
@@ -308,6 +330,9 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
         if (replacing && !(await savedInvitationDead())) return refuse("not_open");
         const read = readOffer(text);
         if (replacing && read.review.invitationId === record()!.invitationId) return refuse("not_open");
+        // One Group per saved ceremony, from the first confirmed offer: this key's replica store then holds that
+        // Group's Space, and a second Space in it fails the history check. Replacing a Group that never verified
+        // needs a fresh store first (plans row 666); until then another Group's offer refuses.
         const held = local.group();
         if (held && atOrAfter(JOINER_STEPS, savedStep(), "routes_saved") && held.space !== read.group.space) return refuse("wrong_replica");
         pending = { text: text.trim(), ...read };

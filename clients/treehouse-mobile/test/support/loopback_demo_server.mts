@@ -1,7 +1,7 @@
 import { startLoopbackDemo } from "./loopback_demo";
 
-// Runs the loopback demo server until stdin closes or SIGINT/SIGTERM. Prints the origin and the relay ids it
-// can be asked for; never a seed. Usage, from clients/treehouse-mobile (BEAM built once with
+// Runs the loopback demo server until SIGINT/SIGTERM. Stdin is not read: a background launch starts with it at
+// EOF, so stop it by PID. Prints the origin and the relay ids it can be asked for; never a seed. Usage, from clients/treehouse-mobile (BEAM built once with
 // `MIX_ENV=test ~/.asdf/shims/mix compile` at the repo root):
 //
 //   node_modules/.bin/tsx --preserve-symlinks test/support/loopback_demo_server.mts [port]
