@@ -168,6 +168,17 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-05 · fix(treehouse-mobile): second Codex review of PR #271 (row 624)
+
+Four findings; this is the PR's third bot round, so the two that are bugs are fixed and two are filed. Fixed:
+the custody adapter imported the key check from `ui/`, against the layer rule in 03; `key_check.ts` moves to
+`session/`, and the UI and `native/custody.ts` import it from there. The Invite screen now holds its offer with
+the saga and invitation it was handed out for and shows it only while both match the active view, so a role
+or Space switch never shows the previous artifact for the render before the reset effects (typecheck only, no
+render harness). Filed: row 668 (gate each later ceremony action on its own ability, not `issue_invitation`)
+and row 669 (persist the Admit refusal so a relaunch keeps Paste and Revoke). Ran: `npm run typecheck` clean;
+`admin_scope.test.mts` and the custody Core files pass. Tier: Core. Not run: Simulator.
+
 ### 2026-12-05 · fix(treehouse-mobile): Codex review of PR #271 (row 624, row 667)
 
 Three findings from Codex on the ready PR, all fixed. Row 667: the admin saga now subscribes to the Thread

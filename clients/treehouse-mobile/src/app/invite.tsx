@@ -6,7 +6,7 @@ import type { CeremonyRefusal } from "../session/outcomes";
 import { copyText, pasteText, shareText } from "../ui/handoff";
 import { inviteScreen } from "../ui/invite_view";
 import type { InviteActionId } from "../ui/invite_view";
-import { pubkeyFingerprint } from "../ui/key_check";
+import { pubkeyFingerprint } from "../session/key_check";
 import { keyFromParam } from "../ui/route_param";
 import { ArtifactBox, Body, Button, ErrorLine, Page } from "../ui/OnboardingParts";
 import { useSession } from "../ui/SessionProvider";
@@ -34,12 +34,18 @@ export default function Invite(): React.JSX.Element {
   const pill = useReadModel((m) => m.linkStatus.pill);
   // The ceremony is offered only to a key that can issue an invitation in the held Space now (row 624 review).
   const canInvite = useReadModel((m) => (m.group ? m.abilities.replicas[m.group.replica]?.issue_invitation?.allowed === true : false));
-  const [offer, setOffer] = useState<string | null>(null);
+  // The offer is held with the saga and invitation it was handed out for, and shown only while both still match
+  // the active view: a swapped saga (role or Space switch) or a replaced invitation never shows the old artifact,
+  // not even for the one render before the reset effects below run.
+  const [held, setHeld] = useState<{ admin: unknown; invitationId: string | null; text: string } | null>(null);
   const [next, setNext] = useState(false);
   const [pasteRefusal, setPasteRefusal] = useState<CeremonyRefusal | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState("");
   const keyCheck = recipient ? pubkeyFingerprint(recipient) : null;
+  const invitationId = view?.invitationId ?? null;
+  const offer = held && held.admin === admin && held.invitationId === invitationId ? held.text : null;
+  const setOffer = (text: string | null) => setHeld(text === null ? null : { admin, invitationId, text });
   const screen = inviteScreen(view, { keyCheck, online: pill === "live", offer, next, pasteRefusal, canInvite: canInvite === true });
   // What to ask the saga for while this panel shows (inviteScreen decides: nothing once revoked, spent elsewhere,
   // the recipient was removed, the invitation went stale, or this key can no longer invite).
@@ -55,7 +61,6 @@ export default function Invite(): React.JSX.Element {
 
   // A dead invitation released by Admit (#267: back to request_scanned without it) takes its offer and the Next
   // step with it, so the replacement's offer is fetched and shown instead of the old one.
-  const invitationId = view?.invitationId ?? null;
   useEffect(() => {
     setOffer(null);
     setNext(false);
@@ -80,7 +85,7 @@ export default function Invite(): React.JSX.Element {
     return () => {
       live = false;
     };
-  }, [admin, recipient, poll]);
+  }, [admin, recipient, poll, invitationId]);
 
   // While a waiting step is shown, ask the relay every 2 s (and retry an offer that could not be handed out); a
   // tap in progress is never interleaved.
@@ -102,7 +107,7 @@ export default function Invite(): React.JSX.Element {
       live = false;
       clearInterval(timer);
     };
-  }, [admin, recipient, poll]);
+  }, [admin, recipient, poll, invitationId]);
 
   useEffect(() => {
     if (notice) AccessibilityInfo.announceForAccessibility(notice);

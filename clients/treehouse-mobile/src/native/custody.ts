@@ -1,5 +1,5 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { pubkeyFingerprint } from "../ui/key_check";
+import { pubkeyFingerprint } from "../session/key_check";
 import {
   base64ToBytes,
   verifyEd25519,
