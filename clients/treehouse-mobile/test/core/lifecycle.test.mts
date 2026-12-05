@@ -324,3 +324,35 @@ test("a read model source keeps the identical snapshot until the selected model 
     await session.close();
   }
 });
+
+test("dropping a join ceremony closes the app session it opened, once (#267 review)", async () => {
+  const { closeJoiner } = await import("../../src/native/lifecycle");
+  const log: string[] = [];
+  const app = { close: async () => void log.push("app") };
+  const joiner = (held: typeof app | null, fail = false) => ({
+    ceremony: {
+      close: async () => {
+        log.push("ceremony");
+        if (fail) throw new Error("close_failed");
+      },
+    },
+    app: () => held,
+  });
+  await closeJoiner(joiner(app), null);
+  assert.deepEqual(log, ["ceremony", "app"], "the replica handle is released with the ceremony");
+  log.length = 0;
+  await closeJoiner(joiner(app), app);
+  assert.deepEqual(log, ["ceremony"], "the installed app session is the caller's to close");
+  log.length = 0;
+  await closeJoiner(joiner(null), null);
+  await closeJoiner(null, null);
+  assert.deepEqual(log, ["ceremony"]);
+  // A session that opens while the ceremony closes (its close waits for the open in flight) is closed too.
+  log.length = 0;
+  let late: typeof app | null = null;
+  await closeJoiner({ ceremony: { close: async () => void ((late = app), log.push("ceremony")) }, app: () => late }, null);
+  assert.deepEqual(log, ["ceremony", "app"]);
+  log.length = 0;
+  await assert.rejects(closeJoiner(joiner(app, true), null), /close_failed/);
+  assert.deepEqual(log, ["ceremony", "app"], "the handle is released even when the ceremony's close rejects");
+});

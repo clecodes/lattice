@@ -86,3 +86,32 @@ test("Choose explains group setup without a Start action", async () => {
   assert.deepEqual(keyCreationView({ state: "failed" }), { button: onboarding.retry, disabled: false, error: KEY_CREATION_FAILED });
   assert.equal(keyCreationView({ state: "creating" }).disabled, true);
 });
+
+test("the tabs hand back to / once a stage other than the Group is known (#267 review)", async () => {
+  const { tabsLeaveFor } = await import("../../src/ui/onboarding_view");
+  assert.equal(tabsLeaveFor(null), false, "no stage: connecting, or a failed connect showing its banner");
+  assert.equal(tabsLeaveFor("group"), false);
+  for (const stage of ["onboarding", "joining", "key_unavailable", "key_mismatch"] as const)
+    assert.equal(tabsLeaveFor(stage), true, `${stage} is routed by /`);
+});
+
+test("Review lists the offered threads, not only their count (#267 review)", async () => {
+  const { joinScreen, groupCheck } = await import("../../src/ui/join_view");
+  const review = (threads: { replica: string; archived: boolean }[]) =>
+    joinScreen({
+      step: "offer_reviewed",
+      publicKey: "k",
+      review: { space: "replica:treehouse:space:SpaceNonce01", invitationId: "i", localRealm: "m-1", threads, relayAddresses: ["ws://relay:1"] },
+      acceptance: null,
+      refusal: null,
+      busy: false,
+    }).body;
+  const a = { replica: "replica:treehouse:thread:AaaaNonce0001", archived: false };
+  const b = { replica: "replica:treehouse:thread:BbbbNonce0002", archived: true };
+  const c = { replica: "replica:treehouse:thread:CcccNonce0003", archived: false };
+  const lines = review([a, b]).split("\n");
+  assert.ok(lines.includes("2 threads"));
+  assert.ok(lines.includes(`Thread check ${groupCheck(a.replica)}`));
+  assert.ok(lines.includes(`Thread check ${groupCheck(b.replica)} (archived)`));
+  assert.notEqual(review([a, b]), review([a, c]), "the same count with another thread reads differently");
+});

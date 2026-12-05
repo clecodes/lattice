@@ -180,7 +180,8 @@ Decisions recorded for M1a.5:
 - Local commands refuse `storage_failed`, or `not_open` before the session opens. Link
   commands add `history_invalid` (held history that failed its check never goes online) and
   `link_failed` (the link threw, as opposed to a route state). `syncNow` while sync is off
-  dials nothing and returns the idle state.
+  dials nothing and returns the idle state. While sync is on it starts the feed first, as
+  foreground does, so a start that failed (the relay was unreachable) is retried by Sync now.
 - The archived banner says "Archived. No new messages." because 01 never uses "read", so 04's
   "Read only." is not used.
 
