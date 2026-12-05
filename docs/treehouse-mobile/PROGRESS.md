@@ -184,6 +184,39 @@ Native). That last one is Core hardening, not a reproduced device fault: the sim
 own-key admission against this relay. A new case admits through a streamless fetch and fails without the
 fix. Ran: `npm run typecheck` clean; the four demo admission and loopback Core files 23 of 23; the stack tip
 (#276) 425 of 425. Tier: Core. Not run: Simulator.
+### 2026-12-05 · docs(treehouse-mobile): file the CodeRabbit review of PR #271 (row 624)
+
+CodeRabbit's full review of the merged tip raised ten inline findings and two architecture notes. This is the
+PR's fourth bot round, so nothing is fixed here; each finding is filed and the PR lands as reviewed. Rows 668
+(per-action ability gates) and 669 (persist the Admit refusal) already cover two. New: row 670 (Done refresh on
+the Space's Thread refs; grant-stale restart reusing the spent invitation), row 671 (four offer and invitation
+races in the saga), row 672 (revoke after an honored admit; outbox revoke wording), row 673 (Person screen
+draft replaced while Save is pending). The note that pre-change ceremonies are unreachable after the Space and
+admin scoping is accepted: `main` never wired the admin saga, so no such records exist. No code change, no
+tests run. Tier unchanged (Core).
+
+### 2026-12-05 · fix(treehouse-mobile): second Codex review of PR #271 (row 624)
+
+Four findings; this is the PR's third bot round, so the two that are bugs are fixed and two are filed. Fixed:
+the custody adapter imported the key check from `ui/`, against the layer rule in 03; `key_check.ts` moves to
+`session/`, and the UI and `native/custody.ts` import it from there. The Invite screen now holds its offer with
+the saga and invitation it was handed out for and shows it only while both match the active view, so a role
+or Space switch never shows the previous artifact for the render before the reset effects (typecheck only, no
+render harness). Filed: row 668 (gate each later ceremony action on its own ability, not `issue_invitation`)
+and row 669 (persist the Admit refusal so a relaunch keeps Paste and Revoke). Ran: `npm run typecheck` clean;
+`admin_scope.test.mts` and the custody Core files pass. Tier: Core. Not run: Simulator.
+
+### 2026-12-05 · fix(treehouse-mobile): Codex review of PR #271 (row 624, row 667)
+
+Three findings from Codex on the ready PR, all fixed. Row 667: the admin saga now subscribes to the Thread
+grants' ids and states, so a revoked grant alone marks an admitted invitation stale and Done stops promising
+that they can finish; a new `admin_scope.test.mts` case changes only the grant and fails without the fix (the
+scripted session now keeps its invitation desk's identity, as the real read model does, and lists Threads, so
+the existing "Thread added" case adds one instead of relying on a rebuilt desk). The Invite screen's 2 s poll
+skips ticks while the app is not active (03 Lifecycle: no background work; typecheck only, no render
+harness). The Person screen takes the petname rule from the application layer (`session/petname.ts`), not
+from the LocalStore. Ran: `npm run typecheck` clean; `admin_scope.test.mts` 13 of 13. Tier: Core. Not run:
+Simulator.
 
 ### 2026-12-05 · merge main into row 624 (#271), and the confirming review's merge follow-ups
 
