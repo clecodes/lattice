@@ -168,6 +168,17 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-05 · docs(treehouse-mobile): file the CodeRabbit review of PR #271 (row 624)
+
+CodeRabbit's full review of the merged tip raised ten inline findings and two architecture notes. This is the
+PR's fourth bot round, so nothing is fixed here; each finding is filed and the PR lands as reviewed. Rows 668
+(per-action ability gates) and 669 (persist the Admit refusal) already cover two. New: row 670 (Done refresh on
+the Space's Thread refs; grant-stale restart reusing the spent invitation), row 671 (four offer and invitation
+races in the saga), row 672 (revoke after an honored admit; outbox revoke wording), row 673 (Person screen
+draft replaced while Save is pending). The note that pre-change ceremonies are unreachable after the Space and
+admin scoping is accepted: `main` never wired the admin saga, so no such records exist. No code change, no
+tests run. Tier unchanged (Core).
+
 ### 2026-12-05 · fix(treehouse-mobile): second Codex review of PR #271 (row 624)
 
 Four findings; this is the PR's third bot round, so the two that are bugs are fixed and two are filed. Fixed:
