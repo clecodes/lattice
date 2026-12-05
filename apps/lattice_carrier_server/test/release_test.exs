@@ -87,6 +87,26 @@ defmodule LatticeCarrierServer.ReleaseTest do
     assert String.contains?(bounded, "demo_admission_in_release")
     refute String.contains?(bounded, "DEMO_ADMIT_READY")
     refute String.contains?(bounded, "nonexistent")
+
+    # Demo slots (row 623) set alone by hand refuse boot the same way.
+    slots_code =
+      ~s|Application.put_env(:lattice_carrier_server, :demo_slots, dir: "/nonexistent-slots"); | <>
+        ~s|IO.inspect(Application.ensure_all_started(:lattice_carrier_server))|
+
+    {slots_output, _status} =
+      System.cmd(release_bin, ["eval", slots_code],
+        stderr_to_stdout: true,
+        env: [
+          {"LATTICE_CARRIER_MANIFEST", "/nonexistent"},
+          {"RELEASE_DISTRIBUTION", "none"},
+          {"SECRET_KEY_BASE", String.duplicate("s", 64)}
+        ]
+      )
+
+    slots_bounded = bounded_binary_tail(slots_output)
+    assert String.contains?(slots_bounded, "demo_slots_in_release")
+    refute String.contains?(slots_bounded, "DEMO_SLOTS_READY")
+    refute File.exists?("/nonexistent-slots")
   end
 
   if :os.type() == {:unix, :linux} do

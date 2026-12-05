@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local, Docker-only rehearsal of the Fly testbed deploy and rollback for demo admission
-# (row 621/630). Demo scaffolding. It never talks to Fly and never writes to the public demo
+# (row 621/630) and the demo slot pool (row 623). Demo scaffolding. It never talks to Fly and never writes to the public demo
 # relay: every container, volume and key here is local and disposable.
 #
 # Usage: deploy/fly-demo/rehearse.sh [--keep] [--old-ref 91f68015a] [--live-logs <dir>]
@@ -18,7 +18,9 @@
 #   C1 caddy_only_admit_route_added      R1 fresh_volume_admission_on
 #   R2 restart_keeps_logs_forgets_keys   R3 premarker_volume_adopted
 #   R4 admission_unset_is_absent         R5 bad_value_fails_off
+#   R7 slots_on_claim_join_post          R8 slots_unset_is_absent
 #   R6 rollback_old_image_on_new_volume
+# (R7 and R8 run before R6, so the rollback boots the old image on a volume holding slots/.)
 #
 # Evidence tier: these are local containers (arm64 on a Mac, amd64 on Fly). They prove the
 # wiring logic and log compatibility, not the amd64 build or the hosted network path.
@@ -33,7 +35,7 @@ while [[ $# -gt 0 ]]; do
     --keep) KEEP=1; shift ;;
     --old-ref) OLD_REF="${2:?--old-ref needs a git ref}"; shift 2 ;;
     --live-logs) LIVE_LOGS="${2:?--live-logs needs a directory}"; shift 2 ;;
-    -h | --help) sed -n '2,27p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,29p' "$0"; exit 0 ;;
     *) echo "usage: $0 [--keep] [--old-ref <ref>] [--live-logs <dir>]" >&2; exit 64 ;;
   esac
 done
@@ -150,8 +152,12 @@ vol_sh() { # <volume> <shell command>: a throwaway root container on the volume 
     -e OPCOUNT_EXS="$OPCOUNT_EXS" -e RETARGET_EXS="$RETARGET_EXS" "$NEW_IMG" -c "$*"
 }
 
-hashes() { # <volume>: sha256 of manifest, endpoints and every log
-  vol_sh "$1" "cd ${FIXTURE} && sha256sum manifest.json demo-endpoints.json logs/*.log"
+hashes() { # <volume>: sha256 of manifest, endpoints, every log, and any slot claims and logs
+  vol_sh "$1" "cd ${FIXTURE} && sha256sum manifest.json demo-endpoints.json logs/*.log && if [ -d slots ]; then find slots -type f \\( -name log -o -name claims.json \\) | sort | xargs -r sha256sum; fi"
+}
+
+slot_hashes() { # <volume>: sha256 of the slot claims and logs only
+  vol_sh "$1" "cd ${FIXTURE}/slots && find . -type f \\( -name log -o -name claims.json \\) | sort | xargs -r sha256sum"
 }
 
 op_count() { # <volume> <log name>
@@ -166,6 +172,12 @@ as_lattice() { # <container> <command...>: run as uid 1000 in /app, as the entry
   docker exec -u 1000 -w /app -e HOME=/home/lattice -e MIX_ENV=prod \
     -e SECRET_KEY_BASE="$(openssl rand -hex 48)" -e LIVE_VIEW_SIGNING_SALT="$(openssl rand -hex 16)" \
     "$name" "$@"
+}
+
+slot_smoke() { # <container>: the slot smoke through Caddy, never the admit or slot ports
+  as_lattice "$1" mix run --no-compile --no-start scripts/demo_slot_smoke.exs --dir "$FIXTURE" \
+    --claim-url http://127.0.0.1:8080/demo/slots/claim --admit-url http://127.0.0.1:8080/demo/admit \
+    --routes-origin http://127.0.0.1:8080 2>&1
 }
 
 smoke() { # <container> [extra smoke flags...]: the smoke through Caddy, never the admit port
@@ -235,6 +247,7 @@ docker volume create "$VOL_B" >/dev/null
 
 ADMIT_BODY="$(printf '{"pubkey":"%s"}' "$(head -c 32 /dev/urandom | base64)")"
 BIG_BODY="$(printf '%*s' 300 '' | tr ' ' 'a')"
+BIG_CLAIM="$(printf '{"genesis":"%*s"}' 9000 '' | tr ' ' 'a')"
 
 # --- C1 --------------------------------------------------------------------------------------
 CURRENT=caddy_only_admit_route_added
@@ -250,15 +263,22 @@ check "routes matching /demo/admit in the new config" "$ADMIT_ROUTES" "1"
 # POST cannot tell whether Caddy's limit is in place; assert the proxy limit on the config.
 ADMIT_MAX_SIZE="$(jq -c '[.. | objects | select(has("match")) | select([.match[] | (.path // [])[]] | index("/demo/admit")) | .. | objects | select(.handler == "request_body") | .max_size]' "$WORK/new.json")"
 check "request_body max_size on the /demo/admit route" "$ADMIT_MAX_SIZE" "[256]"
+# Row 623: one claim route with Caddy's own 8 KiB limit and sixteen explicit slot routes.
+CLAIM_ROUTES="$(jq '[.. | objects | select(has("match")) | .match[] | (.path // [])[] | select(. == "/demo/slots/claim")] | length' "$WORK/new.json")"
+check "routes matching /demo/slots/claim in the new config" "$CLAIM_ROUTES" "1"
+SLOT_ROUTES="$(jq '[.. | objects | select(has("match")) | .match[] | (.path // [])[] | select(test("^/ws/slot/(0[1-9]|1[0-6])$"))] | unique | length' "$WORK/new.json")"
+check "distinct /ws/slot/NN routes in the new config" "$SLOT_ROUTES" "16"
+CLAIM_MAX_SIZE="$(jq -c '[.. | objects | select(has("match")) | select([.match[] | (.path // [])[]] | index("/demo/slots/claim")) | .. | objects | select(.handler == "request_body") | .max_size]' "$WORK/new.json")"
+check "request_body max_size on the /demo/slots/claim route" "$CLAIM_MAX_SIZE" "[8192]"
 # Caddy numbers its handle groups in order, so one more handle renumbers the later groups;
 # rename groups by first appearance before comparing, so only a real route change differs.
 # shellcheck disable=SC2016 # a jq program, not shell
 CANON_GROUPS='([.. | objects | select(has("group")) | .group] | reduce .[] as $g ([]; if index([$g]) then . else . + [$g] end)) as $order | ($order | to_entries | map({key: .value, value: ("g\(.key)")}) | from_entries) as $names | walk(if type == "object" and has("group") then .group = $names[.group] else . end)'
 jq -S "$CANON_GROUPS" "$WORK/old.json" >"$WORK/old-canon.json"
-jq -S "walk(if type == \"array\" then map(select((type != \"object\") or (((.match // []) | map(.path // []) | flatten | index(\"/demo/admit\")) == null))) else . end) | $CANON_GROUPS" \
+jq -S "walk(if type == \"array\" then map(select((type != \"object\") or (((.match // []) | map(.path // []) | flatten | map(select(. == \"/demo/admit\" or . == \"/demo/slots/claim\" or startswith(\"/ws/slot/\"))) | length) == 0))) else . end) | $CANON_GROUPS" \
   "$WORK/new.json" >"$WORK/new-without-admit.json"
 diff -q "$WORK/old-canon.json" "$WORK/new-without-admit.json" >/dev/null ||
-  fail "the adapted configs differ beyond the /demo/admit route: $(diff "$WORK/old-canon.json" "$WORK/new-without-admit.json" | head -20)"
+  fail "the adapted configs differ beyond the /demo/admit, /demo/slots/claim and /ws/slot/NN routes: $(diff "$WORK/old-canon.json" "$WORK/new-without-admit.json" | head -20)"
 pass
 
 # --- R1 --------------------------------------------------------------------------------------
@@ -365,6 +385,8 @@ run_ctr "$R4" "$NEW_IMG" "$VOL_B"
 wait_boot "$R4"
 logs_have "$R4" "Demo admission off." || fail "container log lacks 'Demo admission off.'"
 check "POST /demo/admit" "$(code POST /demo/admit -H 'content-type: application/json' --data-binary "$ADMIT_BODY")" 404
+check "POST /demo/slots/claim" "$(code POST /demo/slots/claim -H 'content-type: application/json' --data-binary '{}')" 404
+check "GET /ws/slot/01" "$(code GET /ws/slot/01)" 404
 check "admit port inside the container" \
   "$(docker exec "$R4" curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:4210/demo/admit || true)" 000
 check "GET /readyz" "$(code GET /readyz)" 204
@@ -378,13 +400,64 @@ pass
 # --- R5 --------------------------------------------------------------------------------------
 CURRENT=bad_value_fails_off
 R5=lattice-rehearsal-r5
-run_ctr "$R5" "$NEW_IMG" "$VOL_B" -e DEMO_ADMISSION=yes
+run_ctr "$R5" "$NEW_IMG" "$VOL_B" -e DEMO_ADMISSION=yes -e DEMO_SLOTS=1
 wait_boot "$R5"
 logs_have "$R5" "DEMO_ADMISSION must be 0 or 1 (got 'yes'); demo admission stays off." ||
   fail "container log lacks the DEMO_ADMISSION warning"
 logs_have "$R5" "Demo admission off." || fail "container log lacks 'Demo admission off.'"
 check "GET /livez" "$(code GET /livez)" 200
 check "POST /demo/admit" "$(code POST /demo/admit -H 'content-type: application/json' --data-binary "$ADMIT_BODY")" 404
+# DEMO_SLOTS=1 without admission stays off (row 623).
+logs_have "$R5" "DEMO_SLOTS=1 needs DEMO_ADMISSION=1; demo slots stay off." ||
+  fail "container log lacks the DEMO_SLOTS warning"
+check "POST /demo/slots/claim" "$(code POST /demo/slots/claim -H 'content-type: application/json' --data-binary '{}')" 404
+pass
+
+# --- R7 --------------------------------------------------------------------------------------
+CURRENT=slots_on_claim_join_post
+R7=lattice-rehearsal-r7
+run_ctr "$R7" "$NEW_IMG" "$VOL_B" -e DEMO_ADMISSION=1 -e DEMO_SLOTS=1
+wait_boot "$R7"
+logs_have "$R7" "Demo slots ON" || fail "container log lacks 'Demo slots ON'"
+logs_have "$R7" "Demo slot claim route ready" || fail "container log lacks 'Demo slot claim route ready'"
+logs_have "$R7" "DEMO_SLOTS_READY 0/16" || fail "container log lacks 'DEMO_SLOTS_READY 0/16'"
+check "GET /demo/slots/claim" "$(code GET /demo/slots/claim)" 405
+check "9 KiB POST /demo/slots/claim" \
+  "$(code POST /demo/slots/claim -H 'content-type: application/json' --data-binary "$BIG_CLAIM")" 413
+check "POST /demo/slots/claim with a malformed body" \
+  "$(code POST /demo/slots/claim -H 'content-type: application/json' --data-binary '{"genesis":1}')" 400
+hashes "$VOL_B" | grep -v ' slots/' >"$WORK/r7-before"
+OUT="$(slot_smoke "$R7")" || { indent "$OUT"; fail "slot smoke exited non-zero"; }
+indent "$OUT"
+expect_lines "$OUT" '^CLAIMED space 01$' '^CLAIMED thread 02$' '^JOINED$' '^POSTED accepted ' \
+  '^VERDICT honored$' '^FOUNDER unauthenticated$' '^DEMO_SLOT_SMOKE_OK$'
+hashes "$VOL_B" | grep -v ' slots/' >"$WORK/r7-after"
+diff -q "$WORK/r7-before" "$WORK/r7-after" >/dev/null || fail "the slot smoke changed a main fixture file: $(diff "$WORK/r7-before" "$WORK/r7-after")"
+check "slot files on the volume" "$(vol_sh "$VOL_B" "cd ${FIXTURE}/slots && ls" | tr '\n' ' ')" "claims.json slot_01 slot_02 "
+slot_hashes "$VOL_B" >"$WORK/r7-slots"
+# Claims and slot logs survive a restart byte for byte, and no claimed slot is reassigned.
+docker stop -t 20 "$R7" >/dev/null
+docker start "$R7" >/dev/null
+wait_boot "$R7"
+check "'DEMO_SLOTS_READY 2/16' lines after the restart" "$(logs_count "$R7" "DEMO_SLOTS_READY 2/16")" 1
+slot_hashes "$VOL_B" >"$WORK/r7-slots-restart"
+diff -q "$WORK/r7-slots" "$WORK/r7-slots-restart" >/dev/null || fail "the restart changed a slot file: $(diff "$WORK/r7-slots" "$WORK/r7-slots-restart")"
+OUT="$(slot_smoke "$R7")" || { indent "$OUT"; fail "slot smoke after restart exited non-zero"; }
+indent "$OUT"
+expect_lines "$OUT" '^CLAIMED space 03$' '^CLAIMED thread 04$' '^DEMO_SLOT_SMOKE_OK$'
+pass
+
+# --- R8 --------------------------------------------------------------------------------------
+CURRENT=slots_unset_is_absent
+R8=lattice-rehearsal-r8
+run_ctr "$R8" "$NEW_IMG" "$VOL_B" -e DEMO_ADMISSION=1
+wait_boot "$R8"
+logs_have "$R8" "Demo slots off." || fail "container log lacks 'Demo slots off.'"
+check "POST /demo/slots/claim" "$(code POST /demo/slots/claim -H 'content-type: application/json' --data-binary '{}')" 404
+check "GET /ws/slot/01" "$(code GET /ws/slot/01)" 404
+check "slot port inside the container" \
+  "$(docker exec "$R8" curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:4221/carrier || true)" 000
+check "GET /demo/admit" "$(code GET /demo/admit)" 405
 pass
 
 # --- R6 --------------------------------------------------------------------------------------
@@ -401,6 +474,8 @@ hashes "$VOL_B" >"$WORK/r6-after"
 diff -q "$WORK/r6-before" "$WORK/r6-after" >/dev/null || fail "the old image's boot changed a fixture file: $(diff "$WORK/r6-before" "$WORK/r6-after")"
 # The old image has no /demo/admit route: its SPA catch-all answers a POST with 405.
 check "POST /demo/admit" "$(code POST /demo/admit -H 'content-type: application/json' --data-binary "$ADMIT_BODY")" 405
+check "POST /demo/slots/claim" "$(code POST /demo/slots/claim -H 'content-type: application/json' --data-binary '{}')" 405
+vol_sh "$VOL_B" "test -f ${FIXTURE}/slots/claims.json" || fail "the rollback volume holds no slots/"
 pass
 
 stop_running
