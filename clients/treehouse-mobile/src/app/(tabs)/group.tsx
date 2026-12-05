@@ -130,7 +130,9 @@ export default function GroupScreen(): React.JSX.Element {
           onOpenAudit={() => router.push("/audit")}
           auditLabel={auditCopy.open}
           auditHint={auditCopy.openHint}
-        />
+        >
+          {demo?.RelayCopy ? <demo.RelayCopy session={session} colors={c} addresses={app?.relayAddresses ?? []} /> : null}
+        </RelayCard>
 
         <SafetyCard colors={c} lines={safety} />
 

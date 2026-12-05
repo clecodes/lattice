@@ -24,6 +24,11 @@ export interface LoopbackDemo {
   origin: string;
   /** Row 632: kill -9 and boot the relay again on the same manifest and ports (admitted keys are forgotten). */
   restartRelay(): Promise<void>;
+  /**
+   * Row 625 (demo scaffolding): kill -9, rewrite both relay logs empty and boot the same manifest (same ports and
+   * relay keys), so a phone's saved routes still reach it and "Check the relay's copy" finds it empty.
+   */
+  wipeRelay(): Promise<void>;
   relayIds(label: "space" | "thread"): Promise<string[]>;
   /** With `observer`: the relay log for `recipient`, pulled independently and judged by observeTreehouse. */
   observe(recipient: string): Promise<RelayObservation>;
@@ -130,6 +135,7 @@ export async function startLoopbackDemo(opts: LoopbackDemoOptions = {}): Promise
     origin: `http://127.0.0.1:${port}`,
     relayIds,
     restartRelay: () => relay.restart(),
+    wipeRelay: () => relay.wipeAndRestart(),
     async observe(recipient) {
       if (!observer) throw new Error("started without an observer");
       return observeRelay({ group, relay, observer }, recipient);
