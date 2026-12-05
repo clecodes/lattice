@@ -196,6 +196,16 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
   // A thread added to the Space makes an admitted invitation stale (row 624 review round 2).
   // Only the thread ids are selected, so a post never re-judges the Space.
   const unsubscribeThreads = session.subscribe((m) => (m.threads?.threads ?? []).map((t) => t.replica).join(","), () => publish());
+  // A revoked Thread grant makes an admitted invitation stale too (row 667): only grant ids and states are
+  // selected, so a post never re-judges the Space.
+  const unsubscribeGrants = session.subscribe(
+    (m) =>
+      (m.audit?.replicas ?? [])
+        .filter((r) => r.product === "Treehouse.Thread")
+        .map((r) => `${r.replica}:${r.grants.map((g) => `${g.id}=${g.state}`).join(",")}`)
+        .join("|"),
+    () => publish(),
+  );
   const unsubscribeScope = session.subscribe(
     (m) => `${m.group?.replica ?? ""}|${m.roster.members.map((r) => `${r.isMe ? "*" : ""}${r.pubkey}`).join(",")}`,
     () => publish(),
@@ -305,6 +315,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
     close() {
       unsubscribeDesk();
       unsubscribeThreads();
+      unsubscribeGrants();
       unsubscribeScope();
       listeners.clear();
     },
