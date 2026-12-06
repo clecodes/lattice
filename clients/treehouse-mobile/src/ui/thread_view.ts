@@ -205,6 +205,23 @@ export interface DraftSaver {
   cancel(): void;
 }
 
+/** The part of react-native's AppState the composer uses, so Core tests can drive it. */
+export interface AppStateEvents {
+  addEventListener(type: "change", listener: (state: string) => void): { remove(): void };
+}
+
+/**
+ * Flushes the draft when the app leaves the foreground (review): the screen stays mounted in the background and
+ * the input need not blur, so a change still inside its pause would be lost if the system ends the app.
+ * Returns the unsubscribe.
+ */
+export function flushWhenBackgrounded(appState: AppStateEvents, saver: Pick<DraftSaver, "flush">): () => void {
+  const subscription = appState.addEventListener("change", (state) => {
+    if (state !== "active") void saver.flush();
+  });
+  return () => subscription.remove();
+}
+
 /**
  * Saves the composer's draft on every pause (04). Keystrokes stay in the component; only the text after a
  * pause of `delayMs` is written, and an unchanged text is not written twice. Empty text clears the draft.

@@ -1,0 +1,59 @@
+device: C6AA2B68 (iPhone 17)
+at: 2026-11-30T22:56:41Z
+agent-device snapshot (accessibility tree), taken right after sim2_b08_joiner_second_check_nothing_to_send.png
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 53 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [text] "Group"
+    @e3 [text] "Group"
+  @e4 [text] "Live"
+    @e5 [text] "Live"
+  @e6 [text] "Key check 2DV7dZShsu"
+    @e7 [text] "Key check 2DV7dZShsu"
+  @e8 [scroll-area] [scrollable]
+    [content above scroll-area hidden]
+    @e9 [other] "relay-copy-routes"
+    @e10 [other] "relay-card"
+    @e11 [other] "Relay address: ws://127.0.0.1:62805, ws://127.0.0.1:62806"
+      @e12 [text] "ws://127.0.0.1:62805
+ws://127.0.0.1:62806"
+        @e13 [text] [same label as parent]
+    @e14 [text] "Live"
+      @e15 [text] "Live"
+    @e16 [text] "Group: Connected"
+      @e17 [text] "Group: Connected"
+    @e18 [other] "relay-routes"
+    @e19 [text] "General: Connected"
+      @e20 [text] "General: Connected"
+    @e21 [text] "Nothing waiting to send"
+      @e22 [text] "Nothing waiting to send"
+    @e23 [text] "Pause sync"
+      @e24 [text] "Pause sync"
+    @e25 [switch] "Pause sync" [unchecked]
+    @e26 [button] "Sync now"
+    @e27 [other] "relay-copy"
+    @e28 [text] "Demo: the relay lost its copy"
+      @e29 [text] [same label as parent]
+    @e30 [text] "If the relay lost what it held, this phone can send back what it holds and has checked. Nothing new is signed."
+      @e31 [text] [same label as parent]
+    @e32 [button] "Check the relay's copy"
+      @e33 [text] "Check the relay's copy"
+        @e34 [text] "Check the relay's copy"
+    @e35 [text] "Group: the relay has 7 of this phone's 7"
+      @e36 [text] [same label as parent]
+    @e37 [text] "General: the relay has 7 of this phone's 7"
+      @e38 [text] [same label as parent]
+    @e39 [text] "The relay already holds everything this phone holds. Nothing to send."
+      @e40 [text] [same label as parent]
+    @e41 [button] "Verify & audit"
+    @e42 [other] "safety-card"
+    @e43 [text] "Safety"
+      @e44 [text] "Safety"
+    @e45 [other] "Everything in this group is readable by the relay operator, who can also take the relay offline."
+    @e46 [other] "There is no recovery if this phone is lost. Its key can't be brought back."
+    [content below scroll-area hidden]
+  @e51 [button] "Threads, tab, 1 of 3"
+  @e52 [button] "People, tab, 2 of 3"
+  @e53 [button] "Group, tab, 3 of 3" [selected]

@@ -53,3 +53,35 @@ test("delete by a non-author is refused wrong author", async () => {
     await phone.close();
   }
 });
+
+test("an edit and a delete of one message that overlap are judged in turn: the second is refused, not saved", async () => {
+  // Fourth review (Codex): both commands read the held frames before either was saved, both passed the
+  // pre-judge, and the loser was saved to the outbox although the judge quarantines it.
+  const { openPhone } = await import("../support/command_session");
+  for (const first of ["delete", "edit"] as const) {
+    const phone = await openPhone({ as: (g) => g.members[0]! });
+    try {
+      const thread = phone.group.thread.replica;
+      const posted = await phone.session.postMessage(thread, "regret");
+      assert.ok(posted.ok);
+      const ref = { root: posted.value.id, latest: posted.value.id };
+      const edit = () => phone.session.editMessage(thread, ref, "more regret");
+      const del = () => phone.session.deleteMessage(thread, ref);
+      const [a, b] = await Promise.all(first === "delete" ? [del(), edit()] : [edit(), del()]);
+      assert.ok(a.ok, `the first command was refused: ${JSON.stringify(a)}`);
+      if (first === "delete") {
+        assert.deepEqual(b, { ok: false, reason: "already tombstoned" });
+      } else {
+        // The delete ran second, read the saved edit and tombstones it: both count.
+        assert.ok(b.ok, `the delete after the edit was refused: ${JSON.stringify(b)}`);
+      }
+      const view = phone.session.read();
+      assert.equal(view.timelines[thread]!.messages.find((m) => m.id === ref.root)!.removed, "by_author");
+      const saved = phone.threadProfile()!;
+      const expected = first === "delete" ? [posted.value.id, a.value.id] : [posted.value.id, a.value.id, (b as { value: { id: string } }).value.id];
+      assert.deepEqual(saved.outbox, expected, "only commands the judge counts are saved");
+    } finally {
+      await phone.close();
+    }
+  }
+});

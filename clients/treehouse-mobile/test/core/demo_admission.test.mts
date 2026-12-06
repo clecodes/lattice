@@ -362,6 +362,25 @@ test("ensure keeps the last failure for its retry window, then asks again", asyn
   assert.equal(counter.calls.length, 3);
 });
 
+test("a short-lived admission is reused within the post window, so ensure then readmit sends one POST", async () => {
+  const { createDemoAdmission, demoTransportRealm } = await import("../../src/demo/admission");
+  const key = keyOf(0x0e);
+  const short = { status: 200, body: { realm: demoTransportRealm(key), expires_in_s: 30, budget_left_bytes: 1, scaffolding: "demo" } };
+  const counter = countingFetch([short, short]);
+  let clock = 1_000_000;
+  const admission = createDemoAdmission({ origin: "http://127.0.0.1:1", publicKey: async () => key, fetch: counter.fetchImpl, now: () => clock });
+  assert.ok((await admission.ensure()).ok);
+  const again = await admission.ensure();
+  assert.ok(again.ok && again.expiresInS === 30, "a second ensure reuses the 30 s admission");
+  assert.equal(counter.calls.length, 1);
+  clock += 59_000;
+  assert.ok((await admission.ensure()).ok, "still reused (expired, but inside the minute)");
+  assert.equal(counter.calls.length, 1);
+  clock += 1_000;
+  assert.ok((await admission.readmit()).ok, "the expiry readmit at +60 s is not throttled");
+  assert.equal(counter.calls.length, 2);
+});
+
 test("routesOnOrigin equates the loopback names localhost and 127.0.0.1, and nothing else", async () => {
   const { routesOnOrigin } = await import("../../src/demo/own_key");
   assert.ok(routesOnOrigin("http://localhost:4177", [{ url: "ws://127.0.0.1:54321/carrier" }]));

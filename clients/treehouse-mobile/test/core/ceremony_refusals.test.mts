@@ -7,6 +7,7 @@ import {
   decodeTreehouseAcceptance,
   decodeTreehouseOffer,
   encodeTreehouseAcceptance,
+  encodeTreehouseOffer,
   frontier,
   memberCapability,
   treehouseCommandDecoders,
@@ -100,6 +101,14 @@ async function adminSpaceCommand(command: TreehouseCommand): Promise<CarrierOpFr
   return frame;
 }
 
+/** The same offer rewritten for another Group's Space: what a person holding two offers could paste by mistake. */
+function otherGroupOffer(offer: string): { text: string; space: string } {
+  const decoded = decodeTreehouseOffer(offer);
+  const space = `replica:treehouse:space:${randomBytes(12).toString("base64url")}`;
+  const routes = decoded.routes.map((r) => (r.replica === decoded.space ? { ...r, replica: space } : r));
+  return { text: encodeTreehouseOffer({ ...decoded, space, routes }), space };
+}
+
 async function confirmAndVerify(joiner: JoinerPhone, offer: string) {
   assert.ok((await joiner.ceremony.reviewOffer(offer)).ok);
   assert.ok((await joiner.ceremony.confirmOffer()).ok);
@@ -148,6 +157,47 @@ test("joiner without relay admission is relay_refused at verify", { timeout: 120
     assert.match(scanned.value.joinerRealm, /^m-[0-9a-f]{12}$/);
     const { offer } = await offerFor(p, request, scanned.value.joinerRealm);
     assert.deepEqual(await confirmAndVerify(p.joiner, offer), { ok: false, reason: "relay_refused" });
+    // One Group per saved ceremony: another Group's offer refuses (replacing an unverified Group needs a fresh
+    // replica store, plans row 666), and the same Group's offer can be pasted again.
+    assert.deepEqual(await p.joiner.ceremony.reviewOffer(otherGroupOffer(offer).text), { ok: false, reason: "wrong_replica" });
+    assert.ok((await p.joiner.ceremony.reviewOffer(offer)).ok);
+    p.joiner.ceremony.cancel();
+    assert.equal(p.joiner.local.group()?.space, env.group.space.replica);
+  } finally {
+    await close(p);
+  }
+});
+
+test("verify turns sync back on, and the Group stays locked against another Group's offer (#267 review)", { timeout: 120_000 }, async () => {
+  const slot = env.takeSlot();
+  const p = await phones(slot);
+  try {
+    const { offer } = await offerFor(p, await joinerRequest(p.joiner), poolRealm(slot));
+    assert.ok((await p.joiner.ceremony.reviewOffer(offer)).ok);
+    // Sync left off on this phone: the session opened on Confirm stays idle until the check turns it on.
+    await p.joiner.local.setSetting("syncEnabled", false);
+    assert.ok((await p.joiner.ceremony.confirmOffer()).ok);
+    assert.deepEqual(await p.joiner.ceremony.verify(), { ok: true, value: null }, "the invitation is found over the relay");
+    assert.equal(p.joiner.local.setting("syncEnabled"), true);
+    assert.equal(p.joiner.ceremony.state().step, "invitation_verified");
+    assert.deepEqual(await p.joiner.ceremony.reviewOffer(otherGroupOffer(offer).text), { ok: false, reason: "wrong_replica" });
+    assert.equal(p.joiner.local.group()?.space, env.group.space.replica);
+  } finally {
+    await close(p);
+  }
+});
+
+test("a petname that cannot be saved refuses the scan (#267 review)", { timeout: 120_000 }, async () => {
+  const p = await phones(env.takeSlot());
+  try {
+    const request = await joinerRequest(p.joiner);
+    const setPetname = p.admin.session.setPetname;
+    p.admin.session.setPetname = async () => ({ ok: false, reason: "storage_failed" });
+    assert.deepEqual(await p.admin.ceremony.scanRequest(request, { petname: "Ada" }), { ok: false, reason: "storage_failed" });
+    assert.deepEqual(p.admin.ceremony.state(), [], "no ceremony record a relaunch could continue without the name");
+    p.admin.session.setPetname = setPetname;
+    assert.ok((await p.admin.ceremony.scanRequest(request, { petname: "Ada" })).ok, "the scan again saves the name");
+    assert.equal(p.admin.ceremony.state()[0]!.petname, "Ada");
   } finally {
     await close(p);
   }
@@ -359,15 +409,61 @@ test("a member removed after admission is enrolled again with a fresh invitation
 });
 
 // Last: it adds a Thread to the Space, so no later invitation in this file could cover the scope.
-test("thread added after the invitation refuses stale_scope", { timeout: 120_000 }, async () => {
+// Last in this file: the Thread added here stays in the shared Group, and these phones hold no route for it.
+test("thread added after the invitation refuses stale_scope, on both sides", { timeout: 120_000 }, async () => {
   const slot = env.takeSlot();
+  const waitingSlot = env.takeSlot();
+  const admittingSlot = env.takeSlot();
   const p = await phones(slot);
+  const waiting = await phones(waitingSlot);
+  const admitting = await phones(admittingSlot);
   try {
     const { offer } = await offerFor(p, await joinerRequest(p.joiner), poolRealm(slot));
+    // A third admin phone has scanned the acceptance and not yet admitted.
+    const accepted = await offerFor(admitting, await joinerRequest(admitting.joiner), poolRealm(admittingSlot));
+    assert.ok((await confirmAndVerify(admitting.joiner, accepted.offer)).ok);
+    const acceptance = await admitting.joiner.ceremony.acceptance();
+    assert.ok(acceptance.ok);
+    assert.ok((await admitting.admin.ceremony.scanAcceptance(acceptance.value)).ok);
+    // A second admin phone has saved its invitation and has not yet seen it on the relay.
+    const scanned = await waiting.admin.ceremony.scanRequest(await joinerRequest(waiting.joiner), { joinerRealm: poolRealm(waitingSlot) });
+    assert.ok(scanned.ok);
+    const recipient = scanned.value.recipient;
+    const issued = await waiting.admin.ceremony.createInvitation(recipient);
+    assert.ok(issued.ok);
     const nonce = randomBytes(12).toString("base64url");
     await adminSpaceCommand({ command: "create_thread", title: "Later", threadReplica: `replica:treehouse:thread:${nonce}` } as TreehouseCommand);
     assert.deepEqual(await confirmAndVerify(p.joiner, offer), { ok: false, reason: "stale_scope" });
+    // The admin's wait ends with the reason instead of polling to a timeout, and the ceremony is freed for a
+    // replacement invitation (#267 review).
+    let waited = await waiting.admin.ceremony.waitOnRelay(recipient);
+    for (let i = 0; i < 100 && waited.ok; i++) {
+      await pause(100);
+      waited = await waiting.admin.ceremony.waitOnRelay(recipient);
+    }
+    assert.deepEqual(waited, { ok: false, reason: "stale_scope" });
+    const view = waiting.admin.ceremony.state()[0]!;
+    assert.equal(view.step, "request_scanned");
+    assert.equal(view.invitationId, null, "the stale invitation is no longer the ceremony's");
+    assert.equal(view.refusal, "stale_scope");
+    // createInvitation no longer hands back the dead invitation: it issues again (here refused for the route
+    // this phone lacks for the new Thread, which is the next thing the admin must fix).
+    const again = await waiting.admin.ceremony.createInvitation(recipient);
+    assert.ok(!again.ok || again.value.invitationId !== issued.value.invitationId, JSON.stringify(again));
+    // Admit, once the new Thread is held, refuses the same way and frees that ceremony too.
+    const acceptedId = admitting.admin.ceremony.state()[0]!.invitationId!;
+    for (let i = 0; i < 100 && admitting.admin.session.invitationProblem(accepted.recipient, acceptedId) !== "stale_scope"; i++) {
+      assert.ok((await admitting.admin.session.syncNow()).ok);
+      await pause(100);
+    }
+    const admitted = await admitting.admin.ceremony.admit(accepted.recipient);
+    assert.deepEqual(admitted, { ok: false, reason: "stale_scope" });
+    const freed = admitting.admin.ceremony.state()[0]!;
+    assert.equal(freed.step, "request_scanned");
+    assert.equal(freed.invitationId, null);
   } finally {
     await close(p);
+    await close(waiting);
+    await close(admitting);
   }
 });

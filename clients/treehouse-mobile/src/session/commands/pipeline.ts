@@ -59,7 +59,34 @@ export interface PipelineStep<R extends string> {
 
 const schemaOf = (product: TreehouseProduct) => (product === "Treehouse.Space" ? treehouseSpaceSchema : treehouseThreadSchema);
 
-export async function runCommand<R extends string>(
+// One command at a time per held replica (fourth review, Codex). The pre-judge reads the held frames and the
+// save is a queued store write, so two overlapping commands on one thread (an edit and a delete of the same
+// message) both read the frames from before either save, both passed, and the second was saved although the
+// judge quarantines it. In turn, the second reads the first's saved frame: its deps name it and its pre-judge
+// counts it. A pull merged between a pre-judge and its save is not covered by this; that frame is judged
+// like any other held frame and shows as not counted.
+const tails = new WeakMap<ReplicaStore, Map<string, Promise<void>>>();
+
+export function runCommand<R extends string>(
+  ctx: CommandContext,
+  step: PipelineStep<R>,
+): Promise<Outcome<{ id: string }, R | PipelineRefusal>> {
+  let byReplica = tails.get(ctx.store);
+  if (!byReplica) tails.set(ctx.store, (byReplica = new Map()));
+  const queue = byReplica;
+  const run = (queue.get(step.replica) ?? Promise.resolve()).then(() => runOne(ctx, step));
+  const tail = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  queue.set(step.replica, tail);
+  void tail.then(() => {
+    if (queue.get(step.replica) === tail) queue.delete(step.replica);
+  });
+  return run;
+}
+
+async function runOne<R extends string>(
   ctx: CommandContext,
   step: PipelineStep<R>,
 ): Promise<Outcome<{ id: string }, R | PipelineRefusal>> {

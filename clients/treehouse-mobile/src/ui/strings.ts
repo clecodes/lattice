@@ -477,6 +477,7 @@ export const joinFlow = {
   reviewGroup: (check: string | number) => `Group check ${check}`,
   reviewRelay: (address: string | number) => `Relay ${address}`,
   reviewThreads: (count: number) => (count === 1 ? "1 thread" : `${count} threads`),
+  reviewThread: (check: string | number, archived: boolean) => (archived ? `Thread check ${check} (archived)` : `Thread check ${check}`),
   confirm: "Confirm",
   cancel: "Cancel",
   checkingTitle: "Checking",

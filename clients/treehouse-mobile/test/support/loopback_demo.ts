@@ -45,6 +45,8 @@ export interface LoopbackDemoOptions {
    * bytes) to its loopback admit endpoint, passing the status and body through. Without it, any POST is 405.
    */
   demoAdmission?: boolean;
+  /** Row 644 (simulator pass): print one line per forwarded admit (time and status only, never the key). */
+  logAdmits?: boolean;
 }
 
 const ADMIT_BODY_LIMIT = 256;
@@ -106,7 +108,8 @@ export async function startLoopbackDemo(opts: LoopbackDemoOptions = {}): Promise
       res.end(JSON.stringify(body));
     };
     const path = (req.url ?? "").split("?")[0];
-    if (req.method === "POST" && path === "/demo/admit" && relay.admitOrigin) return void forwardAdmit(req, res, relay.admitOrigin);
+    if (req.method === "POST" && path === "/demo/admit" && relay.admitOrigin)
+      return void forwardAdmit(req, res, relay.admitOrigin, opts.logAdmits === true);
     if (req.method !== "GET") return send(405, { error: "method" });
     if (path === "/demo-endpoints.json") return send(200, manifest);
     const seed = /^\/demo-seed\/(founder|neighbor)$/.exec(path ?? "");
@@ -122,9 +125,13 @@ export async function startLoopbackDemo(opts: LoopbackDemoOptions = {}): Promise
       );
     send(404, { error: "not_found" });
   });
+  // A failed bind (the port is taken) leaves the caller no stop(), so the relay started above is killed here.
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(opts.port ?? 0, "127.0.0.1", () => resolve());
+  }).catch(async (error: unknown) => {
+    await relay.kill().catch(() => undefined);
+    throw error;
   });
   const { port } = server.address() as AddressInfo;
   return {
@@ -144,7 +151,7 @@ export async function startLoopbackDemo(opts: LoopbackDemoOptions = {}): Promise
 }
 
 /** Forward one admit request to the relay's loopback admit endpoint; the status, body and retry-after pass through. */
-function forwardAdmit(req: IncomingMessage, res: ServerResponse, admitOrigin: string): void {
+function forwardAdmit(req: IncomingMessage, res: ServerResponse, admitOrigin: string, log = false): void {
   const chunks: Buffer[] = [];
   let size = 0;
   let refused = false;
@@ -152,9 +159,11 @@ function forwardAdmit(req: IncomingMessage, res: ServerResponse, admitOrigin: st
     size += chunk.length;
     if (size > ADMIT_BODY_LIMIT && !refused) {
       refused = true;
-      res.writeHead(413, { "content-type": "application/json", "cache-control": "no-store" });
+      const tooLarge = JSON.stringify({ error: "too_large" });
+      // React Native's fetch has no body stream, so the app reads a reply only when its length is announced.
+      res.writeHead(413, { "content-type": "application/json", "cache-control": "no-store", "content-length": String(Buffer.byteLength(tooLarge)) });
       // The rest of the body is read and dropped, so the reply is not cut off by a reset.
-      res.end(JSON.stringify({ error: "too_large" }));
+      res.end(tooLarge);
     } else if (!refused) chunks.push(chunk);
   });
   req.on("end", () => {
@@ -180,6 +189,9 @@ function forwardAdmit(req: IncomingMessage, res: ServerResponse, admitOrigin: st
       } catch {
         // The 502 above.
       }
+      if (log) console.log(`${new Date().toISOString()} ADMIT_FORWARDED status ${status}`);
+      // Announced, as the app's bounded read on React Native (no body stream) requires.
+      headers["content-length"] = String(Buffer.byteLength(body));
       res.writeHead(status, headers);
       res.end(body);
     })();

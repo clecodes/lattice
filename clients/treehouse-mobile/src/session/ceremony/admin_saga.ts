@@ -5,6 +5,7 @@ import { ceremonyRefusal, ok, refuse } from "../outcomes";
 import type { Outcome } from "../outcomes";
 import type { RouteConfig } from "../ports";
 import type { IssuedInvitation, TreehouseSession } from "../session";
+import { relayAccess } from "../projections/link_status";
 import { defaultJoinerRealm, offerRoute, validateJoinerRealm } from "./offer_routes";
 import { adminCeremonyId, ADMIN_STEPS, atOrAfter } from "./types";
 import type { AdminScope, AdminStep, CeremonyRefusal } from "./types";
@@ -195,6 +196,16 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
   // A thread added to the Space makes an admitted invitation stale (row 624 review round 2).
   // Only the thread ids are selected, so a post never re-judges the Space.
   const unsubscribeThreads = session.subscribe((m) => (m.threads?.threads ?? []).map((t) => t.replica).join(","), () => publish());
+  // A revoked Thread grant makes an admitted invitation stale too (row 667): only grant ids and states are
+  // selected, so a post never re-judges the Space.
+  const unsubscribeGrants = session.subscribe(
+    (m) =>
+      (m.audit?.replicas ?? [])
+        .filter((r) => r.product === "Treehouse.Thread")
+        .map((r) => `${r.replica}:${r.grants.map((g) => `${g.id}=${g.state}`).join(",")}`)
+        .join("|"),
+    () => publish(),
+  );
   const unsubscribeScope = session.subscribe(
     (m) => `${m.group?.replica ?? ""}|${m.roster.members.map((r) => `${r.isMe ? "*" : ""}${r.pubkey}`).join(",")}`,
     () => publish(),
@@ -253,8 +264,28 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
 
   const synced = async (): Promise<CeremonyRefusal | null> => {
     const outcome = await session.syncNow();
-    return outcome.ok ? null : ceremonyRefusal(outcome.reason === "link_failed" ? "relay_refused" : outcome.reason);
+    if (!outcome.ok) return ceremonyRefusal(outcome.reason === "link_failed" ? "relay_refused" : outcome.reason);
+    // A refused Space route is an ok sync with that route state: nothing authored here can reach the relay, so
+    // the waits say so instead of answering "not yet" forever (as the joiner's check does).
+    const space = ports.routes().routes.find((r) => r.replica.startsWith("replica:treehouse:space:"))?.replica ?? null;
+    return relayAccess(session.read().link, space) === "no_relay_access" ? "relay_refused" : null;
   };
+
+  /**
+   * The saved invitation can no longer admit this key (a Thread was added since, or it was revoked): back to
+   * request_scanned without the invitation, its offer and any acceptance, so createInvitation issues the
+   * replacement instead of returning the dead one.
+   */
+  async function release(sc: AdminScope, recipient: string, rec: CeremonyRecord): Promise<CeremonyRefusal | null> {
+    const { invitationId: _id, threads: _threads, offer: _offer, acceptance: _acceptance, admitId: _admit, grantIds: _grants, ...kept } = rec;
+    try {
+      await local.saveCeremony(adminCeremonyId(sc, recipient), { ...kept, step: "request_scanned" });
+      return null;
+    } catch {
+      return "storage_failed";
+    }
+  }
+  const DEAD_INVITATION: ReadonlySet<CeremonyRefusal> = new Set<CeremonyRefusal>(["stale_scope", "revoked"]);
 
   function offerText(sc: AdminScope, rec: CeremonyRecord, issued: IssuedInvitation): string {
     const config = ports.routes();
@@ -284,6 +315,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
     close() {
       unsubscribeDesk();
       unsubscribeThreads();
+      unsubscribeGrants();
       unsubscribeScope();
       listeners.clear();
     },
@@ -299,7 +331,17 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         const prior = record(sc, recipient);
         const savedRealm = prior ? (prior.joinerRealm ?? defaultJoinerRealm(recipient)) : null;
         const joinerRealm = validateJoinerRealm(opts.joinerRealm ?? savedRealm ?? defaultJoinerRealm(recipient));
-        if (prior === null || prior.step === "admission_on_relay" || blocked(prior) !== null) {
+        const fresh = prior === null || prior.step === "admission_on_relay" || blocked(prior) !== null;
+        // A realm change after the invitation refuses below; it refuses before the petname is saved, so a refused
+        // scan changes nothing.
+        if (!fresh && joinerRealm !== savedRealm && prior.step !== "request_scanned") return refuse("not_open");
+        if (opts.petname) {
+          // Before any ceremony record: the name the admin just typed is saved or the scan refuses and leaves
+          // nothing a relaunch could continue under a lost name.
+          const named = await session.setPetname(recipient, opts.petname);
+          if (!named.ok) return refuse(ceremonyRefusal(named.reason));
+        }
+        if (fresh) {
           // A finished ceremony is never reused: scanning that key's request again (say, after a removal) starts
           // a fresh record, keeping only the realm and the petname, so a new invitation is issued (row 624). So is
           // one whose admitted invitation can no longer let them finish (removed, or stale): it would never advance
@@ -323,11 +365,9 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
           // before the invitation (and its offer text) is; after that it refuses, so the returned realm is
           // always the one the offer carries. Cancel and scan again to change it (row 624). A new petname is
           // saved on the record at any step, so the desk shows the name the admin gave.
-          if (joinerRealm !== savedRealm && prior.step !== "request_scanned") return refuse("not_open");
           const failed = await save(sc, recipient, prior.step as AdminStep, { joinerRealm, ...(opts.petname ? { petname: opts.petname } : {}) });
           if (failed) return refuse(failed);
         }
-        if (opts.petname) await session.setPetname(recipient, opts.petname);
         return ok({ recipient, joinerRealm });
       }),
     name: (recipient, petname) =>
@@ -373,7 +413,17 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         const failed = await synced();
         if (failed) return refuse(failed);
         const facts = session.admissionFacts(recipient, rec.invitationId);
-        if (!facts || !facts.invitationOnRelay) return ok(false);
+        if (!facts) {
+          // The saved invitation is no longer usable: waiting would never end, so say why.
+          const problem = rec.invitationId ? session.invitationProblem(recipient, rec.invitationId) : null;
+          if (problem === null) return ok(false);
+          if (DEAD_INVITATION.has(problem)) {
+            const failedRelease = await release(sc, recipient, rec);
+            if (failedRelease) return refuse(failedRelease);
+          }
+          return refuse(problem);
+        }
+        if (!facts.invitationOnRelay) return ok(false);
         const saveFailed = await save(sc, recipient, "invitation_on_relay");
         if (saveFailed) return refuse(saveFailed);
         return ok(true);
@@ -418,7 +468,14 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         if (rec.step === "acceptance_scanned") {
           // Retry-safe: parts already held are skipped, so a resumed admit authors only what is missing.
           const authored = await session.admitAndGrant(rec.acceptance);
-          if (!authored.ok) return authored;
+          if (!authored.ok) {
+            // Stale or revoked since the offer went out: nothing was signed, and the ceremony is freed.
+            if (DEAD_INVITATION.has(authored.reason)) {
+              const failedRelease = await release(sc, recipient, rec);
+              if (failedRelease) return refuse(failedRelease);
+            }
+            return authored;
+          }
         }
         const facts = session.admissionFacts(recipient, rec.invitationId);
         if (!facts || facts.admitId === null || facts.grantIds.length !== facts.threads.length) return refuse("quarantined");

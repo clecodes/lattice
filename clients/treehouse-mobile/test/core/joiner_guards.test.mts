@@ -142,3 +142,50 @@ test("overlapping Create key taps leave one key, and the join request already sh
   assert.equal(saved?.recipient, stored);
   assert.equal(saved?.step, "request_shown", "the shown request's record is not replaced");
 });
+
+test("a ceremony closed while Confirm waits on its save opens no session (#267 review)", async () => {
+  const { createJoinerCeremony } = await import("../../src/session/ceremony/joiner_saga");
+  const { openMemoryLocalStore } = await import("../../src/local/local_store");
+  const { keychainCustody } = await import("../../src/native/keychain_custody");
+  const { encodeTreehouseOffer } = await import("@treetopdevs/lattice-client");
+  const inner = await openMemoryLocalStore();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let holdSaves = false;
+  const local = Object.create(inner, {
+    saveCeremony: {
+      value: async (id: string, record: Parameters<typeof inner.saveCeremony>[1]) => {
+        if (holdSaves) await held;
+        return inner.saveCeremony(id, record);
+      },
+    },
+  }) as typeof inner;
+  let opens = 0;
+  const custody = keychainCustody(new MemoryKeyStore(), { random: () => new Uint8Array(randomBytes(32)) });
+  const ceremony = createJoinerCeremony({
+    custody,
+    local,
+    now: () => 0,
+    openGroup: async () => {
+      opens++;
+      throw new Error("opened_after_close");
+    },
+  });
+  await ceremony.resume();
+  assert.ok((await ceremony.createKey()).ok);
+  assert.ok((await ceremony.joinRequest()).ok);
+  const space = "replica:treehouse:space:GuardNonce0001";
+  const thread = "replica:treehouse:thread:GuardNonce0002";
+  const route = (replica: string) => ({ replica, url: "ws://127.0.0.1:1/carrier", expectedPeerRealm: "relay", expectedPeerPubkey: Buffer.alloc(32, 7).toString("base64") });
+  const offer = encodeTreehouseOffer({ space, invitationId: "a".repeat(64), localRealm: "m-0123456789ab", routes: [route(space), route(thread)], threads: [{ replica: thread, archived: false }] });
+  const reviewed = await ceremony.reviewOffer(offer);
+  assert.ok(reviewed.ok, JSON.stringify(reviewed));
+  holdSaves = true;
+  const confirming = ceremony.confirmOffer();
+  await ceremony.close();
+  release();
+  assert.deepEqual(await confirming, { ok: false, reason: "not_open" });
+  assert.deepEqual(await ceremony.verify(), { ok: false, reason: "not_open" }, "nor does the verify after it");
+  assert.equal(opens, 0);
+  assert.equal(ceremony.session(), null);
+});

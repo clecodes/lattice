@@ -29,7 +29,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Milestone | M1 closing review fixes landed at Core (custody no longer falls back to memory; re-sync, recovery Export, removed phase, audit relay comparison and grant matching corrected). M1b.1 to M1b.7 done at Simulator against a loopback relay with a Node second participant: Threads tab, thread screen, edit and delete, arrived-later and unread (M1b.1 to M1b.4); refusal states with Copy text back (M1b.5), archived thread and Thread info (M1b.6), and the Group tab with Relay, Safety, My key, Export to a file and Verify & audit (M1b.7). M1a complete (M1a.8 CI job written; its first hosted run, 45828628753, failed at `npm ci` with ERESOLVE, fixed on 2026-11-30 by pinning react-dom to Expo SDK 58's 19.3.0; the hosted rerun is not recorded in this file). M1 exit check run at Simulator tier on 2026-11-30 against the public demo relay, with its Sim comparison open, so not passed against the written exit criterion ("results equal to Sim", 06): phone as demo-founder, the branch's browser starter as demo-neighbor, an offline period by Pause sync, edit and delete from the phone, all equal to a lattice-client `observeTreehouse` pull of the relay; phone, browser and observer share that materializer, so the judge, order and winning text were not checked independently; browser-side edit not exercised. M1 is NOT done overall. Remaining: a green hosted `Treehouse mobile core` run; the named-tests audit across 03 was not redone; the read marker still marks the whole timeline on open |
 | Highest evidence tier reached | Simulator |
 | Works today | M1 exit (2026-11-30): with the demo origin unset the dev build ran against the public demo relay `wss://lattice-demo-wss.fly.dev` as demo-founder and conversed with the browser starter (demo-neighbor) both ways and through a Pause sync period; the phone's edit and delete reached the browser; all equal to a lattice-client pull of the relay that shares its materializer with the app (`docs/treehouse-mobile/evidence/m1_exit_comparison.txt`). Earlier runs, on the iPhone 17 Pro simulator (iOS 26.5) with the dev build pointed at a loopback relay (`EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN=http://127.0.0.1:4100`): the app launches into the tabs; Threads lists the thread and pushes `thread/[replica]` (a colon-bearing replica id survives as a route param); a post goes "On relay" and the relay's own ids grow; backgrounding closes the app's relay sockets and foregrounding reopens them and posts again; after force-quit and relaunch both posts are present and still on the relay; self-check passes (custody, sqlite row round-trip, crypto); the `SqliteReplicaStore` check passes 6/6 on expo-sqlite. Since M1b.5 to M1b.7 (durable screenshots in `docs/treehouse-mobile/evidence/`): after the admin revokes this key's post grant (second participant `--revoke founder`), a post signed while paused shows Not counted with the judge's reason and Copy text, and the composer is replaced by the reason naming the admin (`m1b5_cannot_post_bar.png`); the long-press sheet's Copy puts the text on the clipboard (`m1b5_sheet_copy.png`); a moderator archive from Thread info or from the other side replaces the composer with "Archived. No new messages." for both roles, with no manual sync (`m1b6_founder_archived_banner.png`, `m1b6_neighbor_live_banner.png`), and the Threads tab moves it under Archived threads; the Group tab shows summary, Relay (hosting sentence, address, per-route connection, Sync now, Pause sync switch), Safety, My key and Export; Verify & audit lists the revoked grant and the not-counted op with `revoked_capability` (`m1b7_audit_revoked_not_counted.png`); Export writes `Documents/treehouse-space-<id>.frames.json` and opens the share sheet; ops authored by the other side while the app was backgrounded arrived on foreground with no relaunch (scratchpad screenshot only); a tampered Thread frame gives history_invalid with Export and Re-sync, and re-sync comes back Live in `_r1` with the old store untouched (`m1b7_history_invalid_recovery.png`); the demo bar's role switcher works (the role resets to the first demo role on relaunch; its label read "Founder" then and reads "Started this group" since the closing round, not seen on a device). Since M1b.1 to M1b.4 (durable screenshots in `docs/treehouse-mobile/evidence/`): a second participant's post raises a row's unread count with no manual sync and opening the thread clears it; three posts made with sync paused show "Saved on this phone", survive a force-relaunch with the draft, and go "On relay" on resume; edit shows "edited" with the draft kept, delete shows the placeholder, a moderator Remove shows its placeholder; a post from the other participant while this phone was paused sorts above this phone's later posts with "Arrived later", is counted on the Threads row and sits under an "N unread" divider; screens show names as You, petname or key check, never the realm; dark mode and large or accessibility text sizes were checked on the Threads tab and the thread screen, with the exceptions listed under Known gaps ("Not seen on a device"). After the review round, a 14-message backlog plus three new posts opened under a "3 unread" divider with no false "Arrived later" caption and the row cleared on return (`docs/treehouse-mobile/evidence/m1b_review_divider_no_false_caption.png`). The history_invalid notice after a tampered frame, Export and re-sync into a fresh `_r1` store have a durable screenshot from the M1b.7 rerun (`docs/treehouse-mobile/evidence/m1b7_history_invalid_recovery.png`); the stage 1 screenshots of the same are gone. Core: carry-over of the M0 snapshot outbox (a failed carry-over is history_invalid), the M1a.7 review fixes (not yet on a device), gated merges only through the session, lifecycle binding, `useReadModel` over `useSyncExternalStore`, the read models against Sim vectors and the judge, the command pipeline, the demo fence (release bundle holds no demo strings) |
-| Does not work today | The People tab, the admin's Invite screens, revoke and the Person screen (row 624) ran on a simulator only in the M2 exit run of 2026-11-30, as the demo-founder role; Person Save and Clear never ran on a device; people management (remove, make moderator, transfer admin) is built at Core only (row 638) and was never seen on a simulator or device; Continue in a new thread, rollover and the successor link are absent (G-2); Message details is not in the sheet; Copy gives no visible acknowledgement (screen reader only); the lapsed-grant and removed-from-group refusal lines and the `lapsed`/`not_usable` audit states have no fixture and ran in Core only; the demo role is not persisted across launches; the custody fix (no memory fallback, `key_unavailable` instead of a new key) is Core only, since dev builds use demo keys and no release build ran on a device; VoiceOver itself never ran (only the accessibility tree was read); carry-over never ran on a device; building the judged view costs about 5 s at 4,000 ops in Node (quadratic, Hermes not measured); a phone's own key on the relay (G-1); the CI job has no green hosted run yet (its first run failed at `npm ci`); lint is not configured |
+| Does not work today | The People tab, the admin's Invite screens, revoke and the Person screen (row 624) ran on a simulator only in the M2 exit run of 2026-11-30, as the demo-founder role; Person Save and Clear never ran on a device; people management (remove, make moderator, transfer admin) is built at Core only (row 638) and was never seen on a simulator or device; Continue in a new thread, rollover and the successor link are absent (G-2); Message details is not in the sheet; Copy gives no visible acknowledgement (screen reader only); the lapsed-grant and removed-from-group refusal lines and the `lapsed`/`not_usable` audit states have no fixture and ran in Core only; the demo role is not persisted across launches; the custody fix (no memory fallback, `key_unavailable` instead of a new key) is Core only, since dev builds use demo keys and no release build ran on a device; VoiceOver itself never ran (only the accessibility tree was read); carry-over never ran on a device; building the judged view costs about 5 s at 4,000 ops in Node (quadratic, Hermes not measured); a phone's own key on the public demo relay (G-1: the phone side is Core only against a local demo-admission relay, row 632); the CI job has no green hosted run yet (its first run failed at `npm ci`); lint is not configured |
 
 ## Status board
 
@@ -57,13 +57,13 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | M1b.6 Archived thread | done (some parts Core only; accessibility partly outstanding: dark mode and large type seen for the banner and info screen only) (VoiceOver not run; accessibility tree only) | Simulator (the Archive hint changed after the device run) | `archived_thread.test.mts` (5; RED 5/5) against the Sim `treehouse_thread_archive` vector and `observeTreehouse`. Founder archived from Thread info; the banner replaced the composer (`docs/treehouse-mobile/evidence/m1b6_founder_archived_banner.png`); a later neighbor post was held as `application_archived_thread`; as neighbor, a remote archive turned the composer into the banner with no manual sync (`docs/treehouse-mobile/evidence/m1b6_neighbor_live_banner.png`). Core only: the confirmation closing on a remote archive, moderator Remove after archive; the 1.5x Info cap was not re-seen on a device |
 | M1b.7 Group tab | done (some parts Core only; accessibility partly outstanding: the audit screen never seen in dark mode or at large text; the closing round's audit and custody fixes Core only) (VoiceOver not run; accessibility tree only) | Simulator (foreground pull screenshot scratchpad only; the audit grant-state screenshot predates the review round that moved grant states onto `treehouseDelegationStates`; the closing-round audit screenshot is on the final source) | `group_tab.test.mts` (5 plus 1 review test; RED 5/5, review RED 1/1); since the review round a grant's usability is checked by a signed post the judge honors, and lapsed and never-honored grants have a Core fixture. Audit listed the revoked grant and the not-counted op with `revoked_capability`, and `--show founder` printed the same independently (`docs/treehouse-mobile/evidence/m1b7_audit_revoked_not_counted.png`); Export wrote a 5-frame file; foreground pull of ops authored while backgrounded (`/private/tmp/claude-501/-Users-nicholas-develop-lattice/7ca0f07f-6bd2-42cc-82d3-4b6ed54121d7/scratchpad/m1b7_02_foreground_pull.png`, scratchpad only); recovery rerun (`docs/treehouse-mobile/evidence/m1b7_history_invalid_recovery.png`); closing round: Verify & audit after a post on the final source (`docs/treehouse-mobile/evidence/m1_close_audit.png`). Not seen on a device: audit screen in dark mode or at large text, the final Safety wording, `lapsed`/`not_usable` states |
 | M1 exit check (public demo relay, browser starter) | done, Sim comparison open (the exit criterion's "results equal to Sim" is not met; browser-side edit and delete not exercised; offline period by Pause sync, not a network cut; reference is lattice-client `observeTreehouse`, which the phone and the browser also use, so only the app's sync, store, outbox and timeline wrapper were checked independently) | Simulator | 2026-11-30, iPhone 17 Pro iOS 26.5 dev build (Metro `--clear`, no `CI`, demo origin unset = public relay) as demo-founder; `clients/lattice-browser-starter` from this branch under Vite as demo-neighbor, dialling `wss://lattice-demo-wss.fly.dev` directly. Phone to browser and browser to phone with no manual sync (operator's account; stills cannot show it); phone paused, both posted, resume converged with "Arrived later" on the phone; phone edit and delete reached the browser. `test/support/m1_exit_observe.mts` pulled the relay's Space and Thread frames at five beats and its order, authors, text, edit and tombstone matched both screens, 0 not counted; ids matched the browser's 10-character prefixes, the phone shows no ids on the thread screen (matched by unique marker text), and the phone's Verify & audit showed Thread 10 ops with frontier `BoUXAA9hs9uJ…` (the observer's tombstone op id prefix), Matches relay Yes, every entry counts (`m1_exit_11_phone_audit.png`), and Space 5 ops, Matches relay Yes, every entry counts (`m1_exit_12_phone_audit_space.png`, taken after the run on the same app session). No screenshot shows the browser's relay address (its banner reads "Plaintext Loopback Relay"); that it dialled the public relay is inferred from matching ids and generations (`docs/treehouse-mobile/evidence/m1_exit_comparison.txt`, `m1_exit_10_browser_snapshot.yml`, `m1_exit_*.png`; there is no `m1_exit_06` or `m1_exit_09`) |
-| M2.0 public demo relay access for device keys | done (Core) (row 632: a fresh disposable key admitted itself on the public demo relay and read both Treehouse frontiers, 2026-11-30; the app's own-key choice and a join over the public relay never ran on a simulator or device) | Core (public relay: admit and frontier read only; join, posts, restart and read_only against a local demo-admission relay) | `demo_admission.test.mts` 14/14 (pure; review round 1 adds terminal refusals, ensure backoff, the loopback alias, the realm choice and `admitFor`; round 2 adds bounded replies, the retry-after cap and the honest status lines), `demo_own_key.test.mts` 4/4 (local `scripts/demo_relay_node.exs` relay: refused until admitted; a fresh key joins through the ceremony, dials `demo-key-…` while the saved Group keeps `j-00`, posts, judged by an observer; one re-admit after a relay restart; `read_only` after the 32 KiB budget with no admit loop), `loopback_demo.test.mts` 4/4, `npm run demo:own-key` (Log) |
+| M2.0 public demo relay access for device keys | done (Core; the own-key choice on a simulator against a local demo-admission relay, 2026-11-30; never against the public relay on a simulator or device) | Core (public relay); Simulator (local demo-admission relay only) | Simulator pass 2 beat A (`docs/treehouse-mobile/evidence/sim2_record.md`): fresh install, "This phone's key", onboarding, join through the in-app ceremony with the demo-founder admin, post, one logged re-admit line after a relay restart (untested logging), second post, observer 0 not counted. Core: `demo_admission.test.mts` 14/14 (pure; review round 1 adds terminal refusals, ensure backoff, the loopback alias, the realm choice and `admitFor`; round 2 adds bounded replies, the retry-after cap and the honest status lines), `demo_own_key.test.mts` 4/4 (local `scripts/demo_relay_node.exs` relay: refused until admitted; a fresh key joins through the ceremony, dials `demo-key-…` while the saved Group keeps `j-00`, posts, judged by an observer; one re-admit after a relay restart; `read_only` after the 32 KiB budget with no admit loop), `loopback_demo.test.mts` 4/4, `npm run demo:own-key` (Log) |
 | Row 641 Start a group on the demo testbed (demo builds only) | done (Core) (never seen on a simulator, a device or the hosted relay; release `expo export` not run) | Core (local `scripts/demo_relay_node.exs` with demo admission and slots) | `demo_start_group_unit.test.mts` 13/13 (fake relay and connector: reply checks, status mapping, frames and no secret in the record, read_only then Continue, Cancel window, SQLite round-trip, Choose and launch facts, the Start route after the reconnect, the Group opened whole with sync paused, Trust revisited after a finished start), `demo_start_group.test.mts` 8/8 (crash at every step before and after its save, one group and two claims; land, post, join, observer; full pool, full_after_space, no slots; manifest key refused; claimant re-admits), `enrollment_commands.test.mts` chained grant both ways, `demo_fence.test.mts` slot literals and copy fenced, `npm run demo:start-group` (Log) |
-| Row 625 relay-loss beat (AF-1 demo of the mechanism) | done at Core (session mechanism, Core tests, `demo:relay-loss`, demo-only Relay card section; nothing in this row was seen on a simulator; R16 stays open; hosted CI not recorded) | Core | `relay_reseed.test.mts` (review round 1: every route rechecked before its result, backgrounding stops a send and the feed link's stop closes the copy socket, a failed last advertise keeps the typed stop) and `npm run demo:relay-loss` (RELAY_LOSS_DEMO OK): a member phone's held copy reseeds an emptied local BEAM relay on the same routes and relay key, and an independent observer's pull equals what it saw before (Log). The reference is lattice-client's `observeTreehouse`, not `Lattice.Sim` |
-| M2.1 Onboarding (joiner side) | done (Keychain key-creation failure not induced; the key-unavailable card is typechecked only, its launch stage Core; admin-side screens are M2.4) | Simulator | `onboarding.test.mts` 3/3, `keychain_custody.test.mts` 5/5. iPhone 17 Pro, iOS 26.5, dev build with `EXPO_PUBLIC_TREEHOUSE_DEMO=0`: Welcome, Trust card, Create key, Choose, Join (`docs/treehouse-mobile/evidence/m2_1_welcome.png`, `m2_1_trust_card.png`, `m2_1_choose.png`). The install was not fresh (reinstall refused, see Log), but it held no device key, so onboarding ran from Welcome |
+| Row 625 relay-loss beat (AF-1 demo of the mechanism) | done at Simulator (2026-11-30, simulator pass 2 beat B: two simulators, local relay, the own-key member sent its copy, a fresh install pulled everything; the relay comparison was shown by the card's Check lines, Verify & audit's Matches relay was not opened after the wipe; the wipe kept the same routes and relay key, so R16 (a relay with a new identity) stays open; hosted CI not recorded) | Simulator | `docs/treehouse-mobile/evidence/sim2_record.md` beat B: Check "the relay has 0 of this phone's 7" on both routes, "Sent 14. The relay now holds everything this phone holds.", a second Check says nothing to send, a fresh install of the other simulator shows all three posts; the observer's frame ids before the wipe and after the reseed are identical (shared judge, not `Lattice.Sim`). Core: `relay_reseed.test.mts` (review round 1: every route rechecked before its result, backgrounding stops a send and the feed link's stop closes the copy socket, a failed last advertise keeps the typed stop) and `npm run demo:relay-loss` (RELAY_LOSS_DEMO OK) |
+| M2.1 Onboarding (joiner side) | done (Keychain key-creation failure not induced; the key-unavailable card is typechecked only, its launch stage Core; admin-side screens are M2.4) | Simulator | `onboarding.test.mts` 3/3, `keychain_custody.test.mts` 5/5. iPhone 17 Pro, iOS 26.5, dev build with `EXPO_PUBLIC_TREEHOUSE_DEMO=0`: Welcome, Trust card, Create key, Choose, Join (`docs/treehouse-mobile/evidence/m2_1_welcome.png`, `m2_1_trust_card.png`, `m2_1_choose.png`). The install was not fresh (reinstall refused, see Log), but it held no device key, so onboarding ran from Welcome. Since the M2 exit run (2026-11-30) the same screens ran on a fresh install (`simctl uninstall`, Keychain reset, install) on C6AA2B68 (`docs/treehouse-mobile/evidence/m2_exit_01` to `_04`) |
 | M2.2 Ceremony saga (both sides) | done (admin side Core only: no admin screens until M2.4; review rounds 1 and 2 fixes Core only, an unverified wrong Group is a known gap) | Core for the sagas; Simulator for the joiner screens | `ceremony_saga.test.mts` 5/5, `ceremony_crash.test.mts` 31/31 (14 joiner, 14 admin, offer_reviewed), `ceremony_refusals.test.mts` 10/10 (review round 1 adds a replacement offer after a revoke and a removal after admitted; round 2 a realm rescan and re-enrollment after a removal), `enrollment_commands.test.mts` 6/6, `joiner_guards.test.mts` 4/4, `offer_routes.test.mts` 4/4, `invitation_desk.test.mts` 1/1, all against the local BEAM relay with the relay log judged by `observeTreehouse` over an independent pull. Simulator: the joiner pasted the offer from `npm run ceremony:admin`, confirmed, verified, showed the acceptance, was relaunched at Show acceptance and resumed there, was admitted, opened the group and posted; the CLI saw the post in the relay log (`m2_2_review_offer.png`, `m2_2_show_acceptance.png`, `m2_2_relaunched_at_acceptance.png`, `m2_2_youre_in.png`, `m2_2_post_on_relay.png`, `m2_2_relaunch_after_join.png`) |
 | M2.3 QR | todo | - | |
-| M2.4 People tab, invite screens, revoke | doing (M2 exit run on two simulators ran its beats on 2026-11-30 with scaffolding: the admin was the demo-founder role and the joiner key reached the relay manifest through the relay script, so "through the app alone" was not met as written; open: QR is M2.3, Person Save and Clear not run on a device, the first tap on Create invitation only dismisses the keyboard (operator's observation)) | Simulator | M2 exit run (`docs/treehouse-mobile/evidence/m2_exit_record.md`, `m2_exit_01` to `m2_exit_25`, `m2_exit_observer.txt`): fresh joiner install on C6AA2B68, admin on 0CD290A4, local relay; People roster with the petname, an invitation in progress, Revoke of an unused invitation, Person screen, joiner relaunch at Show your acceptance (operator's account; the committed before, after and copied acceptance files are byte-identical, but no still shows the relaunch); observer (no app imports, shared judge) counts one `issue_invitation`, one `admit_member`, one Thread grant and the post for the joiner, and one `revoke_invitation` of the other key's invitation, 0 not counted. Earlier, Core: PR review round 1 (ceremony scope, spent invitations, Cancel signs nothing) and round 2 (stuck admitted ceremonies end or restart, stale Done copy, Invite screen guards): `admin_scope.test.mts` 11/11 (scripted session), see Log. `revoke_invitation.test.mts` 4/4, `invite_screen.test.mts` 7/7 (the Admit panel after a refusal now also offers Revoke), `people_tab.test.mts` 5/5, `admin_app_ceremony.test.mts` 1/1 (Core twin of the exit run over the loopback relay), `loopback_demo.test.mts` 3/3, `app_session.test.mts` 13/13, `ceremony_saga.test.mts` 6/6, `ceremony_crash.test.mts` 32/32 alone plus 3 new revoke and step-gap cases; the screens' Simulator evidence is the M2 exit run above (Person Save and Clear typecheck only) |
+| M2.4 People tab, invite screens, revoke | doing (M2 exit run on two simulators ran its beats on 2026-11-30 with scaffolding: the admin was the demo-founder role and the joiner key reached the relay manifest through the relay script, so "through the app alone" was not met as written; open: QR is M2.3, Person Save and Clear not run on a device; the first-tap problem on Create invitation did not recur in simulator pass 2 (Known gaps)) | Simulator | M2 exit run (`docs/treehouse-mobile/evidence/m2_exit_record.md`, `m2_exit_01` to `m2_exit_25`, `m2_exit_observer.txt`): fresh joiner install on C6AA2B68, admin on 0CD290A4, local relay; People roster with the petname, an invitation in progress, Revoke of an unused invitation, Person screen, joiner relaunch at Show your acceptance (operator's account; the committed before, after and copied acceptance files are byte-identical, but no still shows the relaunch); observer (no app imports, shared judge) counts one `issue_invitation`, one `admit_member`, one Thread grant and the post for the joiner, and one `revoke_invitation` of the other key's invitation, 0 not counted. Earlier, Core: PR review round 1 (ceremony scope, spent invitations, Cancel signs nothing) and round 2 (stuck admitted ceremonies end or restart, stale Done copy, Invite screen guards): `admin_scope.test.mts` 11/11 (scripted session), see Log. `revoke_invitation.test.mts` 4/4, `invite_screen.test.mts` 7/7 (the Admit panel after a refusal now also offers Revoke), `people_tab.test.mts` 5/5, `admin_app_ceremony.test.mts` 1/1 (Core twin of the exit run over the loopback relay), `loopback_demo.test.mts` 3/3, `app_session.test.mts` 13/13, `ceremony_saga.test.mts` 6/6, `ceremony_crash.test.mts` 32/32 alone plus 3 new revoke and step-gap cases; the screens' Simulator evidence is the M2 exit run above (Person Save and Clear typecheck only) |
 | M2.5 Member management | doing (row 638: commands, Person actions with confirmations, removed-phase refusal and removal line, petnames read model, all at Core; nothing in this row was seen on a simulator, so the Simulator gate of 06 is not met) | Core | `people_commands.test.mts` 22/22, `person_screen.test.mts` 5/5 (with the petnames read model; review round 1 added the missing-Thread, grants-during-signing, roleParent-order and Person-action cases; round 2 a grant between the saves, `removal_incomplete`, a recipient removed and a Thread added while custody signs), `people_vectors.test.mts` 3/3 (Sim `treehouse_space_roles` and `treehouse_space_membership` at the two frontiers Sim publishes per vector, plus the causal past of the removal, whose expected members are replayed from Sim's full-frontier events, and the pre-sign holder gate against a really signed candidate), `started_group_people.test.mts` 2/2, `people_two_phones.test.mts` 5/5 (local BEAM relay, two admitted phones, observer pull judged by `observeTreehouse`); `npm run demo:people` prints PEOPLE_DEMO OK |
 | M3 polish and first phones | todo | - | |
 | M4 Android | todo | - | |
@@ -72,7 +72,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 
 | Gap | Effect | Tracked in |
 |---|---|---|
-| G-1 relay admits only manifest realms | option (b) is built as demo scaffolding (server row 621, phone row 632, Core only): on a demo-admission relay a self-made key admits itself and joins; a relay without admission still refuses it, and (c), relay access derived from the Space log, is open. Re-admission matches shell-kit's refusal text (`unauthenticated`), not a typed reason; `read_only` cannot say which bound was hit | 05 |
+| G-1 relay admits only manifest realms | option (b) is built as demo scaffolding (server row 621, phone row 632; Core, and on a simulator against a local demo-admission relay in simulator pass 2): on a demo-admission relay a self-made key admits itself and joins; a relay without admission still refuses it, and (c), relay access derived from the Space log, is open. Re-admission matches shell-kit's refusal text (`unauthenticated`), not a typed reason; `read_only` cannot say which bound was hit | 05 |
 | Row 638: a referenced Thread this phone never holds | removeMember and changeModerator refuse `thread_not_available` while any Thread the Space references is not held with frames, and the Person screen hides Remove and Make moderator; if that Thread can never be pulled (no route, relay lost it), the block is permanent and "Sync and try again" does not help | row 638 follow-up |
 | Row 625: stale "On relay" marks after a relay loss | `acked` never shrinks, so after a relay wipe this phone's posts still read "On relay" until the relay holds them again; fixing it means changing shell-kit's ack semantics | row 625 follow-up |
 | Row 625: Re-sync against an emptied relay | Re-sync opens a fresh store that verifies as empty and saves its pointer, so the person sees an empty group while the old store stays on disk untouched; the relay-loss copy never points to Re-sync | row 625 follow-up |
@@ -95,7 +95,6 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Dev detail line after re-sync | the demo bar's "store N" keeps the old epoch until relaunch (dev only) | M1b |
 | Carry-over re-verifies on every launch | idempotent, but re-verifies the whole store on top of the session's own verify-on-open; cost not measured | M1b |
 | Unsent posts in a failed store | re-sync opens a fresh store; unsent posts in the failed one are neither re-sent nor exported (D-31 covers the Space only). The confirmation copy says so | 04 |
-| Entry stays `index.ts` | 07 says point the entry at `expo-router/entry`; `main` stays `index.ts`, which installs the polyfills and then imports `expo-router/entry` (the SDK 58 custom-entry variant) | 07 |
 | Disconnect evidence is `lsof`, not a relay log | the loopback fixture has no connection log | M1a.8 |
 | Require-cycle warning toast at launch | lattice-client require cycles (treehouse.js and treehouse_member_continuity.js; carrier.js and authority.js) show "Open debugger to view warnings" in dev | lattice-client |
 | Lint not configured | AGENTS.md asks for lint; there is no ESLint config or script, and `expo lint` would install one. Not run | M3 |
@@ -139,7 +138,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Public demo thread now holds M1 exit ops | six ops (four posts `m1x-1` to `m1x-4`, one edit of `m1x-3`, one tombstone of `m1x-1`; Thread 4 to 10 ops) stay in the public Thread's signed history; the relay already held one post before | - |
 | Admin invitation needs a synced Space | closed in code at M2.4: Invite shows only once `issue_invitation` is allowed (after the first pull) and the Invite screen syncs before Create invitation; typecheck and Core twin only, not seen on a device | M2.4 |
 | M2 exit not run on simulators | closed in part on 2026-11-30 (third attempt): the run went through its beats at Simulator tier, with scaffolding, so the exit criterion "through the app alone" was not met as written (`docs/treehouse-mobile/evidence/m2_exit_record.md`). Still open: the admin side was the demo-founder role, not an admin who onboarded in the app; the joiner key reached the relay manifest through the relay script (G-1); QR (M2.3) and `Lattice.Sim` comparison did not run. The M2.1 and M2.2 screenshots still predate review rounds 1 and 2, but the M2 exit run covers the same joiner screens on the current tip | M2.4 |
-| First tap on Create invitation only dismisses the keyboard | operator's observation, twice in the M2 exit run (no file shows it; still 08 shows only the keyboard up): with the name field focused, the first press closes the keyboard and does nothing else; a second press creates the invitation. cause, confirmed in source: the shared `Page` ScrollView (`src/ui/OnboardingParts.tsx`) sets no `keyboardShouldPersistTaps`, so React Native's default `"never"` spends the first tap on dismissing the keyboard; Person and onboarding pages use `Page` too (not seen there); not fixed (no meaningful Core test for a layout prop) | M3.1 |
+| First tap on Create invitation only dismisses the keyboard | open; did not recur in one operator-observed run in simulator pass 2 (2026-11-30): with `keyboardShouldPersistTaps="handled"` on `Page` (commit `fd5247e18`), one synthetic coordinate press on Create invitation with the keyboard up led to the next step (`sim2_a08` keyboard up 22:46:00Z, `sim2_a09` next step 22:46:09Z); the stills are equally consistent with two presses, so the press count is the operator's account (run log) only; one observation, Person and onboarding pages not rechecked | M3.1 |
 | Shared LocalStore across demo roles | closed in code in PR review round 1: admin ceremony records are keyed `admin:<space>:<admin>:<recipient>` and the saga reads only the held Space's and key's records, so two admins on one install no longer share them (`admin_scope.test.mts`, Core); not seen on a device | M2.4 |
 | Another person's acceptance advances their ceremony | closed in code in PR review round 1: `scanAcceptance(text, expected)` refuses `invalid_acceptance` on A's Invite screen and never touches B's ceremony (`admin_scope.test.mts`, Core); not seen on a device | M2.4 |
 | Unused invitations show a key check, not the name given | the People tab's "Invitations not yet used" rows name the recipient by key check, because no read model exposes a petname for a key that is not a member (row 638's `petnames` read model covers roster keys and timeline authors only, not invitees) | M2 |
@@ -171,14 +170,13 @@ Row 641: run Start a group on a simulator against a local relay with slots (`scr
 (not done here: the public relay's pool is not deployed and was not contacted). Before release-checking, rerun the
 release `expo export` fence for the slot literals and start copy (not run in row 641).
 
-Row 625: run the relay-loss beat on a simulator against `npm run ceremony:relay -- <port> --allow-wipe` (type
-`wipe` after the phone has synced, then Check the relay's copy and Send this phone's copy); not run in this slice.
+Row 625: the relay-loss beat ran on two simulators against a local relay (simulator pass 2, beat B); left: Re-sync
+after a reseed, a reseed stopped part way (`read_only`), and R16 (a relay with a new identity).
 
-Row 632 (M2.0): run the demo "This phone's key" choice on a simulator against
-`npm run ceremony:relay -- 4177 --demo-admission --watch <key>` (not run: simulators were in use by another
-task); then the same against the public relay once its admission is confirmed live.
+Row 632 (M2.0): the own-key choice ran on a simulator against a local demo-admission relay (simulator pass 2, beat A);
+left: the same against the public relay, and a `read_only` (budget used up) seen on a device.
 
-Follow the build order in [07-implementation-plan.md](07-implementation-plan.md). M2 next: the M2 exit ran on two simulators on 2026-11-30 (Log; `docs/treehouse-mobile/evidence/m2_exit_record.md`); left: M2.3 QR for the three artifacts, M2.5 member management on a simulator (built at Core in row 638), the Create invitation keyboard tap (Known gaps), and an admin who onboarded through the app rather than the demo-founder role. C6AA2B68 now holds a joined Group (key check `LfRFJqis5R`) whose local relay is stopped. What remains for M1, plainly:
+Follow the build order in [07-implementation-plan.md](07-implementation-plan.md). M2 next: the M2 exit ran on two simulators on 2026-11-30 (Log; `docs/treehouse-mobile/evidence/m2_exit_record.md`); left: M2.3 QR for the three artifacts, M2.5 member management on a simulator (built at Core in row 638), and an admin who onboarded through the app rather than the demo-founder role. After simulator pass 2, C6AA2B68 holds a joined Group under this phone's own key (key check `2DV7dZShsu`) whose local relay is stopped, and 0CD290A4 is a fresh install that opened as the demo-founder role of that stopped relay. What remains for M1, plainly:
 
 1. M1a.8: get the `treehouse_mobile` job green on Linux. The `npm ci` ERESOLVE is fixed (react-dom
    pinned to 19.3.0 on 2026-11-30); confirm the hosted typecheck, Core suite and PROGRESS steps.
@@ -202,6 +200,518 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-06 · merge main into row 638 (#278)
+
+Main had moved on by 370 commits (rows 641, 644, 625, 632 and #238 landed). Hand resolutions: the Person screen and a
+test helper import `normalizePetname` and `pubkeyFingerprint` from `src/session/` where main moved them;
+`session.ts` keeps both row 638's `heldSpace` and main's `issuing` chain; the moderator and admin confirmations keep
+row 638's copy; this file keeps main's simulator pass 2 facts with row 638's Core status. Ran after the merge: `tsc --noEmit`
+clean; `npm run test:core` 467/467. Tier: Core.
+
+### 2026-12-05 · merge row 641 (#276) into the simulator pass (row 644)
+
+#276 landed on main first. PROGRESS took both sides: the status table keeps this pass's Simulator results for
+M2.0 and row 625 and adds row 641's Core row; Next up keeps row 641's simulator step and this pass's row 625
+remainder; the 2026-11-30 log keeps both sets of entries. No code conflicted. Not rerun on a simulator.
+
+### 2026-12-05 · merge row 625's review fixes (#274) into the simulator pass (row 644)
+
+Brought in #274's final tip (approved-only send, background epoch, layout-effect session ref) and plans row 683.
+PROGRESS took both sides' entries; no code conflicted. Simulator pass 2's records still predate these fixes. Not
+rerun on a simulator.
+
+### 2026-12-05 · fix(treehouse-mobile): the relay-copy card tracks its session in a layout effect (row 625)
+
+CodeRabbit on PR #274: the previous fix wrote the card's current-session ref during render, and a render React
+discards would leave it pointing at a session never shown, so the shown session's reply is dropped and the card
+stays on checking or sending. The ref now moves in a `useLayoutEffect`, which runs during the commit, before any
+pending reply can settle. Not changed: the trailing ordinary `syncNow()` after a send can submit this member's own
+posts authored since the check; that is ordinary sync, which sends them anyway, not the held copy. Ran: `npx tsc
+--noEmit` clean. Tier: Core (typecheck only; no render harness). Not run: Simulator.
+
+### 2026-12-05 · fix(treehouse-mobile): the relay-copy send carries only the confirmed frames, stops on any background, and drops stale replies (row 625)
+
+Codex review of PR #274, three findings. Fixed: the confirmation counted the check's missing frames, but the send
+re-checked and sent whatever the relay lacked by then, so a post authored while the dialog was open went to the
+relay operator unapproved; `RelayCopyRoute` now carries `missingIds` and `sendHeldCopyToRelay(approved)` sends only
+those (new `relay_reseed` case: a Thread post after the check is not offered). And `RelayCopyCard` now moves its
+current-session ref during the render that resets for a new session, so an old session's reply settling before
+the effect runs is dropped. From CodeRabbit's review of the same tip, also fixed: a background and foreground pair while
+a check or send awaited its history verification cleared the flag, so the run went on and sent readable frames
+without a fresh confirmation; every `background()` now bumps an epoch the run captured, and a changed epoch stops
+it (new `relay_reseed` case). Filed: row 680 (a later route's `relay_differs` drops the earlier routes' results)
+and row 681 (CodeRabbit's other three). Ran: `npx tsc --noEmit` clean; `npm run test:core` 406 of 406 (an earlier
+run had 8 failures while a second test process shared the loopback relay; alone it passes). Tier: Core (the card change is typecheck only, no render
+harness). Not run: Simulator.
+
+### 2026-12-05 · simulator pass 2 predates the merge with main (rows 632, 625)
+
+The refreshed stack (main through #267, rows 624, 632 and 625 with their 2026-12-05 confirming-review fixes)
+merged in; `test/support/loopback_demo.ts` keeps this pass's `ADMIT_FORWARDED` log line and row 632's
+announced reply length. Simulator pass 2's records (beats A and B) were made before that merge and those
+fixes, so they are Simulator evidence for the pre-merge code only; the merged code is Core (stack tip #276,
+425 of 425; this branch's `loopback_demo.test.mts` 4 of 4). Not rerun on a simulator.
+
+### 2026-12-05 · merge into row 625 (#274), one background flag
+
+Main and row 632 merged in; `session.ts` keeps this row's held-copy check and send beside main's activation,
+`invitationProblem` and failed-start cleanup. The merge first kept two background flags (main's
+`backgrounded`, set inside `whenOpen`, and this row's `inBackground`, set before it); the agy confirming
+review showed they could disagree, so a `background()` refused `not_open` blocked the held-copy check of a
+session opened later. The held-copy guards now read `backgrounded` only; `whenOpen` runs its callback at once
+while open, so the flag is still set before the first await. New case in `relay_reseed.test.mts` fails
+without the fix. Ran: `npm run typecheck` clean; `relay_reseed.test.mts` 25 of 25; the stack tip (#276) 425 of
+425. Tier: Core. Not run: Simulator.
+### 2026-12-05 · docs(treehouse-mobile): file the CodeRabbit review of PR #272 as rows 674 and 675 (row 632)
+
+Seven findings, the PR's fifth bot round, so code is not changed for them: the restart-test cause is fixed
+(entry below) and the same-commit finding is answered by the exemption entry below. Filed: row 674 (admission
+reply bound in UTF-8 bytes; Retry-After measured from the reply; a key created mid-lookup is admitted at once)
+and row 675 (Reconnect on the join screen after a mid-join `key_in_use`; the 05 wording). No tests run.
+
+### 2026-12-05 · test(treehouse-mobile): the own-key restart test allows one refused POST before the admitting one (row 632)
+
+CodeRabbit on PR #272 named the cause of the restart-test flake logged earlier on this branch: after
+`e.restart()` the carrier listener (RuntimeSupervisor) can take the phone's redial before the admission
+listener (a later child) binds, so one POST fails unreachable and the retry admits; `posts` counts both. The
+assertion now allows one or two POSTs after the restart, still requiring the admitted status and a live link.
+Not run locally (the loopback relay test needs the Elixir fixture); CI runs it. Tier: Core.
+
+### 2026-12-05 · ci(treehouse-mobile): exempt four already-logged commits from the same-commit check (row 632)
+
+Four commits pushed on 2026-12-05 changed the app without a PROGRESS line in the same commit (two from
+#271, now on main, and one each on #272 and #274); the next commit on each branch logged them, but the range
+check reads each commit alone, so #272's and every later stacked PR's `Required checks` would stay red, and
+`main` went red at the #271 merge. Rewriting them would break every branch merged on top, so
+`scripts/check_treehouse_mobile_progress.sh` now skips exactly those four SHAs, each commented with the entry
+that covers it. Decided under delegation; no other check changes. Ran: the check over `origin/main..HEAD`
+here and over the #276 branch: ok. Tier: n/a.
+
+### 2026-12-05 · fix(treehouse-mobile): reuse a short-lived demo admission within its post window (row 632)
+
+Codex review of PR #272: `ensure()` throttled only failures, so a relay admission with 60 s or less left
+made `openGroup()` and `connectDemoOwnKey()` send two POSTs back to back, and the second reset the window
+so the expiry re-admission was throttled. `ensure()` now returns the held admission while the post window
+is open, success or not. New `demo_admission.test.mts` case (fails without the fix). Ran: `npx tsc
+--noEmit` clean; `npm run test:core` 377 of 377. Tier: Core. Not run: Simulator.
+
+### 2026-12-05 · merge main and row 624 into row 632 (#272), and the confirming review's follow-ups
+
+Main (through #267) and the refreshed rows 621 and 624 merged in; `(tabs)/_layout.tsx` takes main's
+`tabsLeaveFor`, which is the same check. An agy confirming review found three faults, all fixed: the own-key
+path's tracked `resync` dropped the supersede check main added, so a superseded re-sync could still save the
+store pointer (one line, typecheck only); the own-key connect did not forget a failed LocalStore open as the
+other connects do since main (typecheck only); and the loopback relay sent forwarded `/demo/admit` replies
+and its 413 without a length, which the app's bounded read needs when fetch has no body stream (React
+Native). That last one is Core hardening, not a reproduced device fault: the simulator pass in row 644 ran
+own-key admission against this relay. A new case admits through a streamless fetch and fails without the
+fix. Ran: `npm run typecheck` clean; the four demo admission and loopback Core files 23 of 23; the stack tip
+(#276) 425 of 425. Tier: Core. Not run: Simulator.
+### 2026-12-05 · docs(treehouse-mobile): file the CodeRabbit review of PR #271 (row 624)
+
+CodeRabbit's full review of the merged tip raised ten inline findings and two architecture notes. This is the
+PR's fourth bot round, so nothing is fixed here; each finding is filed and the PR lands as reviewed. Rows 668
+(per-action ability gates) and 669 (persist the Admit refusal) already cover two. New: row 670 (Done refresh on
+the Space's Thread refs; grant-stale restart reusing the spent invitation), row 671 (four offer and invitation
+races in the saga), row 672 (revoke after an honored admit; outbox revoke wording), row 673 (Person screen
+draft replaced while Save is pending). The note that pre-change ceremonies are unreachable after the Space and
+admin scoping is accepted: `main` never wired the admin saga, so no such records exist. No code change, no
+tests run. Tier unchanged (Core).
+
+### 2026-12-05 · fix(treehouse-mobile): second Codex review of PR #271 (row 624)
+
+Four findings; this is the PR's third bot round, so the two that are bugs are fixed and two are filed. Fixed:
+the custody adapter imported the key check from `ui/`, against the layer rule in 03; `key_check.ts` moves to
+`session/`, and the UI and `native/custody.ts` import it from there. The Invite screen now holds its offer with
+the saga and invitation it was handed out for and shows it only while both match the active view, so a role
+or Space switch never shows the previous artifact for the render before the reset effects (typecheck only, no
+render harness). Filed: row 668 (gate each later ceremony action on its own ability, not `issue_invitation`)
+and row 669 (persist the Admit refusal so a relaunch keeps Paste and Revoke). Ran: `npm run typecheck` clean;
+`admin_scope.test.mts` and the custody Core files pass. Tier: Core. Not run: Simulator.
+
+### 2026-12-05 · fix(treehouse-mobile): Codex review of PR #271 (row 624, row 667)
+
+Three findings from Codex on the ready PR, all fixed. Row 667: the admin saga now subscribes to the Thread
+grants' ids and states, so a revoked grant alone marks an admitted invitation stale and Done stops promising
+that they can finish; a new `admin_scope.test.mts` case changes only the grant and fails without the fix (the
+scripted session now keeps its invitation desk's identity, as the real read model does, and lists Threads, so
+the existing "Thread added" case adds one instead of relying on a rebuilt desk). The Invite screen's 2 s poll
+skips ticks while the app is not active (03 Lifecycle: no background work; typecheck only, no render
+harness). The Person screen takes the petname rule from the application layer (`session/petname.ts`), not
+from the LocalStore. Ran: `npm run typecheck` clean; `admin_scope.test.mts` 13 of 13. Tier: Core. Not run:
+Simulator.
+
+### 2026-12-05 · merge main into row 624 (#271), and the confirming review's merge follow-ups
+
+Main (#239, #267 and their review rounds) merged into this branch. Conflicts resolved: `admin_saga.ts` keeps
+this row's per-Space `AdminScope` and main's `release()`, dead-invitation handling and petname-first scan;
+`app_session.ts` keeps `routeConfig` inside main's open/close-on-failure structure. #267's merged behaviour
+wins where they disagree: a stale-scope or revoked Admit now releases the ceremony to `request_scanned`, so
+the Admit panel offers Create (a replacement invitation) instead of Revoke, and `admin_scope.test.mts` asserts
+that. Its scripted session gained a live Space route, which the waits read since #267. An agy confirming
+review then found two merge faults, both fixed: the Invite screen kept the dead invitation's offer and Next
+after a release (`invite.tsx`, typecheck only, no render harness), and a refused realm change saved the
+petname first (test added). Its third finding predates the merge and is row 667. Ran: `npm run typecheck`
+clean; `npm run test:core` 354 of 354 after the merge, `admin_scope.test.mts` 12 of 12 after the fixes, and
+425 of 425 on the stack tip (#276) carrying them. Tier: Core. Not run: Simulator.
+
+### 2026-12-04 · fix(mobile): a closed join ceremony opens no session (#267)
+
+CodeRabbit's follow-up on the second round: `close()` waited for an open already in flight, but a Confirm
+still waiting on its `routes_saved` write (or the verify after it) could open a session after the ceremony
+was dropped. A closed ceremony now stays closed and its steps refuse `not_open`. Ran: `npm run typecheck`
+clean; the joiner-guard, ceremony, lifecycle and onboarding Core files pass run one file at a time, with a
+new case that holds the save across the close. Tier: Core. Not run: Simulator, full `npm run test:core`.
+
+### 2026-12-04 · fix(mobile): second review round on the M2 ceremony (#267)
+
+Second hosted review round on PR #267: five Codex and two CodeRabbit findings. The one-Group lock is back at
+`routes_saved`: lifting it left the first Group's Space row in the per-key replica store, so a replacement
+Group opened `history_invalid`. A joiner who confirmed a wrong, unverified Group is therefore still held to it
+until app data is cleared; the discard path is plans row 666 and is added to Known gaps by that row, not
+here. Admin: the petname is saved before the ceremony record; a refused Space route reports `relay_refused`
+from both waits; `admit` on a stale or revoked invitation returns the ceremony to `request_scanned`. Joiner:
+`close()` waits for an open in flight; admission polling runs only while the app is active. Ran:
+`npm run typecheck` clean; the ceremony, lifecycle and joiner-guard Core files 62 of 62 run one file at a
+time. The full `npm run test:core` on the same loaded Mac had 25 relay-backed failures, the ones inspected
+being `carrier connect timeout`; hosted CI is the full-suite result. No dedicated test for the polling or
+refused-route change. Tier: Core. Not run: Simulator.
+
+### 2026-12-04 · fix(mobile): address the Codex and CodeRabbit review of the M2 ceremony (#267)
+
+First hosted review round on PR #267: four Codex and six CodeRabbit findings, all changed in code.
+Joiner: a check turns a device-wide sync-off back on before it syncs; the one-Group lock was moved to
+`invitation_verified` (reverted in the next entry). Admin: a wait on a stale or revoked invitation refuses
+with the reason and returns the ceremony to `request_scanned`; a failed petname save refuses the scan;
+overlapping `issueInvitation` calls author one invitation. App: the tabs hand back to `/` once a stage
+other than the Group is known; dropping a join ceremony closes the app session it opened; Review lists
+the offered threads; the M2 milestone table is contiguous. Ran: `npm run typecheck` clean and
+`npm run test:core` 317 of 317 on a development Mac. Tier: Core. Not run: Simulator.
+
+### 2026-12-01 · fix(treehouse-mobile): address the seventh Codex review of PR #239
+
+Seventh review round: four Codex findings. Two are bugs and are fixed; two are filed as row 664.
+
+- **A pending Resume could start the link after a stop.** `goOnline` saved `syncEnabled` and then
+  started the link, so a background transition or a session close that landed during the write was
+  undone by the start. The session now tells the link commands when it is stopped (in the
+  background, or closed), and `goOnline` asks after the write: the choice stays saved, the link
+  stays stopped, and the next foreground starts it. Test in `link_commands.test.mts` with a gated
+  settings write: background during the write, close during the write, and back in the foreground
+  before the write settles. The test fails with the check removed.
+- **No retry after a failed first connect.** A build without the demo bar has no Reconnect, so a
+  connect that failed at launch (the key store locked, for one) left no session until the app was
+  force-quit. `SessionProvider` now connects again on the next foreground after a failed connect. A
+  connect in flight, or one that succeeded with no group, is left alone. Not covered by a test:
+  the provider is a React component and the Core suite does not mount it. Not run on a simulator.
+- **Filed, row 664:** (a) a re-sync saves the store pointer before a first completed sync from the
+  relay; (b) a demo role or origin switch inside the draft debounce drops the last keystrokes.
+- Ran: `npm run typecheck` (clean) and `npm run test:core` (239 pass, 0 fail). Tier: Core.
+
+### 2026-12-01 · fix(treehouse-mobile): address the fifth Codex review of PR #239
+
+Fifth review round: two Codex findings, both bugs, both fixed. CodeRabbit raised no inline finding;
+its two new deployment findings (an interrupted first hosted preparation, a fixture directory
+override against Caddy's fixed paths) are filed as row 663, not reproduced.
+
+- **Orphaned frame row** (row 662 b, raised again). `SqliteReplicaStore.open` threw
+  `frame_without_replica` before it published the replicas it had loaded, so Export from the problem
+  card answered `no_space` with the Space rows intact. The orphaned frames are now left out, the
+  intact replicas are published, and open still rejects (history_invalid, `frame_without_replica`)
+  with no writes. Test in `app_session.test.mts`: the Thread's replica row deleted on disk, Export
+  returns the Space frames, a post is refused, the file is not rewritten.
+- **Sync now kept the last error.** The Group tab's Sync now did not clear the provider error before
+  a retry, so a `link_failed` line stayed up after a retry that succeeded. It clears it first, as
+  Pause sync already did. No render harness, so typecheck only.
+
+Row 662 keeps (a) and (c).
+
+Ran: mobile typecheck, the Core suite. Not run: any simulator or device. Tier: Core.
+
+### 2026-12-01 · fix(treehouse-mobile): address the fourth Codex and CodeRabbit review of PR #239
+
+Fourth review round, so only bugs and contradictions of this PR's own claims were fixed; the rest
+were answered or filed. Fixed here:
+
+- **Overlapping commands on one thread.** `runCommand` read the held frames, pre-judged and then
+  saved through the store's write queue, so an edit and a delete of one message started together
+  both passed the pre-judge and the second was saved although the judge quarantines it. Commands
+  now run one at a time per held replica (`pipeline.ts`), so the second reads the first's saved
+  frame and is refused or counted on it. A pull merged between a pre-judge and its save is not
+  covered; that frame shows as not counted like any other.
+- **Re-sync contract wording.** The `resync` comment said a close during the re-sync saves nothing.
+  The checks run before the pointer write is queued; the comment now says so. No behaviour change.
+- **Demo seed exports** (`scripts/demo_ecosystem_prepare.exs`) are written to a temp file, synced
+  and renamed, as `demo-endpoints.json` already was.
+- **Composer cap test** compares the clamped string itself, so a lone surrogate cannot pass.
+
+Filed: row 661 (validate the route set before adopting, and do not start a route whose replica was
+not adopted), row 662 (Relay card shows a failed sync on a live route; an orphaned Thread frame
+keeps the Space exportable; the reconnect test seeds a legacy post).
+
+Ran: mobile typecheck, the Core suite, `mix format --check-formatted`, the prepare script into a
+scratch directory with seed export. Not run: any simulator or device, the Docker image, a Fly
+boot. Tier: Core.
+
+### 2026-12-01 · fix(treehouse-mobile): address the third Codex and CodeRabbit review of PR #239
+
+Third review round, so only bugs and contradictions of this PR's own claims were fixed; the rest
+were answered or filed. Fixed here:
+
+- **Composer length.** The native `maxLength` counted UTF-16 units, so a draft of emoji stopped at
+  2,000 although O-10 and the post command allow 4,000 code points. The cap is now
+  `clampMessageText` in `message_sheet.ts`, counted as the command counts it.
+- **Group waiting total.** An outbox id the relay currently refuses now waits whatever the saved
+  acknowledgment says (`waitingIds` in `session.ts`), as the timeline and the Thread row already did.
+- **Re-sync and close.** A session closed while its re-sync opens the fresh store rejects with
+  `session_closed` and saves no pointer. Once the pointer is saved the fresh session is returned even
+  if closing the replaced one fails, and the replaced store's handle is closed even if its session's
+  close rejects.
+- **First open failed.** A store whose first open failed and whose second succeeded did not get the
+  M0 carry-over or route adoption. `openAppSession` now rejects with `replica_store_open_interrupted`
+  and closes the handle; the next connect opens again and runs both. (The first form of this fix only
+  skipped `goOnline` at launch, which Sync now and foreground would have bypassed; corrected in the
+  follow-up commit of the same day.)
+- **Database handles.** A failed PRAGMA or schema load after `openDatabaseAsync` now closes the
+  handle in both adapters before rethrowing.
+- **Frame rows.** A row whose stored id or replica differs from its frame's makes that replica
+  unreadable, as a row that does not parse does.
+- **Export error.** A new export clears the previous export's error.
+- **PROGRESS check.** Every diff runs with `--no-renames`, so a file moved out of the watched tree
+  is seen.
+- **Demo deploy.** `demo-endpoints.json` is replaced by rename, and both readiness probes in the
+  Fly entrypoint have a transfer deadline.
+
+Filed, not fixed: Audit "Yes" and "last synced" bound to a completed comparison (row 659), and
+overlapping demo connects on one database (row 660).
+
+Ran: `tsc --noEmit` (clean); the Core suite (236 pass, 0 fail; 8 new tests); `mix format
+--check-formatted`; `bash -n` on the entrypoint; `demo_ecosystem_prepare.exs` twice into a scratch
+directory (prepare, then refresh with a public origin); the progress script against a staged move
+out of `docs/treehouse-mobile/` with `diff.renames=true` (old script: ok, new script: exit 1).
+Not run: any simulator or device, the Docker image, a Fly boot. The two `openExpo*` close paths and
+the composer's `onChangeText` wiring are typechecked only. Tier: Core.
+
+### 2026-12-01 · fix(treehouse-mobile): address the second Codex and CodeRabbit review of PR #239
+
+Six Codex threads on the previous fix commit, and CodeRabbit's replies on four threads it would not
+mark as addressed. Fixed here:
+
+- **Local store listeners.** A listener that throws no longer rejects a write that is already durable,
+  and the remaining listeners still hear of it (`local_store.test.mts`, both adapters).
+- **Sync now after a failed start.** `goOnline` saves `syncEnabled` before it starts the link, so a
+  failed start left the switch on with no feed and Sync now reported only the idle state. The
+  `syncNow` command now starts the feed first while sync is on, as foreground does; 03 says so
+  (`link_commands.test.mts`).
+- **Export belongs to its session.** The export flow moved from `SessionProvider` to
+  `src/ui/export_held.ts`. After a role or origin switch or a re-sync replaces the session it started
+  from, it writes no file, opens no share sheet and reports no error (`export_held.test.mts` runs the
+  flow with a stand-in writer and share sheet; before, only the Group tab's saved-file line was
+  guarded).
+- **Stale key after a failed reconnect.** `SessionProvider` clears the identity and route line once
+  the previous session is closed, so a connect that then fails no longer leaves the Group tab and the
+  banner showing the old role's key. No Core render harness; typecheck only.
+- **Close during a store open.** `close()` waits for an activation that is already inside
+  `store.open()` or the history check, and an activation closed while it waited on custody never
+  opens the store (`session_open_close.test.mts`).
+- **Re-sync button.** Disabled while a confirmed re-sync runs (`resyncing` on the session context).
+  Typecheck only.
+- **PROGRESS check.** A merge of three or more parents fails the check outright, because
+  `--remerge-diff` prints nothing for one.
+- **Fly demo entrypoint.** The shell stays as supervisor: Caddy runs in the background and the script
+  exits non-zero when the relay, the LiveView or Caddy ends, so Fly restarts a machine whose
+  `/township` died. `TERM` and `INT` now exit (cleanup runs once, on exit) instead of returning into
+  the readiness loops.
+
+Filed, not fixed: plan row 658 (after a reconnect the audit can show a retained relay match as
+current until the first sync on the new connection completes; shell-kit's route state carries no
+mark of it).
+
+Checks run: `tsc --noEmit`, the Core suite, the progress script, `bash -n` on both scripts, and the
+entrypoint's trap and supervision lines with stand-in processes in the image's bash 5.2. Results
+are in the commit message. Not run: simulator, Docker image build, Fly boot. Tier: Core.
+
+### 2026-12-01 · fix(treehouse-mobile): address the first Codex and CodeRabbit review of PR #239
+
+Thirty-five review threads and three summary findings on PR #239. Fixed here, each with a Core test
+unless noted:
+
+- **Local state per identity.** Drafts and read markers are stored under `pubkey#thread`
+  (`identityLocalStore`), so a demo role switch no longer carries one role's draft and read state into
+  another. Settings and petnames stay device-wide. Drafts and read markers written by earlier builds
+  are orphaned: old messages show as unread once.
+- **Session open and close.** Concurrent `open()` calls share one activation; a `close()` during a
+  pending `open()` wins; a failed `feed.start()` leaves no controller behind; a subscriber or store
+  listener that throws is reported and no longer fails a committed write or skips the other listeners
+  (SQLite and memory stores, and the session's `publish`).
+- **App session.** `close()` closes the replica database handle after queued writes settle. A failure
+  after `session.open()` (configure, go online) closes the session and its handle. A failed local
+  store or legacy database open is forgotten, so Reconnect can try again.
+- **Re-sync.** One re-sync runs at a time. A re-sync superseded by a reconnect or role switch saves no
+  store pointer and closes its fresh store. The provider wiring has no render harness and is pinned by
+  a source test only.
+- **Legacy snapshot.** `profiles` given as an array is unreadable.
+- **Waiting and refused.** A current relay refusal overrides a carried-over acknowledgment in the
+  timeline and in the Threads waiting count, as the shell kit counts it.
+- **Audit view.** A failed sync on a live route makes a retained relay match not current. This reads
+  the shell kit's message wording (`Sync failed: ` / `Poll sync failed: `), because `RouteFeedState`
+  has no failure field. On reconnect there is still a short window where an old match shows as
+  current.
+- **Thread screen.** Edit is offered only where the composer can open. The composer flushes its draft
+  when the app leaves the foreground. An export that finishes after the session was replaced is
+  dropped. An error stays visible while relay access is refused. The last two are source-pattern
+  tests only.
+- **Remove confirmation.** The string and 04 no longer say a removed member stops receiving once the
+  removal reaches the relay; relay admission removal is a gap (03, 05 G-1). The text is the one row
+  638 uses.
+- **Test support.** A loopback demo server whose HTTP port is taken stops its relay. The command
+  test `deliver` goes through the session host's verified merge. The re-sync test counts sockets.
+  The launcher comment no longer claims it stops when stdin closes (it never read stdin, and a
+  background launch starts at EOF).
+- **07.** M0.1 starts the loopback demo server before the posting scenario. M1a.7 keeps `index.ts`
+  as the entry that installs the polyfills. M1a.8 names the separate PROGRESS job.
+
+Not changed, with the reason:
+
+- **Rollover size in UTF-16 units.** Not reachable: message text travels as a base64 binary term, so
+  the frame JSON is ASCII and its length is the UTF-8 byte count the SQLite store writes. A guard test
+  fails if a frame ever holds raw non-ASCII. Transport bytes were not measured.
+- **Read marker marks rows never shown.** Right, and already in Known gaps. Filed as plan row 656.
+- **Full re-judge on every change.** Right, and already in Next up. Filed as plan row 657.
+
+Outside the mobile tree in the same commit: the Fly entrypoint exits when `/township` never answers,
+the prepare script applies `--public-origin` and `--export-demo-seeds` to a retained fixture without
+touching its logs, the PROGRESS check reads NUL-delimited paths, fails on a bad range and checks what
+a merge commit itself changed, and CI runs it in a job that is not path-gated.
+
+Ran: `tsc --noEmit` and the Core suite in `clients/treehouse-mobile`; results in the commit's gate.
+The relay-backed tests need a temp directory that is not world-writable. Not run: lint (no config),
+any simulator or device, the Docker image or a Fly boot, the new CI job on GitHub. Tier: Core.
+### 2026-11-30 · fix(treehouse-mobile): a button tap is not swallowed by the open keyboard (row 624)
+
+The M2 exit run observed that the first tap on Create invitation only closed the keyboard. The
+shared `Page` scroll view now sets `keyboardShouldPersistTaps="handled"`, which covers the Invite,
+Person and onboarding pages. Ran: `tsc --noEmit`, 0 errors. Not run: any simulator step, so the fix
+has not been seen on a device and the Known gaps row stays until it is. Tier: Core (typecheck only).
+
+### 2026-11-30 · docs(treehouse-mobile): M2 exit record corrected to what the files show (row 624)
+
+An independent check of the M2 exit evidence found claims with no file behind them. Rerunning was not cheap (the
+joiner simulator is shut down and the relay stopped), so the record now says what the files show. Committed the
+run's scratch files unchanged: `m2_exit_acceptance_before_relaunch.txt`, `m2_exit_acceptance_after_relaunch.txt`
+and `m2_exit_acceptance_copied.txt` (byte-identical, 525 bytes, the sha256 in the run notes, recomputed now) and
+the two join requests (`m2_exit_join_request_joiner.txt`, `m2_exit_join_request_second.txt`). Beat 12's relaunch
+remains the operator's account: stills 11 and 12 are the same screen, so no file shows a relaunch. New
+`m2_exit_fresh_install_containers.txt` (read with `stat` and `xattr` only) backs the fresh install: the only
+Treehouse bundle and data containers on C6AA2B68 were born at 14:34:08 to 14:34:09 local; the 21-minute gap between
+still 01 and still 02 is noted. Relabelled as the operator's observation or account: the Create invitation keyboard
+tap (its cause still confirmed in `src/ui/OnboardingParts.tsx`), that every UI step went through `agent-device`,
+the load averages, and stopping the relay and Metros. Beat 22 now says Sam's key `0sNpCnJQeB` is an inference from
+the observer and watch timeline; the record adds that phone authorship of the joiner's Space ops rests on that
+timeline (the fixture signs with the same demo-founder seed). Beat 6 names the member as the still shows it
+("Key check Xy5bkI2J4L"); the record says the stills tell the devices apart only by key check, and a new finding
+records the stale "Copied" line on You're in (still 17, not fixed). The M2.4 row drops "screens typecheck only"
+(now Person Save and Clear only) and, like the M2 exit gap row, says "through the app alone" was not met as
+written. Checked: `scripts/check_treehouse_mobile_progress.sh 0a97642aa..HEAD` ok for both earlier commits. Docs
+only; no app code changed. Tier: unchanged (Simulator for what the stills show).
+
+### 2026-11-30 · test(treehouse-mobile): M2 exit run on two simulators against a local relay (row 624)
+
+Third attempt at the M2 exit (06: a fresh install with its own key joins a Group on a local relay through the
+app alone and posts; not met as written, see the scaffolding below), at load averages the operator read as roughly 100 to 720 (no file). Joiner: iPhone 17 iOS 26.5 (C6AA2B68), the existing
+dev build freshly installed (`simctl uninstall`, `simctl keychain reset`, `simctl install`), Metro on 8652 with
+`EXPO_PUBLIC_TREEHOUSE_DEMO=0 --clear`. Admin: iPhone 17 Pro iOS 26.5 (0CD290A4) as the loopback demo-founder
+role, Metro on 8653 with `EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN=http://127.0.0.1:4177 --clear`. Relay: `npm run
+ceremony:relay -- 4177 --join-request <the joiner's request> --watch`, started after the joiner showed its
+request (manifest fixed at start, G-1). Every UI step through `agent-device` (operator's account); artifacts moved with `agent-device
+clipboard read` and `clipboard write`, then the app's Paste and iOS's Allow Paste. Result: Welcome, Trust card,
+key, Choose, join request; admin People, Invite, Paste, Is this them? (key checks matched) named Robin, Create
+invitation, offer; joiner Review, Confirm, Show your acceptance; joiner relaunched there and resumed (operator's account; no still shows the relaunch, and the before, after and
+copied acceptance files, committed later, are byte-identical); admin People showed the invitation in progress, Resume, Paste acceptance, Admit,
+Done "On relay"; joiner You're in, Open, posted, "On relay"; admin saw the post named Robin, the roster with
+Robin, the Person screen; a second, throwaway join request (`test/support/join_request.mts`, by the operator's
+account; Sam's key is inferred from the observer, not shown on a still) invited as Sam and revoked from People after its confirmation. New `test/support/m2_exit_observe.mts` (read-only, imports no app or
+test-support code) pulled both logs: one `issue_invitation`, one `admit_member` and one Thread grant for the
+joiner, its post, one `revoke_invitation` of Sam's invitation, 0 not counted. The phones and the observer share
+lattice-client's judge, so this checks the app's sync, store, sagas and screens, not the judge; no Lattice.Sim
+comparison. Finding, not fixed (operator's observation, cause confirmed in source): the first tap on Create
+invitation with the keyboard up only dismisses the keyboard (Known gaps). One `agent-device` stall ("Daemon request timed out") recovered after `device_open`
+again. Not run: QR, Share sheets, Person Save and Clear, Cancel at Is this them?, an admin-side relaunch, an
+admin who onboarded in the app, VoiceOver, dark mode, large text, Android, physical phones. Relay and both
+Metros stopped by their pids and both devices closed (operator's account; a later check found nothing listening on
+the run's ports). Both simulators were shut down at the start (the brief expected 0CD290A4 booted); both were booted with `simctl`, 0CD290A4 left booted, C6AA2B68 shut down after the run. `tsc --noEmit` 0 errors (no output file; reproduced later at a895c99a8). Evidence:
+`docs/treehouse-mobile/evidence/m2_exit_record.md`, `m2_exit_01` to `m2_exit_25` PNGs, `m2_exit_observer.txt`,
+`m2_exit_relay_watch.txt`, `m2_exit_run_notes.txt` (acceptance hashes before and after the relaunch, fresh-install commands, route ownership; added in a follow-up commit with the Known gaps rows for the fresh install and the `Page` cause). Tier: Simulator.
+### 2026-11-30 · docs(treehouse-mobile): simulator pass 2 record corrected after an independent check (rows 632, 625)
+
+An independent check of the simulator pass 2 evidence found no false claim, but several that rested on the
+operator's account or went stale. Corrected in `docs/treehouse-mobile/evidence/sim2_record.md` and here:
+the first-tap row in Known gaps is open again ("did not recur in one operator-observed run"; the stills cannot tell
+one press from two); M2.0's tier reads "Core (public relay); Simulator (local demo-admission relay only)"; row 625
+again says the wipe kept the same routes and relay key, and the record says R16 and R13 stay open; admit counts are
+counts of logged `ADMIT_FORWARDED` lines from untested support code; A23 says "no other admit line before the
+wipe"; B4's stale "On relay" marks are expected from the source, not seen; the first launch as the demo role and the
+demo-bar tap are labelled the operator's account; the "3 members" on screen against the judge's two is explained
+from the source (the app counts the founder, the judge's `members` set holds only admitted keys); b2b's order
+before Check, the late "relay started" stamp and the twice-captured a22 are labelled; "about 10 KB" is the
+observer's pulled JSON size. New files: `sim2_observer_hashes.txt` (both hashes recomputed offline from the
+committed id lines: every printed hash is the backslash-n one; the outputs were not regenerated and the newline fix
+was not rerun against a relay) and `sim2_core_rerun.txt` (rerun at `8ae9d12a4`: `loopback_demo.test.mts` 4/4,
+`tsc --noEmit` exit 0; those tests do not exercise the admit logging, `--allow-restart` or the stdin `restart`
+branch, which have no test). No simulator was rerun. Tier: none (docs and evidence).
+
+### 2026-11-30 · fix(treehouse-mobile): simulator pass 2 corrections, observer hash separator and record wording (rows 632, 625)
+
+`test/support/sim2_observe.mts` joined the sorted ids with a literal backslash-n (`"\\n"` in the source) before
+hashing, while its label said newline; it now joins with a newline. The committed `sim2_observer_*.txt` outputs were
+made with the old separator, which the record now states (recomputed from their `  id` lines: `67517c7b…` is the
+backslash-n hash, the newline hash of the same Space list is `902b456a…`); the identity claim rests on the full id
+lists and their diff, not on the hash. The record also says: "pulled frame bytes" is the JSON size of the pulled
+frames, not what the relay meters; the single press on Create invitation and the admin app closed before the wipe
+are the operator's account; the relay log's RELAY_WIPED and RELAY_RESTARTED lines now carry a time prefix (nothing
+in the repo parses the bare line); beat B showed the relay comparison by the card's Check lines and did not open
+Verify & audit after the wipe. PROGRESS: the G-1, M2.4 and Next up lines match simulator pass 2, and Next up says
+what both simulators hold now. Run: `tsc --noEmit` 0 (after the change, with `sim2_observe.mts` included).
+Tier: none (test support and docs).
+
+### 2026-11-30 · test(treehouse-mobile): simulator pass 2, beat B, relay loss on two simulators against a local relay (row 625)
+
+First simulator run of the relay-loss card. Record: `docs/treehouse-mobile/evidence/sim2_record.md` (beats B1 to
+B11). Same local relay process as beat A. With both phones synced and posts from each (two by the own-key joiner,
+one by the demo-founder admin), the admin app was closed and the relay wiped through `--allow-wipe` (same address
+and relay keys, empty logs). On the joiner (C6AA2B68), Group tab > Relay: Check read "the relay has 0 of this
+phone's 7" on both routes; Send (its confirmation names 14 items, both routes and who can read and withhold)
+gave "Sent 14. The relay now holds everything this phone holds."; a second Check said 7 of 7 and "Nothing to
+send" (the refusal). The brief's "relay comparison says the relay holds less" was shown by the card's Check lines; Verify & audit's "Matches relay" was not opened after the wipe. Then 0CD290A4 got a fresh install (uninstall, keychain reset, install; not Re-sync) and, as
+the demo-founder role, pulled the full history: all three posts. The independent observer
+(`test/support/sim2_observe.mts`, no app imports, shared lattice-client judge) shows 7 and 7 frames before the
+wipe, 0 and 0 after it and again just before Check (ordinary sync put nothing back), and after the reseed and after
+the fresh install the same 14 frame ids (sorted lists and their sha256 identical), the same members and posts, 0
+not counted. The relay log has one `ADMIT_FORWARDED` line after the wipe, and the demo key's 32 KiB share was not
+reached (about 10 KB by the observer's pulled JSON size, 5242 + 5119 bytes, not what the relay metered).
+Not shown: the stale "On relay" marks after the wipe (no thread-screen still), Re-sync, Verify & audit after the
+wipe, `read_only`. No app bug found. Tier: Simulator (beat B).
+
+### 2026-11-30 · test(treehouse-mobile): simulator pass 2, beat A, own-key join over demo admission on a local relay (row 632)
+
+First simulator run of the demo "This phone's key" choice. Record: `docs/treehouse-mobile/evidence/sim2_record.md`
+(beats A1 to A25, each still with its accessibility tree beside it). Local relay only
+(`loopback_demo_server.mts 4187 --demo-admission --allow-wipe --allow-restart`); the public relay was not contacted.
+On a fresh install of C6AA2B68 (uninstall, keychain reset, install) in a demo build, the phone chose "This phone's
+key", onboarded, created its key (key check `2DV7dZShsu`; the relay forwarded one admit, status 200, that second),
+and joined through the invitation ceremony with the admin side driven in the app on 0CD290A4 as the demo-founder
+role (People > Invite; scaffolding, not an admin who onboarded in the app), then posted; the admin saw the post.
+Seen: the demo bar's admitted line ("can connect to the demo relay for about 24 more hours …"), the demo relay line
+and the Relay card's hosting sentence. No budget is shown on screen while admitted (the copy names it only in
+`read_only`, which did not occur). After a relay restart (same logs and ports, admissions forgotten) the relay log
+shows exactly one more logged `ADMIT_FORWARDED` line (untested logging), 1.5 s later, and the phone posted again "On relay". An independent observer
+(`test/support/sim2_observe.mts`, no app imports; it shares lattice-client's judge with the phones) counts one
+`issue_invitation`, one `admit_member`, one Thread grant and both posts for the joiner's key, 0 not counted. Not
+shown by any file: the realm the phone dialled (the relay log prints no realm). The first-tap problem on Create
+invitation did not recur in one operator-observed run (press count by the run log only; keyboard fix of row 624). Test support: `--allow-restart` (stdin
+`restart`) and one `ADMIT_FORWARDED` line per forwarded admit in `loopback_demo_server.mts` and `loopback_demo.ts`.
+Run (operator's account, no output committed; see the later rerun in the Log): `tsc --noEmit` 0;
+`loopback_demo.test.mts` 4/4 alone; the full Core suite was not rerun (machine load). Tier: Simulator (beat A).
 ### 2026-12-01 · fix(treehouse-mobile): member management review round 2, re-check after signing for handovers, re-plan after the removal's saves, and removal copy that keeps earlier posts (row 638)
 
 Two reviewers (round 2); each P2 reproduced as a failing Core test first (4 failing on the old code). removeMember
@@ -672,61 +1182,6 @@ watch, no retry after no demo access, a longer retry-after is not cut short, the
 body before replying, SQLite handles closed, admit after the key-mismatch check, plural and expiry copy. Nothing
 in this slice was seen on a simulator: no simulator or device step ran (another task held them).
 Tier: Core.
-### 2026-11-30 · fix(treehouse-mobile): a button tap is not swallowed by the open keyboard (row 624)
-
-The M2 exit run observed that the first tap on Create invitation only closed the keyboard. The
-shared `Page` scroll view now sets `keyboardShouldPersistTaps="handled"`, which covers the Invite,
-Person and onboarding pages. Ran: `tsc --noEmit`, 0 errors. Not run: any simulator step, so the fix
-has not been seen on a device and the Known gaps row stays until it is. Tier: Core (typecheck only).
-
-### 2026-11-30 · docs(treehouse-mobile): M2 exit record corrected to what the files show (row 624)
-
-An independent check of the M2 exit evidence found claims with no file behind them. Rerunning was not cheap (the
-joiner simulator is shut down and the relay stopped), so the record now says what the files show. Committed the
-run's scratch files unchanged: `m2_exit_acceptance_before_relaunch.txt`, `m2_exit_acceptance_after_relaunch.txt`
-and `m2_exit_acceptance_copied.txt` (byte-identical, 525 bytes, the sha256 in the run notes, recomputed now) and
-the two join requests (`m2_exit_join_request_joiner.txt`, `m2_exit_join_request_second.txt`). Beat 12's relaunch
-remains the operator's account: stills 11 and 12 are the same screen, so no file shows a relaunch. New
-`m2_exit_fresh_install_containers.txt` (read with `stat` and `xattr` only) backs the fresh install: the only
-Treehouse bundle and data containers on C6AA2B68 were born at 14:34:08 to 14:34:09 local; the 21-minute gap between
-still 01 and still 02 is noted. Relabelled as the operator's observation or account: the Create invitation keyboard
-tap (its cause still confirmed in `src/ui/OnboardingParts.tsx`), that every UI step went through `agent-device`,
-the load averages, and stopping the relay and Metros. Beat 22 now says Sam's key `0sNpCnJQeB` is an inference from
-the observer and watch timeline; the record adds that phone authorship of the joiner's Space ops rests on that
-timeline (the fixture signs with the same demo-founder seed). Beat 6 names the member as the still shows it
-("Key check Xy5bkI2J4L"); the record says the stills tell the devices apart only by key check, and a new finding
-records the stale "Copied" line on You're in (still 17, not fixed). The M2.4 row drops "screens typecheck only"
-(now Person Save and Clear only) and, like the M2 exit gap row, says "through the app alone" was not met as
-written. Checked: `scripts/check_treehouse_mobile_progress.sh 0a97642aa..HEAD` ok for both earlier commits. Docs
-only; no app code changed. Tier: unchanged (Simulator for what the stills show).
-
-### 2026-11-30 · test(treehouse-mobile): M2 exit run on two simulators against a local relay (row 624)
-
-Third attempt at the M2 exit (06: a fresh install with its own key joins a Group on a local relay through the
-app alone and posts; not met as written, see the scaffolding below), at load averages the operator read as roughly 100 to 720 (no file). Joiner: iPhone 17 iOS 26.5 (C6AA2B68), the existing
-dev build freshly installed (`simctl uninstall`, `simctl keychain reset`, `simctl install`), Metro on 8652 with
-`EXPO_PUBLIC_TREEHOUSE_DEMO=0 --clear`. Admin: iPhone 17 Pro iOS 26.5 (0CD290A4) as the loopback demo-founder
-role, Metro on 8653 with `EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN=http://127.0.0.1:4177 --clear`. Relay: `npm run
-ceremony:relay -- 4177 --join-request <the joiner's request> --watch`, started after the joiner showed its
-request (manifest fixed at start, G-1). Every UI step through `agent-device` (operator's account); artifacts moved with `agent-device
-clipboard read` and `clipboard write`, then the app's Paste and iOS's Allow Paste. Result: Welcome, Trust card,
-key, Choose, join request; admin People, Invite, Paste, Is this them? (key checks matched) named Robin, Create
-invitation, offer; joiner Review, Confirm, Show your acceptance; joiner relaunched there and resumed (operator's account; no still shows the relaunch, and the before, after and
-copied acceptance files, committed later, are byte-identical); admin People showed the invitation in progress, Resume, Paste acceptance, Admit,
-Done "On relay"; joiner You're in, Open, posted, "On relay"; admin saw the post named Robin, the roster with
-Robin, the Person screen; a second, throwaway join request (`test/support/join_request.mts`, by the operator's
-account; Sam's key is inferred from the observer, not shown on a still) invited as Sam and revoked from People after its confirmation. New `test/support/m2_exit_observe.mts` (read-only, imports no app or
-test-support code) pulled both logs: one `issue_invitation`, one `admit_member` and one Thread grant for the
-joiner, its post, one `revoke_invitation` of Sam's invitation, 0 not counted. The phones and the observer share
-lattice-client's judge, so this checks the app's sync, store, sagas and screens, not the judge; no Lattice.Sim
-comparison. Finding, not fixed (operator's observation, cause confirmed in source): the first tap on Create
-invitation with the keyboard up only dismisses the keyboard (Known gaps). One `agent-device` stall ("Daemon request timed out") recovered after `device_open`
-again. Not run: QR, Share sheets, Person Save and Clear, Cancel at Is this them?, an admin-side relaunch, an
-admin who onboarded in the app, VoiceOver, dark mode, large text, Android, physical phones. Relay and both
-Metros stopped by their pids and both devices closed (operator's account; a later check found nothing listening on
-the run's ports). Both simulators were shut down at the start (the brief expected 0CD290A4 booted); both were booted with `simctl`, 0CD290A4 left booted, C6AA2B68 shut down after the run. `tsc --noEmit` 0 errors (no output file; reproduced later at a895c99a8). Evidence:
-`docs/treehouse-mobile/evidence/m2_exit_record.md`, `m2_exit_01` to `m2_exit_25` PNGs, `m2_exit_observer.txt`,
-`m2_exit_relay_watch.txt`, `m2_exit_run_notes.txt` (acceptance hashes before and after the relaunch, fresh-install commands, route ownership; added in a follow-up commit with the Known gaps rows for the fresh install and the `Page` cause). Tier: Simulator.
 
 ### 2026-11-30 · fix(treehouse-mobile): stuck admitted ceremonies end or restart, and Done tells the truth (row 624)
 
@@ -1165,6 +1620,7 @@ Row 624 (M2.1 and M2.2), first commit, stacked on `claude/treehouse-mobile-m1`:
 Run: `tsc --noEmit` 0 errors; `offer_routes.test.mts` 4/4, `keychain_custody.test.mts` 5/5,
 `local_store.test.mts` with the new round-trip test, `custody.test.mts` and `local_commands.test.mts` pass.
 Tier: Core.
+
 ### 2026-11-30 · fix(treehouse-mobile): name the shell kit's "full" route state
 
 The merge of the PR #238 branch brought in the shell kit's new route state `full` (the local store

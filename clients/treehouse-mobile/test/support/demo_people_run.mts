@@ -1,4 +1,4 @@
-import { pubkeyFingerprint } from "../../src/ui/key_check";
+import { pubkeyFingerprint } from "../../src/session/key_check";
 import { timelineItems } from "../../src/ui/thread_view";
 import { message as messageCopy } from "../../src/ui/strings";
 import { PeopleScenario } from "./people_scenario";

@@ -180,7 +180,9 @@ export interface TreehouseSession {
    * Row 625: check again, then send the held frames the relay lacks back to it, unchanged, when the relay holds
    * nothing this phone lacks. Nothing new is signed, nothing is written to the store or the outbox.
    */
-  sendHeldCopyToRelay(): Promise<Outcome<SendCopyResult, SendCopyRefusal>>;
+  sendHeldCopyToRelay(approved?: readonly string[]): Promise<Outcome<SendCopyResult, SendCopyRefusal>>;
+  /** Admin: why the saved invitation can no longer admit `recipient` (revoked, stale_scope), or null. */
+  invitationProblem(recipient: string, invitationId: string): CeremonyRefusal | null;
 }
 
 export type { AdmissionFacts, InvitationReview, IssuedInvitation, RelayCopyCheck, SendCopyResult, SpaceExport };
@@ -242,6 +244,20 @@ function keep<T>(previous: T | undefined, next: T): T {
   return previous !== undefined && JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
 }
 
+/**
+ * The outbox ids of one replica still waiting on the relay. An id the relay refused in the last sync waits
+ * whatever the saved acknowledged set says (carry-over keeps old acks), as in the timeline, the Thread row and
+ * shell-kit's own pending count. A replica with no route counts every unacknowledged id.
+ */
+export function waitingIds(
+  profile: { outbox: readonly string[]; acked: readonly string[] } | null | undefined,
+  route: { refused: readonly (readonly [string, string])[] } | null,
+): string[] {
+  const refused = new Set((route?.refused ?? []).map(([id]) => id));
+  const acked = new Set(profile?.acked ?? []);
+  return (profile?.outbox ?? []).filter((id) => refused.has(id) || !acked.has(id));
+}
+
 export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
   const { custody, store } = ports;
   const { local } = ports;
@@ -256,6 +272,10 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
   /** Per Thread: the inputs its timeline was last projected from, so an untouched thread is not re-projected. */
   const timelineInputs = new Map<string, { view: ReplicaView; outbox: number; acked: number; route: string; read: ReadonlySet<string>; key: string | null; timeline: ThreadTimeline }>();
   let opened = false;
+  /** Bumped by close(): an open() that started before it never activates (no subscriptions, no commands). */
+  let generation = 0;
+  /** The open() in flight, shared so concurrent callers install one set of subscriptions. */
+  let opening: Promise<void> | null = null;
   let unsubscribe: (() => void)[] = [];
   const subscribers = new Set<{ select: (m: ReadModels) => unknown; listener: (v: unknown) => void; last: unknown }>();
 
@@ -386,13 +406,9 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     let waiting = 0;
     const spaceWaiting = new Set<string>();
     for (const r of held) {
-      const profile = profiles[r.replica];
-      const acked = new Set(profile?.acked ?? []);
-      for (const id of profile?.outbox ?? [])
-        if (!acked.has(id)) {
-          waiting++;
-          if (r.product === "Treehouse.Space") spaceWaiting.add(id);
-        }
+      const ids = waitingIds(profiles[r.replica], routeOf(r.replica));
+      waiting += ids.length;
+      if (r.product === "Treehouse.Space") for (const id of ids) spaceWaiting.add(id);
     }
 
     const roster = projectRoster({
@@ -468,12 +484,18 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     publish();
   };
 
+  // A subscriber that throws is reported and skipped: the others are still told, and the error never reaches the
+  // store or link write whose change event triggered this publish (that write has already committed).
   function publish(): void {
     for (const sub of [...subscribers]) {
-      const value = sub.select(models);
-      if (Object.is(value, sub.last)) continue;
-      sub.last = value;
-      sub.listener(value);
+      try {
+        const value = sub.select(models);
+        if (Object.is(value, sub.last)) continue;
+        sub.last = value;
+        sub.listener(value);
+      } catch (error) {
+        console.error("session subscriber failed", error);
+      }
     }
   }
 
@@ -497,7 +519,13 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
    * refusal (identity_unavailable) for signing; transport stops for every identity_mismatch reason.
    */
   const mismatched = () => models.status.phase === "identity_mismatch";
-  const linkCtx: LinkContext = { link, local, historyOk: () => history.ok, identityOk: () => !mismatched() };
+  /** Set by background(), cleared by foreground(): a goOnline still saving its setting then does not start the link. */
+  let backgrounded = false;
+  // Bumped by every background(): a held-copy run started before a background and foreground pair still sees it
+  // (the flag alone is cleared again by foreground), so it never sends without a fresh confirmation (row 625 review).
+  let backgroundEpoch = 0;
+  let copyEpoch = 0;
+  const linkCtx: LinkContext = { link, local, historyOk: () => history.ok, identityOk: () => !mismatched(), stopped: () => !opened || backgrounded };
 
   /** Every signed command: refused before open, with history_invalid, and with identity_mismatch. */
   const signed = <T, R extends string>(run: () => Promise<Outcome<T, R>>) => {
@@ -514,6 +542,8 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     const space = store.replicas().find((r) => r.product === "Treehouse.Space");
     return space && (store.profile(space.replica)?.frames.length ?? 0) > 0 ? space.replica : null;
   };
+  /** The issueInvitation in flight (settled, never rejected): the next one starts after it. */
+  let issuing: Promise<void> = Promise.resolve();
   const whenOpen = <T, R extends string>(run: () => Promise<Outcome<T, R>>) =>
     opened ? run() : Promise.resolve(refuse("not_open" as const));
 
@@ -524,18 +554,18 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     sleep: ports.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))),
     // Closing the session or pausing sync stops a running check or send at the next frame or connection.
     // Backgrounding stops it too (03 Lifecycle: no background work); link.stop() also closes its socket.
-    interrupted: () => (!opened ? "not_open" : inBackground ? "backgrounded" : !local.setting("syncEnabled") ? "sync_paused" : null),
+    interrupted: () =>
+      !opened ? "not_open" : backgrounded || backgroundEpoch !== copyEpoch ? "backgrounded" : !local.setting("syncEnabled") ? "sync_paused" : null,
   };
   let copyBusy = false;
-  // Set synchronously by background() and cleared by foreground(), so a running check or send sees it at once.
-  let inBackground = false;
   const heldCopy = async <T>(run: () => Promise<Outcome<T, SendCopyRefusal>>): Promise<Outcome<T, SendCopyRefusal>> => {
     if (!opened) return refuse("not_open");
-    if (inBackground) return refuse("backgrounded");
+    if (backgrounded) return refuse("backgrounded");
     if (!history.ok) return refuse("history_invalid");
     // Taken before the first await, so a second call while the check below runs is busy too.
     if (copyBusy) return refuse("busy");
     copyBusy = true;
+    copyEpoch = backgroundEpoch;
     try {
       // The opened verdict, then the current store checked again: only frames this phone has checked are sent.
       const now = await verify(
@@ -543,7 +573,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
         verifier,
       );
       if (!opened) return refuse("not_open");
-      if (inBackground) return refuse("backgrounded");
+      if (backgrounded || backgroundEpoch !== copyEpoch) return refuse("backgrounded");
       if (!now.ok) return refuse("history_invalid");
       if (mismatched()) return refuse("identity_mismatch");
       const space = store.replicas().find((r) => r.product === "Treehouse.Space");
@@ -555,36 +585,74 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     }
   };
 
+  /**
+   * One activation. Its results are kept only if no close() ran meanwhile (`at` is still the generation): a
+   * superseded open installs nothing and accepts no command. The store is not the session's to close; its owner
+   * (the app session) closes it.
+   */
+  /** The store phase of each activation still running; close() waits for these. Each resolves, never rejects. */
+  const storeWork = new Set<Promise<void>>();
+  const activate = async (at: number): Promise<void> => {
+    const status = await custody.status();
+    const key = status === "available" ? await custody.publicKey() : null;
+    // No silent fallback (M1a.2): a store that cannot open, or held history that fails verification, is
+    // history_invalid with its reason. Nothing is deleted or rewritten to recover.
+    let check: HistoryCheck;
+    // Closed while custody answered: the store's owner may already have closed it, so it is not opened again.
+    if (at !== generation) return;
+    let finished!: () => void;
+    const work = new Promise<void>((resolve) => (finished = resolve));
+    storeWork.add(work);
+    try {
+      await store.open();
+      const verdict = await verify(
+        store.replicas().map((r) => ({ ...r, profile: store.profile(r.replica) })),
+        verifier,
+      );
+      check = !verdict.ok ? verdict : ports.blockedHistory ?? { ok: true };
+    } catch (error) {
+      check = { ok: false, replica: null, reason: error instanceof Error ? error.message : String(error) };
+    } finally {
+      storeWork.delete(work);
+      finished();
+    }
+    if (at !== generation || opened) return;
+    custodyStatus = status;
+    myKey = key;
+    history = check;
+    opened = true;
+    if (!history.ok) {
+      recompute();
+      return;
+    }
+    unsubscribe = [
+      store.onChange(() => recompute()),
+      link.onState((state) => recompute(state)),
+      local.onChange(() => recompute()),
+    ];
+    recompute(link.state());
+  };
+
   return {
-    async open() {
-      if (opened) return;
-      custodyStatus = await custody.status();
-      myKey = custodyStatus === "available" ? await custody.publicKey() : null;
-      // No silent fallback (M1a.2): a store that cannot open, or held history that fails verification, is
-      // history_invalid with its reason. Nothing is deleted or rewritten to recover.
-      try {
-        await store.open();
-        const verdict = await verify(
-          store.replicas().map((r) => ({ ...r, profile: store.profile(r.replica) })),
-          verifier,
-        );
-        history = !verdict.ok ? verdict : ports.blockedHistory ?? { ok: true };
-      } catch (error) {
-        history = { ok: false, replica: null, reason: error instanceof Error ? error.message : String(error) };
+    open() {
+      if (opened) return Promise.resolve();
+      if (!opening) {
+        const run = activate(generation);
+        const settle = () => {
+          if (opening === run) opening = null;
+        };
+        opening = run;
+        run.then(settle, settle);
       }
-      opened = true;
-      if (!history.ok) {
-        recompute();
-        return;
-      }
-      unsubscribe = [
-        store.onChange(() => recompute()),
-        link.onState((state) => recompute(state)),
-        local.onChange(() => recompute()),
-      ];
-      recompute(link.state());
+      return opening;
     },
     async close() {
+      generation++;
+      opening = null;
+      // An activation already inside store.open() or the history check is waited for, so the store's owner never
+      // closes the store under it and finds it opened again afterwards. One still waiting on custody is not: it
+      // sees the new generation and never touches the store.
+      if (storeWork.size > 0) await Promise.all([...storeWork]);
       if (!opened) return;
       opened = false;
       for (const off of unsubscribe) off();
@@ -638,34 +706,45 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
         }
         return outcome;
       }),
-    foreground: () => {
-      inBackground = false;
-      return whenOpen(async () => {
+    // `backgrounded` is set before the first await (whenOpen runs the callback at once while open), so a running
+    // held-copy check or send sees it at once; a refused not_open call changes nothing.
+    foreground: () =>
+      whenOpen(async () => {
+        backgrounded = false;
         const outcome = await linkCommands.foreground(linkCtx);
         if (outcome.ok) {
           stampSync(outcome.value, true);
           recompute(outcome.value);
         }
         return outcome;
-      });
-    },
-    background: () => {
-      inBackground = true;
-      return whenOpen(async () => {
+      }),
+    background: () =>
+      whenOpen(async () => {
+        backgrounded = true;
+        backgroundEpoch++;
         const outcome = await linkCommands.background(linkCtx);
         if (outcome.ok) recompute(outcome.value);
         return outcome;
-      });
-    },
+      }),
     exportSpaceFrames: () => whenOpen(() => exportSpaceFramesCommand(store)),
-    issueInvitation: (recipient, routed) => signed(() => enrollment.issueInvitation(ctx, recipient, routed)),
+    // One at a time: issuing checks for a held invitation, signs, then saves, so two overlapping calls for one
+    // recipient would both find none and author two. The second now runs after the first saved, and reuses it.
+    issueInvitation: (recipient, routed) => {
+      const next = issuing.then(() => signed(() => enrollment.issueInvitation(ctx, recipient, routed)));
+      issuing = next.then(
+        () => undefined,
+        () => undefined,
+      );
+      return next;
+    },
     admitAndGrant: (text) => signed(() => enrollment.admitAndGrant(ctx, text)),
     signAcceptance: (invitationId, offerThreads) => signed(() => enrollment.signAcceptance(ctx, invitationId, offerThreads)),
     reviewInvitation: (invitationId, offerThreads) =>
       whenOpen(async () => (history.ok ? enrollment.reviewInvitation(ctx, invitationId, offerThreads) : refuse("history_invalid" as const))),
     admissionFacts: (recipient, invitationId) => (opened && history.ok ? enrollment.admissionFacts(ctx, recipient, invitationId) : null),
     checkRelayCopy: () => heldCopy(() => sendCopy.checkRelayCopy(copyCtx)),
-    sendHeldCopyToRelay: () => heldCopy(() => sendCopy.sendHeldCopy(copyCtx)),
+    sendHeldCopyToRelay: (approved) => heldCopy(() => sendCopy.sendHeldCopy(copyCtx, approved)),
+    invitationProblem: (recipient, invitationId) => (opened && history.ok ? enrollment.invitationProblem(ctx, recipient, invitationId) : null),
   };
 }
 
@@ -727,8 +806,17 @@ export function createFeedRelayLink(host: SessionHost, options: FeedRelayLinkOpt
     },
     async start() {
       if (feed) return;
-      feed = build((s) => emit(s));
-      await feed.start();
+      const started = build((s) => emit(s));
+      feed = started;
+      try {
+        await started.start();
+      } catch (error) {
+        // A start that failed must not leave its controller behind: the next start() would return at once and
+        // report success while no route feed runs.
+        if (feed === started) feed = null;
+        await started.stop().catch(() => undefined);
+        throw error;
+      }
     },
     async stop() {
       for (const close of [...routeClosers]) close();
