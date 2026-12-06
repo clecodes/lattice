@@ -1,0 +1,8 @@
+2026-11-30T22:56:52Z
+xcrun simctl uninstall 0CD290A4-6FCB-4356-98F5-E6D82C16AAC6 net.treetopdevs.treehouse.mobile
+exit 0
+xcrun simctl keychain 0CD290A4-6FCB-4356-98F5-E6D82C16AAC6 reset
+exit 0
+xcrun simctl install 0CD290A4-6FCB-4356-98F5-E6D82C16AAC6 <DerivedData Treehouse.app>
+exit 0
+2026-11-30T22:56:55Z

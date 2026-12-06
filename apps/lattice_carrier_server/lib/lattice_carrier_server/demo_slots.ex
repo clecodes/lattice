@@ -107,7 +107,7 @@ defmodule LatticeCarrierServer.DemoSlots do
   @owner __MODULE__.Owner
   @body_limit 8 * 1_024
   @max_slots 16
-  @origin ~r"\Ahttps://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::(\d{1,5}))?/?\z"
+  @origin ~r"\Ahttps://(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?::(\d{1,5}))?/?\z"
 
   # Row 642: per-slot log limits, lower than DemoAdmission's shared ones. The
   # effective limits are the per-field minimum of these and the shared ones
@@ -195,7 +195,7 @@ defmodule LatticeCarrierServer.DemoSlots do
   # nothing else in the authority, so a claim reply never names an
   # unusable wss URL.
   defp parse_origin(origin) when is_binary(origin) do
-    case Regex.run(@origin, origin) do
+    case host_bounded(origin) && Regex.run(@origin, origin) do
       [_whole] -> {:ok, String.trim_trailing(origin, "/")}
       [_whole, port] when port != "" -> port_origin(origin, String.to_integer(port))
       _other -> :error
@@ -203,6 +203,14 @@ defmodule LatticeCarrierServer.DemoSlots do
   end
 
   defp parse_origin(_origin), do: :error
+
+  # A DNS name is at most 253 bytes in text form; each label's 63 is in @origin.
+  defp host_bounded("https://" <> authority) do
+    host = authority |> String.split(["/", ":"], parts: 2) |> hd()
+    byte_size(host) <= 253
+  end
+
+  defp host_bounded(_origin), do: false
 
   defp port_origin(origin, port) when port in 1..65_535,
     do: {:ok, String.trim_trailing(origin, "/")}
@@ -434,9 +442,9 @@ defmodule LatticeCarrierServer.DemoSlots do
            {:ok, claims} <- read_claims(parsed.dir),
            :ok <- within_limit(claims, parsed.limits.slots),
            :ok <- within_ceiling(claims, parsed),
-           :ok <- uncommitted_slot_dirs(claims, parsed) do
-        stop_running_slots()
-
+           :ok <- uncommitted_slot_dirs(claims, parsed),
+           :ok <- stop_running_slots(),
+           :ok <- ports_free(parsed) do
         state =
           Map.merge(parsed, %{
             claims: claims,
@@ -652,6 +660,26 @@ defmodule LatticeCarrierServer.DemoSlots do
     # An owner restart under the slots supervisor finds the previous owner's
     # instances still running; stop them so every claimed slot is restored
     # from its log the same way as at boot.
+    # The slot listeners bind base+1..base+slots only when a slot is claimed,
+    # after its claim is durable. A range that overlaps another listener (the
+    # relay's own instances, health or admit port) would then fail every such
+    # claim with its key and slot spent, so the whole range is probed at boot.
+    # This child starts after every other listener in the application.
+    defp ports_free(%{base_port: 0}), do: :ok
+
+    defp ports_free(%{base_port: base, limits: %{slots: slots}}) do
+      Enum.reduce_while(1..slots//1, :ok, fn n, :ok ->
+        case :gen_tcp.listen(base + n, [:binary, ip: {127, 0, 0, 1}, reuseaddr: true]) do
+          {:ok, socket} ->
+            :ok = :gen_tcp.close(socket)
+            {:cont, :ok}
+
+          {:error, _reason} ->
+            {:halt, {:error, :slot_port_in_use}}
+        end
+      end)
+    end
+
     defp stop_running_slots do
       for {_id, pid, _type, _modules} <- DynamicSupervisor.which_children(DemoSlots.Instances),
           is_pid(pid) do

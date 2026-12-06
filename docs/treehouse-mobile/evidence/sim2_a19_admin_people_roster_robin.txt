@@ -1,0 +1,25 @@
+device: 0CD290A4 (iPhone 17 Pro)
+at: 2026-11-30T22:50:17Z
+agent-device snapshot (accessibility tree), taken right after sim2_a19_admin_people_roster_robin.png
+Warning: ios snapshots are slow in this run: p95 1900ms over 44 captures. Possible causes: device load, app or dev server stuck, helper fallback, or stale daemon.
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 20 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [text] "People"
+    @e3 [text] "People"
+  @e4 [text] "Live"
+    @e5 [text] "Live"
+  @e6 [text] "Key check ZSNNbXNdm3"
+    @e7 [text] "Key check ZSNNbXNdm3"
+  @e8 [other] "roster" [scrollable]
+    @e9 [scroll-area] [scrollable]
+      @e10 [button] "You, Admin · Moderator · Started this group"
+      @e11 [button] "Robin"
+      @e12 [button] "Key check ZDojPTuFqV"
+      @e13 [button] "Invite"
+      [content below scroll-area hidden]
+  @e18 [button] "Threads, tab, 1 of 3"
+  @e19 [button] "People, tab, 2 of 3" [selected]
+  @e20 [button] "Group, tab, 3 of 3"

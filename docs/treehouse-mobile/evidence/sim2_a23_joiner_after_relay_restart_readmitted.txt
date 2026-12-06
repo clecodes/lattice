@@ -1,0 +1,41 @@
+device: C6AA2B68 (iPhone 17)
+at: 2026-11-30T22:51:43Z
+agent-device snapshot (accessibility tree), taken right after sim2_a23_joiner_after_relay_restart_readmitted.png
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 37 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [text] "Group"
+    @e3 [text] "Group"
+  @e4 [text] "Live"
+    @e5 [text] "Live"
+  @e6 [text] "Key check 2DV7dZShsu"
+    @e7 [text] "Key check 2DV7dZShsu"
+  @e8 [scroll-area] [scrollable]
+    [content above scroll-area hidden]
+    @e9 [other] "demo-bar"
+    @e10 [text] "Demo"
+      @e11 [text] "Demo"
+    @e12 [text] "Demo identities. Their keys are public, so anyone can post as these identities. Do not use them for anything real."
+      @e13 [text] [same label as parent]
+    @e14 [text] "Demo relay: anyone can join this demo relay with any key and get a copy of this demo group. Its operator can read everything on it and can withhold or drop any of it. Getting onto the relay is not getting into a group: only messages from the group's members are counted. Do not use it for anything real."
+      @e15 [text] [same label as parent]
+    @e16 [button] "Started this group"
+    @e17 [button] "Neighbor"
+    @e18 [button] "This phone's key"
+    @e19 [text] "Demo relay address"
+      @e20 [text] "Demo relay address"
+    @e21 [text-field] "http://127.0.0.1:4187" [editable]
+    @e22 [button] "Reconnect"
+    @e23 [text] "This phone's key can connect to the demo relay for about 24 more hours. That is not the same as being in a group: you still need an invitation to post."
+      @e24 [text] [same label as parent]
+    @e25 [text] "Self-check"
+      @e26 [text] "Self-check"
+    @e27 [button] "Run Self-check"
+    @e28 [text] "Replica store check"
+      @e29 [text] "Replica store check"
+    @e30 [button] "Run replica store check"
+  @e35 [button] "Threads, tab, 1 of 3"
+  @e36 [button] "People, tab, 2 of 3"
+  @e37 [button] "Group, tab, 3 of 3" [selected]

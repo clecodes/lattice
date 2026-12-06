@@ -47,6 +47,34 @@ no recovery if the phone is lost; messages are text only.
 provision one (see [05](05-capability-matrix.md)); otherwise it explains that a relay operator
 sets up new groups for now.
 
+Row 641 (demo builds only, the demo's "This phone's key" choice on a demo relay with slots): Choose offers
+"Start a group" first, with the disclosure under it, and "Join a group" second. While a start is saved, only
+"Continue" is offered and Join is hidden. A release build has no start port and shows the explanation as before.
+
+**Start a group** (demo only). The disclosure, shown before Start: "This group lives on a public demo relay.
+Anyone can read it by letting a key onto the relay, and the relay's operator can read everything and can hold
+messages back. Demo slots are never given back: this group keeps two of the relay's few slots. It has one
+thread." Then the group name (1 to 60 characters), Start, and once anything is saved, the name, one progress
+line for the saved step, and Continue. Cancel appears only before the group is reserved on the relay, and a
+Cancel that deletes the record goes back to Choose. Back (always shown, disabled while a step runs) goes to Choose
+and keeps whatever is saved. When the group is saved the app reconnects on its current relay address and opens it
+at Group > Threads with "General"; if that reconnect ends on a key problem the problem card shows, and if it fails
+otherwise the page shows the error with Retry. New thread is not offered anywhere (05).
+
+| State | Shown |
+|---|---|
+| No slots on this relay (`no_slots`) | "This relay does not offer new groups." |
+| Pool full (`full`) | "The demo relay has no room for another group right now." Cancel or Continue. |
+| Space reserved, Thread found no slot (`full_after_space`) | "Your group is reserved, but the relay has no room for its first thread yet. Try again later." Continue only. |
+| Rate limited | "The demo relay is busy. Try again in N minutes." |
+| This key already claimed (`key_claimed`) | "This key already started a group on this relay. Demo slots are never given back." |
+| Relay stopped taking frames (`read_only`) | The row 625 read_only line. Continue relays again without a new claim. |
+| Unreachable | "Could not reach the demo relay. Your progress is saved." |
+| A Group or a join already on this phone (`group_exists`) | "This phone already has a group or is joining one." |
+| This phone could not keep the group's history (`storage_failed`) | "This phone could not save the group's history. Your progress is saved. Try again." Continue only. |
+| Started on another demo relay (`other_relay`) | "This group was started on another demo relay. Reconnect to that relay to continue." |
+| Space claim sent, no plain answer (lost reply, 503 unavailable) | The refusal line, Continue only: the relay may already hold the claim. |
+
 | State | Shown |
 |---|---|
 | Key creation fails | "This phone could not create a secure key." Retry. No fallback to an insecure key. |
@@ -239,7 +267,7 @@ ops, 8 MiB), Archive (moderator), Continue in a new thread (moderator and admin 
 
 | Action | Confirmation copy |
 |---|---|
-| Remove from group | "Remove {name}? They can't post or receive new messages once this reaches the relay. They keep everything already on their phone." |
+| Remove from group | "Remove {name} from the group? Their posts already on this phone keep counting. Any this phone has not received yet, and any they make later, stop counting for everyone. This can't be undone in this app: it can't admit their key again. They keep everything already on their phone, and the relay may still let their key connect." |
 | Make moderator | "Make {name} the moderator? The current moderator loses that role." |
 | Transfer admin | "Make {name} the admin? You stop being admin. This can only be reversed by {name}." |
 
@@ -260,7 +288,48 @@ ops, 8 MiB), Archive (moderator), Continue in a new thread (moderator and admin 
   no recovery if this phone is lost; text only. For losing the admin's phone it uses the
   contract's wording and nothing stronger: the group does not survive that today, and handing
   admin to someone else beforehand is the only handoff. In dev builds using demo identities it
-  adds that the demo keys are public, so anyone can post as them.
+  adds that the demo keys are public, so anyone can post as them. In demo builds it also adds the demo
+  relay line (row 632): anyone can join the demo relay with any key and get a copy of the demo
+  group, its operator can read everything on it and can withhold or drop any of it, and getting onto
+  the relay is not getting into a group.
+- **Demo bar, "This phone's key" (row 632, demo builds only: a dev build, or a build made with
+  `EXPO_PUBLIC_TREEHOUSE_DEMO=1`, like the rest of the demo bar).** A third demo choice beside the two
+  public demo identities. It runs the same onboarding and join ceremony as a release build; the
+  device key asks the demo relay to let it connect when it is created, and the bar shows one status
+  line: not asked yet, the Group's relay is not the demo relay (nothing is asked), asking, can connect for about N more hours (not the same as being in a group), reconnecting
+  after the relay restarted, not taking more from this key (reading still works, new posts stay on
+  this phone), the key's time on the relay is up, no demo access on this relay (the key connects
+  only if the operator listed it), the relay already lists this key, the relay turned the key away
+  (nothing more is sent until Reconnect), full, too many phones connecting, could not reach the
+  relay, or a later answer means the key must connect another way (reading and sending stop until
+  Reconnect). An admitted key is never called joined, invited or a member. Leaving this choice from
+  onboarding needs a relaunch, since onboarding has no demo bar.
+- **Relay, "Demo: the relay lost its copy" (row 625, demo builds only; Core tier, never seen on a simulator).**
+  A demo-labelled section inside the Relay card, below Sync now. Its component and every word of it live in
+  `src/demo`, so a release bundle holds none of it. One button, "Check the relay's copy", gives one line per
+  route: "Group: the relay has 0 of this phone's 9", "General: the relay has 2 of this phone's 14". When the
+  relay holds something this phone does not, the line adds how many, and the section says: "The relay holds
+  items this phone does not have, so this phone does not send its copy. Sync now first. If they still differ,
+  compare in Verify & audit." When everything matches it says the relay already holds everything this phone holds. Otherwise one
+  action appears, "Send this phone's copy to the relay", behind a confirmation: "This sends what this phone
+  holds and has checked for this group (N items) back to the relay at <address>, so others can get it again.
+  Nothing new is signed. It can only send what this phone has: anything that reached the relay but never
+  reached this phone is not in it. The relay's operator can read everything this phone sends and can withhold
+  it." The last sentence is the Plan 177 D1 rule. The confirm button is "Send copy". The result is "Sent N. The
+  relay now holds everything this phone holds." or a stop line:
+  - `read_only`, nothing accepted: "The relay took nothing from this phone. This phone's key may not be listed
+    for sending, its share may be used up, or the relay may be full. Its operator can say which." (One relay
+    reason covers all three.)
+  - `read_only` after some were accepted: "The relay stopped taking more after N items. It may be full, or this
+    key's share may be used up. What it took stays." (The phone cannot tell those two apart.)
+  - `unavailable`: "The relay could not save what was sent. Try again later."
+  - `rate_limited`: "The relay is busy. Try again in a minute."
+  - `pending` or `rejected`: the relay would not take one item, sending stopped, what it took stays.
+  A refusal before any connection is one line each (sync paused, no relay access, no group held, history
+  check failed, key mismatch, already running). Leaving the app stops a running check or send and says some
+  items may already have been sent and to check again. A connection failure says some items may already have been
+  sent and to check again. The word "restore" is never used: the phone cannot know whether it holds the whole
+  history. No line in this section points to Re-sync, which against an emptied relay opens an empty group.
 - **My key.** Key check, where it is stored, and that it cannot be moved to another phone.
 - **Verify & audit.** Per replica: op count, frontier, relay generation, matches-relay (a retained
   match reads "changed since the last comparison" while the route is not live or ops wait), every

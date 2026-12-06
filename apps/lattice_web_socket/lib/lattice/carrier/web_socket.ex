@@ -170,7 +170,7 @@ defmodule Lattice.Carrier.WebSocket do
   outside the closed wire vocabulary is refused locally with `{:error, :unknown_atom}`;
   nothing is sent.
   """
-  @spec relay(t(), Op.t()) :: {:ok, Lattice.Sync.report(), t()} | {:error, term()}
+  @spec relay(t(), Op.t()) :: {:ok, Lattice.Sync.outcome(), t()} | {:error, term()}
   def relay(%__MODULE__{} = conn, %Op{} = op) do
     with {:ok, frame} <- Wire.encode_op_checked(op),
          {:ok, %{"type" => "relay_result"} = result} <-

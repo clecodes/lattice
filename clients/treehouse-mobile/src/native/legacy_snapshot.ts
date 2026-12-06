@@ -37,7 +37,8 @@ export async function readLegacyProfiles(db: LegacyDb, namespace: string): Promi
     throw new Error("legacy_snapshot_unreadable");
   }
   const snapshot = parsed as { version?: unknown; profiles?: unknown };
-  if (snapshot?.version !== 1 || typeof snapshot.profiles !== "object" || snapshot.profiles === null)
+  // An array is an object too; as the profile map it would read as {} (or index-named replicas), hiding the damage.
+  if (snapshot?.version !== 1 || typeof snapshot.profiles !== "object" || snapshot.profiles === null || Array.isArray(snapshot.profiles))
     throw new Error("legacy_snapshot_unreadable");
   const profiles: Record<string, HeldProfile> = {};
   for (const [replica, value] of Object.entries(snapshot.profiles as Record<string, unknown>)) {

@@ -286,3 +286,58 @@ test("a legacy profile is checked on its own before carry, even when the store a
   assert.deepEqual(misfiled, { ok: false, replica: group.space.replica, reason: "invalid_retained_history" });
   assert.equal(JSON.stringify([...disk.replicas]), snapshot, "nothing was written");
 });
+
+test("a change listener that throws neither fails the committed write nor silences the other listeners (PR 239 review)", async (t) => {
+  // Review (CodeRabbit): the listener loop ran after commit, so a throwing listener rejected a write that had
+  // already landed, skipped every later listener, and a retry merged nothing new and notified nobody.
+  const { SqliteReplicaStore } = await import("../../src/native/sqlite_replica_store");
+  const { ManualClock } = await import("../../src/session/memory/clock");
+  const { replica, frames } = await fixtureThread();
+  const path = tempDb();
+  const store = new SqliteReplicaStore(async () => nodeSqliteDb(path), new ManualClock(1_000));
+  await store.open();
+  await store.adopt(replica, "Treehouse.Thread");
+  const reported = t.mock.method(console, "error", () => undefined);
+  const seen: string[] = [];
+  store.onChange(() => {
+    throw new Error("listener broke");
+  });
+  store.onChange((r) => seen.push(r));
+  assert.equal(await store.mergeSync(replica, [frames[0]!], []), true, "the committed write resolves as a change");
+  assert.deepEqual(seen, [replica], "the next listener still heard of it");
+  assert.equal(reported.mock.callCount(), 1, "the failure is reported");
+  assert.deepEqual(store.profile(replica)?.frames.map((f) => f.id), [frames[0]!.id]);
+});
+
+test("close releases the database handle once queued writes settle, and only once (PR 239 review)", async () => {
+  // Review (Codex): each app session retained its expo-sqlite handle forever; repeated role switches and re-syncs
+  // piled up native connections.
+  const { SqliteReplicaStore } = await import("../../src/native/sqlite_replica_store");
+  const { ManualClock } = await import("../../src/session/memory/clock");
+  const { replica, frames } = await fixtureThread();
+  const path = tempDb();
+  const order: string[] = [];
+  const raw = nodeSqliteDb(path);
+  const db = {
+    ...raw,
+    async runAsync(sql: string, ...params: SqlParam[]) {
+      const result = await raw.runAsync(sql, ...params);
+      if (/INSERT INTO frame/.test(sql)) order.push("insert");
+      return result;
+    },
+    async closeAsync() {
+      order.push("close");
+      raw.close();
+    },
+  };
+  const store = new SqliteReplicaStore(async () => db, new ManualClock(1_000));
+  await store.open();
+  await store.adopt(replica, "Treehouse.Thread");
+  const merged = store.mergeSync(replica, [frames[0]!], []);
+  const closed = store.close();
+  assert.equal(await merged, true, "the write queued before close completes");
+  await closed;
+  await store.close();
+  assert.deepEqual(order, ["insert", "close"], "closed after the queued write, and once");
+  await assert.rejects(store.mergeSync(replica, [frames[1]!], []), /store_not_open/);
+});

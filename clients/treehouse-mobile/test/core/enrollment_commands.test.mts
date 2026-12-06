@@ -117,6 +117,26 @@ test("issueInvitation reuse and admissionFacts name the same invitation, and a s
   }
 });
 
+test("overlapping issueInvitation calls for one recipient author one invitation (#267 review)", async () => {
+  const phone = await openPhone({ members: 0 });
+  try {
+    const joiner = testIdentity("joiner");
+    const signs = phone.signs.count;
+    const [first, second] = await Promise.all([
+      phone.session.issueInvitation(joiner.pubkey, routed(phone.group)),
+      phone.session.issueInvitation(joiner.pubkey, routed(phone.group)),
+    ]);
+    assert.ok(first.ok && second.ok, JSON.stringify([first, second]));
+    assert.equal(first.value.invitationId, second.value.invitationId);
+    assert.deepEqual([first.value.reused, second.value.reused], [false, true], "the second waits and reuses");
+    assert.equal(phone.signs.count, signs + 1, "one invitation signed");
+    const held = phone.store.profile(phone.group.space.replica)!.frames.filter((f) => f.id === first.value.invitationId);
+    assert.equal(held.length, 1);
+  } finally {
+    await phone.close();
+  }
+});
+
 test("reusing an invitation whose scoped Thread is not held refuses thread_not_available", async () => {
   const group = await buildGroup({ members: 0 });
   const phone = await openPhone({ group, holdThread: false });
@@ -174,5 +194,50 @@ test("an admission the judge rejects after a transfer merged while custody signe
     assert.equal(phone.store.profile(phone.group.thread.replica)!.frames.length, threadBefore, "no grant saved");
   } finally {
     await phone.close();
+  }
+});
+
+test("bounded Thread: chained grant with chainedThreadGrants, thread_key_unavailable without it", async () => {
+  // Row 641: the demo start group's shape. This phone's key roots the Space; a one-shot key T roots the bounded
+  // Thread and gave this key an all-ops moderator grant, then T is gone. Reference: lattice-client's judge.
+  const { authorDemoGroupFrames } = await import("../../src/demo/start_group_frames");
+  const { liveTreehouseDelegations, observeTreehouse, carrierOpsToSemanticOps, treehouseCommandDecoders } = await import("@treetopdevs/lattice-client");
+  const { randomBytes } = await import("node:crypto");
+  const founder = testIdentity("founder");
+  const nonce = () => randomBytes(32).toString("base64url");
+  const frames = await authorDemoGroupFrames({ founder: founder.signer, name: "Garden", spaceNonce: nonce(), threadNonce: nonce() });
+  const group: Group = {
+    admin: founder,
+    members: [],
+    space: { replica: frames.spaceReplica, frames: frames.space },
+    thread: { replica: frames.threadReplica, frames: frames.thread },
+  };
+  const joiner = testIdentity("joiner");
+  for (const chained of [false, true]) {
+    const phone = await openPhone({ group, ...(chained ? { chainedThreadGrants: true } : {}) });
+    try {
+      const issued = await phone.session.issueInvitation(joiner.pubkey, routed(group));
+      assert.ok(issued.ok, "the root of the Space invites into the bounded Thread");
+      const text = await acceptanceText(phone, joiner, issued.value.invitationId);
+      const signsBefore = phone.signs.count;
+      const admitted = await phone.session.admitAndGrant(text);
+      if (!chained) {
+        assert.deepEqual(admitted, { ok: false, reason: "thread_key_unavailable" });
+        assert.equal(phone.signs.count, signsBefore, "nothing signed");
+        continue;
+      }
+      assert.ok(admitted.ok, `admitted: ${JSON.stringify(admitted)}`);
+      assert.equal(admitted.value.grants.length, 1);
+      const thread = phone.threadProfile().frames;
+      const mine = liveTreehouseDelegations("Treehouse.Thread", thread, group.thread.replica).find((d) => d.audience === founder.pubkey)!;
+      const theirs = liveTreehouseDelegations("Treehouse.Thread", thread, group.thread.replica).find((d) => d.audience === joiner.pubkey);
+      assert.ok(theirs, "the joiner's grant is live");
+      assert.equal(theirs.parent_id, mine.id, "chained from this key's own Thread delegation");
+      const posted = await joiner.post(thread, "hello from the joiner");
+      const judged = observeTreehouse("Treehouse.Thread", carrierOpsToSemanticOps([...thread, posted], {}, treehouseCommandDecoders("Treehouse.Thread")));
+      assert.equal(judged.quarantineReasons.size, 0, "the joiner's post counts");
+    } finally {
+      await phone.close();
+    }
   }
 });

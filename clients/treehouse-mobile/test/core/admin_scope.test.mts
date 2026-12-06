@@ -19,18 +19,34 @@ interface World {
   facts: Record<string, AdmissionFacts>;
   /** Keys that hold issue_invitation in the held Space (the founders by default). */
   inviters: string[];
+  /** The Thread's grants as the audit read model shows them (id and state). */
+  grants: { id: string; state: string }[];
+  /** The held Thread replicas, as the Threads read model lists them. */
+  threads: string[];
 }
 
 async function scripted(initial: Partial<World>) {
   const { ok } = await import("../../src/session/outcomes");
-  let world: World = { space: SPACE_A, me: null, members: [], outstanding: [], admitted: [], facts: {}, inviters: [], ...initial };
+  let world: World = { space: SPACE_A, me: null, members: [], outstanding: [], admitted: [], facts: {}, inviters: [], grants: [], threads: [], ...initial };
   const calls = { issue: [] as string[], revoke: [] as string[] };
+  // The desk keeps its identity while its inputs do, as the real read model does, so a subscription on it fires
+  // only when the invitations change.
+  let desk: { key: unknown[]; value: unknown } | null = null;
+  const invitationsOf = () => {
+    if (!desk || desk.key[0] !== world.outstanding || desk.key[1] !== world.admitted)
+      desk = { key: [world.outstanding, world.admitted], value: { ceremonies: [], outstandingInvitations: world.outstanding, admittedInvitations: world.admitted } };
+    return desk.value;
+  };
   const build = () => ({
     group: world.space ? { replica: world.space } : null,
     roster: {
       members: [...(world.me ? [world.me] : []), ...world.members].map((pubkey) => ({ pubkey, isMe: pubkey === world.me, petname: null })),
     },
-    invitations: { ceremonies: [], outstandingInvitations: world.outstanding, admittedInvitations: world.admitted },
+    invitations: invitationsOf(),
+    // The saga's waits read the Space route's state since #267 (a refused route is relay_refused): live here.
+    threads: { threads: world.threads.map((replica) => ({ replica })) },
+    audit: { replicas: [{ replica: "replica:treehouse:thread:t1", product: "Treehouse.Thread", grants: world.grants }] },
+    link: { configured: true, routes: world.space ? [{ replica: world.space, connection: "live" }] : [] },
     abilities: {
       replicas: world.space ? { [world.space]: { issue_invitation: { allowed: world.me !== null && world.inviters.includes(world.me) } } } : {},
     },
@@ -332,7 +348,7 @@ test("Done never promises joining once the admitted invitation is stale", async 
   assert.equal(inviteScreen(t.admin.state()[0]!, { keyCheck: "1", online: true, offer: null }).body, inviteFlow.doneOnRelay);
   // A thread is added: the held review of their invitation now refuses stale_scope (admissionFacts says nothing).
   delete t.s.world().facts[t.recipient];
-  t.s.set({ members: [t.recipient] });
+  t.s.set({ threads: ["replica:treehouse:thread:added"] });
   const view = t.admin.state()[0]!;
   assert.equal(view.recipientRemoved, false);
   assert.equal(view.invitationStale, true);
@@ -349,7 +365,9 @@ test("Done never promises joining once the admitted invitation is stale", async 
   assert.equal(saved.poll, null);
 });
 
-test("a stale scope refusing Admit before any admit: Revoke is offered on the Admit panel", async () => {
+test("a stale scope refusing Admit before any admit frees the ceremony: Create issues the replacement", async () => {
+  // Since #267 a stale or revoked invitation refused at Admit is released (back to request_scanned without it),
+  // so the Admit panel's Revoke gives way to Create, which issues a fresh invitation instead of the dead one.
   const { inviteScreen } = await import("../../src/ui/invite_view");
   const t = await setup();
   const invitationId = await t.toOffer(t.recipient);
@@ -357,10 +375,14 @@ test("a stale scope refusing Admit before any admit: Revoke is offered on the Ad
   const { refuse } = await import("../../src/session/outcomes");
   (t.s.session as unknown as { admitAndGrant: () => Promise<unknown> }).admitAndGrant = async () => refuse("stale_scope");
   assert.deepEqual(await t.admin.admit(t.recipient), { ok: false, reason: "stale_scope" });
-  const screen = inviteScreen(t.admin.state()[0]!, { keyCheck: "1", online: true, offer: null });
-  assert.deepEqual(screen.actions.map((a) => a.id), ["admit", "paste_acceptance", "revoke"]);
-  assert.ok((await t.admin.revoke(t.recipient)).ok);
-  assert.deepEqual(t.s.calls.revoke, [invitationId]);
+  const view = t.admin.state()[0]!;
+  assert.equal(view.step, "request_scanned");
+  assert.equal(view.invitationId, null);
+  const screen = inviteScreen(view, { keyCheck: "1", online: true, offer: null });
+  assert.deepEqual(screen.actions.map((a) => a.id), ["create", "cancel"]);
+  const replaced = await t.admin.createInvitation(t.recipient);
+  assert.ok(replaced.ok && !replaced.value.reused && replaced.value.invitationId !== invitationId, JSON.stringify(replaced));
+  assert.deepEqual(t.s.calls.revoke, []);
 });
 
 test("the Invite screen asks the saga for nothing once this key can no longer invite", async () => {
@@ -371,4 +393,41 @@ test("the Invite screen asks the saga for nothing once this key can no longer in
   const view = t.admin.state()[0]!;
   assert.equal(inviteScreen(view, { keyCheck: "1", online: true, offer: null }).poll, "invitation");
   assert.equal(inviteScreen(view, { keyCheck: "1", online: true, offer: null, canInvite: false }).poll, null);
+});
+
+test("a realm change refused after the invitation saves no petname either (agy confirming review)", async () => {
+  // The petname is saved before the ceremony record (#267), so the realm refusal must come first: a refused scan
+  // changes nothing on this phone.
+  const t = await setup();
+  await t.toOffer(t.recipient);
+  const named: string[] = [];
+  (t.s.session as unknown as { setPetname: (k: string, n: string) => Promise<unknown> }).setPetname = async (_k, n) => {
+    named.push(n);
+    const { ok } = await import("../../src/session/outcomes");
+    return ok(null);
+  };
+  assert.deepEqual(await t.admin.scanRequest(t.request(t.recipient), { joinerRealm: "m-other", petname: "New name" }), {
+    ok: false,
+    reason: "not_open",
+  });
+  assert.deepEqual(named, []);
+  assert.equal(t.admin.state()[0]!.petname, null);
+});
+
+test("a revoked Thread grant alone marks an admitted invitation stale (row 667)", async () => {
+  // The roster, the invitations and the Thread ids stay the same: only the grant's state changes.
+  const t = await setup({ grants: [{ id: "g1", state: "usable" }] });
+  const invitationId = await t.toOffer(t.recipient);
+  Object.assign(t.s.world().facts[t.recipient]!, { threads: ["replica:treehouse:thread:t1"], grantIds: ["g1"] });
+  assert.ok((await t.admin.scanAcceptance(t.acceptance(t.recipient, invitationId), t.recipient)).ok);
+  t.s.world().facts[t.recipient]!.admitId = "admit-1";
+  t.s.set({ admitted: [invitationId], outstanding: [], members: [t.recipient] });
+  assert.ok((await t.admin.admit(t.recipient)).ok);
+  assert.equal(t.admin.state()[0]!.invitationStale, false);
+  const seen: boolean[] = [];
+  const off = t.admin.subscribe((views) => seen.push(views[0]!.invitationStale));
+  t.s.world().facts[t.recipient]!.grantIds = [];
+  t.s.set({ grants: [{ id: "g1", state: "revoked" }] });
+  off();
+  assert.deepEqual(seen, [true], "the grant change alone republished the stale view");
 });

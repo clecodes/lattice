@@ -13,7 +13,11 @@
     "test:core": "tsx --preserve-symlinks --test \"test/core/**/*.test.mts\"",
     "test:smoke": "tsx --preserve-symlinks test/smoke/demo_relay.mts",
     "ceremony:admin": "tsx --preserve-symlinks test/support/ceremony_admin.mts",
-    "ceremony:relay": "tsx --preserve-symlinks test/support/loopback_demo_server.mts"
+    "ceremony:relay": "tsx --preserve-symlinks test/support/loopback_demo_server.mts",
+    "test:smoke:admit": "tsx --preserve-symlinks test/smoke/demo_admit.mts",
+    "demo:own-key": "tsx --preserve-symlinks test/support/demo_own_key_run.mts",
+    "demo:relay-loss": "tsx --preserve-symlinks test/support/demo_relay_loss_run.mts",
+    "demo:start-group": "tsx --preserve-symlinks test/support/demo_start_group_run.mts"
   },
   "dependencies": {
     "@noble/curves": "2.2.0",

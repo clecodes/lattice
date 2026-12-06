@@ -101,6 +101,16 @@ export function createFakeFeed(): FakeFeed {
           listeners.add(listener);
           return () => listeners.delete(listener);
         },
+        async withRoute(replica, run) {
+          if (config === null) throw new Error("routes_not_configured");
+          if (!config.routes.some((r) => r.replica === replica)) throw new Error("unknown_route_replica");
+          const connection = relay(replica).connect();
+          try {
+            return await run(connection);
+          } finally {
+            connection.close();
+          }
+        },
       };
     },
   };

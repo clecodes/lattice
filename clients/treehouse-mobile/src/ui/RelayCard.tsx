@@ -25,6 +25,8 @@ export interface RelayCardProps {
   onOpenAudit(): void;
   auditLabel: string;
   auditHint: string;
+  /** Row 625: a demo build's section below Sync now (the composition root passes it; release builds pass nothing). */
+  children?: React.ReactNode;
 }
 
 export function RelayCard(p: RelayCardProps): React.JSX.Element {
@@ -82,6 +84,7 @@ export function RelayCard(p: RelayCardProps): React.JSX.Element {
       >
         <Text style={[styles.buttonText, { color: c.text }]}>{relayCopy.syncNow}</Text>
       </Pressable>
+      {p.children}
       <Pressable
         testID="open-audit"
         accessibilityRole="button"

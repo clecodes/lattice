@@ -2,12 +2,15 @@ import { decodeTreehouseJoinRequest } from "@treetopdevs/lattice-client";
 import { defaultJoinerRealm } from "../../src/session/ceremony/offer_routes";
 import { startLoopbackDemo } from "./loopback_demo";
 
-// Runs the loopback demo server until stdin closes or SIGINT/SIGTERM. Prints the origin and the relay ids it
-// can be asked for; never a seed. Usage, from clients/treehouse-mobile (BEAM built once with
+// Runs the loopback demo server until SIGINT/SIGTERM. Stdin is not read: a background launch starts with it at
+// EOF, so stop it by PID. Prints the origin and the relay ids it can be asked for; never a seed. Usage, from clients/treehouse-mobile (BEAM built once with
 // `MIX_ENV=test ~/.asdf/shims/mix compile` at the repo root):
 //
 //   node_modules/.bin/tsx --preserve-symlinks test/support/loopback_demo_server.mts [port]
 //   npm run ceremony:relay -- [port] --join-request '<text>' --watch [public key]
+//   npm run ceremony:relay -- [port] --demo-admission --watch <public key>
+//   npm run ceremony:relay -- [port] --allow-wipe
+//   npm run ceremony:relay -- [port] --demo-admission --allow-wipe --allow-restart
 //
 // then start Metro with EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN=<origin> and --clear. Keep this one process alive
 // across app relaunches: its relay logs and demo keys exist only for its lifetime.
@@ -17,6 +20,15 @@ import { startLoopbackDemo } from "./loopback_demo";
 // relay through the app. `--watch [key]` (the join request's key when none is given) prints once a second, when they change, the honored issue_invitation,
 // revoke, admit and grant counts for that key and the Space's revoke count, then each of its posts, all from an
 // observer's own pull judged by observeTreehouse. Nothing here prints a seed.
+//
+// Row 625 (relay loss, demo scaffolding): with `--allow-wipe`, a line `wipe` on stdin kills the relay, rewrites
+// both its logs empty and boots it again on the same ports and relay keys, then prints RELAY_WIPED (or
+// RELAY_WIPE_FAILED). Without the flag stdin is not read.
+//
+// Row 644 (simulator pass, demo scaffolding): with `--allow-restart`, a line `restart` on stdin kills the relay
+// and boots it again on the same manifest, ports, relay keys and logs (demo admissions are forgotten), then
+// prints RELAY_RESTARTED (or RELAY_RESTART_FAILED). With `--demo-admission` every forwarded admit prints one
+// ADMIT_FORWARDED line with its time and status (never the key).
 
 const args = process.argv.slice(2);
 const flag = (name: string) => {
@@ -36,7 +48,11 @@ if (request && requestKey) {
   admit.push({ realm, pubkey });
   console.log(`joiner realm ${realm} in the relay manifest`);
 }
-const demo = await startLoopbackDemo({ port, admit, observer: watch !== undefined });
+// Row 632 (demo scaffolding): `--demo-admission` runs the relay with open demo admission and forwards
+// POST /demo/admit, so the app's "This phone's key" demo choice can join with its own key.
+const demoAdmission = args.includes("--demo-admission");
+if (demoAdmission) console.log("demo admission on: anyone on this machine can admit a key to this relay");
+const demo = await startLoopbackDemo({ port, admit, observer: watch !== undefined, demoAdmission, logAdmits: demoAdmission });
 console.log(`LOOPBACK_DEMO_ORIGIN=${demo.origin}`);
 console.log(`relay ids: ${demo.origin}/relay-ids/space ${demo.origin}/relay-ids/thread`);
 let stopping = false;
@@ -48,6 +64,29 @@ const stop = async () => {
 };
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
+
+const allowWipe = args.includes("--allow-wipe");
+const allowRestart = args.includes("--allow-restart");
+if (allowWipe || allowRestart) {
+  if (allowWipe) console.log("wipe allowed: type `wipe` and Enter to empty the relay's logs and restart it on the same address and key");
+  if (allowRestart) console.log("restart allowed: type `restart` and Enter to restart the relay on the same address, key and logs");
+  const { createInterface } = await import("node:readline");
+  let busy = false;
+  createInterface({ input: process.stdin }).on("line", (line) => {
+    const word = line.trim();
+    const run = word === "wipe" && allowWipe ? demo.wipeRelay : word === "restart" && allowRestart ? demo.restartRelay : null;
+    if (!run || busy) return;
+    busy = true;
+    const done = word === "wipe" ? "RELAY_WIPED" : "RELAY_RESTARTED";
+    const failed = word === "wipe" ? "RELAY_WIPE_FAILED" : "RELAY_RESTART_FAILED";
+    run().then(
+      () => console.log(`${new Date().toISOString()} ${done}`),
+      (error: unknown) => console.log(`${new Date().toISOString()} ${failed} ${error instanceof Error ? error.message : String(error)}`),
+    ).finally(() => {
+      busy = false;
+    });
+  });
+}
 
 if (watch) {
   let last = "";

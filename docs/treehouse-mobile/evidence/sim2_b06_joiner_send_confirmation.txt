@@ -1,0 +1,53 @@
+device: C6AA2B68 (iPhone 17)
+at: 2026-11-30T22:56:02Z
+agent-device snapshot (accessibility tree), taken right after sim2_b06_joiner_send_confirmation.png
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 50 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [text] "Group"
+    @e3 [text] "Group"
+  @e4 [text] "Live"
+    @e5 [text] "Live"
+  @e6 [text] "Key check 2DV7dZShsu"
+    @e7 [text] "Key check 2DV7dZShsu"
+  @e8 [scroll-area] [scrollable]
+    [content above scroll-area hidden]
+    @e9 [button] "Cancel"
+    @e10 [other] "relay-card"
+    @e11 [other] "Relay address: ws://127.0.0.1:62805, ws://127.0.0.1:62806"
+      @e12 [text] "ws://127.0.0.1:62805
+ws://127.0.0.1:62806"
+        @e13 [text] [same label as parent]
+    @e14 [text] "Live"
+      @e15 [text] "Live"
+    @e16 [text] "Group: Connected"
+      @e17 [text] "Group: Connected"
+    @e18 [other] "relay-routes"
+    @e19 [text] "General: Connected"
+      @e20 [text] "General: Connected"
+    @e21 [text] "Nothing waiting to send"
+      @e22 [text] "Nothing waiting to send"
+    @e23 [text] "Pause sync"
+      @e24 [text] "Pause sync"
+    @e25 [switch] "Pause sync" [unchecked]
+    @e26 [button] "Sync now"
+    @e27 [other] "relay-copy"
+    @e28 [text] "Demo: the relay lost its copy"
+      @e29 [text] [same label as parent]
+    @e30 [text] "If the relay lost what it held, this phone can send back what it holds and has checked. Nothing new is signed."
+      @e31 [text] [same label as parent]
+    @e32 [other] "confirm-dialog"
+    @e33 [scroll-area] [scrollable]
+      @e34 [text] "This sends what this phone holds and has checked for this group (14 items) back to the relay at ws://127.0.0.1:62805, ws://127.0.0.1:62806, so others can get it again. Nothing new is signed. It can only send what this phone has: anything that reached the relay but never reached this phone is not in it. The relay's operator can read everything this phone sends and can withhold it."
+        @e35 [text] [same label as parent]
+      [content below scroll-area hidden]
+    @e40 [button] "Send copy"
+      @e41 [text] "Send copy"
+        @e42 [text] "Send copy"
+    @e43 [button] "Verify & audit"
+    [content below scroll-area hidden]
+  @e48 [button] "Threads, tab, 1 of 3"
+  @e49 [button] "People, tab, 2 of 3"
+  @e50 [button] "Group, tab, 3 of 3" [selected]

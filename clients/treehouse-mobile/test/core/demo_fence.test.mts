@@ -88,9 +88,93 @@ test("the demo bar states that demo keys are public, so anyone can post as them"
   assert.ok(readFileSync(join(DEMO, "DemoBar.tsx"), "utf8").includes("DEMO_KEYS_PUBLIC"), "DemoBar renders the notice");
   // The Keychain mode is gone from the switcher: only the public demo identities remain.
   assert.deepEqual([...DEMO_ROLES], ["founder", "neighbor"]);
+  // Row 632: this phone's own key is a separate demo choice, never one of the public roles.
+  const { DEMO_CHOICES, demoChoice } = await import("../../src/demo/identities");
+  assert.deepEqual([...DEMO_CHOICES], ["founder", "neighbor", "own"]);
+  assert.equal(demoChoice("own"), "own");
+  assert.equal(demoChoice("unknown"), "founder");
   assert.ok(!/Keychain/.test(readFileSync(join(DEMO, "DemoBar.tsx"), "utf8")));
   for (const file of ["composition.tsx", join("app", "(tabs)", "group.tsx"), join("ui", "SessionProvider.tsx")])
     assert.ok(!/Keychain/.test(readFileSync(join(SRC, file), "utf8")), `${file} offers no Keychain demo mode`);
+});
+
+test("the demo admission literals live only in src/demo", () => {
+  // Row 632: the app session, the session and the UI stay demo-agnostic; the demo realm prefix and the admit path
+  // are reachable only through the composition root's guarded require.
+  const files = ["native", "session", "ui", "local", "app"].flatMap((dir) => sourceFiles(join(SRC, dir)));
+  const offenders = files.filter((file) => /demo-key-|\/demo\/admit/.test(readFileSync(file, "utf8"))).map((f) => relative(APP, f));
+  assert.deepEqual(offenders, []);
+  const composition = readFileSync(join(SRC, "composition.tsx"), "utf8");
+  assert.ok(!/demo-key-|\/demo\/admit/.test(composition), "the composition root names neither literal");
+  // The own-key status copy (src/demo/copy.ts) appears nowhere outside src/demo, so a release bundle cannot hold it.
+  const copy = /demo access|already lists this phone's key|turned this phone's key away|time on the demo relay|has not asked the demo relay|must connect another way/i;
+  const copyOffenders = [...files, join(SRC, "composition.tsx")].filter((file) => copy.test(readFileSync(file, "utf8"))).map((f) => relative(APP, f));
+  assert.deepEqual(copyOffenders, []);
+  assert.match(composition, /require\("\.\/demo\/own_key"\)/);
+});
+
+test("the relay-loss demo copy lives only in src/demo", async () => {
+  // Row 625: the "relay lost its copy" section and its words are demo scaffolding. Reference: the copy module
+  // itself, then every other layer's source text, so a release bundle cannot hold the words.
+  const { RELAY_COPY, relayCopyConfirmSentence } = await import("../../src/demo/copy");
+  assert.equal(RELAY_COPY.title, "Demo: the relay lost its copy");
+  assert.equal(RELAY_COPY.send, "Send this phone's copy to the relay");
+  // Plan 177 D1: the confirmation names who can read and who can withhold.
+  assert.match(relayCopyConfirmSentence(3, "ws://relay"), /operator can read everything this phone sends and can withhold it\.$/);
+  assert.ok(!/restore/i.test(Object.values(RELAY_COPY).join(" ") + relayCopyConfirmSentence(3, "x")), "never says restore");
+  // read_only with nothing accepted cannot tell no submit access from a used-up share or a full relay (row 625
+  // review): the line names all three and never says this key is unlisted.
+  const { relayCopyResultLine, relayCopyRefusalLine } = await import("../../src/demo/copy");
+  const none = relayCopyResultLine(0, false, { reason: "read_only", acceptedBeforeStop: 0 });
+  assert.match(none, /may not be listed/);
+  assert.match(none, /share may be used up/);
+  assert.match(none, /may be full/);
+  assert.doesNotMatch(none, /has to list/);
+  assert.match(relayCopyResultLine(4, false, { reason: "read_only", acceptedBeforeStop: 4 }), /stopped taking more after 4 items/);
+  assert.equal(relayCopyResultLine(9, true, null), "Sent 9. The relay now holds everything this phone holds.");
+  // While the relay may be empty, no line points to Re-sync (it would open an empty group).
+  for (const reason of ["relay_differs", "nothing_to_send", "sync_paused", "backgrounded", "no_relay_access", "no_space", "history_invalid", "identity_mismatch", "busy", "link_failed"])
+    assert.ok(!/re-?sync/i.test(relayCopyRefusalLine(reason)), reason);
+  const files = ["native", "session", "ui", "local", "app"].flatMap((dir) => sourceFiles(join(SRC, dir)));
+  const words = /the relay lost its copy|Send this phone's copy|Check the relay's copy|Send copy"|stopped taking more|read but not send|The relay took nothing/i;
+  const offenders = [...files, join(SRC, "composition.tsx")].filter((file) => words.test(readFileSync(file, "utf8"))).map((f) => relative(APP, f));
+  assert.deepEqual(offenders, []);
+  assert.match(readFileSync(join(SRC, "composition.tsx"), "utf8"), /require\("\.\/demo\/RelayCopyCard"\)/);
+});
+
+test("the start-group slot literals and copy live only in src/demo", async () => {
+  // Row 641: Start a group is demo composition only. The claim path, the slot realms and URLs, and the start copy
+  // are reachable only through the composition root's guarded require, so a release bundle cannot hold them.
+  const files = ["native", "session", "ui", "local", "app"].flatMap((dir) => sourceFiles(join(SRC, dir)));
+  const literals = /\/demo\/slots|slots\/claim|demo-slot|\/ws\/slot\//;
+  const { START_GROUP_COPY, START_GROUP_DISCLOSURE } = await import("../../src/demo/copy");
+  const phrases = [
+    START_GROUP_DISCLOSURE,
+    ...Object.values(START_GROUP_COPY.progress),
+    ...Object.values(START_GROUP_COPY.refusal),
+    START_GROUP_COPY.rateLimited(3),
+  ];
+  // Plan 177 D1: the disclosure names who can read and who can hold messages back, and that slots are not returned.
+  assert.match(START_GROUP_DISCLOSURE, /Anyone can read it/);
+  assert.match(START_GROUP_DISCLOSURE, /operator can read everything and can hold messages back/);
+  assert.match(START_GROUP_DISCLOSURE, /never given back/);
+  // No copy offers a new thread (05: the Thread root is gone by design).
+  assert.ok(!phrases.some((p) => /new thread/i.test(p)));
+  const offenders = [...files, join(SRC, "composition.tsx")]
+    .filter((file) => {
+      // The module paths of the guarded requires (`./demo/slots`) are not slot literals.
+      const text = readFileSync(file, "utf8").replace(/(?:require|import)\(\s*"\.\/demo\/[a-z_]+"\s*\)/g, "");
+      return literals.test(text) || phrases.some((p) => text.includes(p));
+    })
+    .map((f) => relative(APP, f));
+  assert.deepEqual(offenders, []);
+  const composition = readFileSync(join(SRC, "composition.tsx"), "utf8");
+  assert.match(composition, /require\("\.\/demo\/start_group"\)/);
+  assert.match(composition, /require\("\.\/demo\/slots"\)/);
+  // The chained-grant option is set only by the demo's own-key path.
+  const chained = [...files, join(SRC, "composition.tsx")].filter((file) => /chainedThreadGrants:\s*true/.test(readFileSync(file, "utf8")));
+  assert.deepEqual(chained.map((f) => relative(APP, f)), ["src/composition.tsx"]);
+  assert.equal([...composition.matchAll(/chainedThreadGrants:\s*true/g)].length, 1);
 });
 
 test("trust card text equals the approved hosting sentence", async () => {

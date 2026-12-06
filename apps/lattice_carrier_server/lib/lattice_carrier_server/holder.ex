@@ -467,11 +467,15 @@ defmodule LatticeCarrierServer.Holder do
   # Demo admission (row 621, demo scaffolding) covers this instance. Every realm
   # meets the durable ceiling measured from the log itself (on a demo slot the
   # lower slot limits, row 642); an admitted demo key also needs a live row
-  # with budget left, and is charged the accepted growth of the file. The row
-  # must be the one the caller's session authenticated against: a relay queued
-  # here while that row lapsed and the key was re-admitted is refused, not
-  # charged to the replacement. On a demo slot the root is also checked
-  # against the exact candidate, so the slot ceiling is a hard cap. Anything
+  # with budget left, and is charged the growth of the file its relay
+  # persisted. That includes a structural quarantine entry (a bad signature)
+  # as well as an accepted operation: the budget is what bounds the bytes one
+  # key can add, so a write that reaches the disk is never free. A duplicate
+  # or a rejected frame persists nothing and costs nothing. The row must be the
+  # one the caller's session authenticated against: a relay queued here while
+  # that row lapsed and the key was re-admitted is refused, not charged to the
+  # replacement. On a demo slot the root is also checked against the exact
+  # candidate, so the slot ceiling is a hard cap. Anything
   # else stays read_only, as without admission.
   defp relay_scoped(peer_realm, op, session_admission, state) do
     instance = elem(state.release_key, 1)

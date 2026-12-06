@@ -6,6 +6,7 @@ import {
   type Draft,
   type LocalSnapshot,
   type LocalStore,
+  type ProvisionRecord,
   type SavedGroup,
   type Settings,
 } from "./local_store";
@@ -65,13 +66,46 @@ function parseCeremony(id: string, json: string): CeremonyRecord {
   return value;
 }
 
+const routeOk = (r: SavedGroup["routes"][number] | undefined) =>
+  !!r && isText(r.replica) && isText(r.url) && isText(r.expectedPeerRealm) && isText(r.expectedPeerPubkey) &&
+  (r.product === "Treehouse.Space" || r.product === "Treehouse.Thread");
+
 function parseGroup(json: string): SavedGroup {
   const value = JSON.parse(json) as SavedGroup;
-  const routeOk = (r: SavedGroup["routes"][number]) =>
-    r && isText(r.replica) && isText(r.url) && isText(r.expectedPeerRealm) && isText(r.expectedPeerPubkey) &&
-    (r.product === "Treehouse.Space" || r.product === "Treehouse.Thread");
   if (!value || !isText(value.localRealm) || !isText(value.space) || !Array.isArray(value.routes) || !value.routes.every(routeOk))
     throw new Error("local_store: unreadable saved group");
+  return value;
+}
+
+/**
+ * The demo start record (row 641), stored in group_config under key 'provision' (no schema change: a loader that
+ * reads only key 'group' never sees it). Checked for shape only; what its step means is the demo saga's.
+ */
+function parseProvision(json: string): ProvisionRecord {
+  const value = JSON.parse(json) as ProvisionRecord;
+  const optionalText = (v: unknown) => v === undefined || isText(v);
+  const optionalFrames = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((f) => f !== null && typeof f === "object" && !Array.isArray(f)));
+  const optionalSlot = (v: unknown) => v === undefined || (typeof v === "number" && Number.isSafeInteger(v) && v > 0);
+  if (
+    !value ||
+    !isText(value.step) ||
+    !isText(value.founder) ||
+    !isText(value.origin) ||
+    typeof value.name !== "string" ||
+    !isText(value.spaceNonce) ||
+    !isText(value.threadNonce) ||
+    !optionalText(value.spaceReplica) ||
+    !optionalText(value.threadReplica) ||
+    !optionalText(value.threadRoot) ||
+    !optionalFrames(value.spaceFrames) ||
+    !optionalFrames(value.threadFrames) ||
+    (value.spaceRoute !== undefined && !routeOk(value.spaceRoute)) ||
+    (value.threadRoute !== undefined && !routeOk(value.threadRoute)) ||
+    !optionalSlot(value.spaceSlot) ||
+    !optionalSlot(value.threadSlot) ||
+    (value.spaceClaimSent !== undefined && typeof value.spaceClaimSent !== "boolean")
+  )
+    throw new Error("local_store: unreadable start record");
   return value;
 }
 
@@ -83,7 +117,7 @@ export async function openSqliteLocalStore(db: LocalSqliteDb): Promise<LocalStor
   else if (version[0]!.value !== SCHEMA_VERSION)
     throw new Error(`local_store: unsupported schema_version ${version[0]!.value}`);
 
-  const snapshot: LocalSnapshot = { petnames: {}, drafts: {}, read: {}, settings: {}, ceremonies: {}, group: null };
+  const snapshot: LocalSnapshot = { petnames: {}, drafts: {}, read: {}, settings: {}, ceremonies: {}, group: null, provision: null };
   for (const row of await db.getAllAsync<{ pubkey: string; name: string }>("SELECT pubkey, name FROM petname"))
     snapshot.petnames[row.pubkey] = row.name;
   for (const row of await db.getAllAsync<{ thread: string; json: string }>("SELECT thread, json FROM draft"))
@@ -103,6 +137,8 @@ export async function openSqliteLocalStore(db: LocalSqliteDb): Promise<LocalStor
     snapshot.ceremonies![row.id] = parseCeremony(row.id, row.json);
   for (const row of await db.getAllAsync<{ key: string; json: string }>("SELECT key, json FROM group_config WHERE key = 'group'"))
     snapshot.group = parseGroup(row.json);
+  for (const row of await db.getAllAsync<{ key: string; json: string }>("SELECT key, json FROM group_config WHERE key = 'provision'"))
+    snapshot.provision = parseProvision(row.json);
 
   return createCachedLocalStore(snapshot, {
     async putPetname(pubkey, name) {
@@ -152,6 +188,14 @@ export async function openSqliteLocalStore(db: LocalSqliteDb): Promise<LocalStor
           JSON.stringify(group),
         );
     },
+    async putProvision(record) {
+      if (record === null) await db.runAsync("DELETE FROM group_config WHERE key = 'provision'");
+      else
+        await db.runAsync(
+          "INSERT INTO group_config (key, json) VALUES ('provision', ?) ON CONFLICT(key) DO UPDATE SET json = excluded.json",
+          JSON.stringify(record),
+        );
+    },
   });
 }
 
@@ -159,6 +203,14 @@ export async function openSqliteLocalStore(db: LocalSqliteDb): Promise<LocalStor
 export async function openExpoLocalStore(): Promise<LocalStore> {
   const { openDatabaseAsync } = await import("expo-sqlite");
   const db = await openDatabaseAsync(LOCAL_DB_NAME);
-  await db.execAsync("PRAGMA journal_mode = WAL;");
-  return openSqliteLocalStore(fitsExpo(db));
+  try {
+    await db.execAsync("PRAGMA journal_mode = WAL;");
+    return await openSqliteLocalStore(fitsExpo(db));
+  } catch (error) {
+    // Nothing owns the handle yet, and the caller forgets a failed open so Reconnect can open again: close it
+    // here, or every retry holds one more native handle. A failed close never replaces the setup error. (The
+    // replica adapter's closeOnSetupFailure does the same; src/local imports nothing outside itself.)
+    await db.closeAsync().catch(() => undefined);
+    throw error;
+  }
 }

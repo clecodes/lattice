@@ -113,6 +113,23 @@ if [[ "$SLOT_BASE_PORT_SET" == 1 && "$DEMO_SLOTS" != 1 ]]; then
   echo "--slot-base-port requires --demo-slots" >&2
   usage
 fi
+# Checked here, before preparation: with --reset preparation deletes and regenerates the
+# fixture, and the relay entrypoint would only refuse a bad port after that. 0 asks for an
+# ephemeral port.
+if [[ "$DEMO_ADMISSION" == 1 ]]; then
+  if [[ ! "$ADMIT_PORT" =~ ^[0-9]{1,5}$ ]] || ((10#$ADMIT_PORT > 65535)); then
+    echo "--admit-port must be an integer from 0 to 65535" >&2
+    usage
+  fi
+fi
+# The slot listeners take base..base+15, so DemoSlots accepts 0 or 1..65519; checked here for
+# the same reason as the admit port.
+if [[ "$DEMO_SLOTS" == 1 ]]; then
+  if [[ ! "$SLOT_BASE_PORT" =~ ^[0-9]{1,5}$ ]] || ((10#$SLOT_BASE_PORT > 65519)); then
+    echo "--slot-base-port must be an integer from 0 to 65519" >&2
+    usage
+  fi
+fi
 
 "$MIX" run scripts/demo_ecosystem_prepare.exs ${PREPARE_ARGS[@]+"${PREPARE_ARGS[@]}"}
 

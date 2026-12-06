@@ -33,7 +33,7 @@ plain Node. That is what makes the Core evidence tier cheap.
 | `KeyCustody` | hold the device key and per-Thread root keys | `status()`, `publicKey()`, `create()`, `sign(bytes)`, `createThreadKey(nonce)`, `threadPublicKey(nonce)`, `signThread(nonce, bytes)` |
 | `ReplicaStore` | held frames per replica | `open()`, `appendAuthored(replica, frame)`, `mergeSync(replica, frames, ackedIds)`, `profile(replica)`, `replicas()`, `firstSeenMs(replica, id)` |
 | `LocalStore` | device-local facts | petnames, drafts, read markers, ceremonies, routes, settings |
-| `RelayLink` | sync and availability | thin wrapper over shell-kit `createFeedController`, `syncRoutes` |
+| `RelayLink` | sync and availability | thin wrapper over shell-kit `createFeedController`, `syncRoutes`; since row 625 also `withRoute(replica, run)`, one bounded connection offering `advertise` and `relay` only |
 | `Clock` | local time | `now()`; used for first-seen times only |
 | `Handoff` | move artifacts between phones | `showQr(text)`, `scan()`, `share(text)`, `incomingLinks()` |
 
@@ -180,7 +180,8 @@ Decisions recorded for M1a.5:
 - Local commands refuse `storage_failed`, or `not_open` before the session opens. Link
   commands add `history_invalid` (held history that failed its check never goes online) and
   `link_failed` (the link threw, as opposed to a route state). `syncNow` while sync is off
-  dials nothing and returns the idle state.
+  dials nothing and returns the idle state. While sync is on it starts the feed first, as
+  foreground does, so a start that failed (the relay was unreachable) is retried by Sync now.
 - The archived banner says "Archived. No new messages." because 01 never uses "read", so 04's
   "Read only." is not used.
 
@@ -379,6 +380,135 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   without `issue_invitation` in the held Space, so it saves nothing; the Invite screen is shown only to such a key
   and resets its offer when the saga changes. `inviteScreen(...).poll` names what the screen polls (the invitation,
   the offer or the admission on the relay), null once revoked, spent elsewhere or the recipient was removed.
+
+### As built at row 625 (relay loss, demo; Core tier)
+
+- **Port.** `RelayLink.withRoute<T>(replica, run)` opens one authenticated connection to the saved route for
+  `replica` with the same connector, realm and relay-key pin as sync, bounds the dial and each request at 30 s,
+  and always closes it. `run` gets `RouteCopyConnection`, which is `Pick<RelayConnection, "advertise" | "relay">`
+  from shell-kit. It rejects with `routes_not_configured` or `unknown_route_replica` before dialling. The memory
+  link throws `not_connected`. The feed link's `stop()` (background, Pause sync, close) also aborts a dial still
+  in flight and closes every open `withRoute` connection.
+- **Commands.** `TreehouseSession.checkRelayCopy()` and `sendHeldCopyToRelay()`
+  (`src/session/commands/send_held_copy.ts`). Both return `Outcome<…, SendCopyRefusal>`. `SendCopyRefusal` is
+  `not_open | history_invalid | identity_mismatch | no_space | sync_paused | backgrounded | no_relay_access |
+  relay_differs | nothing_to_send | busy | link_failed`. It is kept out of `AnyCommandRefusal`, so `refusalCopy` in
+  `src/ui/strings.ts` does not change; its copy lives in `src/demo/copy.ts`.
+- **Guards, all before any connection.** `not_open`. `history_invalid` from the opened verdict, then `verifyHeld`
+  run again on the current store. `busy` (one check or send at a time; taken before that second check).
+  `identity_mismatch`. `no_space`. `sync_paused` (the person's `syncEnabled` setting is off). `backgrounded`
+  (the app is in the background: set at once by `background()`, cleared by `foreground()`). A route whose feed
+  state is `refused`, or a hello the relay refuses on connect (`carrier hello …` or `unauthenticated`), gives
+  `no_relay_access`. Any other connection or transport failure gives `link_failed`. That can follow a partial
+  send on an earlier route, so its copy never says nothing was sent.
+- **Comparison.** Per held replica that has a route, Space first, the relay's advertised ids are compared with
+  the held ids. A route's verdict is `relay_differs` when the relay holds any id this phone lacks, `same` when the
+  ids are equal, `relay_empty` when the relay holds nothing and `relay_behind` otherwise. `overall` is
+  `relay_differs` if any route differs, `nothing_to_send` if all are `same`, else `can_send`. The check only reads.
+- **Send.** The send runs the check again first. `relay_differs` and `nothing_to_send` refuse, and nothing is
+  sent on any route. Otherwise every route is dialled again, including one that check found `same`, since the
+  relay may have lost it since; per route, the held frames the relay does not advertise (on a fresh advertise on
+  that connection; if that advertise now lists an id this phone lacks, the send refuses `relay_differs` and
+  sends nothing more) go one `relay` message per frame in `causalOrder`: Kahn's sort over deps inside the set, with
+  ties broken by id. That includes frames the local judge quarantines, so ids stay byte-identical. The replies
+  are handled like this. `accepted` is counted. An empty report counts as already there. `pending`, `rejected`
+  or `quarantined` stops the send with `pending` or `rejected`. A `rate_limited` peer error sleeps 250 ms and
+  retries the same frame, up to 40 stalls in a row, as shell-kit does, then stops with `rate_limited`.
+  `read_only` and `unavailable` stop the send. `malformed` stops it as `rejected`. A stop ends the run, and
+  `stopped.acceptedBeforeStop` counts everything accepted in the run. At the end of each route a fresh advertise
+  gives `relayNowHolds`, and `complete` means the relay's ids include every held id. If that last advertise
+  fails after the route already stopped, the typed stop and the earlier routes are kept, with `relayNowHolds`
+  null and `complete` false. Then `link.syncNow()` runs and its error is ignored. Closing the session, pausing
+  sync or backgrounding the app stops a running check or send before its next connection or frame (`not_open`,
+  `sync_paused` or `backgrounded`), and the open connection is closed. A socket closed under the run reports
+  that reason, not `link_failed`.
+- **What it never does.** It signs nothing but the hello, writes nothing to the store and puts nothing in the
+  outbox. The trailing `syncNow` is ordinary sync, not part of the send: it may ack this phone's own outbox
+  frames that the relay now holds, and pull frames as any sync does (decided under delegation: the brief asks for
+  it so Matches relay and the acks refresh). It cannot know whether this phone holds the whole history, so no result or copy says "restore".
+- **Decisions (assumed under delegation).** `SessionPorts.sleep` (optional, a real timer by default) is the wait
+  between rate-limited retries, so the FakeRelay tests run on a fake clock. The read_only cases (no submit access,
+  a used-up demo budget and a full relay) are told apart only by whether anything was accepted in this run, and
+  with nothing accepted the copy names all three. Backgrounding is its own refusal, `backgrounded`, because
+  `sync_paused`'s copy tells the person to turn sync on, which is wrong after a background.
+
+### As built at row 641 (Start a group on the demo relay; demo composition only; Core tier)
+
+The phone side of the G-2 demo shortcut. It ships in no release build: only the demo's own-key choice in
+`src/composition.tsx` builds it, from `src/demo/`.
+
+- **Shape of the group.** One Space and one Thread. This phone's key is the Space root
+  (`prepareTreehouseBoundedSpaceCreation`). The Thread cannot share that root: the demo relay allows one slot
+  claim per key, and lattice-client refuses a reused root for a bounded Thread. A one-person group also has no
+  nominee or witnesses for `prepareTreehouseBoundedThreadCreation`. So a fresh one-shot key T roots a bounded-family
+  Thread (`bindTownshipReplica(…#authority:bounded-continuation-v1)`, `authorTownshipGenesis` with every Thread
+  command and role moderator, `create_thread` "General", no continuation pin), and T signs one all-ops moderator
+  grant (`live: false`) to this phone's key, parented on the genesis delegation. This phone's key then signs the
+  Space's `create_thread` reference. T's seed lives in one closure and is zeroed before the frames are returned
+  (`src/demo/start_group_frames.ts`).
+- **The record.** One `ProvisionRecord` in the LocalStore (`group_config` key `provision` in SQLite, no schema
+  change; a loader that reads only key `group` never sees it, and it is never a ceremony record). It holds public
+  data only: this key, the origin, the name, two nonces, the signed frames, T's public key, the routes and slot
+  numbers. `parseProvision` checks its shape; what a step means is the saga's.
+- **The saga** (`src/demo/start_group.ts`, `createDemoStartGroup`). Each step is saved before anything later relies
+  on it; a crash before a save repeats that step.
+  1. `intent_saved`: needs a key in custody, no saved Group and no join past `key_ready` (else `no_key` or
+     `group_exists`); this key's demo admission is ensured.
+  2. `frames_saved`: the frames above. A crash before this save claimed nothing, so a new T is fine.
+  3. `space_claimed`: `POST {origin}/demo/slots/claim` with the Space genesis (`src/demo/slots.ts`). The reply must
+     be the scaffolding's, for this product and replica, with a route URL the session accepts on the demo origin's
+     host, a `relay-demo-slot-NN` peer realm and a 32-byte peer key. A re-claim of the same replica by the same
+     key is idempotent and free on the relay.
+  4. `thread_claimed`: T is admitted by public key (admission takes no signature), then the Thread genesis is
+     claimed. A 403 `not_admitted` admits again once and claims once more.
+  5. `on_relay`: this key dials both slots under its `demo-key-` realm (one transport realm per RouteConfig), relays
+     each log in `causalOrder` (an empty report is a frame already held), then pulls and requires every saved id.
+     `read_only`, `unavailable` or `rate_limited` stops here with that refusal; Continue relays again with no
+     new claim.
+  6. `group_saved`: both logs are written into this key's replica store (the file and epoch `openAppSession`
+     opens; verified as a carry-over is, Space first, every id read back), then the joiner's `key_ready` record is
+     dropped (custody is the durable fact for that step), then the Group is saved (`localRealm: "mobile-device"`,
+     Space and Thread routes). The next connect opens it whole through `ownKey.openGroup`, with sync on or paused.
+     A store that cannot keep the frames stops at `on_relay` with `storage_failed`. With a Group saved and no joiner
+     record, the joiner saga saves no record (Create key answers `key_exists`), so onboarding never reopens over it.
+- **Refusals** (`StartRefusal`): `no_slots` (404, 405, or a non-JSON or over-bound reply below 500), `full`,
+  `full_after_space` (the Thread found no slot after the Space was reserved), `rate_limited` (with retry-after),
+  `unavailable`, `key_claimed` (409), `read_only`, `unreachable`, `refused` (409 `replica_claimed`, 400, 413, a
+  reply that fails its checks), `group_exists`, `no_key`, `key_mismatch`, `other_relay`, `invalid_name` (1 to 60 code
+  points after trimming) and `storage_failed` (this phone's replica store, not the relay). Refusals are kept in memory, not in the record.
+- **Cancel** deletes the record and is offered only before `space_claimed`, while nothing is on any relay. After
+  that the only action is Continue, because demo slots are never given back. The record marks `spaceClaimSent`
+  before the Space claim's POST and clears it only on an answer that claimed nothing; a lost reply or a 503
+  `unavailable` (which the relay also gives for a claim it committed but could not sync) keeps Cancel away and
+  binds the key, and Continue re-claims the same genesis (review round 1). So does any 2xx reply the phone
+  refuses (a route on another host, a body that is not the scaffolding's): the relay said yes, so the claim may be
+  committed (`maybeClaimed`, review round 3).
+- **Resume guards** (review round 1): a record is continued only against its own origin (`other_relay`
+  otherwise), and before `on_relay` any saved Group or a join past `key_ready` stops it with `group_exists`, so a
+  stale start never claims or relays again. The pull after relaying counts a frame only when it is of this replica,
+  its content hash is its id and its author's signature verifies. The start port's view is one object until it
+  changes, as `useSyncExternalStore` needs, and T's drawn seed buffer is wiped as soon as it is copied.
+- **Review round 2.** `spaceClaimSent` is cleared only by the attempt that set it: a flag found already set (an
+  earlier attempt's lost reply) stays until a 200, whatever a later attempt's answer. A `read_only` stop carries
+  how many frames the relay took in that run, and the line says so (row 625's "stopped taking more after N items")
+  instead of "took nothing". After a finished run the Start route waits on a blank page while the reconnect runs and
+  goes to the Threads tab once the launch says group; Choose also leaves for the tabs at the group stage
+  (`startRoute`). Decision (assumed under delegation): the record's field names (`spaceSlot`, `spaceClaimSent`, …)
+  ship in the release bundle with the SQLite loader's shape check; they are not slot addresses, claim paths or
+  copy, so the release fence does not cover them.
+- **Launch.** A record past `frames_saved` binds its key, as a saved Group does: with no key in custody the launch
+  is `key_mismatch`, never Create key; a record naming another key is `key_mismatch` too
+  (`launchStage`'s `startBound` and `startOwnKey`, set only by the demo).
+- **Invite in this group.** Admit and grant in a bounded Thread needs its root key, which this phone does not hold.
+  The session's `chainedThreadGrants` option (default false; only the demo's own-key composition sets it) lets a
+  key holding a live delegation there that covers the member ops pass the gate, and lattice-client's
+  `authorTreehouseAdmitAndGrant` then chains the member's grant from that delegation. Without the option the
+  refusal is still `thread_key_unavailable`.
+- **Decisions (assumed under delegation).** The Thread root is a one-shot key (D1). The tests' one group is built
+  through the crash ladder in a lazy shared fixture, so no test depends on declaration order. A relay that forgot
+  this key at the dial is admitted again once directly (`requestDemoAdmission`), not through the own key's throttled
+  re-admission. A storage failure in the saga is thrown, not mapped to a relay refusal. The hello verifier is
+  lattice-client's `verifyEd25519` (`strictCarrierVerifier` exists only in the browser starter).
 
 ### Decisions recorded at M1a.7
 
