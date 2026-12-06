@@ -1482,8 +1482,30 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
 
       for path <- orphans, do: File.write!(path, :binary.copy("x", 100_000))
 
+      Application.put_env(
+        :lattice_carrier_server,
+        :demo_slots_durability,
+        __MODULE__.RecordingDir
+      )
+
+      on_exit(fn ->
+        __MODULE__.RecordingDir.reset()
+        Application.delete_env(:lattice_carrier_server, :demo_slots_durability)
+      end)
+
+      # The removal is synced (Codex on #277): the slots dir is synced again after the
+      # cleanup, and a failed sync then refuses boot with the orphans already gone.
+      __MODULE__.RecordingDir.record(self(), nil)
       boot!(manifest, admission_config(), slots_config(slots_dir))
       for path <- orphans, do: refute(File.exists?(path))
+      assert Enum.count(synced(), &(&1 == slots_dir)) == 2
+
+      :ok = safe_stop()
+      for path <- orphans, do: File.write!(path, "x")
+      __MODULE__.RecordingDir.record(self(), slots_dir)
+
+      assert refused_boot(manifest, admission_config(), slots_config(slots_dir)) =~
+               "{:demo_slots_refused, :slots_dir_unsynced}"
     end
 
     test "an owner crash between the claims temp write and its rename leaves no temp behind",

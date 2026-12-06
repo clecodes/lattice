@@ -438,11 +438,11 @@ defmodule LatticeCarrierServer.DemoSlots do
       with {:ok, parsed} <- parse(config),
            :ok <- private_dir(durability, parsed.dir),
            :ok <- synced_dir(durability, parsed.dir),
-           :ok <- orphaned_claims_temps(parsed.dir),
+           :ok <- orphaned_claims_temps(durability, parsed.dir),
            {:ok, claims} <- read_claims(parsed.dir),
            :ok <- within_limit(claims, parsed.limits.slots),
            :ok <- within_ceiling(claims, parsed),
-           :ok <- uncommitted_slot_dirs(claims, parsed),
+           :ok <- uncommitted_slot_dirs(durability, claims, parsed),
            :ok <- stop_running_slots(),
            :ok <- ports_free(parsed) do
         state =
@@ -534,8 +534,18 @@ defmodule LatticeCarrierServer.DemoSlots do
     # uniquely named temp behind; every boot (and owner restart) removes them
     # before any claim is served, so retried crashes cannot accumulate temps
     # past the pool bound. A failed removal refuses boot.
-    defp orphaned_claims_temps(dir) do
+    # The unlinks are synced before boot goes on (Codex on #277): otherwise a
+    # second host crash could roll a removal back while keeping a new temp, so
+    # orphans would pile up past the pool bound across repeated crashes.
+    defp orphaned_claims_temps(durability, dir) do
+      prefix = @claims <> ".tmp."
+
+      orphans? =
+        match?({:ok, entries} when is_list(entries), File.ls(dir)) and
+          Enum.any?(File.ls!(dir), &String.starts_with?(&1, prefix))
+
       case Durability.cleanup_orphaned_temps(Path.join(dir, @claims)) do
+        :ok when orphans? -> synced_dir(durability, dir)
         :ok -> :ok
         {:error, _reason} -> {:error, :claims_temp_cleanup}
       end
@@ -624,16 +634,26 @@ defmodule LatticeCarrierServer.DemoSlots do
     # (which leave every file as it is, and refuse any claim above the
     # count), so none of them is committed and no instance runs for one. A
     # failed removal refuses boot.
-    defp uncommitted_slot_dirs(claims, parsed) do
-      (parsed.limits.slots + 1)..DemoSlots.defaults().slots//1
-      |> Enum.reject(&Map.has_key?(claims, &1))
-      |> Enum.map(&slot_dir(parsed, &1))
-      |> Enum.reduce_while(:ok, fn dir, :ok ->
-        case File.rm_rf(dir) do
-          {:ok, _removed} -> {:cont, :ok}
-          {:error, _reason, _path} -> {:halt, {:error, :uncommitted_slot_cleanup}}
-        end
-      end)
+    defp uncommitted_slot_dirs(durability, claims, parsed) do
+      dirs =
+        (parsed.limits.slots + 1)..DemoSlots.defaults().slots//1
+        |> Enum.reject(&Map.has_key?(claims, &1))
+        |> Enum.map(&slot_dir(parsed, &1))
+        |> Enum.filter(&File.exists?/1)
+
+      removed =
+        Enum.reduce_while(dirs, :ok, fn dir, :ok ->
+          case File.rm_rf(dir) do
+            {:ok, _removed} -> {:cont, :ok}
+            {:error, _reason, _path} -> {:halt, {:error, :uncommitted_slot_cleanup}}
+          end
+        end)
+
+      # Synced like the orphaned temps above, so a removal survives a crash.
+      case removed do
+        :ok when dirs != [] -> synced_dir(durability, parsed.dir)
+        other -> other
+      end
     end
 
     defp read_claims(dir) do
