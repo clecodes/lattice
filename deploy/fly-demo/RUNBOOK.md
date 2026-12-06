@@ -480,7 +480,8 @@ are. It is also refused when any slot port (base+1 .. base+slots) is already bou
 listener (`slot_port_in_use`), checked at boot before any claim; this takes the main demo down too, so
 fix the base port (`--slot-base-port`) or turn `DEMO_SLOTS` off. A claimed slot whose log decodes into
 a malformed structure stays down (`DEMO_SLOT_DOWN NN <reason>`) while the other slots and the main demo
-start. If the directory sync fails after a claim is recorded, that claim answers 503, its slot
+start. So does a claimed slot whose directory cannot be synced after boot removes its leftover log
+temps (`DEMO_SLOT_DOWN NN slot_dir_unsynced`). If the directory sync fails after a claim is recorded, that claim answers 503, its slot
 stays claimed and down (`DEMO_SLOTS_FENCED NN <reason>`), and every new claim answers 503 until
 the next boot.
 

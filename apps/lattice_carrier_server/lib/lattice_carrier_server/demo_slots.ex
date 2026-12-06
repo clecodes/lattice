@@ -730,7 +730,7 @@ defmodule LatticeCarrierServer.DemoSlots do
     end
 
     defp restore_slot({n, claim}, state) do
-      case start_slot(n, claim, state) do
+      case start_slot(n, claim, state, :restart) do
         {:ok, pub} ->
           %{state | pubs: Map.put(state.pubs, n, pub)}
 
@@ -750,7 +750,7 @@ defmodule LatticeCarrierServer.DemoSlots do
     defp slot_dir(state, n), do: Path.join(state.dir, "slot_" <> DemoSlots.label(n))
     defp realm(n), do: "relay-demo-slot-" <> DemoSlots.label(n)
 
-    defp start_slot(n, claim, state) do
+    defp start_slot(n, claim, state, origin) do
       dir = slot_dir(state, n)
       log_path = Path.join(dir, "log")
 
@@ -758,6 +758,7 @@ defmodule LatticeCarrierServer.DemoSlots do
            {:ok, identity, pub} <-
              Manifest.read_identity_file(Path.join(dir, "identity"), realm(n)),
            {:ok, %Log{replica: replica} = log} when replica == claim.replica <- restore(log_path),
+           :ok <- slot_dir_synced(origin, dir, state),
            :ok <- restored_within_ceiling(log_path, log, state),
            {:ok, _pid} <- start_instance(n, identity, log_path, claim.root, state) do
         {:ok, pub}
@@ -765,6 +766,25 @@ defmodule LatticeCarrierServer.DemoSlots do
         {:ok, %Log{}} -> {:error, :replica_mismatch}
         {:error, reason} -> {:error, reason}
         other -> {:error, other}
+      end
+    end
+
+    # On a restart the restore removes leftover `log.tmp.*` files from the
+    # slot directory; that directory is synced before the slot serves, so a second crash
+    # cannot bring a removed temp back beside a new one and grow the slot
+    # past the pool's disk bound (row 684, Codex on #277). The sync runs on
+    # every restart: after a failed sync the temp is already gone, so a
+    # conditional sync would never be retried. A slot whose directory cannot
+    # be synced stays down. A fresh claim skips it: write_slot synced the new
+    # directory before claims.json was committed, and its empty log has no
+    # leftover temps, so a late sync failure must not turn a committed claim
+    # into a 503 (CodeRabbit on #289).
+    defp slot_dir_synced(:claim, _dir, _state), do: :ok
+
+    defp slot_dir_synced(:restart, dir, state) do
+      case state.durability.sync_directory(dir) do
+        :ok -> :ok
+        {:error, _reason} -> {:error, :slot_dir_unsynced}
       end
     end
 
@@ -916,7 +936,7 @@ defmodule LatticeCarrierServer.DemoSlots do
            :ok <- write_claims(state, claims) do
         state = %{state | claims: claims, tokens: state.tokens - 1}
 
-        case start_slot(n, claim, state) do
+        case start_slot(n, claim, state, :claim) do
           {:ok, pub} ->
             state = %{state | pubs: Map.put(state.pubs, n, pub)}
             {idempotent(n, state), state}
