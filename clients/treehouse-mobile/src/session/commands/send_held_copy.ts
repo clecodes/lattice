@@ -42,7 +42,11 @@ export interface RelayCopyCheck {
   overall: "nothing_to_send" | "can_send" | "relay_differs";
 }
 
-export type SendCopyStop = "read_only" | "unavailable" | "rate_limited" | "pending" | "rejected";
+/**
+ * `relay_differs`: a later route's own advertise listed an id this phone lacks after an earlier route was sent
+ * (row 680); nothing is sent on that route or after it, and what earlier routes took stays.
+ */
+export type SendCopyStop = "read_only" | "unavailable" | "rate_limited" | "pending" | "rejected" | "relay_differs";
 
 export interface SendCopyRouteResult {
   replica: string;
@@ -53,7 +57,7 @@ export interface SendCopyRouteResult {
   alreadyThere: number;
   /** Ids the relay advertises after the send, or null when the send stopped and that last ask failed too. */
   relayNowHolds: number | null;
-  /** The relay's advertised ids include every id this phone holds for the route. */
+  /** The relay's advertised ids include every id this phone held for the route when the send dialled it. */
   complete: boolean;
 }
 
@@ -64,6 +68,12 @@ export interface SendCopyResult {
   /** Where the send stopped, or null. `acceptedBeforeStop` counts every frame accepted in this run, on any route. */
   stopped: null | { replica: string; reason: SendCopyStop; acceptedBeforeStop: number };
 }
+
+/**
+ * sendHeldCopy's outcome. A `nothing_to_send` refusal carries the send's own check's unrouted count, so its line
+ * never uses an earlier check's (row 681).
+ */
+export type SendCopyOutcome = Outcome<SendCopyResult, SendCopyRefusal> | { ok: false; reason: "nothing_to_send"; unrouted: number };
 
 export interface SendCopyContext {
   store: ReplicaStore;
@@ -236,8 +246,9 @@ export async function checkRelayCopy(ctx: SendCopyContext): Promise<Outcome<Rela
 
 /**
  * Check again, then send. `relay_differs` and `nothing_to_send` refuse with nothing sent on any route. A relay
- * stop (read_only, unavailable, rate_limited past the retry bound, a pending or refused frame) ends the run and
- * is reported in `stopped`; what the relay took stays.
+ * stop (read_only, unavailable, rate_limited past the retry bound, a pending or refused frame, or a later route
+ * that now differs after earlier routes sent frames) ends the run and is reported in `stopped`; what the relay
+ * took stays.
  */
 export async function sendHeldCopy(
   ctx: SendCopyContext,
@@ -247,12 +258,12 @@ export async function sendHeldCopy(
    * held frame the relay lacks.
    */
   approved?: readonly string[],
-): Promise<Outcome<SendCopyResult, SendCopyRefusal>> {
+): Promise<SendCopyOutcome> {
   const allowed = approved === undefined ? null : new Set(approved);
   const check = await checkRelayCopy(ctx);
   if (!check.ok) return check;
   if (check.value.overall === "relay_differs") return refuse("relay_differs");
-  if (check.value.overall === "nothing_to_send") return refuse("nothing_to_send");
+  if (check.value.overall === "nothing_to_send") return { ok: false, reason: "nothing_to_send", unrouted: check.value.unrouted.length };
 
   const routes: SendCopyRouteResult[] = [];
   let stopped: SendCopyResult["stopped"] = null;
@@ -321,7 +332,12 @@ export async function sendHeldCopy(
       result.complete = [...heldIds].every((id) => after.has(id));
       return { result, stop };
     });
-    if (!sent.ok) return sent;
+    if (!sent.ok) {
+      // Row 680: a later route that differs keeps what earlier routes sent; with nothing sent yet it is the refusal.
+      if (sent.reason !== "relay_differs" || routes.every((r) => r.offered === 0)) return sent;
+      stopped = { replica: target.replica, reason: "relay_differs", acceptedBeforeStop: acceptedInRun };
+      break;
+    }
     routes.push(sent.value.result);
     if (sent.value.stop !== null) {
       stopped = { replica: target.replica, reason: sent.value.stop, acceptedBeforeStop: acceptedInRun };
