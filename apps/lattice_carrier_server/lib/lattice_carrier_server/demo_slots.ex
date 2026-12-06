@@ -547,20 +547,39 @@ defmodule LatticeCarrierServer.DemoSlots do
     # checked from the file first, so an oversized file that is not a log
     # refuses too; entries are counted from a log that restores. A log that
     # fails to restore under the ceiling is left to start_slot, which keeps
-    # that slot down. When the admission table is gone (an owner restart
-    # after it stopped) the slot's own limits stand in; they are never lower
-    # than the effective ones.
+    # that slot down. The effective limits are the minimum of the shared
+    # admission limits and the slot's own, so the slot's own limits alone may
+    # be looser. When demo admission is configured but its limits are not
+    # readable (an owner restart overlapping an admission restart), boot is
+    # refused (`admission_limits_unavailable`) rather than checked against the
+    # looser slot limits. Without demo admission no key can relay into a slot,
+    # and the slot's own limits are the effective ones.
     defp within_ceiling(claims, parsed) do
       Enum.reduce_while(Enum.sort(claims), :ok, fn {n, _claim}, :ok ->
-        limits =
-          DemoAdmission.limits_for(DemoSlots.instance(n)) || parsed.limits
+        case ceiling_limits(n, parsed) do
+          {:ok, limits} ->
+            log_path = Path.join(slot_dir(parsed, n), "log")
 
-        log_path = Path.join(slot_dir(parsed, n), "log")
+            if over_ceiling?(log_path, limits),
+              do: {:halt, {:error, :slot_log_exceeds_ceiling}},
+              else: {:cont, :ok}
 
-        if over_ceiling?(log_path, limits),
-          do: {:halt, {:error, :slot_log_exceeds_ceiling}},
-          else: {:cont, :ok}
+          {:error, _reason} = refused ->
+            {:halt, refused}
+        end
       end)
+    end
+
+    defp ceiling_limits(n, parsed) do
+      case DemoAdmission.limits_for(DemoSlots.instance(n)) do
+        %{} = limits ->
+          {:ok, limits}
+
+        nil ->
+          if Application.get_env(:lattice_carrier_server, :demo_admission) == nil,
+            do: {:ok, parsed.limits},
+            else: {:error, :admission_limits_unavailable}
+      end
     end
 
     defp over_ceiling?(log_path, limits) do

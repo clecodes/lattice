@@ -472,7 +472,8 @@ refused when the slots directory cannot be synced (`slots_dir_unsynced`) or when
 number is above the configured slot count (`claims_exceed_slots`), when a claimed slot log is
 above the effective slot ceiling (`slot_log_exceeds_ceiling`), when an orphaned
 `claims.json` temp cannot be removed (`claims_temp_cleanup`), or when a slot directory above the
-configured slot count cannot be removed (`uncommitted_slot_cleanup`); the claims are left as they
+configured slot count cannot be removed (`uncommitted_slot_cleanup`), or when demo admission is configured but its
+limits table cannot be read during a slot-owner restart (`admission_limits_unavailable`); the claims are left as they
 are. It is also refused when any slot port (base+1 .. base+slots) is already bound by another
 listener (`slot_port_in_use`), checked at boot before any claim; this takes the main demo down too, so
 fix the base port (`--slot-base-port`) or turn `DEMO_SLOTS` off. A claimed slot whose log decodes into

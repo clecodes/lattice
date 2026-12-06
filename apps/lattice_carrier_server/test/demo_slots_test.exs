@@ -1356,6 +1356,30 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
              ) =~ "{:demo_slots_refused, :slot_log_exceeds_ceiling}"
     end
 
+    test "with demo admission configured but its limits unreadable, slot boot refuses instead of using the looser slot limits",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      root = disposable()
+      replica = space_genesis(root).replica
+      write_claims!(slots_dir, [{1, root, replica}])
+      files = Map.new(["claims.json", "slot_01/log"], &{&1, File.read!(Path.join(slots_dir, &1))})
+
+      # The admission owner is not running, so its limits table is absent, as during an
+      # admission restart that overlaps a slot-owner restart.
+      :ok = safe_stop()
+      Application.put_env(:lattice_carrier_server, :manifest, manifest)
+      put_or_delete(:demo_admission, admission_config(["space", "thread"], ceiling_ops: 1))
+      assert DemoAdmission.limits() == nil
+
+      assert {:stop, {:demo_slots_refused, :admission_limits_unavailable}} =
+               DemoSlots.Owner.init(slots_config(slots_dir))
+
+      for {name, bytes} <- files, do: assert(File.read!(Path.join(slots_dir, name)) == bytes)
+
+      # Without demo admission configured the slot's own limits are the effective ones.
+      put_or_delete(:demo_admission, nil)
+      refute match?({:stop, {:demo_slots_refused, :admission_limits_unavailable}}, catch_init(slots_dir))
+    end
+
     test "a slot log that restores with a malformed structure keeps only that slot down", %{
       manifest: manifest,
       slots_dir: slots_dir
@@ -2011,6 +2035,14 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       :ok -> :ok
       {:error, {:not_started, :lattice_carrier_server}} -> :ok
     end
+  end
+
+  # Owner.init/1 past the ceiling check reaches DemoSlots.Instances, which is not
+  # running here; only the refusal before it matters to the caller.
+  defp catch_init(slots_dir) do
+    DemoSlots.Owner.init(slots_config(slots_dir))
+  catch
+    :exit, reason -> {:exited, reason}
   end
 
   defp app_env(key), do: Application.get_env(:lattice_carrier_server, key, :missing)
