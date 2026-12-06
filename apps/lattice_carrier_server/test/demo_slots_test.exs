@@ -1377,7 +1377,11 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
 
       # Without demo admission configured the slot's own limits are the effective ones.
       put_or_delete(:demo_admission, nil)
-      refute match?({:stop, {:demo_slots_refused, :admission_limits_unavailable}}, catch_init(slots_dir))
+
+      refute match?(
+               {:stop, {:demo_slots_refused, :admission_limits_unavailable}},
+               catch_init(slots_dir)
+             )
     end
 
     test "a slot log that restores with a malformed structure keeps only that slot down", %{
