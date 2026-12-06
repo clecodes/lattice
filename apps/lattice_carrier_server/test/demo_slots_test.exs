@@ -266,11 +266,12 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       # Deepest parent first, then the slots dir itself before claims.json is read.
       assert synced() == [b_dir, a_dir, tmp_dir, nested]
 
-      # A new slot directory is synced before the claims.json commit syncs the slots dir.
+      # A new slot directory is synced before the claims.json commit syncs the slots dir;
+      # a fresh claim does not sync its slot directory again after the commit (CodeRabbit on #289).
       a = disposable()
       assert {200, _, _} = post_admit(a.pub)
       assert {200, %{"slot" => 1}, _} = post_claim(space_genesis(a).genesis)
-      assert Enum.take(synced(), 2) == [Path.join(nested, "slot_01"), nested]
+      assert synced() == [Path.join(nested, "slot_01"), nested]
 
       :ok = safe_stop()
       fresh = Path.join([tmp_dir, "c", "slots"])
