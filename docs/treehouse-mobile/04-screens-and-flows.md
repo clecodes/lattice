@@ -47,6 +47,34 @@ no recovery if the phone is lost; messages are text only.
 provision one (see [05](05-capability-matrix.md)); otherwise it explains that a relay operator
 sets up new groups for now.
 
+Row 641 (demo builds only, the demo's "This phone's key" choice on a demo relay with slots): Choose offers
+"Start a group" first, with the disclosure under it, and "Join a group" second. While a start is saved, only
+"Continue" is offered and Join is hidden. A release build has no start port and shows the explanation as before.
+
+**Start a group** (demo only). The disclosure, shown before Start: "This group lives on a public demo relay.
+Anyone can read it by letting a key onto the relay, and the relay's operator can read everything and can hold
+messages back. Demo slots are never given back: this group keeps two of the relay's few slots. It has one
+thread." Then the group name (1 to 60 characters), Start, and once anything is saved, the name, one progress
+line for the saved step, and Continue. Cancel appears only before the group is reserved on the relay, and a
+Cancel that deletes the record goes back to Choose. Back (always shown, disabled while a step runs) goes to Choose
+and keeps whatever is saved. When the group is saved the app reconnects on its current relay address and opens it
+at Group > Threads with "General"; if that reconnect ends on a key problem the problem card shows, and if it fails
+otherwise the page shows the error with Retry. New thread is not offered anywhere (05).
+
+| State | Shown |
+|---|---|
+| No slots on this relay (`no_slots`) | "This relay does not offer new groups." |
+| Pool full (`full`) | "The demo relay has no room for another group right now." Cancel or Continue. |
+| Space reserved, Thread found no slot (`full_after_space`) | "Your group is reserved, but the relay has no room for its first thread yet. Try again later." Continue only. |
+| Rate limited | "The demo relay is busy. Try again in N minutes." |
+| This key already claimed (`key_claimed`) | "This key already started a group on this relay. Demo slots are never given back." |
+| Relay stopped taking frames (`read_only`) | The row 625 read_only line. Continue relays again without a new claim. |
+| Unreachable | "Could not reach the demo relay. Your progress is saved." |
+| A Group or a join already on this phone (`group_exists`) | "This phone already has a group or is joining one." |
+| This phone could not keep the group's history (`storage_failed`) | "This phone could not save the group's history. Your progress is saved. Try again." Continue only. |
+| Started on another demo relay (`other_relay`) | "This group was started on another demo relay. Reconnect to that relay to continue." |
+| Space claim sent, no plain answer (lost reply, 503 unavailable) | The refusal line, Continue only: the relay may already hold the claim. |
+
 | State | Shown |
 |---|---|
 | Key creation fails | "This phone could not create a secure key." Retry. No fallback to an insecure key. |

@@ -142,6 +142,41 @@ test("the relay-loss demo copy lives only in src/demo", async () => {
   assert.match(readFileSync(join(SRC, "composition.tsx"), "utf8"), /require\("\.\/demo\/RelayCopyCard"\)/);
 });
 
+test("the start-group slot literals and copy live only in src/demo", async () => {
+  // Row 641: Start a group is demo composition only. The claim path, the slot realms and URLs, and the start copy
+  // are reachable only through the composition root's guarded require, so a release bundle cannot hold them.
+  const files = ["native", "session", "ui", "local", "app"].flatMap((dir) => sourceFiles(join(SRC, dir)));
+  const literals = /\/demo\/slots|slots\/claim|demo-slot|\/ws\/slot\//;
+  const { START_GROUP_COPY, START_GROUP_DISCLOSURE } = await import("../../src/demo/copy");
+  const phrases = [
+    START_GROUP_DISCLOSURE,
+    ...Object.values(START_GROUP_COPY.progress),
+    ...Object.values(START_GROUP_COPY.refusal),
+    START_GROUP_COPY.rateLimited(3),
+  ];
+  // Plan 177 D1: the disclosure names who can read and who can hold messages back, and that slots are not returned.
+  assert.match(START_GROUP_DISCLOSURE, /Anyone can read it/);
+  assert.match(START_GROUP_DISCLOSURE, /operator can read everything and can hold messages back/);
+  assert.match(START_GROUP_DISCLOSURE, /never given back/);
+  // No copy offers a new thread (05: the Thread root is gone by design).
+  assert.ok(!phrases.some((p) => /new thread/i.test(p)));
+  const offenders = [...files, join(SRC, "composition.tsx")]
+    .filter((file) => {
+      // The module paths of the guarded requires (`./demo/slots`) are not slot literals.
+      const text = readFileSync(file, "utf8").replace(/(?:require|import)\(\s*"\.\/demo\/[a-z_]+"\s*\)/g, "");
+      return literals.test(text) || phrases.some((p) => text.includes(p));
+    })
+    .map((f) => relative(APP, f));
+  assert.deepEqual(offenders, []);
+  const composition = readFileSync(join(SRC, "composition.tsx"), "utf8");
+  assert.match(composition, /require\("\.\/demo\/start_group"\)/);
+  assert.match(composition, /require\("\.\/demo\/slots"\)/);
+  // The chained-grant option is set only by the demo's own-key path.
+  const chained = [...files, join(SRC, "composition.tsx")].filter((file) => /chainedThreadGrants:\s*true/.test(readFileSync(file, "utf8")));
+  assert.deepEqual(chained.map((f) => relative(APP, f)), ["src/composition.tsx"]);
+  assert.equal([...composition.matchAll(/chainedThreadGrants:\s*true/g)].length, 1);
+});
+
 test("trust card text equals the approved hosting sentence", async () => {
   const { HOSTING_SENTENCE } = await import("../../src/ui/trust_card");
   // The reference is 01's "Hosting sentence (the one approved form)" block quote, not the app's copy.

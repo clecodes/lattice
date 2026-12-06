@@ -31,7 +31,7 @@ Legend: ✅ exists · ◐ partial · ❌ missing · n/a not needed
 | Remove member | ✅ `remove_member` | ◐ command and grant revocation exist; no single helper and no `removal_pending` derivation found | ❌ **dropping relay access is a manifest edit** | Sim | ❌ |
 | Change moderator | ✅ | ✅ `authorTreehouseRoleTransfer` | ✅ | Sim | ❌ |
 | Transfer admin | ✅ | ✅ `authorTreehouseRoleTransfer` | ✅ | Sim | ❌ |
-| Start a group | ✅ `create_space` | ✅ `prepareTreehouseBoundedSpaceCreation` | ❌ **a new replica needs a new relay instance in the manifest** | Tauri local preview | ❌ |
+| Start a group | ✅ `create_space` | ✅ `prepareTreehouseBoundedSpaceCreation` | ❌ **a new replica needs a new relay instance in the manifest** (demo shortcut: row 623 slots, G-2) | Tauri local preview | ◐ demo builds only, demo slots (row 641, Core) |
 | New thread | ✅ `create_thread` | ✅ `prepareTreehouseBoundedThreadCreation` | ❌ **same: route provisioning** (Plan 224 catalog path is operator-run) | Tauri local preview | ❌ |
 | Rollover | ✅ archive + create | ◐ no helper; thresholds are policy | ❌ needs New thread | | ❌ |
 | Durable "relay refused" | n/a | ❌ last sync only | ✅ relay reports it | | ❌ |
@@ -97,6 +97,21 @@ Each replica is its own relay instance with its own key and URL in the manifest.
 catalogued and listed path exists but is operator-run. Until a self-service path exists, the
 app ships with one pre-provisioned Group and a fixed thread set, and hides or explains the
 create actions.
+
+Demo shortcut (server row 623, phone row 641; demo builds only; Core tier). On a demo relay started with
+`--slots-dir`, the demo's "This phone's key" choice offers Start a group: the phone claims two of the relay's 16
+demo slots (one per key, 6 new claims an hour, never given back), one for a bounded Space rooted in its own key and
+one for a bounded Thread rooted in a one-shot key that grants the phone all Thread ops as moderator and is then
+gone. Anyone who lets a key onto the demo relay can read both slots, and the relay's operator can read them and
+withhold any of it. Evidence: Core against a local relay (`demo_start_group.test.mts`, `npm run
+demo:start-group`); never seen on a simulator or against the hosted relay.
+
+New thread and rollover stay absent, on purpose. The group's Thread root is gone by design, so its grant to the
+founder can never be revoked and the Thread can never be pinned, rolled over or given a successor; and this phone
+holds no Thread key custody to root another Thread (O-11). The phone can still invite into the one Thread, by
+chaining each member's grant from its own (the `chainedThreadGrants` option). Not checked: the Elixir
+`Authority.analyze` has not been run on that root, founder and member chain over an unpinned bounded Thread; the
+TypeScript judge and the slot smoke (root to member) agree.
 
 ### G-3 Shared application layer (blocks nothing, saves duplication)
 

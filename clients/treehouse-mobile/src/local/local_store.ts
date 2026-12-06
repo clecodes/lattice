@@ -27,7 +27,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({ syncEnabled: true, replicaStoreEpochs: Object.freeze({}) });
 
-export type LocalKind = "petname" | "draft" | "read" | "setting" | "ceremony" | "group";
+export type LocalKind = "petname" | "draft" | "read" | "setting" | "ceremony" | "group" | "provision";
 
 /** One relay route plus the product it carries, as the joiner saved it from an offer (plain JSON). */
 export interface SavedRoute {
@@ -71,6 +71,36 @@ export interface CeremonyRecord {
   refusal?: string;
 }
 
+/**
+ * One demo "Start a group" run's saved step (row 641, demo composition only; 03, the start saga). Plain JSON,
+ * defined here so src/local imports nothing from the demo. Public data only: the signed frames, the routes the
+ * relay answered with, public keys and nonces. Never key material. The step names live with the saga in
+ * src/demo; this store keeps the record's shape, not its meaning.
+ */
+export interface ProvisionRecord {
+  step: string;
+  /** This phone's public key, the Space root. */
+  founder: string;
+  /** The demo origin the slots are claimed from. */
+  origin: string;
+  name: string;
+  spaceNonce: string;
+  threadNonce: string;
+  spaceReplica?: string;
+  threadReplica?: string;
+  /** The one-shot Thread root's public key (its secret was zeroed once the frames were saved). */
+  threadRoot?: string;
+  /** Signed frames, as the carrier's JSON frame objects. */
+  spaceFrames?: unknown[];
+  threadFrames?: unknown[];
+  spaceRoute?: SavedRoute;
+  threadRoute?: SavedRoute;
+  spaceSlot?: number;
+  threadSlot?: number;
+  /** The Space claim was sent and no plain answer came back yet: the relay may hold it, so Cancel is not offered. */
+  spaceClaimSent?: boolean;
+}
+
 export interface LocalStore {
   petname(pubkey: string): string | null;
   setPetname(pubkey: string, name: string | null): Promise<void>;
@@ -86,6 +116,10 @@ export interface LocalStore {
   saveCeremony(id: string, record: CeremonyRecord | null): Promise<void>;
   group(): SavedGroup | null;
   saveGroup(group: SavedGroup | null): Promise<void>;
+  /** The demo start record (row 641), or null. */
+  provision(): ProvisionRecord | null;
+  /** Null deletes the record. Resolves only once the write is durable. */
+  saveProvision(record: ProvisionRecord | null): Promise<void>;
   onChange(listener: (kind: LocalKind) => void): () => void;
 }
 
@@ -119,6 +153,7 @@ export interface LocalSnapshot {
   settings: Partial<Settings>;
   ceremonies?: Record<string, CeremonyRecord>;
   group?: SavedGroup | null;
+  provision?: ProvisionRecord | null;
 }
 
 /** The durable side of a LocalStore. Each method is one write; it resolves only once the write is durable. */
@@ -130,6 +165,7 @@ export interface LocalBackend {
   putSetting(key: keyof Settings, value: Settings[keyof Settings]): Promise<void>;
   putCeremony(id: string, record: CeremonyRecord | null): Promise<void>;
   putGroup(group: SavedGroup | null): Promise<void>;
+  putProvision(record: ProvisionRecord | null): Promise<void>;
 }
 
 /**
@@ -144,6 +180,7 @@ export function createCachedLocalStore(snapshot: LocalSnapshot, backend: LocalBa
   const settings: Settings = { ...DEFAULT_SETTINGS, ...snapshot.settings };
   const ceremonies = new Map(Object.entries(snapshot.ceremonies ?? {}).map(([id, r]) => [id, copy(r)]));
   let group: SavedGroup | null = snapshot.group ? copy(snapshot.group) : null;
+  let provision: ProvisionRecord | null = snapshot.provision ? copy(snapshot.provision) : null;
   const listeners = new Set<(kind: LocalKind) => void>();
   const EMPTY: ReadonlySet<string> = new Set();
   let queue: Promise<unknown> = Promise.resolve();
@@ -236,6 +273,16 @@ export function createCachedLocalStore(snapshot: LocalSnapshot, backend: LocalBa
         return true;
       });
     },
+    provision: () => (provision ? copy(provision) : null),
+    saveProvision(next) {
+      return write("provision", async () => {
+        const value = next === null ? null : copy(next);
+        if (JSON.stringify(provision) === JSON.stringify(value)) return false;
+        await backend.putProvision(value);
+        provision = value;
+        return true;
+      });
+    },
     onChange(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -263,7 +310,7 @@ export function identityLocalStore(inner: LocalStore, publicKeyBase64: string): 
 
 /** Durable state shared by every memory LocalStore opened on it, so a test can reopen over the same "disk". */
 export class MemoryLocalDisk {
-  snapshot: LocalSnapshot = { petnames: {}, drafts: {}, read: {}, settings: {}, ceremonies: {}, group: null };
+  snapshot: LocalSnapshot = { petnames: {}, drafts: {}, read: {}, settings: {}, ceremonies: {}, group: null, provision: null };
 }
 
 /** The in-memory backend over a disk: each write replaces the disk's snapshot, so a reopen sees it. */
@@ -296,6 +343,9 @@ export function memoryLocalBackend(disk: MemoryLocalDisk): LocalBackend {
     },
     async putGroup(group) {
       disk.snapshot = { ...disk.snapshot, group: group === null ? null : copy(group) };
+    },
+    async putProvision(record) {
+      disk.snapshot = { ...disk.snapshot, provision: record === null ? null : copy(record) };
     },
   };
 }

@@ -12,6 +12,7 @@ import type { JoinerCeremony } from "../session/ceremony/joiner_saga";
 import type { KeyCustody } from "../session/ports";
 import { runExportHeld } from "./export_held";
 import type { LaunchStage } from "./onboarding_view";
+import type { StartGroupPort } from "./start_group_view";
 import { recovery, threadsTab } from "./strings";
 import { pubkeyFingerprint } from "../session/key_check";
 import { HISTORY_INVALID } from "./trust_card";
@@ -42,6 +43,11 @@ export interface Connected {
    * whenever the app session changes (a role switch, a re-sync, the joiner's Open). Null: no Invite on this build.
    */
   openAdmin: ((app: AppSession) => AdminCeremony) | null;
+  /**
+   * Row 641: Start a group, offered only by the demo's own-key composition on a demo relay with slots. Null in a
+   * release build and in every other connect path.
+   */
+  startGroup?: StartGroupPort | null;
 }
 
 /** The demo bar's props, structurally (the composition root adapts src/demo's DemoBar to it). */
@@ -124,6 +130,8 @@ export interface SessionContextValue {
   keyCreated(): void;
   /** The joiner's "Open": finish the ceremony and install the session it opened as the app session. */
   finishJoin(): Promise<boolean>;
+  /** Row 641: the demo's Start a group port, or null (release, and every other connect path). */
+  startGroup: StartGroupPort | null;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -158,6 +166,8 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
   const openAdminRef = useRef<Connected["openAdmin"]>(null);
   const adminRef = useRef<AdminCeremony | null>(null);
   const [admin, setAdmin] = useState<AdminCeremony | null>(null);
+  const startGroupRef = useRef<StartGroupPort | null>(null);
+  const [startGroup, setStartGroup] = useState<StartGroupPort | null>(null);
 
   /** Swap in a new app session and close the previous one. */
   const install = useCallback(async (next: AppSession | null) => {
@@ -210,6 +220,9 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
         joinerRef.current = null;
         setJoiner(null);
         await closeJoiner(previousJoiner, installed);
+        startGroupRef.current?.close();
+        startGroupRef.current = null;
+        setStartGroup(null);
         // The previous session is gone, so its key and route line go with it: a connect that then fails must not
         // leave the Group tab and the banner showing a key that has no session.
         if (!stale()) {
@@ -224,12 +237,15 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
         if (stale()) {
           await connected.app?.close();
           await closeJoiner(connected.joiner, connected.app);
+          connected.startGroup?.close();
           return;
         }
         setIdentity(connected.identity);
         setDetail(connected.detail);
         joinerRef.current = connected.joiner;
         setJoiner(connected.joiner?.ceremony ?? null);
+        startGroupRef.current = connected.startGroup ?? null;
+        setStartGroup(connected.startGroup ?? null);
         setStage(connected.stage);
         openAdminRef.current = connected.openAdmin;
         await install(connected.app);
@@ -253,6 +269,7 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
   useEffect(
     () => () => {
       connectGenRef.current++;
+      startGroupRef.current?.close();
       void install(null);
     },
     [install],
@@ -423,8 +440,9 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
       retry,
       keyCreated,
       finishJoin,
+      startGroup,
     }),
-    [app, identity, detail, loading, error, notice, displayName, exportHeld, confirmResync, resyncing, demo, stage, joiner, admin, retry, keyCreated, finishJoin],
+    [app, identity, detail, loading, error, notice, displayName, exportHeld, confirmResync, resyncing, demo, stage, joiner, admin, retry, keyCreated, finishJoin, startGroup],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

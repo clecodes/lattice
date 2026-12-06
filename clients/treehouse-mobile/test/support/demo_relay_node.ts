@@ -12,12 +12,27 @@ const DEMO_SCRIPT = "scripts/demo_relay_node.exs";
 
 export interface DemoRelayNode extends PilotRelay {
   admitPort: number;
+  /** Row 641: the `DEMO_SLOTS_READY <claimed>/<total>` line, when slots are on. */
+  slotsReady: string | null;
 }
 
-export async function spawnDemoRelayNode(manifestPath: string, admitPort: number, instances: string[] = ["space", "thread"]): Promise<DemoRelayNode> {
+/** Row 641 (demo scaffolding): `--slots-dir` turns on the demo slot pool; readiness then also waits for DEMO_SLOTS_READY. */
+export interface DemoSlotsOptions {
+  slotsDir: string;
+  /** 0 (the default): each slot on an ephemeral port. */
+  slotBasePort?: number;
+}
+
+export async function spawnDemoRelayNode(
+  manifestPath: string,
+  admitPort: number,
+  instances: string[] = ["space", "thread"],
+  slots: DemoSlotsOptions | null = null,
+): Promise<DemoRelayNode> {
+  const slotArgs = slots === null ? [] : ["--slots-dir", slots.slotsDir, "--slot-base-port", String(slots.slotBasePort ?? 0)];
   const child = spawn(
     elixirBin(),
-    [...codePathArgs(), DEMO_SCRIPT, manifestPath, "--admit-instances", instances.join(","), "--admit-port", String(admitPort)],
+    [...codePathArgs(), DEMO_SCRIPT, manifestPath, "--admit-instances", instances.join(","), "--admit-port", String(admitPort), ...slotArgs],
     { cwd: repoRoot, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, PATH: pinnedBeamPath() } },
   );
   const output: string[] = [];
@@ -25,11 +40,12 @@ export async function spawnDemoRelayNode(manifestPath: string, admitPort: number
   const found: Record<string, { port: number; pubkey: string }> = {};
   let pilotReady = false;
   let admitReady: number | null = null;
+  let slotsReady: string | null = null;
   try {
     await new Promise<void>((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error(`demo relay never became ready:\n${output.join("")}`)), 90_000);
       const settle = () => {
-        if (pilotReady && admitReady !== null && instances.every((name) => found[name])) {
+        if (pilotReady && admitReady !== null && (slots === null || slotsReady !== null) && instances.every((name) => found[name])) {
           clearTimeout(timeout);
           if (admitReady !== admitPort) reject(new Error(`admit endpoint bound ${admitReady}, not ${admitPort}`));
           else resolve();
@@ -49,6 +65,7 @@ export async function spawnDemoRelayNode(manifestPath: string, admitPort: number
           if (line.startsWith("PILOT_READY ")) pilotReady = true;
           const admit = /^DEMO_ADMIT_READY (\d+)$/.exec(line.trim());
           if (admit) admitReady = Number.parseInt(admit[1]!, 10);
+          if (/^DEMO_SLOTS_READY \d+\/\d+$/.test(line.trim())) slotsReady = line.trim();
           settle();
         }
       });
@@ -69,6 +86,7 @@ export async function spawnDemoRelayNode(manifestPath: string, admitPort: number
     instances: found,
     output,
     admitPort,
+    slotsReady,
     async stop() {
       if (child.exitCode !== null || child.signalCode !== null) return;
       child.stdin.write("stop\n");

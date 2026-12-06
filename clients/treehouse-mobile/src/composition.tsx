@@ -31,6 +31,8 @@ interface DemoModules {
   ownKey: typeof import("./demo/own_key");
   copy: typeof import("./demo/copy");
   relayCopy: typeof import("./demo/RelayCopyCard");
+  startGroup: typeof import("./demo/start_group");
+  slots: typeof import("./demo/slots");
 }
 const demo: DemoModules | null = DEMO_ENABLED
   ? {
@@ -40,6 +42,8 @@ const demo: DemoModules | null = DEMO_ENABLED
       ownKey: require("./demo/own_key"),
       copy: require("./demo/copy"),
       relayCopy: require("./demo/RelayCopyCard"),
+      startGroup: require("./demo/start_group"),
+      slots: require("./demo/slots"),
     }
   : null;
 
@@ -143,6 +147,12 @@ async function connectOwn(): Promise<Connected> {
   return connectJoiner(store, keychainCustody(keyStore), (identity, group) => openSavedGroup(appDeps(store), identity, group));
 }
 
+/** Row 641 (demo only): the start record's launch facts, computed by the demo; never set in release. */
+interface StartFacts {
+  startBound: boolean;
+  startOwnKey: boolean;
+}
+
 /**
  * The launch over one custody and one way to open a saved Group's session: the release build's own key
  * (openSavedGroup), or the demo's "this phone's key" choice, which first asks the demo relay to let the key in.
@@ -151,6 +161,7 @@ async function connectJoiner(
   store: LocalStore,
   custody: ReturnType<typeof keychainCustody>,
   openGroup: (identity: MobileIdentity, group: SavedGroup) => Promise<AppSession>,
+  startFacts: ((key: string | null) => StartFacts) | null = null,
 ): Promise<Connected> {
   const status = await custody.status();
   if (status === "unavailable")
@@ -177,6 +188,7 @@ async function connectJoiner(
     ceremonyStep: saved?.step ?? null,
     groupSaved: store.group() !== null,
     ceremonyOwnKey: saved === null || saved.recipient === (await custody.publicKey()),
+    ...(startFacts ? startFacts(await custody.publicKey()) : {}),
   });
   // A saved Group for a key this phone does not hold: the problem card, and no session over that history.
   if (stage === "key_mismatch")
@@ -207,15 +219,31 @@ async function connectDemoOwnKey(modules: DemoModules, origin: string): Promise<
   const store = await local;
   // A later connect superseded this one while the store opened: it must not install a stale own-key choice.
   if (generation !== connectGeneration) throw new Error("connect_superseded");
-  const ownKey = modules.ownKey.createDemoOwnKey({ origin, deps: appDeps(store) });
+  // Row 641: only this path lets a key chain a new member's grant from its own delegation in a bounded Thread (the
+  // Thread a demo start group roots in a one-shot key).
+  const ownKey = modules.ownKey.createDemoOwnKey({ origin, deps: { ...appDeps(store), chainedThreadGrants: true } });
   setOwnKey(ownKey);
   const custody = ownKey.custody(keychainCustody(keyStore));
-  const connected = await connectJoiner(store, custody, (identity, group) => ownKey.openGroup(identity, group));
+  const record = store.provision();
+  const connected = await connectJoiner(
+    store,
+    custody,
+    (identity, group) => ownKey.openGroup(identity, group),
+    (key) => ({ startBound: modules.startGroup.startBinds(record), startOwnKey: record === null || record.founder === key }),
+  );
+  // Row 641: Start a group, before a Group is saved (and to finish a start whose Group is saved but whose last step
+  // is not). Not for a problem stage.
+  const startGroup =
+    connected.stage === "key_mismatch" || connected.stage === "key_unavailable" || connected.stage === "joining"
+      ? null
+      : modules.startGroup.createDemoStartGroup({ origin, local: store, custody, ownKey, hold: modules.startGroup.holdInReplicaStore(appDeps(store)) });
+  // A Group saved by a start that crashed before its last save: resume writes that last step (a no-op otherwise).
+  if (startGroup && connected.stage === "group") void startGroup.resume().catch(() => undefined);
   // A key that already exists asks the relay now (a new one asks on create); with no key yet this only records
   // that, so the bar says so and nothing is sent. Not for a saved Group of another key, nor one on another host;
   // an open that already asked is not asked again (the admission keeps its answer).
   if (connected.stage !== "key_mismatch" && connected.stage !== "key_unavailable") void ownKey.admitFor(store.group());
-  return connected;
+  return { ...connected, startGroup };
 }
 
 let connectGeneration = 0;

@@ -58,6 +58,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | M1b.7 Group tab | done (some parts Core only; accessibility partly outstanding: the audit screen never seen in dark mode or at large text; the closing round's audit and custody fixes Core only) (VoiceOver not run; accessibility tree only) | Simulator (foreground pull screenshot scratchpad only; the audit grant-state screenshot predates the review round that moved grant states onto `treehouseDelegationStates`; the closing-round audit screenshot is on the final source) | `group_tab.test.mts` (5 plus 1 review test; RED 5/5, review RED 1/1); since the review round a grant's usability is checked by a signed post the judge honors, and lapsed and never-honored grants have a Core fixture. Audit listed the revoked grant and the not-counted op with `revoked_capability`, and `--show founder` printed the same independently (`docs/treehouse-mobile/evidence/m1b7_audit_revoked_not_counted.png`); Export wrote a 5-frame file; foreground pull of ops authored while backgrounded (`/private/tmp/claude-501/-Users-nicholas-develop-lattice/7ca0f07f-6bd2-42cc-82d3-4b6ed54121d7/scratchpad/m1b7_02_foreground_pull.png`, scratchpad only); recovery rerun (`docs/treehouse-mobile/evidence/m1b7_history_invalid_recovery.png`); closing round: Verify & audit after a post on the final source (`docs/treehouse-mobile/evidence/m1_close_audit.png`). Not seen on a device: audit screen in dark mode or at large text, the final Safety wording, `lapsed`/`not_usable` states |
 | M1 exit check (public demo relay, browser starter) | done, Sim comparison open (the exit criterion's "results equal to Sim" is not met; browser-side edit and delete not exercised; offline period by Pause sync, not a network cut; reference is lattice-client `observeTreehouse`, which the phone and the browser also use, so only the app's sync, store, outbox and timeline wrapper were checked independently) | Simulator | 2026-11-30, iPhone 17 Pro iOS 26.5 dev build (Metro `--clear`, no `CI`, demo origin unset = public relay) as demo-founder; `clients/lattice-browser-starter` from this branch under Vite as demo-neighbor, dialling `wss://lattice-demo-wss.fly.dev` directly. Phone to browser and browser to phone with no manual sync (operator's account; stills cannot show it); phone paused, both posted, resume converged with "Arrived later" on the phone; phone edit and delete reached the browser. `test/support/m1_exit_observe.mts` pulled the relay's Space and Thread frames at five beats and its order, authors, text, edit and tombstone matched both screens, 0 not counted; ids matched the browser's 10-character prefixes, the phone shows no ids on the thread screen (matched by unique marker text), and the phone's Verify & audit showed Thread 10 ops with frontier `BoUXAA9hs9uJ…` (the observer's tombstone op id prefix), Matches relay Yes, every entry counts (`m1_exit_11_phone_audit.png`), and Space 5 ops, Matches relay Yes, every entry counts (`m1_exit_12_phone_audit_space.png`, taken after the run on the same app session). No screenshot shows the browser's relay address (its banner reads "Plaintext Loopback Relay"); that it dialled the public relay is inferred from matching ids and generations (`docs/treehouse-mobile/evidence/m1_exit_comparison.txt`, `m1_exit_10_browser_snapshot.yml`, `m1_exit_*.png`; there is no `m1_exit_06` or `m1_exit_09`) |
 | M2.0 public demo relay access for device keys | done (Core) (row 632: a fresh disposable key admitted itself on the public demo relay and read both Treehouse frontiers, 2026-11-30; the app's own-key choice and a join over the public relay never ran on a simulator or device) | Core (public relay: admit and frontier read only; join, posts, restart and read_only against a local demo-admission relay) | `demo_admission.test.mts` 14/14 (pure; review round 1 adds terminal refusals, ensure backoff, the loopback alias, the realm choice and `admitFor`; round 2 adds bounded replies, the retry-after cap and the honest status lines), `demo_own_key.test.mts` 4/4 (local `scripts/demo_relay_node.exs` relay: refused until admitted; a fresh key joins through the ceremony, dials `demo-key-…` while the saved Group keeps `j-00`, posts, judged by an observer; one re-admit after a relay restart; `read_only` after the 32 KiB budget with no admit loop), `loopback_demo.test.mts` 4/4, `npm run demo:own-key` (Log) |
+| Row 641 Start a group on the demo testbed (demo builds only) | done (Core) (never seen on a simulator, a device or the hosted relay; release `expo export` not run) | Core (local `scripts/demo_relay_node.exs` with demo admission and slots) | `demo_start_group_unit.test.mts` 13/13 (fake relay and connector: reply checks, status mapping, frames and no secret in the record, read_only then Continue, Cancel window, SQLite round-trip, Choose and launch facts, the Start route after the reconnect, the Group opened whole with sync paused, Trust revisited after a finished start), `demo_start_group.test.mts` 8/8 (crash at every step before and after its save, one group and two claims; land, post, join, observer; full pool, full_after_space, no slots; manifest key refused; claimant re-admits), `enrollment_commands.test.mts` chained grant both ways, `demo_fence.test.mts` slot literals and copy fenced, `npm run demo:start-group` (Log) |
 | Row 625 relay-loss beat (AF-1 demo of the mechanism) | done at Core (session mechanism, Core tests, `demo:relay-loss`, demo-only Relay card section; nothing in this row was seen on a simulator; R16 stays open; hosted CI not recorded) | Core | `relay_reseed.test.mts` (review round 1: every route rechecked before its result, backgrounding stops a send and the feed link's stop closes the copy socket, a failed last advertise keeps the typed stop) and `npm run demo:relay-loss` (RELAY_LOSS_DEMO OK): a member phone's held copy reseeds an emptied local BEAM relay on the same routes and relay key, and an independent observer's pull equals what it saw before (Log). The reference is lattice-client's `observeTreehouse`, not `Lattice.Sim` |
 | M2.1 Onboarding (joiner side) | done (Keychain key-creation failure not induced; the key-unavailable card is typechecked only, its launch stage Core; admin-side screens are M2.4) | Simulator | `onboarding.test.mts` 3/3, `keychain_custody.test.mts` 5/5. iPhone 17 Pro, iOS 26.5, dev build with `EXPO_PUBLIC_TREEHOUSE_DEMO=0`: Welcome, Trust card, Create key, Choose, Join (`docs/treehouse-mobile/evidence/m2_1_welcome.png`, `m2_1_trust_card.png`, `m2_1_choose.png`). The install was not fresh (reinstall refused, see Log), but it held no device key, so onboarding ran from Welcome. Since the M2 exit run (2026-11-30) the same screens ran on a fresh install (`simctl uninstall`, Keychain reset, install) on C6AA2B68 (`docs/treehouse-mobile/evidence/m2_exit_01` to `_04`) |
 | M2.2 Ceremony saga (both sides) | done (admin side Core only: no admin screens until M2.4; review rounds 1 and 2 fixes Core only, an unverified wrong Group is a known gap) | Core for the sagas; Simulator for the joiner screens | `ceremony_saga.test.mts` 5/5, `ceremony_crash.test.mts` 31/31 (14 joiner, 14 admin, offer_reviewed), `ceremony_refusals.test.mts` 10/10 (review round 1 adds a replacement offer after a revoke and a removal after admitted; round 2 a realm rescan and re-enrollment after a removal), `enrollment_commands.test.mts` 6/6, `joiner_guards.test.mts` 4/4, `offer_routes.test.mts` 4/4, `invitation_desk.test.mts` 1/1, all against the local BEAM relay with the relay log judged by `observeTreehouse` over an independent pull. Simulator: the joiner pasted the offer from `npm run ceremony:admin`, confirmed, verified, showed the acceptance, was relaunched at Show acceptance and resumed there, was admitted, opened the group and posted; the CLI saw the post in the relay log (`m2_2_review_offer.png`, `m2_2_show_acceptance.png`, `m2_2_relaunched_at_acceptance.png`, `m2_2_youre_in.png`, `m2_2_post_on_relay.png`, `m2_2_relaunch_after_join.png`) |
@@ -77,7 +78,12 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Row 625: read_only is ambiguous | the phone cannot tell "no submit access" from "demo budget used up" or "relay full"; with nothing accepted in this run the line now names all three (review round 1), so it is no longer wrong, only vague | row 625 follow-up (a typed relay reason needs an apps/ change) |
 | Row 625: own-key demo budget | under "This phone's key" the 32 KiB budget per admitted key stops a larger reseed part way (`read_only` after some accepted); honest, but not a full reseed | row 625 |
 | Row 625: a stale copy reseeds a smaller set | a phone that missed ops sends what it holds and cannot know it is not the whole history; the copy says so and never claims completeness | Plan 177 AF-1 |
-| Mobile custody holds one key | cannot create bounded Threads or grant them to new members | M1a.1, O-11 |
+| Mobile custody holds one key | cannot create bounded Threads or grant them to new members, except that the demo start group (row 641) chains members' grants from the founder's own Thread delegation | M1a.1, O-11 |
+| Row 641: the demo start group's Thread has no living root | T signs once and is gone, so the founder's Thread grant can never be revoked and the Thread can never be pinned, rolled over or given a successor; New thread and rollover are not offered (05) | 05 G-2, O-11 |
+| Row 641: the founder dials its own slots in the admitted class | under its `demo-key-` realm (one transport realm per RouteConfig), so its own group's root gets the 32 KiB per-row budget, the 24 h row and `read_only`; a per-route transport realm would fix it | row 641 follow-up |
+| Row 641: a Space slot can be spent for good | if the pool fills between the two claims the Space stays reserved with no Thread (`full_after_space`); slots are never given back; the operator reset is removing `<dir>/slots` | row 623, row 641 |
+| Row 641: BEAM reader not run on the chained grant | Elixir `Authority.analyze` has not judged root, founder and member over an unpinned bounded Thread; the TypeScript judge and the slot smoke (root to member) agree | row 641 follow-up |
+| Row 641: screens not rendered | Choose's Start, the Start screen and the reconnect into the Group ran only as typed code and pure views; no simulator run | row 641 follow-up |
 | G-2 no self-service replica provisioning | no Start a group, New thread or rollover | 05 |
 | Simulator evidence lives in a clearable scratchpad | the session scratchpad was emptied once between M1a.7 stages, losing every `m01_*`, `m1a2_*`, `m1a5_*` and `m1a7s1_*` screenshot; the M0 and M1a rows cite only `m1a7s3_*` files, which can be lost the same way; M1b rows cite durable copies in `docs/treehouse-mobile/evidence/` | M3 |
 | Carry-over never ran on a device | the loopback keys have no M0 snapshot; `carryOverLegacyProfiles` is Core only | M3 |
@@ -149,6 +155,11 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Audit "generation" is a hint counter | the relay generation shown is shell-kit's latest hint seen, not an op count (seen as 4 beside 5 ops with Matches relay Yes) | M1b |
 
 ## Next up
+
+Row 641: run Start a group on a simulator against a local relay with slots (`scripts/demo_relay_node.exs
+--slots-dir`), then a join from a second simulator; then on the hosted testbed once its slot pool is deployed
+(not done here: the public relay's pool is not deployed and was not contacted). Before release-checking, rerun the
+release `expo export` fence for the slot literals and start copy (not run in row 641).
 
 Row 625: run the relay-loss beat on a simulator against `npm run ceremony:relay -- <port> --allow-wipe` (type
 `wipe` after the phone has synced, then Check the relay's copy and Send this phone's copy); not run in this slice.
@@ -595,6 +606,130 @@ Metros stopped by their pids and both devices closed (operator's account; a late
 the run's ports). Both simulators were shut down at the start (the brief expected 0CD290A4 booted); both were booted with `simctl`, 0CD290A4 left booted, C6AA2B68 shut down after the run. `tsc --noEmit` 0 errors (no output file; reproduced later at a895c99a8). Evidence:
 `docs/treehouse-mobile/evidence/m2_exit_record.md`, `m2_exit_01` to `m2_exit_25` PNGs, `m2_exit_observer.txt`,
 `m2_exit_relay_watch.txt`, `m2_exit_run_notes.txt` (acceptance hashes before and after the relaunch, fresh-install commands, route ownership; added in a follow-up commit with the Known gaps rows for the fresh install and the `Page` cause). Tier: Simulator.
+### 2026-11-30 · fix(treehouse-mobile): start-group review round 4, the started Group is kept on this phone before it is saved, and Trust cannot reopen onboarding over it (row 641)
+
+Codex reviewed round 3; both findings reproduced as failing tests first. A start finished with sync paused saved
+the Group with an empty replica store: unnamed, no posting authority, Export refused. The `on_relay` step now
+writes both logs into the replica store `openAppSession` opens for this key (same name and epoch), verified the
+way a carry-over is, Space first, every id read back, before the Group is saved; skipped once the Group is saved
+(a session may hold that store). A failure there stops at `on_relay` with a new `storage_failed` refusal whose
+copy names the phone, not the relay. Revisiting Trust after a finished start let Create key write a `key_ready`
+joiner record, which sent the next launch to onboarding over the saved Group; the joiner saga now never saves a
+record when a Group is saved with none (Create key answers `key_exists`, Join request `not_open`), which also
+closes the same hole through Join request and a confirmed offer. 03 and 04 name the kept frames and
+`storage_failed`. Ran: `tsc --noEmit` 0;
+`demo_start_group_unit.test.mts` 13/13 (the new round 4 test red before each fix, green after); the loopback `demo_start_group.test.mts` 8/8 (all twelve crash points still trip); joiner_guards, ceremony_saga, ceremony_crash, ceremony_refusals, onboarding, demo_fence, admin_app_ceremony and revoke_invitation all green one file at a time; `npm run test:core` 375/375.
+The second replica-store handle on expo-sqlite, the Start screen and the Trust revisit were not rendered or run on
+any phone. Evidence tier: Core. Nothing in this slice was seen on a simulator.
+
+### 2026-11-30 · fix(treehouse-mobile): start-group review round 3, a refused 2xx claim reply stays bound, a way out of Start, and the reconnect after it (row 641)
+
+Codex and agy reviewed round 2. Fixed: a Space claim whose 200 reply failed the phone's checks (a route on another
+host) cleared `spaceClaimSent`, so Cancel could delete a genesis the relay had committed and a new Start would get
+`key_claimed`; now every refused 2xx carries `maybeClaimed` and keeps the flag (a new test, red before the fix and
+green after). Start had no exit: Choose is replaced on the way in and Start hides its header, so after a Cancel or
+a refusal there was no way back to Join; Start now always offers Back to Choose (keeping what is saved) and a
+Cancel that deletes the record goes to Choose (typecheck only). After a finished run the reconnect used the demo
+bar's unsaved address draft; it now uses the session's `retry()` on the active origin (typecheck only). A
+reconnect that ended without the Group left a blank page for good; now a key problem stage goes to `/` (its card)
+and any other end, error or not, stays on a failure page with Retry, so the render right after a Retry tap cannot
+drop the person on Choose (`startRoute`, pure, Core-tested; the page itself typecheck only). A store failure
+during Start, Continue or Cancel is shown, not swallowed (typecheck only). The loopback suite's founder post moved
+into a shared helper; the join test then passed when run alone. Ran: `tsc --noEmit` 0;
+`demo_start_group_unit.test.mts` 11/11; `demo_fence.test.mts` 9/9; `demo_start_group.test.mts` 8/8, and its join
+test alone 1/1 (both before the last `startRoute` change, which they do not use); `npm run test:core` 373/373 (full suite, including import_boundaries and demo_fence); `npm run demo:start-group` START_GROUP_DEMO OK. The screens were not rendered. Evidence tier: Core. Nothing in this slice was seen on a simulator.
+
+### 2026-11-30 · fix(treehouse-mobile): start-group review round 2, a claim flag outlives a later refusal, the read_only count, and the route into the Group (row 641)
+
+From the closing check of round 1: `spaceClaimSent` set by an earlier lost reply was cleared by a later plain
+refusal (a 403 then a rate-limited re-admit), bringing Cancel back over a claim the relay may hold; now only the
+attempt that set it clears it. A `read_only` stop after the Space log was taken said "took nothing"; it now carries
+the run's accepted count and uses row 625's "stopped taking more after N items". After Start finished, the
+reconnect nulled the port and the Start route went back to `/` with a stale onboarding stage, which would have left
+the person on Choose; now it waits until the launch says group and goes to the Threads tab, and Choose leaves at the
+group stage too (`startRoute`, pure, Core-tested; the screens were not rendered). Ran: `tsc --noEmit` 0;
+`demo_start_group_unit.test.mts` 10/10; `npm run test:core` 372/372 (full suite, including import_boundaries and
+demo_fence); `npm run demo:start-group` START_GROUP_DEMO OK; `npm run demo:own-key` OWN_KEY_DEMO OK. At the round 1
+commit the same gates gave 371/371 and both demos OK. Evidence tier: Core. Nothing in this slice was seen on a simulator.
+
+### 2026-11-30 · fix(treehouse-mobile): start-group review round 1, a lost Space claim reply keeps Cancel away, own origin only, whole frames on the pull (row 641)
+
+Codex (Sol 6.1 high) and agy (medium) reviewed the branch. Fixed: Cancel after a Space claim whose reply was lost
+could drop a committed claim and leave the key `key_claimed` for good (now `spaceClaimSent` is saved before the
+POST, kept on a lost reply or 503 unavailable, and binds the key at launch); a resume against another demo origin
+could claim the Thread on a second relay (now `other_relay`); the post-relay pull accepted bare ids (now each frame
+must be of the replica with a verified hash and signature); the start port's view was a new object per read, a
+render loop under `useSyncExternalStore` (now stable); T's drawn seed buffer was not wiped (now wiped on copy); a
+pre-claim start left under a saved Group could claim again on a later launch (now `group_exists` before
+`on_relay`). Ran: `tsc --noEmit` 0; `demo_start_group_unit.test.mts` 9/9 (one new test for the round); the loopback
+`demo_start_group.test.mts`, demo_fence, enrollment_commands, local_store and onboarding 48/48 together;
+`npm run demo:start-group` START_GROUP_DEMO OK. Evidence tier: Core. Nothing in this slice was seen on a simulator.
+
+### 2026-11-30 · docs(treehouse-mobile): the start saga, the Start screen and the G-2 demo shortcut (row 641)
+
+03 records the start saga, its record, steps, refusals, the chained-grant option and the decisions taken under
+delegation; 04 the Choose and Start screen states and copy; 05 the G-2 demo shortcut, why New thread and rollover
+stay absent (the Thread root is gone by design, O-11) and that the BEAM reader has not judged the chained grant.
+Status board gains the row 641 row; Known gaps and Next up updated. The saga now also refuses `group_exists` at
+`on_relay` when a join past `key_ready` appeared after the start began (fail closed). Ran: `npm run test:core` 370/370 at the previous commit (Core, full suite, including import_boundaries and demo_fence);
+`tsc --noEmit` 0 and `demo_start_group_unit.test.mts` 8/8 after the `group_exists` change. Evidence tier: Core.
+Nothing in this slice was seen on a simulator.
+
+### 2026-11-30 · feat(treehouse-mobile): Start a group on Choose in the demo's own-key choice (row 641)
+
+Demo composition only. `composition.tsx` requires `src/demo/start_group` and `src/demo/slots` inside the demo
+guard; `connectDemoOwnKey` alone sets `chainedThreadGrants`, builds the start port and passes the start record's
+launch facts. `SessionProvider` carries `startGroup` (null in release and in the public-role paths). Choose offers
+Start a group with the disclosure when a port exists and hides Join while a start is saved; the new
+`onboarding/start` route (name, disclosure, Start or Continue, Cancel before the Space claim, a progress line per
+step, the refusal line) redirects without a port and reconnects once the run it started saves the Group, so the app
+opens the Group. `demo_fence.test.mts` gains a test: the claim path, slot realms and URLs and every start-copy line
+appear only in src/demo, and only the composition root sets `chainedThreadGrants: true`. Ran: `tsc --noEmit` 0;
+demo_fence 9/9, onboarding, import_boundaries, app_session and navigation 23/23. The screens were not rendered:
+no simulator or device step ran, and nothing in this slice was seen on a simulator. Release `expo export` was not
+run. Evidence tier: Core.
+
+### 2026-11-30 · test(treehouse-mobile): Start a group against a local demo relay with slots (row 641)
+
+`demo_start_group.test.mts` 8/8 against real `scripts/demo_relay_node.exs` relays (loopback): the one shared group
+is built through a crash at every saga step before and after its save (12 crashes, each followed by a relaunch over
+the same disks); claims.json then lists exactly two claims, both this group's, one seed is on the phone's disks and
+the Space replica never changed; the founder lands in the Group with thread General, can post and invite, posts,
+and a freshly admitted observer counts it honored; a second fresh key joins through the ceremony and posts, the
+observer counts 2 members, both posts honored, and the joiner's grant is chained from the founder's own Thread
+delegation; a full pool refuses the Space claim and claims nothing; one free slot reserves the Space and stops at
+full_after_space with nothing relayed; a relay without slots answers 404 and Start says no_slots; the manifest's
+listed key is refused on both slots under all three realms and its admit is 409 key_in_use; the claimant and T
+re-admit with 200. Evidence tier: Core. Nothing in this slice was seen on a simulator.
+
+### 2026-11-30 · test(treehouse-mobile): the demo slots environment and `npm run demo:start-group` (row 641)
+
+Demo scaffolding, loopback only. `test/support/demo_slots_env.ts` boots `scripts/demo_relay_node.exs` with demo
+admission and `--slots-dir` (only the fixture admin in its manifest; optional preclaimed claims), and builds a
+founder phone as the demo's own-key composition would (custody wrapped by the own key, `chainedThreadGrants`,
+node:sqlite replica files, a fault plan on local writes). `demo_relay_node.ts` and `local_relay.ts` gain the slot
+options. `npm run demo:start-group` ran once on loopback: DEMO_SLOTS_READY 0/16; STARTED space 01 thread 02; the
+founder opened "Demo group" with thread General, can post yes, can invite yes, and posted on the relay; a second
+fresh key joined through the ceremony and posted; a freshly admitted observer counted 2 members, 1 post each, all
+honored (lattice-client `observeTreehouse` over its own pull); the manifest's listed key was refused on both slots
+under all three realms and its admit was 409 key_in_use; START_GROUP_DEMO OK. Evidence tier: Core. The public
+demo relay was not contacted. Nothing in this slice was seen on a simulator.
+
+### 2026-11-30 · feat(treehouse-mobile): the demo start-group saga, its record and the chained-grant option (row 641)
+
+Demo composition only (row 641, phone side of the G-2 demo shortcut). Adds `src/demo/start_group_frames.ts` (the
+group's signed frames: this key roots the bounded Space, a one-shot key T roots a bounded Thread with no
+continuation pin and grants this key all Thread ops as moderator, then T's seed is zeroed), `src/demo/slots.ts`
+(`POST /demo/slots/claim` and its reply checks), `src/demo/start_group.ts` (the saga over one durable
+`ProvisionRecord`), `src/ui/start_group_view.ts` (pure screen view; no copy, the port supplies it), the start copy in
+`src/demo/copy.ts`, `ProvisionRecord` in the LocalStore (SQLite `group_config` key `provision`, no schema change),
+`launchStage`'s optional `startBound`/`startOwnKey` facts and `chooseView(start?)`. Release code gains one option,
+`chainedThreadGrants` (default false): only with it may a key holding a live member-ops delegation in a bounded
+Thread admit and grant there. Ran: `tsc --noEmit` 0; `demo_start_group_unit.test.mts` 8/8 (fake relay and
+connector); `enrollment_commands.test.mts` 7/7 (the new test both ways); onboarding, local_store, local_commands,
+import_boundaries, demo_fence, demo_admission and ceremony_saga 47/47. The full `test:core` was not run at this
+commit. Evidence tier: Core. Nothing in this slice was seen on a simulator.
+
 ### 2026-11-30 · fix(treehouse-mobile): relay-loss review round 2, a held thread with no route limits the completeness line (row 625)
 
 Demo scaffolding and Core only. Nothing in this slice was seen on a simulator, and R16 stays open.

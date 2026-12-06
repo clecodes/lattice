@@ -32,6 +32,8 @@ export default function RootLayout(): React.JSX.Element {
           <Stack.Screen name="onboarding/welcome" options={{ headerShown: false }} />
           <Stack.Screen name="onboarding/trust" options={{ title: "", headerBackTitle: onboarding.welcomeTitle }} />
           <Stack.Screen name="onboarding/choose" options={{ headerShown: false, gestureEnabled: false }} />
+          {/* Row 641: Start a group, reached only with the demo's start port. */}
+          <Stack.Screen name="onboarding/start" options={{ headerShown: false, gestureEnabled: false }} />
           <Stack.Screen name="join" options={{ title: joinFlow.screenTitle, headerBackVisible: false, gestureEnabled: false }} />
           <Stack.Screen name="problem" options={{ headerShown: false, gestureEnabled: false }} />
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />

@@ -159,6 +159,9 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   async function save(next: JoinerStep, extra: Partial<CeremonyRecord> = {}): Promise<CeremonyRefusal | null> {
     if (publicKey === null) return "identity_unavailable";
     if (otherKeyBound()) return "identity_mismatch";
+    // A Group saved here with no joiner record (a finished demo start, row 641 review round 4) is never demoted to an
+    // unfinished ceremony: the record would send the next launch to onboarding over it, or replace it.
+    if (record() === null && local.group() !== null) return "not_open";
     try {
       const base: CeremonyRecord = record() ?? { side: "joiner", step: next, recipient: publicKey };
       const { refusal: _dropped, acceptance, ...rest } = base;
@@ -286,7 +289,8 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
           publicKey = await custody.publicKey();
           if (publicKey === null) return refuse("identity_unavailable");
           if (otherKeyBound()) return refuse("identity_mismatch");
-          if (record() === null && (await save("key_ready"))) return refuse("storage_failed");
+          // With a Group saved and no record, there is no ceremony to begin (row 641 review round 4).
+          if (record() === null && local.group() === null && (await save("key_ready"))) return refuse("storage_failed");
           return refuse("key_exists");
         }
         if (status !== "none") {
