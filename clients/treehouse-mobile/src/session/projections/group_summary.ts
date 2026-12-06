@@ -22,6 +22,11 @@ export interface GroupSummary {
   moderator: string | null;
   /** Threads against the contract's 12 per Space (03; one Space and twelve Threads per catalog). */
   threadSlots: { used: number; total: number };
+  /**
+   * The Thread replicas the judged Space lists, in its order (row 670). Unlike the Threads list, never a Thread this
+   * phone holds that the Space does not list.
+   */
+  threads: string[];
   /** The invitation scope cap the shells enforce today (TREEHOUSE_LITE_THREAD_CAP); 03 records the gap. */
   inviteScopeCap: number;
   initialization: TreehouseInitialization;
@@ -67,7 +72,9 @@ export function projectGroupSummary(inputs: GroupSummaryInputs): GroupSummary | 
   const admin = text(space.state.admin);
   const moderator = text(space.state.moderator);
   const members = Array.isArray(space.state.members) ? (space.state.members as unknown[]) : [];
-  const threads = Array.isArray(space.state.threads) ? space.state.threads.length : 0;
+  const threads = Array.isArray(space.state.threads)
+    ? (space.state.threads as { replica?: unknown }[]).map((t) => (typeof t?.replica === "string" ? t.replica : "")).filter((r) => r !== "")
+    : [];
   const myRoles: GroupRole[] = [];
   if (myKey !== null) {
     if (admin === myKey) myRoles.push("admin");
@@ -81,7 +88,8 @@ export function projectGroupSummary(inputs: GroupSummaryInputs): GroupSummary | 
     myRoles,
     admin,
     moderator,
-    threadSlots: { used: threads, total: THREADS_PER_SPACE },
+    threadSlots: { used: Array.isArray(space.state.threads) ? space.state.threads.length : 0, total: THREADS_PER_SPACE },
+    threads,
     inviteScopeCap: TREEHOUSE_LITE_THREAD_CAP,
     initialization: initializationOf(space),
   };

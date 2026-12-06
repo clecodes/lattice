@@ -241,3 +241,34 @@ test("bounded Thread: chained grant with chainedThreadGrants, thread_key_unavail
     }
   }
 });
+
+test("issueInvitation never hands back a spent invitation: a current member's admitted one refuses already_admitted (row 670)", async () => {
+  const phone = await openPhone({ members: 1 });
+  try {
+    const member = phone.group.members[0]!;
+    const spent = phone.session.admissionFacts(member.pubkey);
+    assert.ok(spent?.admitId, "the fixture admitted them");
+    const signs = phone.signs.count;
+    const issued = await phone.session.issueInvitation(member.pubkey, routed(phone.group));
+    assert.deepEqual(issued, { ok: false, reason: "already_admitted" });
+    assert.equal(phone.signs.count, signs, "nothing signed");
+  } finally {
+    await phone.close();
+  }
+});
+
+test("revoking an invitation the held Space counts an honored admit for refuses already_admitted with nothing signed (row 672)", async () => {
+  const phone = await openPhone({ members: 1 });
+  try {
+    const member = phone.group.members[0]!;
+    const invitationId = phone.session.admissionFacts(member.pubkey)!.invitationId;
+    assert.ok(phone.session.read().invitations.admittedInvitations.includes(invitationId));
+    const signs = phone.signs.count;
+    const before = outboxes(phone);
+    assert.deepEqual(await phone.session.revokeInvitation(invitationId), { ok: false, reason: "already_admitted" });
+    assert.equal(phone.signs.count, signs, "nothing signed");
+    assert.deepEqual(outboxes(phone), before, "nothing queued");
+  } finally {
+    await phone.close();
+  }
+});

@@ -147,3 +147,24 @@ test("a key survives the route parameter round trip, with + / and = in it", asyn
     assert.equal(keyFromParam(encodeURIComponent(param)), key, "unchanged by URL encoding");
   }
 });
+
+test("the Person name field cannot be edited while Save is pending, so the saved name's sync never replaces typing (row 673)", async () => {
+  // The race lives in the Person screen (React state and an effect), which Core does not render; this pins the
+  // field's rule the screen runs through useReducer.
+  const { petnameField } = await import("../../src/ui/people_view");
+  let field = petnameField({ draft: "", pending: false }, { type: "synced", petname: null });
+  field = petnameField(field, { type: "type", text: "Ada" });
+  field = petnameField(field, { type: "save_started" });
+  assert.equal(field.pending, true);
+  // Typed while the write is pending: not taken, so the sync below cannot discard it.
+  field = petnameField(field, { type: "type", text: "Ada Lovelace" });
+  assert.equal(field.draft, "Ada");
+  field = petnameField(field, { type: "synced", petname: "Ada" });
+  field = petnameField(field, { type: "save_finished", saved: "Ada" });
+  assert.deepEqual(field, { draft: "Ada", pending: false });
+  // Once the write settles, typing is taken again; a failed write keeps the text typed before it.
+  field = petnameField(field, { type: "type", text: "Ada L" });
+  assert.equal(field.draft, "Ada L");
+  field = petnameField(petnameField(field, { type: "save_started" }), { type: "save_finished", saved: undefined });
+  assert.deepEqual(field, { draft: "Ada L", pending: false });
+});

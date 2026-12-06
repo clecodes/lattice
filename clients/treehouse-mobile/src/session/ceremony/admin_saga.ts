@@ -13,7 +13,8 @@ import type { AdminScope, AdminStep, CeremonyRefusal } from "./types";
 // The admin's half of the enrollment ceremony (03, M2.2), one saved record per recipient key. Every record is
 // durable before the next signature or artifact:
 //   request_scanned      recipient, petname and transport realm, saved before any signature (the realm can be
-//                        corrected by a rescan only at this step; a rescan after admission_on_relay starts afresh)
+//                        corrected by a rescan only at this step; a rescan after admission_on_relay starts afresh,
+//                        though Create then refuses `already_admitted` while they are still a member, row 670)
 //   invitation_saved     the invitation id and scope (and its offer text, not yet handed out)
 //   invitation_on_relay  the relay acknowledged the invitation; only now is the offer handed out (04 step 3)
 //   offer_shown          the offer was handed out
@@ -28,7 +29,8 @@ import type { AdminScope, AdminStep, CeremonyRefusal } from "./types";
 // that finishes after Revoke or Cancel cannot write a deleted record back); a save only ever updates a record
 // that still exists. `revoke` signs revoke_invitation first (durable in the outbox) and only then deletes the
 // record, so a crash between the two leaves a record whose invitation is revoked: offer and waitOnRelay then
-// refuse `revoked`, and Cancel clears it. The view is cached and replaced only when it changes, so a screen can
+// refuse `revoked` (waitOnRelay, at invitation_saved, also frees the record for a replacement, row 671), and Cancel
+// clears it. The view is cached and replaced only when it changes, so a screen can
 // read it with useSyncExternalStore; it is republished when the held Space's invitations change.
 //
 // Row 624 review: a ceremony belongs to the Space and the admin key that started it. Its record id and its saved
@@ -36,8 +38,13 @@ import type { AdminScope, AdminStep, CeremonyRefusal } from "./types";
 // own key in that Space's roster); with no scope nothing is listed and every step refuses `not_open`. The demo
 // roles share one LocalStore, so this is what keeps one role's or one Space's ceremony from another. An
 // invitation the held Space already admitted (here or on another admin phone) is spent: its offer is never handed
-// out again and it is never revoked. Cancel signs nothing; an invitation already held for the person is left
-// outstanding, where People offers Revoke with its confirmation.
+// out again (not even after this phone's own admit, row 671) and it is never revoked. Cancel signs nothing; an
+// invitation already held for the person is left outstanding, where People offers Revoke with its confirmation.
+//
+// Row 670/671: a closed saga never writes, and a step that awaited a signature writes its result only onto the
+// record it started from (the same realm), never onto a replacement another screen started meanwhile. A ceremony
+// stale only because a posting grant was revoked after the admit is spent, not dead: a fresh scan refuses
+// `grant_revoked` instead of starting over with the spent invitation.
 
 export interface AdminPorts {
   session: TreehouseSession;
@@ -114,6 +121,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
   let chain: Promise<unknown> = Promise.resolve();
   let current: AdminCeremonyView[] = [];
   let currentKey = "";
+  let closed = false;
 
   /** The Space held now and this key in its roster, or null before both are known. */
   const scope = (): AdminScope | null => {
@@ -149,13 +157,14 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
    * Such a ceremony cannot advance: its polling stops, Cancel clears it, and a fresh scan of their join request
    * starts a new record. The spent invitation is never revoked.
    */
-  const blocked = (c: CeremonyRecord): "removed" | "stale" | null => {
+  const blocked = (c: CeremonyRecord): "removed" | "stale" | "grant_stale" | null => {
     if (!pastAdmit(c)) return null;
     if (!inRoster(c.recipient)) return "removed";
     const facts = session.admissionFacts(c.recipient, c.invitationId);
     if (facts === null) return "stale";
-    // This phone's own admit saw a grant in every scoped thread; one gone since (revoked) leaves them unable to post.
-    if (atOrAfter(ADMIN_STEPS, c.step as AdminStep, "admission_saved") && facts.grantIds.length !== facts.threads.length) return "stale";
+    // This phone's own admit saw a grant in every scoped thread; one gone since (revoked) leaves them unable to
+    // post. The invitation itself still passes its review: it is spent, not dead (row 670).
+    if (atOrAfter(ADMIN_STEPS, c.step as AdminStep, "admission_saved") && facts.grantIds.length !== facts.threads.length) return "grant_stale";
     return null;
   };
 
@@ -177,7 +186,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         invitationRevoked: revokedHere(c.invitationId),
         invitationAdmitted: admittedHere(c.invitationId),
         recipientRemoved: why === "removed",
-        invitationStale: why === "stale",
+        invitationStale: why === "stale" || why === "grant_stale",
       }));
   };
   const publish = () => {
@@ -193,9 +202,10 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
   // A revoke or admit that arrives by sync (another admin phone) or lands from this one changes the flags; the
   // scope (the Space and this key) and the roster (a removal) change which records show and how.
   const unsubscribeDesk = session.subscribe((m) => m.invitations, () => publish());
-  // A thread added to the Space makes an admitted invitation stale (row 624 review round 2).
-  // Only the thread ids are selected, so a post never re-judges the Space.
-  const unsubscribeThreads = session.subscribe((m) => (m.threads?.threads ?? []).map((t) => t.replica).join(","), () => publish());
+  // A thread added to the Space makes an admitted invitation stale (row 624 review round 2). Only the judged
+  // Space's Thread refs are selected (row 670): the Threads list also names Threads this phone holds before the
+  // Space lists them, so the Space adding one of those leaves that list unchanged. A post never re-judges the Space.
+  const unsubscribeThreads = session.subscribe((m) => (m.group?.threads ?? []).join(","), () => publish());
   // A revoked Thread grant makes an admitted invitation stale too (row 667): only grant ids and states are
   // selected, so a post never re-judges the Space.
   const unsubscribeGrants = session.subscribe(
@@ -211,10 +221,25 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
     () => publish(),
   );
 
-  /** Updates a record that still exists; a record deleted meanwhile (Cancel, Revoke) is never written back. */
-  async function save(sc: AdminScope, recipient: string, next: AdminStep, extra: Partial<CeremonyRecord> = {}): Promise<CeremonyRefusal | null> {
+  const realmOf = (c: CeremonyRecord): string => c.joinerRealm ?? defaultJoinerRealm(c.recipient);
+
+  /**
+   * Updates a record that still exists; a record deleted meanwhile (Cancel, Revoke) is never written back, and a
+   * closed saga writes nothing (row 671). With `from` (the record a step read before it awaited), a record whose
+   * realm changed since (a replacement another screen started) is not written either: its offer would name the
+   * old realm.
+   */
+  async function save(
+    sc: AdminScope,
+    recipient: string,
+    next: AdminStep,
+    extra: Partial<CeremonyRecord> = {},
+    from?: CeremonyRecord,
+  ): Promise<CeremonyRefusal | null> {
+    if (closed) return "not_open";
     const base = record(sc, recipient);
     if (!base) return "not_open";
+    if (from && realmOf(base) !== realmOf(from)) return "not_open";
     try {
       await local.saveCeremony(adminCeremonyId(sc, recipient), { ...base, ...extra, step: next });
       return null;
@@ -277,6 +302,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
    * replacement instead of returning the dead one.
    */
   async function release(sc: AdminScope, recipient: string, rec: CeremonyRecord): Promise<CeremonyRefusal | null> {
+    if (closed) return "not_open";
     const { invitationId: _id, threads: _threads, offer: _offer, acceptance: _acceptance, admitId: _admit, grantIds: _grants, ...kept } = rec;
     try {
       await local.saveCeremony(adminCeremonyId(sc, recipient), { ...kept, step: "request_scanned" });
@@ -313,6 +339,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
       publish();
     },
     close() {
+      closed = true;
       unsubscribeDesk();
       unsubscribeThreads();
       unsubscribeGrants();
@@ -331,7 +358,11 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         const prior = record(sc, recipient);
         const savedRealm = prior ? (prior.joinerRealm ?? defaultJoinerRealm(recipient)) : null;
         const joinerRealm = validateJoinerRealm(opts.joinerRealm ?? savedRealm ?? defaultJoinerRealm(recipient));
-        const fresh = prior === null || prior.step === "admission_on_relay" || blocked(prior) !== null;
+        const why = prior ? blocked(prior) : null;
+        // Row 670: a posting grant revoked after the admit leaves the invitation spent but still passing its review,
+        // so a restart would only find it again. This app does not repair grants: refused before anything is saved.
+        if (why === "grant_stale") return refuse("grant_revoked");
+        const fresh = prior === null || prior.step === "admission_on_relay" || why !== null;
         // A realm change after the invitation refuses below; it refuses before the petname is saved, so a refused
         // scan changes nothing.
         if (!fresh && joinerRealm !== savedRealm && prior.step !== "request_scanned") return refuse("not_open");
@@ -396,11 +427,18 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         // Reuses an honored invitation already held for this recipient, so a resumed step signs nothing new.
         const issued = await session.issueInvitation(recipient, routed);
         if (!issued.ok) return issued;
-        const failed = await save(sc, recipient, "invitation_saved", {
-          invitationId: issued.value.invitationId,
-          threads: issued.value.threads.map((t) => t.replica),
-          offer: offerText(sc, rec, issued.value),
-        });
+        // The issue awaited custody: written only onto the record it started from (row 671).
+        const failed = await save(
+          sc,
+          recipient,
+          "invitation_saved",
+          {
+            invitationId: issued.value.invitationId,
+            threads: issued.value.threads.map((t) => t.replica),
+            offer: offerText(sc, rec, issued.value),
+          },
+          rec,
+        );
         if (failed) return refuse(failed);
         return ok({ invitationId: issued.value.invitationId, reused: issued.value.reused });
       }),
@@ -408,7 +446,15 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
       run(recipient, async (sc) => {
         const rec = record(sc, recipient);
         if (!rec || !atOrAfter(ADMIN_STEPS, rec.step as AdminStep, "invitation_saved")) return refuse("not_open");
-        if (revokedHere(rec.invitationId)) return refuse("revoked");
+        if (revokedHere(rec.invitationId)) {
+          // Row 671: still waiting on the relay, a revoked invitation is freed as a dead one below is, so Create
+          // issues the replacement. Later steps keep it, where the revoked panel offers Cancel.
+          if (rec.step === "invitation_saved") {
+            const failedRelease = await release(sc, recipient, rec);
+            if (failedRelease) return refuse(failedRelease);
+          }
+          return refuse("revoked");
+        }
         if (atOrAfter(ADMIN_STEPS, rec.step as AdminStep, "invitation_on_relay")) return ok(true);
         const failed = await synced();
         if (failed) return refuse(failed);
@@ -433,16 +479,21 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         const rec = record(sc, recipient);
         // 04 step 3: the joiner can only verify an invitation the relay already holds.
         if (!rec || !atOrAfter(ADMIN_STEPS, rec.step as AdminStep, "invitation_on_relay") || !rec.offer) return refuse("not_open");
-        // A revoked invitation's offer stops working: it is never handed out again (row 624).
-        if (revokedHere(rec.invitationId)) return refuse("revoked");
-        // An invitation spent before this phone saved its own admit (another admin phone admitted them) is never
-        // handed out again; one the held Space does not know is not offered at all. After this phone's own admit
-        // the same offer text is still returned (a repeat changes nothing).
-        if (admittedHere(rec.invitationId) && !atOrAfter(ADMIN_STEPS, rec.step as AdminStep, "admission_saved")) return refuse("not_open");
-        if (!knownHere(rec.invitationId)) return refuse("invitation_not_found");
+        // Spent once this phone saved its own admit: the offer is never handed out again (row 671).
+        if (atOrAfter(ADMIN_STEPS, rec.step as AdminStep, "admission_saved")) return refuse("not_open");
+        // A revoked invitation's offer stops working: it is never handed out again (row 624). An invitation spent
+        // before this phone saved its own admit (another admin phone admitted them) is never handed out either; one
+        // the held Space does not know is not offered at all.
+        const unusable = (): CeremonyRefusal | null =>
+          revokedHere(rec.invitationId) ? "revoked" : admittedHere(rec.invitationId) ? "not_open" : !knownHere(rec.invitationId) ? "invitation_not_found" : null;
+        const before = unusable();
+        if (before) return refuse(before);
         if (rec.step === "invitation_on_relay") {
           const failed = await save(sc, recipient, "offer_shown");
           if (failed) return refuse(failed);
+          // A revoke or an admit merged while the step was saved counts too (row 671).
+          const after = unusable();
+          if (after) return refuse(after);
         }
         return ok(rec.offer);
       }),

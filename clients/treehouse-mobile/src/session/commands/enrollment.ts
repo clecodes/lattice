@@ -148,7 +148,8 @@ async function save(ctx: CommandContext, frames: readonly CarrierOpFrame[]): Pro
 /**
  * Admin: an invitation for `recipient` over the full honored Thread scope. An honored, unrevoked invitation
  * for the same recipient whose scope is current is reused (Tauri :1074), so a resumed ceremony never mints a
- * second one. `routed` lists the replicas this phone has routes for; every scoped Thread needs one.
+ * second one. `routed` lists the replicas this phone has routes for; every scoped Thread needs one. Refuses
+ * `already_admitted` when the one it would reuse is spent (row 670).
  */
 export async function issueInvitation(
   ctx: CommandContext,
@@ -164,6 +165,9 @@ export async function issueInvitation(
     return refuse("no_capability");
   const threads = threadFrames(ctx);
   const existing = chooseInvitation(invitationsFor(space, recipient));
+  // A spent invitation (the held Space counts an honored admit of it, and they are still a member) is never
+  // handed out as a new one (row 670); a removed member's no longer passes its review, so a fresh one is issued.
+  if (existing?.admitted) return refuse("already_admitted");
   if (existing) {
     if (existing.threads.length > TREEHOUSE_LITE_THREAD_CAP || existing.threads.some((replica) => !routed.includes(replica)))
       return refuse("thread_scope_exceeds_routes");

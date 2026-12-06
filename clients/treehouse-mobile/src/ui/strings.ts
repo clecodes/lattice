@@ -374,6 +374,7 @@ export const refusalCopy: Record<AllRefusalReasons, string> = {
   // Export and revoke both refuse no_space; the line covers both.
   no_space: "There is no group data on this phone yet.",
   already_revoked: "That invitation was already revoked.",
+  already_admitted: "That invitation was already used: the group admitted them with it.",
   export_failed: "The group data on this phone failed its check, so no file was made.",
   // The six pinned application denials, in 03's wording.
   "missing or not-causal target": "That message isn't on this phone yet.",
@@ -503,7 +504,9 @@ export const inviteFlow = {
   revokeInvitation: "Revoke invitation",
   revokedTitle: "Invitation revoked",
   revokedBody: "This invitation was revoked. Its offer no longer works. Cancel ends this invitation on this phone.",
-  confirmRevoke: (name: string | number) => `Revoke the invitation for ${name}? Their offer stops working.`,
+  // Row 672: a revoke waiting on this phone does not stop another admin's admit; it counts once it reaches the relay.
+  confirmRevoke: (name: string | number) =>
+    `Revoke the invitation for ${name}? Their offer stops working once the revoke reaches the relay. If another admin admits them first, the admission still counts.`,
   revokeConfirm: "Revoke",
   revokedStep: "Invitation revoked",
   admittedTitle: "Already admitted",
@@ -534,7 +537,8 @@ export const ceremonyRefusalCopy: Record<CeremonyRefusal, string> = {
   invitation_not_found: "The invitation is not on the relay yet. Ask the admin to sync, then try again.",
   invitation_not_honored: "The group's rules do not count this invitation.",
   member_removed: "This phone was removed from the group. A new invitation is needed.",
-  grant_revoked: "Posting for this phone was taken back in a thread, so it can't be given again here.",
+  already_admitted: "The group already admitted them with an invitation, so there is none to give again.",
+  grant_revoked: "Posting in a thread this invitation covers was taken back, so this invitation can't give it again.",
   grant_expired: "Posting for this phone in a thread did not renew in time.",
   invalid_acceptance: "This acceptance is not signed by the invited phone.",
   thread_key_unavailable: "A thread in this group needs the phone that created it to admit new members.",
