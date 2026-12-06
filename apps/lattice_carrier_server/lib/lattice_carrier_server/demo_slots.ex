@@ -758,6 +758,7 @@ defmodule LatticeCarrierServer.DemoSlots do
            {:ok, identity, pub} <-
              Manifest.read_identity_file(Path.join(dir, "identity"), realm(n)),
            {:ok, %Log{replica: replica} = log} when replica == claim.replica <- restore(log_path),
+           :ok <- slot_dir_synced(dir, state),
            :ok <- restored_within_ceiling(log_path, log, state),
            {:ok, _pid} <- start_instance(n, identity, log_path, claim.root, state) do
         {:ok, pub}
@@ -765,6 +766,20 @@ defmodule LatticeCarrierServer.DemoSlots do
         {:ok, %Log{}} -> {:error, :replica_mismatch}
         {:error, reason} -> {:error, reason}
         other -> {:error, other}
+      end
+    end
+
+    # The restore removes leftover `log.tmp.*` files from the slot directory;
+    # that directory is synced before the slot serves, so a second crash
+    # cannot bring a removed temp back beside a new one and grow the slot
+    # past the pool's disk bound (row 684, Codex on #277). The sync runs on
+    # every start: after a failed sync the temp is already gone, so a
+    # conditional sync would never be retried. A slot whose directory cannot
+    # be synced stays down.
+    defp slot_dir_synced(dir, state) do
+      case state.durability.sync_directory(dir) do
+        :ok -> :ok
+        {:error, _reason} -> {:error, :slot_dir_unsynced}
       end
     end
 

@@ -955,6 +955,50 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       assert {200, _, _} = post_admit(t.pub)
       assert {503, %{"error" => "unavailable"}, _} = post_claim(oracle.genesis)
     end
+
+    test "a restart syncs each slot directory after removing its leftover log temps; a failed sync keeps that slot down",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      config = slots_config(slots_dir)
+      boot!(manifest, admission_config(), config)
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+      assert {200, %{"slot" => 1}, _} = post_claim(space_genesis(a).genesis)
+      slot_dir = Path.dirname(slot_log(1))
+      before = File.read!(slot_log(1))
+
+      Application.put_env(
+        :lattice_carrier_server,
+        :demo_slots_durability,
+        __MODULE__.RecordingDir
+      )
+
+      on_exit(fn ->
+        __MODULE__.RecordingDir.reset()
+        Application.delete_env(:lattice_carrier_server, :demo_slots_durability)
+      end)
+
+      # Row 684 (Codex on #277): the removal of a leftover log temp is synced
+      # before the slot serves again.
+      :ok = safe_stop()
+      temp = slot_log(1) <> ".tmp.AAAAAAAA"
+      File.write!(temp, :binary.copy("x", 100_000))
+      __MODULE__.RecordingDir.record(self(), nil)
+      boot!(manifest, admission_config(), config)
+      refute File.exists?(temp)
+      assert slot_dir in synced()
+      assert DemoSlots.route(1) != nil
+      assert File.read!(slot_log(1)) == before
+
+      # A slot directory that cannot be synced keeps only that slot down, still claimed.
+      :ok = safe_stop()
+      File.write!(temp, "x")
+      __MODULE__.RecordingDir.record(self(), slot_dir)
+      boot!(manifest, admission_config(), config)
+      refute File.exists?(temp)
+      assert DemoSlots.route(1) == nil
+      assert DemoSlots.status() == {1, 16}
+      assert File.read!(slot_log(1)) == before
+    end
   end
 
   describe "slot limits (row 642)" do
