@@ -5030,6 +5030,13 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Reason</dt><dd>D-994 covered the admit path only. Operator answer "YES" in session on 2026-12-06.</dd>
 <dt>Status</dt><dd>Granted by the operator; waits on row 642.</dd>
 </dl></section>
+<section id="d1001"><h2><span>D-1001</span> Demo slot pool deployed to the Fly testbed (row 643)</h2><dl>
+<dt>When</dt><dd>2026-12-06, rows 642, 643 and 684</dd>
+<dt>Decision</dt><dd>Under D-1000, the slot pool was deployed after rows 642 (PR #277) and 684 (PR #289) landed. Rehearsal on main <code>f22b3a17</code> with the five live logs: <code>REHEARSAL OK</code>, all 9 scenarios. Floor before the snapshot: toolshed_shed 6, toolshed_tool 4, township_matter 8, treehouse_space 5, treehouse_thread 10 ops, none quarantined; unchanged after the deploy. Snapshot <code>vs_qZxzKVRMPn42tzlq8DXQ7</code>. Image <code>registry.fly.io/lattice-demo-wss:deployment-01M96V04FJDEN3PY0XZH9PXHZP</code>, deployed with <code>-e DEMO_SLOTS=1</code>. Boot: <code>Demo slots ON</code>, <code>DEMO_SLOT_LIMITS ceiling=524288B/500 cutoff=262144B/250 pool_at_rest=8524800B pool_peak=17048576B</code>, <code>DEMO_SLOTS_READY 0/16</code>. Health 200/204/200/200; <code>/demo/slots/claim</code> with an empty body answers 400 <code>malformed</code>. The in-VM slot smoke printed <code>DEMO_SLOT_SMOKE_OK</code> and holds slots 01 and 02 permanently (no per-slot reset); public <code>/ws/slot/01</code> answers 426.</dd>
+<dt>Rollback</dt><dd>The live image before this deploy was release v3, <code>deployment-01M8PYPXE5WHK9BGEHA5R6TQ0T</code> (D-998, admission on), not the release v1 image the runbook names; roll back with <code>fly deploy -a lattice-demo-wss --image registry.fly.io/lattice-demo-wss:deployment-01M8PYPXE5WHK9BGEHA5R6TQ0T</code>. The rehearsal's rollback scenario boots the <code>91f68015a</code> image, not v3, so rollback to v3 is not rehearsed.</dd>
+<dt>Open</dt><dd>The Fly measurement of the full-log rewrite cost (row 642) is not done. <code>fly.toml</code> does not set <code>DEMO_SLOTS</code>, so the next plain <code>fly deploy</code> turns the pool off (the slot files stay on the volume).</dd>
+<dt>Status</dt><dd>Deployed.</dd>
+</dl></section>
 </main>
 </body>
 </html>
