@@ -1382,6 +1382,19 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       assert {:exited, {:noproc, {GenServer, :call, [DemoSlots.Instances | _]}}} =
                catch_init(slots_dir)
 
+      # Without demo admission the slot's own lowered ceiling still refuses an over-ceiling log.
+      writer = disposable()
+
+      two =
+        Enum.reduce(1..2, Log.new(replica), fn i, log ->
+          Log.append!(log, stray(writer, replica, "e#{i}"))
+        end)
+
+      write_claims!(slots_dir, [{1, root, replica, two}])
+
+      assert {:stop, {:demo_slots_refused, :slot_log_exceeds_ceiling}} =
+               DemoSlots.Owner.init(slots_config(slots_dir, ceiling_ops: 1))
+
       # An empty pool refuses too while admission is configured but unreadable.
       File.rm_rf!(slots_dir)
       write_claims!(slots_dir, [])

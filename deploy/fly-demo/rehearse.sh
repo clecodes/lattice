@@ -423,7 +423,7 @@ logs_have "$R7" "Demo slots ON" || fail "container log lacks 'Demo slots ON'"
 logs_have "$R7" "Demo slot claim route ready" || fail "container log lacks 'Demo slot claim route ready'"
 logs_have "$R7" "DEMO_SLOTS_READY 0/16" || fail "container log lacks 'DEMO_SLOTS_READY 0/16'"
 SLOT_LIMITS="DEMO_SLOT_LIMITS ceiling=524288B/500 cutoff=262144B/250 pool_at_rest=8524800B pool_peak=17048576B"
-logs_have "$R7" "$SLOT_LIMITS" || fail "container log lacks the full slot limits line"
+check "full slot limits lines on the first boot" "$(logs_count "$R7" "$SLOT_LIMITS")" 1
 check "GET /demo/slots/claim" "$(code GET /demo/slots/claim)" 405
 check "9 KiB POST /demo/slots/claim" \
   "$(code POST /demo/slots/claim -H 'content-type: application/json' --data-binary "$BIG_CLAIM")" 413
