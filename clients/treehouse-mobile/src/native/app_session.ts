@@ -28,6 +28,11 @@ export interface AppSessionDeps {
   /** The M0 snapshot's profiles for one namespace, read only, or null when there is none. */
   readLegacyProfiles(namespace: string): Promise<Record<string, HeldProfile> | null>;
   link?: FeedRelayLinkOptions;
+  /**
+   * Row 641: lets this key chain a new member's grant in a bounded Thread from its own delegation there (see the
+   * session's CommandContext). Set only by the demo's own-key composition; unset in every release path.
+   */
+  chainedThreadGrants?: boolean;
 }
 
 export interface AppSessionConfig {
@@ -191,6 +196,7 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     local: identityLocalStore(deps.local, identity.publicKeyBase64),
     link: (host) => (link = createFeedRelayLink(host, deps.link)),
     blockedHistory: blocked,
+    chainedThreadGrants: deps.chainedThreadGrants === true,
   });
   const routeConfig: RouteConfig = {
     localRealm: config.transportRealm ?? identity.realm,

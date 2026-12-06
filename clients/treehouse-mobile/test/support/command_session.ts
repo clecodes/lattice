@@ -60,6 +60,8 @@ export async function openPhone(
     onSign?: (count: number) => Promise<void>;
     /** False: the Thread is not adopted, so its frames are not held (default true). */
     holdThread?: boolean;
+    /** Row 641: the session option the demo's own-key composition sets (default unset, as in release). */
+    chainedThreadGrants?: boolean;
   } = {},
 ): Promise<CommandPhone> {
   const group = opts.group ?? (await buildGroup({ members: opts.members ?? 2 }));
@@ -84,6 +86,7 @@ export async function openPhone(
       return (link = opts.link ? opts.link() : new MemoryRelayLink());
     },
     local: opts.local ?? (await openMemoryLocalStore()),
+    ...(opts.chainedThreadGrants === undefined ? {} : { chainedThreadGrants: opts.chainedThreadGrants }),
   });
   await session.open();
   const threadProfile = () => structuredClone(store.profile(group.thread.replica)!) as { frames: CarrierOpFrame[]; outbox: string[]; acked: string[] };

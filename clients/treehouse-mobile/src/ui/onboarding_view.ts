@@ -1,5 +1,6 @@
 import { atOrAfter, JOINER_STEPS } from "../session/ceremony/types";
 import type { JoinerStep } from "../session/ceremony/types";
+import type { StartGroupView } from "./start_group_view";
 import { HOSTING_SENTENCE, identityMismatchCopy, KEY_CREATION_FAILED, onboarding, phaseCopy } from "./strings";
 
 // Onboarding (04, M2.1), as pure view helpers so Core tests run them: the launch stage, the trust card's
@@ -26,6 +27,13 @@ export interface LaunchFacts {
   groupSaved: boolean;
   /** False when the saved ceremony record names another key than the one in custody (default true). */
   ceremonyOwnKey?: boolean;
+  /**
+   * Row 641 (set only by the demo composition): a saved start that already claimed relay slots for its key. Unset
+   * in release. Like a saved Group, it binds the key: without one it is key_mismatch, never Create key.
+   */
+  startBound?: boolean;
+  /** False when that start record names another key than the one in custody (default true). */
+  startOwnKey?: boolean;
 }
 
 /**
@@ -37,8 +45,9 @@ export function launchStage(facts: LaunchFacts): LaunchStage {
   if (facts.custody === "unavailable") return "key_unavailable";
   // A Group saved from an offer is bound to the key that confirmed it (03 Lifecycle: key missing with history
   // present is a problem; never auto-create a key). A record before routes_saved binds nothing.
-  const bound = facts.groupSaved || atOrAfter(JOINER_STEPS, facts.ceremonyStep as JoinerStep | null, "routes_saved");
+  const bound = facts.groupSaved || facts.startBound === true || atOrAfter(JOINER_STEPS, facts.ceremonyStep as JoinerStep | null, "routes_saved");
   if (facts.custody === "none") return bound ? "key_mismatch" : "onboarding";
+  if (facts.startBound === true && facts.startOwnKey === false) return "key_mismatch";
   if (facts.ceremonyOwnKey === false && atOrAfter(JOINER_STEPS, facts.ceremonyStep as JoinerStep | null, "routes_saved")) return "key_mismatch";
   if (facts.ceremonyStep === "ready" && facts.groupSaved) return "group";
   if (facts.ceremonyStep !== null && facts.ceremonyStep !== "key_ready") return "joining";
@@ -73,12 +82,22 @@ export function keyCreationView(creation: KeyCreation): { button: string; disabl
 }
 
 /**
- * Choose (04): "Join a group" is the one action. Starting a group needs relay provisioning this build does not
- * have (G-2), so Start is explained, not offered.
+ * Choose (04): "Join a group" is the one action in a release build. Starting a group needs relay provisioning a
+ * release build does not have (G-2), so Start is explained, not offered. Row 641: with a start port (the demo
+ * composition only) Start is offered with the port's own disclosure, and Join is hidden while a start is saved.
  */
-export function chooseView(): { actions: { id: "join"; label: string }[]; start: { title: string; explanation: string } } {
+export function chooseView(start: StartGroupView | null = null): {
+  actions: { id: "start" | "join"; label: string }[];
+  start: { title: string; explanation: string };
+} {
+  if (start === null)
+    return {
+      actions: [{ id: "join", label: onboarding.join }],
+      start: { title: onboarding.startTitle, explanation: onboarding.startNotHere },
+    };
+  const startAction = { id: "start" as const, label: start.step === null ? onboarding.startTitle : onboarding.continue };
   return {
-    actions: [{ id: "join", label: onboarding.join }],
-    start: { title: onboarding.startTitle, explanation: onboarding.startNotHere },
+    actions: start.step === null ? [startAction, { id: "join", label: onboarding.join }] : [startAction],
+    start: { title: onboarding.startTitle, explanation: "" },
   };
 }

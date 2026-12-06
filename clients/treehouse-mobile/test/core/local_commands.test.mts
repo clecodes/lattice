@@ -48,6 +48,7 @@ test("a local write that fails is refused storage_failed", async () => {
       putSetting: async () => Promise.reject(new Error("disk full")),
       putCeremony: async () => Promise.reject(new Error("disk full")),
       putGroup: async () => Promise.reject(new Error("disk full")),
+      putProvision: async () => Promise.reject(new Error("disk full")),
     },
   );
   const phone = await openPhone({ local: failing });

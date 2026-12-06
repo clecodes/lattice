@@ -9,7 +9,7 @@ import {
 import type { CarrierOpFrame, CarrierOpSigner } from "@treetopdevs/lattice-client";
 import type { CarrierRoute } from "@treetopdevs/lattice-shell-kit";
 import { createCachedLocalStore, memoryLocalBackend, MemoryLocalDisk } from "../../src/local/local_store";
-import type { CeremonyRecord, LocalBackend, LocalStore, SavedGroup } from "../../src/local/local_store";
+import type { CeremonyRecord, LocalBackend, LocalStore, ProvisionRecord, SavedGroup } from "../../src/local/local_store";
 import { DEVICE_SEED_KEY, MemoryKeyStore } from "../../src/native/custody";
 import type { KeyStore } from "../../src/native/custody";
 import { keychainCustody } from "../../src/native/keychain_custody";
@@ -91,7 +91,7 @@ export class PhoneDisks {
   }
 }
 
-function faultyKeys(keys: KeyStore, fault: FaultPlan): KeyStore {
+export function faultyKeys(keys: KeyStore, fault: FaultPlan): KeyStore {
   return {
     async getItem(key) {
       fault.check();
@@ -102,7 +102,7 @@ function faultyKeys(keys: KeyStore, fault: FaultPlan): KeyStore {
   };
 }
 
-function faultyLocal(disk: MemoryLocalDisk, fault: FaultPlan): LocalStore {
+export function faultyLocal(disk: MemoryLocalDisk, fault: FaultPlan): LocalStore {
   const inner = memoryLocalBackend(disk);
   const backend: LocalBackend = {
     putPetname: (...a) => fault.guard(null, () => inner.putPetname(...a)),
@@ -112,6 +112,8 @@ function faultyLocal(disk: MemoryLocalDisk, fault: FaultPlan): LocalStore {
     // A record deletion (Cancel, Revoke) is tagged "deleted", so a crash can be placed right before it.
     putCeremony: (id: string, record: CeremonyRecord | null) => fault.guard(record?.step ?? "deleted", () => inner.putCeremony(id, record)),
     putGroup: (...a) => fault.guard(null, () => inner.putGroup(...a)),
+    // Row 641: the demo start record, tagged with its step ("deleted" for null), so a crash lands at a real save.
+    putProvision: (record: ProvisionRecord | null) => fault.guard(record?.step ?? "deleted", () => inner.putProvision(record)),
   };
   return createCachedLocalStore(JSON.parse(JSON.stringify(disk.snapshot)), backend);
 }

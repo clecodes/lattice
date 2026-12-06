@@ -25,6 +25,12 @@ export interface CommandContext {
   myKey(): string | null;
   /** Ask the relay link to sync; never awaited by the caller, never throws. */
   nudge(): void;
+  /**
+   * Admit and grant in a bounded Thread whose root key this phone does not hold: true lets this key chain the new
+   * member's grant from its own live delegation there when that covers the member ops (row 641, set only by the
+   * demo's own-key composition). Default false: such a Thread refuses `thread_key_unavailable`, as before.
+   */
+  chainedThreadGrants?: boolean;
 }
 
 export type PipelineRefusal = "identity_unavailable" | "no_capability" | "storage_failed" | QuarantineReason;
