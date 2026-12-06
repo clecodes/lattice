@@ -422,7 +422,8 @@ wait_boot "$R7"
 logs_have "$R7" "Demo slots ON" || fail "container log lacks 'Demo slots ON'"
 logs_have "$R7" "Demo slot claim route ready" || fail "container log lacks 'Demo slot claim route ready'"
 logs_have "$R7" "DEMO_SLOTS_READY 0/16" || fail "container log lacks 'DEMO_SLOTS_READY 0/16'"
-logs_have "$R7" "DEMO_SLOT_LIMITS ceiling=524288B/500 cutoff=262144B/250" || fail "container log lacks the slot limits line"
+SLOT_LIMITS="DEMO_SLOT_LIMITS ceiling=524288B/500 cutoff=262144B/250 pool_at_rest=8524800B pool_peak=17048576B"
+logs_have "$R7" "$SLOT_LIMITS" || fail "container log lacks the full slot limits line"
 check "GET /demo/slots/claim" "$(code GET /demo/slots/claim)" 405
 check "9 KiB POST /demo/slots/claim" \
   "$(code POST /demo/slots/claim -H 'content-type: application/json' --data-binary "$BIG_CLAIM")" 413
@@ -442,6 +443,7 @@ docker stop -t 20 "$R7" >/dev/null
 docker start "$R7" >/dev/null
 wait_boot "$R7"
 check "'DEMO_SLOTS_READY 2/16' lines after the restart" "$(logs_count "$R7" "DEMO_SLOTS_READY 2/16")" 1
+check "full slot limits lines across both boots" "$(logs_count "$R7" "$SLOT_LIMITS")" 2
 slot_hashes "$VOL_B" >"$WORK/r7-slots-restart"
 diff -q "$WORK/r7-slots" "$WORK/r7-slots-restart" >/dev/null || fail "the restart changed a slot file: $(diff "$WORK/r7-slots" "$WORK/r7-slots-restart")"
 OUT="$(slot_smoke "$R7")" || { indent "$OUT"; fail "slot smoke after restart exited non-zero"; }

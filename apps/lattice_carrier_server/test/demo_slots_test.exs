@@ -1375,28 +1375,38 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
 
       for {name, bytes} <- files, do: assert(File.read!(Path.join(slots_dir, name)) == bytes)
 
-      # Without demo admission configured the slot's own limits are the effective ones.
+      # Without demo admission configured the slot's own limits are the effective ones: init
+      # passes the ceiling check and only then reaches DemoSlots.Instances, which is not running.
       put_or_delete(:demo_admission, nil)
 
-      refute match?(
-               {:stop, {:demo_slots_refused, :admission_limits_unavailable}},
+      assert {:exited, {:noproc, {GenServer, :call, [DemoSlots.Instances | _]}}} =
                catch_init(slots_dir)
-             )
+
+      # An empty pool refuses too while admission is configured but unreadable.
+      File.rm_rf!(slots_dir)
+      write_claims!(slots_dir, [])
+      put_or_delete(:demo_admission, admission_config())
+
+      assert {:stop, {:demo_slots_refused, :admission_limits_unavailable}} =
+               DemoSlots.Owner.init(slots_config(slots_dir))
     end
 
     test "a slot log that restores with a malformed structure keeps only that slot down", %{
       manifest: manifest,
       slots_dir: slots_dir
     } do
-      claims = for n <- 1..4, do: {n, disposable(), space_genesis(disposable()).replica}
+      claims = for n <- 1..5, do: {n, disposable(), space_genesis(disposable()).replica}
       write_claims!(slots_dir, Enum.map(claims, fn {n, key, replica} -> {n, key, replica} end))
 
       # Raw dump terms that Log.restore/1 decodes, each with one field of the
-      # wrong shape: no quarantine list, an improper quarantine list, no ops map.
+      # wrong shape: no quarantine list, an improper quarantine list, no ops map,
+      # and (CodeRabbit on #277) a small dump whose 501 invalid quarantine entries
+      # pass the entry ceiling: it is not counted, so only that slot stays down.
       malformed = %{
         2 => fn log -> %{log | quarantine: nil} end,
         3 => fn log -> %{log | quarantine: [:entry | :tail]} end,
-        4 => fn log -> %{log | ops: nil} end
+        4 => fn log -> %{log | ops: nil} end,
+        5 => fn log -> %{log | quarantine: List.duplicate(:junk, 501)} end
       }
 
       log_path = &Path.join([slots_dir, "slot_" <> DemoSlots.label(&1), "log"])
@@ -1406,13 +1416,14 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
         File.write!(log_path.(n), :erlang.term_to_binary(term))
       end
 
-      before = Map.new(2..4, &{&1, File.read!(log_path.(&1))})
+      before = Map.new(2..5, &{&1, File.read!(log_path.(&1))})
+      assert byte_size(before[5]) < 65_536
 
       boot!(manifest, admission_config(), slots_config(slots_dir))
-      assert DemoSlots.status() == {4, 16}
+      assert DemoSlots.status() == {5, 16}
       assert DemoSlots.route(1) != nil
-      for n <- 2..4, do: assert(DemoSlots.route(n) == nil)
-      for n <- 2..4, do: assert(File.read!(log_path.(n)) == before[n])
+      for n <- 2..5, do: assert(DemoSlots.route(n) == nil)
+      for n <- 2..5, do: assert(File.read!(log_path.(n)) == before[n])
     end
 
     test "uncommitted slot directories above a lowered slot count are removed at boot, so the pool bound holds",

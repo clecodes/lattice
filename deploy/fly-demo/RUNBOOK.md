@@ -447,7 +447,9 @@ It cannot:
 - reach a slot as the public founder or neighbor;
 - author or approve semantic authority (readers decide what is honored).
 
-Recovery is only the pool-wide slot-only reset below (remove `slots` and restart). There is no
+A slot fenced by a persistence timeout recovers with a plain restart, which restores it from its
+claim and log without deleting either. Clearing slots that reached their cap, or taking slots back
+from a holder, needs the pool-wide slot-only reset below (remove `slots` and restart); there is no
 per-slot reset.
 
 **Who can read and who can withhold.**

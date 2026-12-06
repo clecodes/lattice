@@ -555,29 +555,29 @@ defmodule LatticeCarrierServer.DemoSlots do
     # looser slot limits. Without demo admission no key can relay into a slot,
     # and the slot's own limits are the effective ones.
     defp within_ceiling(claims, parsed) do
-      Enum.reduce_while(Enum.sort(claims), :ok, fn {n, _claim}, :ok ->
-        case ceiling_limits(n, parsed) do
-          {:ok, limits} ->
-            log_path = Path.join(slot_dir(parsed, n), "log")
+      # Resolved before the scan, so an empty pool also refuses while admission
+      # is configured but unreadable (CodeRabbit on #277).
+      with {:ok, limits} <- ceiling_limits(parsed) do
+        Enum.reduce_while(Enum.sort(claims), :ok, fn {n, _claim}, :ok ->
+          log_path = Path.join(slot_dir(parsed, n), "log")
 
-            if over_ceiling?(log_path, limits),
-              do: {:halt, {:error, :slot_log_exceeds_ceiling}},
-              else: {:cont, :ok}
-
-          {:error, _reason} = refused ->
-            {:halt, refused}
-        end
-      end)
+          if over_ceiling?(log_path, limits),
+            do: {:halt, {:error, :slot_log_exceeds_ceiling}},
+            else: {:cont, :ok}
+        end)
+      end
     end
 
-    defp ceiling_limits(n, parsed) do
-      case DemoAdmission.limits_for(DemoSlots.instance(n)) do
+    # The effective limits are the same for every slot (`limits_for/1` ignores
+    # the slot number), so slot 1 stands for all of them.
+    defp ceiling_limits(state) do
+      case DemoAdmission.limits_for(DemoSlots.instance(1)) do
         %{} = limits ->
           {:ok, limits}
 
         nil ->
           if Application.get_env(:lattice_carrier_server, :demo_admission) == nil,
-            do: {:ok, parsed.limits},
+            do: {:ok, state.limits},
             else: {:error, :admission_limits_unavailable}
       end
     end
@@ -603,16 +603,17 @@ defmodule LatticeCarrierServer.DemoSlots do
     # the wrong shape (or raises while decoding) is not counted; start_slot
     # then keeps that slot down instead of the whole boot failing.
     defp entry_count(log_path) do
-      case Log.restore(log_path) do
-        {:ok, %Log{ops: ops, quarantine: quarantine}} when is_map(ops) and is_list(quarantine) ->
-          {:ok, map_size(ops) + length(quarantine)}
-
-        _other ->
-          :error
+      with {:ok, %Log{} = log} <- Log.restore(log_path),
+           :ok <- Holder.validate_log(log) do
+        {:ok, entries(log)}
+      else
+        _other -> :error
       end
     rescue
       _error -> :error
     end
+
+    defp entries(%Log{ops: ops, quarantine: quarantine}), do: map_size(ops) + length(quarantine)
 
     # A claim that crashed after writing its slot directory but before
     # claims.json committed it leaves an uncommitted directory. One within
@@ -736,13 +737,28 @@ defmodule LatticeCarrierServer.DemoSlots do
       with :ok <- await_unregistered(n, 40),
            {:ok, identity, pub} <-
              Manifest.read_identity_file(Path.join(dir, "identity"), realm(n)),
-           {:ok, %Log{replica: replica}} when replica == claim.replica <- restore(log_path),
+           {:ok, %Log{replica: replica} = log} when replica == claim.replica <- restore(log_path),
+           :ok <- restored_within_ceiling(log_path, log, state),
            {:ok, _pid} <- start_instance(n, identity, log_path, claim.root, state) do
         {:ok, pub}
       else
         {:ok, %Log{}} -> {:error, :replica_mismatch}
         {:error, reason} -> {:error, reason}
         other -> {:error, other}
+      end
+    end
+
+    # The boot preflight cannot count a log it fails to read; the log that is
+    # actually installed is held to the same ceiling here, so only that slot
+    # stays down (CodeRabbit on #277).
+    defp restored_within_ceiling(log_path, log, state) do
+      with {:ok, limits} <- ceiling_limits(state),
+           {:ok, %File.Stat{size: size}} <- File.stat(log_path) do
+        if size > limits.ceiling_bytes or entries(log) > limits.ceiling_ops,
+          do: {:error, :slot_log_exceeds_ceiling},
+          else: :ok
+      else
+        {:error, reason} -> {:error, {:log, reason}}
       end
     end
 
