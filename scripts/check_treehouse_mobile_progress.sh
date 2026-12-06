@@ -20,6 +20,7 @@ exempt=(
   6502d0b6f715813b721ccc86bbe9927025a86f2e # "merge main into row 624 (#271), and the confirming review's merge follow-ups"
   5d9a08924b7f165fdf408ffcb19305fe53c35268 # "merge main and row 624 into row 632 (#272), and the confirming review's follow-ups"
   f8fcd81e6279f8c763574efac819f34a7d8b29f7 # "merge into row 625 (#274), one background flag"
+  7e4a10be7f718c15b01a93430ebc1324d7f3c460 # "simulator pass 2 predates the merge with main (rows 632, 625)"
 )
 
 # Every diff below runs with --no-renames: with rename detection (a user's diff.renames, or -M) --name-only

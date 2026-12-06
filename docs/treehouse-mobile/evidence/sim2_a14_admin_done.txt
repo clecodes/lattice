@@ -1,0 +1,19 @@
+device: 0CD290A4 (iPhone 17 Pro)
+at: 2026-11-30T22:48:41Z
+agent-device snapshot (accessibility tree), taken right after sim2_a14_admin_done.png
+Warning: ios snapshots are slow in this run: p95 1900ms over 41 captures. Possible causes: device load, app or dev server stuck, helper fallback, or stale daemon.
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 15 visible nodes
+@e1 [application] "Treehouse"
+  @e2 [navigation-bar] "Invite"
+    @e3 [button] "People"
+    @e4 [text] "Invite"
+  @e5 [other] "invite-done" [scrollable]
+    @e6 [scroll-area] [scrollable]
+      @e7 [text] "Done"
+        @e8 [text] "Done"
+      @e9 [text] "On relay. Their phone can now finish joining."
+        @e10 [text] [same label as parent]
+      @e11 [button] "Close"
+      [content below scroll-area hidden]

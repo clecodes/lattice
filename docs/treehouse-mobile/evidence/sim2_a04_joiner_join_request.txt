@@ -1,0 +1,22 @@
+device: C6AA2B68 (iPhone 17)
+at: 2026-11-30T22:44:20Z
+agent-device snapshot (accessibility tree), taken right after sim2_a04_joiner_join_request.png
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 19 visible nodes
+@e1 [application] "Treehouse"
+  @e2 [navigation-bar] "Join a group"
+    @e3 [text] "Join a group"
+  @e4 [other] "join-request" [scrollable]
+    @e5 [scroll-area] [scrollable]
+      @e6 [text] "Show your join request"
+        @e7 [text] "Show your join request"
+      @e8 [text] "Send this to the group's admin. It holds only this phone's public key. The admin sends an offer back. Copy it, then paste it here."
+        @e9 [text] [same label as parent]
+      @e10 [other] "join-artifact"
+      @e11 [text] "treehouse-join-request:v1:eyJraW5kIjoiam9pbl9yZXF1ZXN0IiwicHJvZHVjdCI6InRyZWVob3VzZSIsInB1YmxpY0tleSI6IjJEVjdkWlNoc3VSazc2cEZEQVF0UWxMVDlKT0pXOHhjdFM4NmVONnB5ekU9IiwidiI6MX0"
+        @e12 [text] [same label as parent]
+      @e13 [button] "Share"
+      @e14 [button] "Copy"
+      @e15 [button] "Paste"
+      [content below scroll-area hidden]

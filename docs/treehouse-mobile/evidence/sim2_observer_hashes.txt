@@ -1,0 +1,24 @@
+sim2 observer hashes recomputed from the committed '  id' lines, 2026-11-30T23:10:01Z, node v22.15.1.
+The observer outputs say 'sha256 of the newline-joined list', but they were made while sim2_observe.mts joined with a literal backslash-n (two characters). The script now joins with a newline; the outputs were not regenerated (no relay rerun). Command: node rehash.mjs on the seven sim2_observer_*.txt files (script kept outside the repo; it reads only the id lines and the printed hash).
+
+sim2_observer_a1_after_join_post.txt
+  space ids 7; printed 67517c7ba59d61360ba1ee96774f7a646b567a1972251dace59372e7e3ad34bc; backslash-n join 67517c7ba59d61360ba1ee96774f7a646b567a1972251dace59372e7e3ad34bc; newline join 902b456a414790e846ad94478ac83a3283c38a49ea7aca0adcbc2099f7ac164a; printed equals backslash-n: true
+  thread ids 5; printed 60310c0e32cdfcba75fbb8df9a5367b96f60f9b8774a56433623e83f81bf331c; backslash-n join 60310c0e32cdfcba75fbb8df9a5367b96f60f9b8774a56433623e83f81bf331c; newline join 08e6fee1c3bfa8ce209b2b7263a95d30bad2e43c593b80ccd0ee774691423b8c; printed equals backslash-n: true
+sim2_observer_a2_after_restart_post.txt
+  space ids 7; printed 67517c7ba59d61360ba1ee96774f7a646b567a1972251dace59372e7e3ad34bc; backslash-n join 67517c7ba59d61360ba1ee96774f7a646b567a1972251dace59372e7e3ad34bc; newline join 902b456a414790e846ad94478ac83a3283c38a49ea7aca0adcbc2099f7ac164a; printed equals backslash-n: true
+  thread ids 6; printed 9358cb2b6be79cb5df4182772ae77512b32112464056a0ccce00d7898232b35e; backslash-n join 9358cb2b6be79cb5df4182772ae77512b32112464056a0ccce00d7898232b35e; newline join e32ffd5700aca5015e3113f8f70b2a06f3f7b80d7303e812ade79bb0bf3be033; printed equals backslash-n: true
+sim2_observer_b1_before_wipe.txt
+  space ids 7; printed 67517c7ba59d61360ba1ee96774f7a646b567a1972251dace59372e7e3ad34bc; backslash-n join 67517c7ba59d61360ba1ee96774f7a646b567a1972251dace59372e7e3ad34bc; newline join 902b456a414790e846ad94478ac83a3283c38a49ea7aca0adcbc2099f7ac164a; printed equals backslash-n: true
+  thread ids 7; printed 2c5aa2fede093f927d024253cb1de8f5daccc70083543cfb6a07e3c1e6ef9d65; backslash-n join 2c5aa2fede093f927d024253cb1de8f5daccc70083543cfb6a07e3c1e6ef9d65; newline join 2a3f8f012fb4047f0082e30bed2101759ac3ce9d26d08372758be45830d7ffed; printed equals backslash-n: true
+sim2_observer_b2_after_wipe.txt
+  space ids 0; printed e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855; backslash-n join e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855; newline join e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855; printed equals backslash-n: true
+  thread ids 0; printed e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855; backslash-n join e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855; newline join e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855; printed equals backslash-n: true
+sim2_observer_b2b_before_check.txt
+  space ids 0; printed e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855; backslash-n join e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855; newline join e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855; printed equals backslash-n: true
+  thread ids 0; printed e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855; backslash-n join e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855; newline join e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855; printed equals backslash-n: true
+sim2_observer_b3_after_reseed.txt
+  space ids 7; printed 67517c7ba59d61360ba1ee96774f7a646b567a1972251dace59372e7e3ad34bc; backslash-n join 67517c7ba59d61360ba1ee96774f7a646b567a1972251dace59372e7e3ad34bc; newline join 902b456a414790e846ad94478ac83a3283c38a49ea7aca0adcbc2099f7ac164a; printed equals backslash-n: true
+  thread ids 7; printed 2c5aa2fede093f927d024253cb1de8f5daccc70083543cfb6a07e3c1e6ef9d65; backslash-n join 2c5aa2fede093f927d024253cb1de8f5daccc70083543cfb6a07e3c1e6ef9d65; newline join 2a3f8f012fb4047f0082e30bed2101759ac3ce9d26d08372758be45830d7ffed; printed equals backslash-n: true
+sim2_observer_b4_after_fresh_install.txt
+  space ids 7; printed 67517c7ba59d61360ba1ee96774f7a646b567a1972251dace59372e7e3ad34bc; backslash-n join 67517c7ba59d61360ba1ee96774f7a646b567a1972251dace59372e7e3ad34bc; newline join 902b456a414790e846ad94478ac83a3283c38a49ea7aca0adcbc2099f7ac164a; printed equals backslash-n: true
+  thread ids 7; printed 2c5aa2fede093f927d024253cb1de8f5daccc70083543cfb6a07e3c1e6ef9d65; backslash-n join 2c5aa2fede093f927d024253cb1de8f5daccc70083543cfb6a07e3c1e6ef9d65; newline join 2a3f8f012fb4047f0082e30bed2101759ac3ce9d26d08372758be45830d7ffed; printed equals backslash-n: true

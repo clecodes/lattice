@@ -1,0 +1,23 @@
+device: 0CD290A4 (iPhone 17 Pro)
+at: 2026-11-30T22:50:31Z
+agent-device snapshot (accessibility tree), taken right after sim2_a20_admin_person_robin.png
+Warning: ios snapshots are slow in this run: p95 1900ms over 46 captures. Possible causes: device load, app or dev server stuck, helper fallback, or stale daemon.
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 19 visible nodes
+@e1 [application] "Treehouse"
+  @e2 [navigation-bar] "Person"
+    @e3 [button] "People"
+    @e4 [text] "Person"
+  @e5 [other] "person" [scrollable]
+    @e6 [scroll-area] [scrollable]
+      @e7 [text] "Robin"
+        @e8 [text] "Robin"
+      @e9 [text] "Key check 2DV7dZShsu"
+        @e10 [text] "Key check 2DV7dZShsu"
+      @e11 [text] "Name you gave"
+        @e12 [text] "Name you gave"
+      @e13 [text-field] "Robin" [editable]
+      @e14 [button] "Save"
+      @e15 [button] "Clear"
+      [content below scroll-area hidden]
