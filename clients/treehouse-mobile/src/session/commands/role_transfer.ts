@@ -6,7 +6,7 @@ import { roleParent, roleTransferAbility } from "../projections/abilities";
 import type { RoleTransferAction } from "../projections/abilities";
 import { groupMemberKeys } from "../projections/group_summary";
 import type { ReplicaView } from "../projections/replica_view";
-import { prejudge, saveInOrder } from "./pipeline";
+import { heldReplicas, oneAtATime, prejudge, saveInOrder } from "./pipeline";
 import type { CommandContext } from "./pipeline";
 import { heldViews, SIGNING_ROUNDS } from "./remove_member";
 
@@ -20,7 +20,9 @@ export { roleParent };
 // saved in order. changeModerator moves the one Group moderator (03) in every held Thread first and the Space
 // last, skipping a replica the recipient already holds, so a retry after a crash signs only what is missing. It
 // refuses `thread_not_available` while a Thread the Space references is not held with frames. Every check runs
-// again after signing (review round 2).
+// again after signing (review round 2). Review round 3: a command runs only after every other member or pipeline
+// command on a held replica has saved (`oneAtATime`), so two overlapping handovers can't both pre-judge against the
+// same history; and the targets are planned again after the saves, so a Thread merged between them is moved too.
 
 type Target = { view: ReplicaView; action: RoleTransferAction };
 
@@ -49,7 +51,10 @@ const targetKey = (targets: readonly Target[], parents: readonly CarrierDelegati
  * again on the frames held after signing, in the same synchronous stretch as the pre-judge, because the judge alone
  * would count a handover to a key removed meanwhile (an authority transfer does not need the recipient to be a
  * member) and would not notice a Thread added meanwhile. A refusal then stands with nothing saved; a changed target
- * set is signed again, up to SIGNING_ROUNDS, then `history_changed`.
+ * set is signed again, up to SIGNING_ROUNDS, then `history_changed`. Review round 3: the saves await, so a Thread
+ * can merge between them; the targets are planned once more on the frames held after the last save, and anything
+ * left is signed and saved in another round. Success means no replica this phone holds is left with the role; once
+ * part is saved, a refusal is `transfer_incomplete`.
  */
 async function transfer(
   ctx: CommandContext,
@@ -59,13 +64,15 @@ async function transfer(
 ): Promise<Outcome<string[], RoleTransferRefusal>> {
   let plan = planOf();
   if (!plan.ok) return plan;
+  const saved: string[] = [];
+  const unless = <R extends RoleTransferRefusal>(reason: R) => refuse(saved.length > 0 ? "transfer_incomplete" : reason);
   for (let round = 0; ; round++) {
-    if (round >= SIGNING_ROUNDS) return refuse("history_changed");
+    if (round >= SIGNING_ROUNDS) return unless("history_changed");
     const targets = plan.value;
     // Every replica is checked before the first signature.
     const parents = parentsOf(ctx, key, targets);
-    if (!parents.ok) return parents;
-    if ((await ctx.custody.status()) !== "available") return refuse("identity_unavailable");
+    if (!parents.ok) return unless(parents.reason);
+    if ((await ctx.custody.status()) !== "available") return unless("identity_unavailable");
     const signer = { publicKey: base64ToBytes(key), sign: (bytes: Uint8Array) => ctx.custody.sign(bytes) };
     const candidates: { product: TreehouseProduct; frame: CarrierOpFrame }[] = [];
     try {
@@ -81,22 +88,25 @@ async function transfer(
         candidates.push({ product: view.product, frame });
       }
     } catch {
-      return refuse("identity_unavailable");
+      return unless("identity_unavailable");
     }
     const again = planOf();
-    if (!again.ok) return again;
+    if (!again.ok) return unless(again.reason);
     const againParents = parentsOf(ctx, key, again.value);
-    if (!againParents.ok) return againParents;
+    if (!againParents.ok) return unless(againParents.reason);
     if (targetKey(again.value, againParents.value) !== targetKey(targets, parents.value)) {
       plan = again;
       continue;
     }
     const verdict = prejudge(ctx, candidates);
-    if (verdict !== null) return refuse(verdict);
+    if (verdict !== null) return unless(verdict);
     const failed = await saveInOrder(ctx, candidates.map((c) => c.frame));
-    if (failed !== null) return refuse(failed);
+    if (failed !== null) return unless(failed);
+    saved.push(...candidates.map((c) => c.frame.id));
     ctx.nudge();
-    return ok(candidates.map((c) => c.frame.id));
+    const after = planOf();
+    if (!after.ok) return after.reason === "already_holds_role" ? ok(saved) : refuse("transfer_incomplete");
+    plan = after;
   }
 }
 
@@ -135,13 +145,13 @@ function adminTargets(ctx: CommandContext, space: string, pubkey: string): Outco
 export async function changeModerator(ctx: CommandContext, space: string, pubkey: string): Promise<Outcome<{ transfers: string[] }, RoleTransferRefusal>> {
   const key = ctx.myKey();
   if (key === null) return refuse("identity_unavailable");
-  const done = await transfer(ctx, key, pubkey, () => moderatorTargets(ctx, space, pubkey));
+  const done = await oneAtATime(ctx, heldReplicas(ctx), () => transfer(ctx, key, pubkey, () => moderatorTargets(ctx, space, pubkey)));
   return done.ok ? ok({ transfers: done.value }) : done;
 }
 
 export async function transferAdmin(ctx: CommandContext, space: string, pubkey: string): Promise<Outcome<{ id: string }, RoleTransferRefusal>> {
   const key = ctx.myKey();
   if (key === null) return refuse("identity_unavailable");
-  const done = await transfer(ctx, key, pubkey, () => adminTargets(ctx, space, pubkey));
+  const done = await oneAtATime(ctx, heldReplicas(ctx), () => transfer(ctx, key, pubkey, () => adminTargets(ctx, space, pubkey)));
   return done.ok ? ok({ id: done.value[0]! }) : done;
 }

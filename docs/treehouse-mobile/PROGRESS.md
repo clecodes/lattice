@@ -200,6 +200,18 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-06 · fix(treehouse-mobile): member management review round 3, one handover at a time and moves after the saves (row 638)
+
+Codex confirming round on #278 after the merge with main, two P2s, each reproduced as a failing Core test first.
+`changeModerator`, `transferAdmin` and `removeMember` now run one at a time with every other member or pipeline
+command on the replicas this phone holds (`oneAtATime` in `pipeline.ts`, generalised from `runCommand`'s per-replica
+queue), so two overlapping handovers no longer both report success while the judge quarantines one as
+`double_transfer`; the overlap tests reproduce the race only with delayed store writes. A role transfer plans its
+targets again after the saves, so a Thread merged between the Thread and Space saves is moved in another round; the
+new app refusal `transfer_incomplete` is returned only when part was saved and the rest could not be finished in
+three rounds. 03 records both. Ran: `npm run typecheck` clean; `people_commands` 27/27; `npm run test:core` 472/472.
+Tier: Core.
+
 ### 2026-12-06 · merge main into row 638 (#278)
 
 Main had moved on by 370 commits (rows 641, 644, 625, 632 and #238 landed). Hand resolutions: the Person screen and a

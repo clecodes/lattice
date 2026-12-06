@@ -740,3 +740,120 @@ test("removeMember refuses removal_incomplete, with the removal saved, when a ne
     await phone.close();
   }
 });
+
+/** A store write that commits only after a timer, as a queued disk write does: overlapping commands both reach their save first. */
+function slowSaves(phone: CommandPhone): void {
+  const inner = phone.store.appendAuthored.bind(phone.store);
+  phone.store.appendAuthored = async (replica: string, frame: CarrierOpFrame) => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await inner(replica, frame);
+  };
+}
+
+for (const command of ["transferAdmin", "changeModerator"] as const)
+  test(`overlapping ${command} calls run one at a time: the second is refused, never reported saved and then quarantined`, async () => {
+    const group = await buildGroup({ members: 2 });
+    const [alice, bob] = group.members as [TestIdentity, TestIdentity];
+    const phone = await openPhone({ group });
+    try {
+      slowSaves(phone);
+      // Both start before either saves; the second must plan on the frames the first saved.
+      const [first, second] = await Promise.all([phone.session[command](alice.pubkey), phone.session[command](bob.pubkey)]);
+      assert.ok(first.ok, JSON.stringify(first));
+      assert.deepEqual(second, { ok: false, reason: "not_holder" });
+      const space = judge("Treehouse.Space", spaceOf(phone));
+      assert.equal(space.state[command === "transferAdmin" ? "admin" : "moderator"], alice.pubkey);
+      assert.deepEqual([...space.quarantineReasons.values()], [], "nothing saved is quarantined");
+      assert.deepEqual([...judge("Treehouse.Thread", threadOf(phone)).quarantineReasons.values()], []);
+    } finally {
+      await phone.close();
+    }
+  });
+
+test("overlapping removeMember and changeModerator to that member run one at a time", async () => {
+  const group = await buildGroup({ members: 2 });
+  const [alice] = group.members as [TestIdentity, TestIdentity];
+  const phone = await openPhone({ group });
+  try {
+    slowSaves(phone);
+    const [removed, moved] = await Promise.all([phone.session.removeMember(alice.pubkey), phone.session.changeModerator(alice.pubkey)]);
+    assert.ok(removed.ok, JSON.stringify(removed));
+    assert.deepEqual(moved, { ok: false, reason: "not_a_member" });
+    const space = judge("Treehouse.Space", spaceOf(phone));
+    assert.notEqual(space.state.moderator, alice.pubkey);
+    assert.deepEqual([...space.quarantineReasons.values()], []);
+  } finally {
+    await phone.close();
+  }
+});
+
+test("changeModerator moves a Thread the Space added between its saves, so no Thread keeps the former moderator", async () => {
+  const group = await buildGroup({ members: 1 });
+  const [alice] = group.members as [TestIdentity];
+  // A second Thread and the Space's reference to it, authored by the admin's other phone.
+  const genesis = await authorTownshipGenesis({
+    replica: `replica:treehouse:thread:between-${Date.now()}`,
+    signer: group.admin.signer,
+    ops: [...treehouseCommandDecoders("Treehouse.Thread").keys()],
+    roles: ["moderator"],
+    policies: {},
+  });
+  const title = await authorAs(group.admin, "Treehouse.Thread", [genesis], { command: "create_thread", title: "Between" }, rootCap([genesis]));
+  const reference = await authorAs(group.admin, "Treehouse.Space", group.space.frames, { command: "create_thread", title: "Between", threadReplica: genesis.replica }, rootCap(group.space.frames));
+  const phone = await openPhone({ group });
+  try {
+    // After the first save (the held Thread's transfer) and before the Space's, the new Thread and its reference merge.
+    const inner = phone.store.appendAuthored.bind(phone.store);
+    let delivered = false;
+    phone.store.appendAuthored = async (replica: string, frame: CarrierOpFrame) => {
+      await inner(replica, frame);
+      if (delivered) return;
+      delivered = true;
+      await phone.deliver(group.space.replica, [reference]);
+      await phone.store.adopt(genesis.replica, "Treehouse.Thread");
+      await phone.deliver(genesis.replica, [genesis, title]);
+    };
+    const signs = phone.signs.count;
+    const moved = await phone.session.changeModerator(alice.pubkey);
+    assert.ok(moved.ok, JSON.stringify(moved));
+    assert.ok(delivered && phone.signs.count > signs, "the Thread arrived between the saves");
+    assert.equal(moved.value.transfers.length, 3, "both Threads and the Space");
+    assert.equal(judge("Treehouse.Thread", phone.store.profile(genesis.replica)!.frames).state.moderator, alice.pubkey);
+    assert.equal(judge("Treehouse.Thread", threadOf(phone)).state.moderator, alice.pubkey);
+    assert.equal(judge("Treehouse.Space", spaceOf(phone)).state.moderator, alice.pubkey);
+    assert.equal(phone.session.read().roster.moderatorMismatch, false);
+  } finally {
+    await phone.close();
+  }
+});
+
+test("changeModerator refuses transfer_incomplete, with the handover saved, when a new Thread merges at every save", async () => {
+  const group = await buildGroup({ members: 1 });
+  const [alice] = group.members as [TestIdentity];
+  const phone = await openPhone({ group });
+  try {
+    const inner = phone.store.appendAuthored.bind(phone.store);
+    let n = 0;
+    phone.store.appendAuthored = async (replica: string, frame: CarrierOpFrame) => {
+      await inner(replica, frame);
+      // A new Thread the founder moderates, and the Space's reference to it, after every save, so every post-save re-plan finds one more to move.
+      const genesis = await authorTownshipGenesis({
+        replica: `replica:treehouse:thread:every-${Date.now()}-${++n}`,
+        signer: group.admin.signer,
+        ops: [...treehouseCommandDecoders("Treehouse.Thread").keys()],
+        roles: ["moderator"],
+        policies: {},
+      });
+      const title = await authorAs(group.admin, "Treehouse.Thread", [genesis], { command: "create_thread", title: `Every ${n}` }, rootCap([genesis]));
+      const space = spaceOf(phone);
+      const reference = await authorAs(group.admin, "Treehouse.Space", space, { command: "create_thread", title: `Every ${n}`, threadReplica: genesis.replica }, rootCap(space));
+      await phone.deliver(group.space.replica, [reference]);
+      await phone.store.adopt(genesis.replica, "Treehouse.Thread");
+      await phone.deliver(genesis.replica, [genesis, title]);
+    };
+    assert.deepEqual(await phone.session.changeModerator(alice.pubkey), { ok: false, reason: "transfer_incomplete" });
+    assert.equal(judge("Treehouse.Space", spaceOf(phone)).state.moderator, alice.pubkey, "the Space handover itself was saved");
+  } finally {
+    await phone.close();
+  }
+});

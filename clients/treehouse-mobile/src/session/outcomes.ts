@@ -131,7 +131,12 @@ export type RoleTransferRefusal =
   | "not_a_member"
   | "already_holds_role"
   | "thread_not_available"
-  | "history_changed";
+  | "history_changed"
+  /**
+   * Review round 3: part of the handover was saved, then held history changed again (a Thread merged while the
+   * frames were saved, say) and the rest could not be finished within the signing rounds.
+   */
+  | "transfer_incomplete";
 
 /** Device-local commands (petname, draft, read marker). `not_open` before the session has opened. */
 export type LocalRefusal = "storage_failed" | "not_open";

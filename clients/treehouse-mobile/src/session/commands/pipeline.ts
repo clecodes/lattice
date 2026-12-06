@@ -67,23 +67,36 @@ const schemaOf = (product: TreehouseProduct) => (product === "Treehouse.Space" ?
 // like any other held frame and shows as not counted.
 const tails = new WeakMap<ReplicaStore, Map<string, Promise<void>>>();
 
+/**
+ * Runs `run` after every command queued on any of `replicas` in this store has settled, and queues it on all of
+ * them. runCommand queues on its one replica; the member commands (row 638 review round 3) queue on every held
+ * replica, since they plan over the Space and every held Thread and save to several of them.
+ */
+export function oneAtATime<T>(ctx: Pick<CommandContext, "store">, replicas: readonly string[], run: () => Promise<T>): Promise<T> {
+  let byReplica = tails.get(ctx.store);
+  if (!byReplica) tails.set(ctx.store, (byReplica = new Map()));
+  const queue = byReplica;
+  const keys = [...new Set(replicas)];
+  const next = Promise.all(keys.map((replica) => queue.get(replica))).then(run);
+  const tail = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  for (const replica of keys) queue.set(replica, tail);
+  void tail.then(() => {
+    for (const replica of keys) if (queue.get(replica) === tail) queue.delete(replica);
+  });
+  return next;
+}
+
+/** Every replica this store holds, for a command that plans over the whole Group. */
+export const heldReplicas = (ctx: Pick<CommandContext, "store">): string[] => ctx.store.replicas().map((r) => r.replica);
+
 export function runCommand<R extends string>(
   ctx: CommandContext,
   step: PipelineStep<R>,
 ): Promise<Outcome<{ id: string }, R | PipelineRefusal>> {
-  let byReplica = tails.get(ctx.store);
-  if (!byReplica) tails.set(ctx.store, (byReplica = new Map()));
-  const queue = byReplica;
-  const run = (queue.get(step.replica) ?? Promise.resolve()).then(() => runOne(ctx, step));
-  const tail = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  queue.set(step.replica, tail);
-  void tail.then(() => {
-    if (queue.get(step.replica) === tail) queue.delete(step.replica);
-  });
-  return run;
+  return oneAtATime(ctx, [step.replica], () => runOne(ctx, step));
 }
 
 async function runOne<R extends string>(

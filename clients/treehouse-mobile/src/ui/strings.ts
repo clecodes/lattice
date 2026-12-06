@@ -428,6 +428,7 @@ export const refusalCopy: Record<AllRefusalReasons, string> = {
   thread_not_available: "A thread in this group is not on this phone yet. Sync and try again.",
   history_changed: "The group changed while this phone was signing. Nothing was saved. Try again.",
   removal_incomplete: "The group changed while this phone was saving the removal. Part of it is saved, and access they were given meanwhile may still count.",
+  transfer_incomplete: "The group changed while this phone was saving the handover. Part of it is saved. Try again to finish it.",
 };
 
 /** 04 Onboarding: key creation failed. No fallback to a weaker key; Retry only. */

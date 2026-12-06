@@ -12,7 +12,7 @@ import { abilityOf } from "../projections/abilities";
 import { groupMemberKeys, spaceRoot } from "../projections/group_summary";
 import { authorOf, honoredCommands, viewReplica } from "../projections/replica_view";
 import type { ReplicaView } from "../projections/replica_view";
-import { prejudge, saveInOrder } from "./pipeline";
+import { heldReplicas, oneAtATime, prejudge, saveInOrder } from "./pipeline";
 import type { CommandContext } from "./pipeline";
 
 // removeMember (M2.5, row 638): the admin holder removes a member. Upstream has no single "remove" primitive, so
@@ -25,7 +25,8 @@ import type { CommandContext } from "./pipeline";
 // the delegation or roots the replica (lattice-client authority.ts collectRevokes), so one this key cannot revoke
 // is refused before signing. Every Thread the Space references must be held with frames (`thread_not_available`
 // otherwise): a grant of the member's in a Thread this phone can't see would survive the removal. The plan is made
-// again after signing on the frames held then, so a grant merged while custody signed is not left behind.
+// again after signing on the frames held then, so a grant merged while custody signed is not left behind. Review
+// round 3: it runs only after every other member or pipeline command on a held replica has saved (`oneAtATime`).
 
 const SPACE: TreehouseProduct = "Treehouse.Space";
 const THREAD: TreehouseProduct = "Treehouse.Thread";
@@ -140,7 +141,15 @@ async function signerOf(ctx: CommandContext, key: string): Promise<CarrierOpSign
   return { publicKey: base64ToBytes(key), sign: (bytes) => ctx.custody.sign(bytes) };
 }
 
-export async function removeMember(
+export function removeMember(
+  ctx: CommandContext,
+  space: string,
+  pubkey: string,
+): Promise<Outcome<{ revocations: string[]; removal: string | null }, RemoveMemberRefusal>> {
+  return oneAtATime(ctx, heldReplicas(ctx), () => removeOne(ctx, space, pubkey));
+}
+
+async function removeOne(
   ctx: CommandContext,
   space: string,
   pubkey: string,

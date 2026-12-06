@@ -270,7 +270,13 @@ Decisions recorded for M2.5 (row 638):
   after signing, in the same synchronous stretch as the pre-judge. The judge alone would count a handover to a key
   removed meanwhile (an authority transfer does not need the recipient to be a member) and would leave a Thread
   added meanwhile on the former moderator. A refusal then stands with nothing saved; a changed set is signed again,
-  up to three rounds, then `history_changed`.
+  up to three rounds, then `history_changed`. Review round 3: the targets are planned again after the saves too, so
+  a Thread merged between a Thread save and the Space save is moved in another round within the same three; once
+  part of a handover is saved, a later refusal is `transfer_incomplete` (an app refusal, not a wire atom), never
+  `history_changed`. `changeModerator`, `transferAdmin` and `removeMember` run one at a time with every other
+  member or pipeline command on the replicas held when they start (`oneAtATime` in `pipeline.ts`, the queue
+  `runCommand` uses), so two overlapping handovers cannot both pre-judge against the same history. A Thread adopted
+  while one runs is not in its lock set.
 - `CommandContext.ability(replica, command)` is the session's current `models.abilities`, the snapshot the button
   used. `runCommand`, `issueInvitation` and `admitAndGrant` refuse `not_holder` before signing when that Ability
   is refused `not_holder`. Only the holder arm gates: the archive rule stays the pre-judge's, so Plan 178's denial
