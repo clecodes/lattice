@@ -80,7 +80,11 @@ export function utf8Bytes(text: string): number {
 export async function boundedText(res: FetchReply, maxBytes: number = MAX_REPLY_BYTES, readUnannounced = false): Promise<string | null> {
   const length = res.headers.get("content-length");
   const announced = length !== null && /^\d+$/.test(length.trim()) ? Number(length.trim()) : null;
-  if (announced !== null && announced > maxBytes) return null;
+  if (announced !== null && announced > maxBytes) {
+    // Not read: release a stream rather than leave it open.
+    await res.body?.getReader?.().cancel().catch(() => undefined);
+    return null;
+  }
   const reader = typeof TextDecoder === "undefined" ? null : (res.body?.getReader?.() ?? null);
   if (reader) {
     const chunks: Uint8Array[] = [];

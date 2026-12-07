@@ -3,7 +3,8 @@ import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { JOINER_CEREMONY_ID } from "../../src/session/ceremony/types";
 import { launchStage } from "../../src/ui/onboarding_view";
-import { afterDiscard, discardingScreen, JOIN_DISCARD_ACTION, JOIN_RECONNECT_ACTION, joinScreen, reconnectFailedScreen } from "../../src/ui/join_view";
+import { afterDiscard, discardingScreen, JOIN_DISCARD_ACTION, JOIN_RECONNECT_ACTION, joinScreen, nextDiscardPhase, reconnectFailedScreen } from "../../src/ui/join_view";
+import type { DiscardPhase } from "../../src/ui/join_view";
 import { UNRECOGNIZED_STEP } from "../../src/session/ceremony/joiner_saga";
 import type { JoinerView } from "../../src/session/ceremony/joiner_saga";
 import { launchJoiner, PhoneDisks } from "../support/ceremony_harness";
@@ -56,19 +57,54 @@ test("a saved step named like the view's own no_key or key_unavailable is unreco
   }
 });
 
-test("after a discard: wait for the reconnect, leave on any other stage (even with an earlier error), fail only when still joining with an error", () => {
-  // Not yet seen running, or running: wait (the stage and error are the previous connect's).
-  assert.equal(afterDiscard({ sawConnect: false, loading: false, stage: "joining", error: null }), "wait");
-  assert.equal(afterDiscard({ sawConnect: false, loading: false, stage: "group", error: null }), "wait", "the reconnect publishes the stage before it finishes");
-  assert.equal(afterDiscard({ sawConnect: true, loading: true, stage: "group", error: null }), "wait", "still installing the session");
-  // Finished.
-  assert.equal(afterDiscard({ sawConnect: true, loading: false, stage: "onboarding", error: null }), "leave");
-  assert.equal(afterDiscard({ sawConnect: true, loading: false, stage: "group", error: null }), "leave", "a saved Group leaves through / too");
-  assert.equal(afterDiscard({ sawConnect: true, loading: false, stage: "group", error: "history_invalid (x)" }), "leave", "the tabs show the error");
-  assert.equal(afterDiscard({ sawConnect: true, loading: false, stage: "onboarding", error: "key_store_locked" }), "leave", "a foreground reconnect that succeeded");
-  assert.equal(afterDiscard({ sawConnect: true, loading: false, stage: "key_unavailable", error: "locked" }), "leave", "the problem card shows it");
-  assert.equal(afterDiscard({ sawConnect: true, loading: false, stage: "joining", error: "key_store_locked" }), "failed");
+test("after a discard: wait while the reconnect runs, leave on any other stage (even with an earlier error), fail only when still joining with an error", () => {
+  const facts = (over: Partial<Parameters<typeof afterDiscard>[0]>) => afterDiscard({ loading: false, stage: "joining", error: null, freshJoiner: false, ...over });
+  // The first render after the discard: the old stage, the error the same update cleared, no new joiner yet.
+  assert.equal(facts({}), "wait");
+  assert.equal(facts({ loading: true, stage: "group" }), "wait", "still installing the session");
+  // Finished, whether or not a render ever saw it running (a fast reconnect settles between two renders).
+  assert.equal(facts({ stage: "onboarding" }), "leave");
+  assert.equal(facts({ stage: "group" }), "leave", "a saved Group leaves through / too");
+  assert.equal(facts({ stage: "group", error: "history_invalid (x)" }), "leave", "the tabs show the error");
+  assert.equal(facts({ stage: "key_unavailable", error: "locked" }), "leave", "the problem card shows it");
+  assert.equal(facts({ error: "local store unavailable" }), "failed", "an immediate failure shows its error");
+  assert.equal(facts({ freshJoiner: true }), "resume", "a finished connect still joining shows its new ceremony");
   assert.deepEqual(discardingScreen().actions, [], "nothing to press while the reconnect runs");
+});
+
+test("a second discard press while one is under way changes nothing; only a refused delete returns to idle", () => {
+  assert.equal(nextDiscardPhase("idle", "press"), "deleting");
+  assert.equal(nextDiscardPhase("deleting", "press"), "deleting", "a second press during the delete is ignored");
+  assert.equal(nextDiscardPhase("deleting", "deleted"), "reconnecting");
+  assert.equal(nextDiscardPhase("reconnecting", "press"), "reconnecting", "a second press during the reconnect is ignored");
+  // The second press's not_open refusal, had it run, cannot clear a discard that already deleted the record.
+  assert.equal(nextDiscardPhase("reconnecting", "refused"), "reconnecting");
+  assert.equal(nextDiscardPhase("deleting", "refused"), "idle", "a refused delete leaves the screen usable");
+  assert.equal(nextDiscardPhase("reconnecting", "resumed"), "idle");
+});
+
+test("the same discard dispatched twice deletes the record once and the second refusal leaves it gone", async () => {
+  const { phone, stageOf } = await phoneAt("future_step");
+  try {
+    let phase: DiscardPhase = "idle";
+    let reconnects = 0;
+    // The Join screen's discard branch, as join.tsx runs it, over a phase read and written synchronously.
+    const press = async () => {
+      if (phase !== "idle") return "ignored";
+      phase = nextDiscardPhase(phase, "press");
+      const outcome = await phone.ceremony.discardUnrecognized();
+      phase = nextDiscardPhase(phase, outcome.ok ? "deleted" : "refused");
+      if (outcome.ok) reconnects++;
+      return outcome.ok ? "deleted" : "refused";
+    };
+    assert.deepEqual(await Promise.all([press(), press()]), ["deleted", "ignored"]);
+    assert.equal(phase, "reconnecting");
+    assert.equal(reconnects, 1);
+    assert.equal(phone.local.ceremony(JOINER_CEREMONY_ID), null);
+    assert.equal(stageOf(), "onboarding");
+  } finally {
+    await phone.close();
+  }
 });
 
 test("a discarded record whose reconnect failed shows the error and one enabled reconnect action", () => {

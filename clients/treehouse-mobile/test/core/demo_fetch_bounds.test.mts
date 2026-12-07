@@ -11,18 +11,30 @@ const reply = (body: string, status = 200, extra: Record<string, string> = {}): 
 };
 const serving = (body: unknown, status = 200): FetchLike => async () => reply(typeof body === "string" ? body : JSON.stringify(body), status);
 
+const PEER_KEY = `${"A".repeat(43)}=`;
+const SPACE = "replica:treehouse:space:AAAAAAAAAAAAAAAA";
+const thread = (n: number) => `replica:treehouse:thread:AAAAAAAAAAAAAAA${n}`;
 const endpoint = (url: string, extra: Record<string, unknown> = {}) => ({
   name: "n",
   product: "Treehouse.Space",
-  replica: "replica:treehouse:space:AAAAAAAAAAAAAAAA",
+  replica: SPACE,
   ws_url: url,
   peer_realm: "relay",
-  peer_pubkey: "pk",
+  peer_pubkey: PEER_KEY,
   relay_realms: [],
   initial_ops: 0,
   ...extra,
 });
-const manifest = (...urls: string[]) => ({ mode: "m", notice: "", manifest_path: "", health: { livez: "", readyz: "" }, participants: {}, treehouse_routes: [], endpoints: urls.map((u) => endpoint(u)) });
+/** The first URL is the Space's, every later one a Thread's. */
+const manifest = (...urls: string[]) => ({
+  mode: "m",
+  notice: "",
+  manifest_path: "",
+  health: { livez: "", readyz: "" },
+  participants: {},
+  treehouse_routes: [],
+  endpoints: urls.map((u, i) => (i === 0 ? endpoint(u) : endpoint(u, { product: "Treehouse.Thread", replica: thread(i) }))),
+});
 
 test("a manifest reply that never resolves rejects after the timeout", async (t) => {
   const { fetchDemoEndpoints } = await import("../../src/demo/manifest");
@@ -142,4 +154,70 @@ test("a seed reply needs a string realm and a 64-character hex seed", async () =
   for (const bad of [{ realm: "r" }, { realm: 1, seedHex: hex }, { realm: "r", seedHex: "abc" }, { realm: "r", seedHex: "zz".repeat(32) }, null, []]) {
     await assert.rejects(fetchDemoSeed("https://demo.example", "founder", serving(bad as never)), /demo_seed_fetch_failed:founder:invalid_shape/);
   }
+});
+
+test("a manifest whose dialled endpoints the session would refuse, or adopt under the wrong product, rejects", async () => {
+  const { fetchDemoEndpoints } = await import("../../src/demo/manifest");
+  const url = "wss://demo.example/carrier";
+  const reject = (m: unknown, why: string) => assert.rejects(fetchDemoEndpoints("https://demo.example", serving(m)), /demo_endpoints_fetch_failed:invalid_shape/, why);
+  // One Thread and no Space: the route set needs exactly one Space.
+  await reject({ ...manifest(), endpoints: [endpoint(url, { product: "Treehouse.Thread", replica: thread(1) })] }, "no Space");
+  // A Thread replica labelled Treehouse.Space: it would be adopted as a second Space.
+  await reject({ ...manifest(), endpoints: [endpoint(url), endpoint(url, { replica: thread(1) })] }, "mislabelled Thread");
+  // A Space replica labelled Treehouse.Thread.
+  await reject({ ...manifest(), endpoints: [endpoint(url, { product: "Treehouse.Thread" })] }, "mislabelled Space");
+  await reject({ ...manifest(), endpoints: [endpoint(url), endpoint(url)] }, "duplicate replica");
+  await reject({ ...manifest(), endpoints: [endpoint(url, { peer_pubkey: "pk" })] }, "a peer key that is not 32 bytes");
+  assert.deepEqual(await fetchDemoEndpoints("https://demo.example", serving(manifest(url, url))), manifest(url, url));
+});
+
+test("a manifest whose mode is not a string rejects before anything is opened", async () => {
+  const { fetchDemoEndpoints } = await import("../../src/demo/manifest");
+  for (const mode of [{ toString: null }, 1, null, undefined])
+    await assert.rejects(fetchDemoEndpoints("https://demo.example", serving({ ...manifest("wss://demo.example/c"), mode })), /demo_endpoints_fetch_failed:invalid_shape/);
+});
+
+test("an endpoint URL with a backslash or userinfo rejects, whatever host a parser would read", async () => {
+  const { fetchDemoEndpoints } = await import("../../src/demo/manifest");
+  for (const url of ["wss://evil.example\\@demo.example/carrier", "wss://evil.example\\demo.example/c", "wss://user@demo.example/c"])
+    await assert.rejects(fetchDemoEndpoints("https://demo.example", serving(manifest(url))), /demo_endpoints_fetch_failed:invalid_shape/, url);
+  // Also on an endpoint the app does not dial.
+  const other = { ...manifest("wss://demo.example/c"), endpoints: [endpoint("wss://demo.example/c"), endpoint("wss://evil.example\\@demo.example/x", { product: "Township.Matter", replica: "replica:township:x" })] };
+  await assert.rejects(fetchDemoEndpoints("https://demo.example", serving(other)), /invalid_shape/);
+});
+
+/** A streamed reply that counts reads and cancellations, and records the request's signal. */
+function streamed(status: number, length: string | null) {
+  const seen = { reads: 0, cancels: 0, signal: null as AbortSignal | null };
+  const fetchImpl: FetchLike = async (_url, init) => {
+    seen.signal = init?.signal ?? null;
+    return {
+      status,
+      headers: { get: (name) => (name.toLowerCase() === "content-length" ? length : null) },
+      text: async () => "",
+      body: {
+        getReader: () => ({
+          read: async () => {
+            seen.reads++;
+            return { done: true };
+          },
+          cancel: async () => {
+            seen.cancels++;
+          },
+        }),
+      },
+    };
+  };
+  return { seen, fetchImpl };
+}
+
+test("an early rejection releases the body stream and aborts the request", async () => {
+  const { fetchDemoSeed } = await import("../../src/demo/identities");
+  const { MAX_SEED_BYTES } = await import("../../src/demo/manifest");
+  const large = streamed(200, String(MAX_SEED_BYTES + 1));
+  await assert.rejects(fetchDemoSeed("https://demo.example", "founder", large.fetchImpl), /too_large/);
+  assert.deepEqual([large.seen.reads, large.seen.cancels, large.seen.signal?.aborted], [0, 1, true]);
+  const failed = streamed(503, null);
+  await assert.rejects(fetchDemoSeed("https://demo.example", "founder", failed.fetchImpl), /demo_seed_fetch_failed:founder:503/);
+  assert.deepEqual([failed.seen.reads, failed.seen.cancels, failed.seen.signal?.aborted], [0, 1, true]);
 });

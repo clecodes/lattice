@@ -2,6 +2,7 @@ import type { CarrierRoute } from "@treetopdevs/lattice-shell-kit";
 import { boundedText } from "./admission";
 import type { FetchLike } from "./admission";
 import { routesOnOrigin } from "./own_key";
+import { sessionRouteValidators, SPACE_PREFIX, THREAD_PREFIX } from "../session/route_validators";
 
 // Demo only (M1a.6): the public demo relay's endpoint manifest. Reached only from the composition root
 // behind __DEV__ or EXPO_PUBLIC_TREEHOUSE_DEMO=1; session and ui never import this directory.
@@ -83,7 +84,11 @@ export async function fetchBoundedJson(
   const expired = new Promise<never>((_, reject) => abort.signal.addEventListener("abort", () => reject(new Error("timeout")), { once: true }));
   const read = async (): Promise<{ status: number } | { value: unknown }> => {
     const res = await fetchImpl(url, { cache: "no-store", signal: abort.signal });
-    if (res.status < 200 || res.status > 299) return { status: res.status };
+    if (res.status < 200 || res.status > 299) {
+      // The body is not read: release a stream (the abort in `finally` ends the request too).
+      await res.body?.getReader?.().cancel().catch(() => undefined);
+      return { status: res.status };
+    }
     const text = await boundedText(res, maxBytes, true);
     if (text === null) throw new Error("too_large");
     try {
@@ -100,6 +105,8 @@ export async function fetchBoundedJson(
     throw new Error("network");
   } finally {
     clearTimeout(timer);
+    // Settled either way: end the request, so a body left unread (an early rejection) is not left open.
+    abort.abort();
   }
 }
 
@@ -119,22 +126,38 @@ function portInRange(url: string): boolean {
   return /^:[1-9]\d{0,4}$/.test(port) && Number(port.slice(1)) <= 65_535;
 }
 
+/** The replica name prefix each dialled product's replica must carry (the held-history check's rule). */
+const PRODUCT_PREFIX: Record<"Treehouse.Space" | "Treehouse.Thread", string> = { "Treehouse.Space": SPACE_PREFIX, "Treehouse.Thread": THREAD_PREFIX };
+
 /**
- * The manifest's shape, as far as the app reads it: endpoints, each with string replica, product, ws_url, peer_realm
- * and peer_pubkey, and every ws_url on the demo origin's host (wss, or ws when the origin is http) with a port, if
- * written, in range. Ports are not compared, and `localhost` equals `127.0.0.1` (routesOnOrigin). At least one
- * endpoint must be a product the app dials: an empty list, or only other products, leaves the app no route.
+ * The manifest's shape, as far as the app reads it: a string mode, and endpoints, each with string replica, product,
+ * ws_url, peer_realm and peer_pubkey, and every ws_url on the demo origin's host (wss, or ws when the origin is http)
+ * with a port, if written, in range, and no `@` or `\` (a parser that reads either as userinfo would see another
+ * host). Ports are not compared, and `localhost` equals `127.0.0.1` (routesOnOrigin). The endpoints the app dials
+ * (a Treehouse Space or Thread) must be a route set the session accepts (the same validators: exactly one Space, no
+ * duplicate replica, valid URLs and peer keys), each replica named for its product, so nothing an open would refuse,
+ * or adopt under the wrong product, is accepted here. An empty list, or only other products, leaves no route.
  */
 function validManifest(value: unknown, origin: string): value is DemoEndpointsManifest {
-  if (!isObject(value) || !Array.isArray(value.endpoints)) return false;
+  if (!isObject(value) || typeof value.mode !== "string" || !Array.isArray(value.endpoints)) return false;
   const scheme = /^http:/i.test(origin) ? "ws:" : "wss:";
   const shaped = value.endpoints.every((ep: unknown) => {
     if (!isObject(ep)) return false;
     for (const key of ["replica", "product", "ws_url", "peer_realm", "peer_pubkey"]) if (typeof ep[key] !== "string") return false;
     const url = ep.ws_url as string;
-    return url.toLowerCase().startsWith(`${scheme}//`) && portInRange(url) && routesOnOrigin(origin, [{ url }]);
+    return url.toLowerCase().startsWith(`${scheme}//`) && !/[@\\]/.test(url) && portInRange(url) && routesOnOrigin(origin, [{ url }]);
   });
-  return shaped && value.endpoints.some((ep) => isTreehouseRouteProduct((ep as DemoEndpoint).product));
+  if (!shaped) return false;
+  const dialled = (value.endpoints as DemoEndpoint[]).filter((ep) => isTreehouseRouteProduct(ep.product));
+  if (dialled.some((ep) => !ep.replica.startsWith(PRODUCT_PREFIX[ep.product as keyof typeof PRODUCT_PREFIX]))) return false;
+  try {
+    sessionRouteValidators().validateRoutes(
+      dialled.map((ep) => ({ replica: ep.replica, url: ep.ws_url, expectedPeerRealm: ep.peer_realm, expectedPeerPubkey: ep.peer_pubkey })),
+    );
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function fetchDemoEndpoints(origin = DEFAULT_DEMO_WSS_ORIGIN, fetchImpl?: FetchLike): Promise<DemoEndpointsManifest> {

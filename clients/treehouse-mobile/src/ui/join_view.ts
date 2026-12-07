@@ -30,25 +30,49 @@ export interface JoinScreen {
 /** Steps this build can show: the saved ones, and the two the view adds before a record exists. */
 const KNOWN_STEPS: readonly string[] = [...JOINER_STEPS, "no_key", "key_unavailable"];
 
-/** What the provider reports about the reconnect that follows a discard. */
+/**
+ * The discard of an unrecognised saved record, as the Join screen tracks it: "deleting" while the record is removed,
+ * "reconnecting" once it is gone and the provider's reconnect was asked for (in the same update that clears the
+ * provider's error, so no earlier connect's error or stage is read as this one's), back to "idle" only when the
+ * delete was refused or a new ceremony resumed.
+ */
+export type DiscardPhase = "idle" | "deleting" | "reconnecting";
+export type DiscardEvent = "press" | "deleted" | "refused" | "resumed";
+
+/**
+ * The next phase. A press starts a discard only from "idle", so a second press dispatched before the button unmounts
+ * is ignored (its refusal, "not_open" once the record is gone, cannot undo the first). "refused" returns to "idle"
+ * only from "deleting"; "deleted" moves "deleting" on; "resumed" ends a reconnect.
+ */
+export function nextDiscardPhase(phase: DiscardPhase, event: DiscardEvent): DiscardPhase {
+  if (event === "press") return phase === "idle" ? "deleting" : phase;
+  if (event === "deleted") return phase === "deleting" ? "reconnecting" : phase;
+  if (event === "refused") return phase === "deleting" ? "idle" : phase;
+  return phase === "reconnecting" ? "idle" : phase;
+}
+
+/** What the provider reports while the reconnect that follows a discard runs or after it finished. */
 export interface DiscardFacts {
-  /** True once this reconnect has been seen running (loading), so an earlier finished connect is not mistaken for it. */
-  sawConnect: boolean;
   loading: boolean;
   stage: string | null;
   error: string | null;
+  /** The provider holds a joiner other than the discarded one (only a finished new connect installs one). */
+  freshJoiner: boolean;
 }
 
 /**
- * After a discard: "wait" while the reconnect has not finished; "failed" when it finished with the stage still
- * "joining" and an error (a failed connect leaves the stage as it was, so the error is this reconnect's); else
- * "leave" (replace the route with `/`), whatever error a finished connect left: the entry route routes on the new
- * stage, and the tabs and the problem card show the error. An error alone is not a failure: a foreground reconnect
- * that succeeded does not clear an earlier one.
+ * During the reconnect after a discard ("reconnecting" began with the provider's error cleared and the stage still the
+ * old "joining"): "wait" while it runs or has not visibly finished; "leave" (replace the route with `/`) once the
+ * stage is no longer "joining", whatever error a finished connect left (the entry route routes on the new stage, and
+ * the tabs and the problem card show the error); "failed" when it is still "joining" with an error (a failed connect
+ * leaves the stage as it was); "resume" when it finished still "joining" with a new ceremony to show. Nothing here
+ * needs a render with `loading` true: a reconnect that starts and finishes between two renders is read the same.
  */
-export function afterDiscard(facts: DiscardFacts): "wait" | "leave" | "failed" {
-  if (!facts.sawConnect || facts.loading) return "wait";
-  return facts.stage === "joining" && facts.error !== null ? "failed" : "leave";
+export function afterDiscard(facts: DiscardFacts): "wait" | "leave" | "failed" | "resume" {
+  if (facts.loading) return "wait";
+  if (facts.stage !== "joining") return "leave";
+  if (facts.error !== null) return "failed";
+  return facts.freshJoiner ? "resume" : "wait";
 }
 
 /** While the reconnect after a discard runs: no panel and no action (the discarded record's view is stale). */
