@@ -19,6 +19,10 @@ defmodule Lattice2.LogRestoreFreshVmTest do
     assert Log.restore(path) == {:error, :corrupt_dump}
   end
 
+  test "only a malformed dump becomes corrupt_dump; an invalid path argument still raises" do
+    assert_raise UnicodeConversionError, fn -> Log.restore([<<255>>]) end
+  end
+
   @tag :tmp_dir
   test "a dump whose ops are an enumerable but not a plain map is a corrupt_dump error", %{
     tmp_dir: tmp_dir
@@ -41,6 +45,7 @@ defmodule Lattice2.LogRestoreFreshVmTest do
 
     for log <- [
           %{Log.new("replica:test") | quarantine: :invalid_log},
+          %{Log.new("replica:test") | quarantine: [nil | :bad]},
           %{Log.new("replica:test") | referenced: [:not_a_set]}
         ] do
       File.write!(path, :erlang.term_to_binary({:lattice_log_dump_v1, log}))

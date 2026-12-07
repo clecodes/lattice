@@ -925,7 +925,7 @@ defmodule LatticeCarrierServer.Holder do
            retries: 3
          ) do
       :ok -> :ok
-      {:error, :disk_encoding_drift} -> {:error, :disk_encoding_drift}
+      {:error, {__MODULE__, :disk_encoding_drift}} -> {:error, :disk_encoding_drift}
       {:error, {Durability, :target_lock_aborted}} -> {:error, :target_lock_unavailable}
       {:error, reason} -> {:error, {:durability_unsupported, reason}}
     end
@@ -933,11 +933,13 @@ defmodule LatticeCarrierServer.Holder do
 
   defp rehearse_durability(_source, _relay_realms, _log, _durability), do: :ok
 
-  # A file the service cannot read is a durability failure, not drift.
+  # A file the service cannot read is a durability failure, not drift. Drift is
+  # tagged with this module so an adapter error of the same name stays a
+  # durability failure.
   defp verify_round_trip(path, log) do
     case compare_disk(path, log) do
       :ok -> :ok
-      {:error, :mismatch} -> {:error, :disk_encoding_drift}
+      {:error, :mismatch} -> {:error, {__MODULE__, :disk_encoding_drift}}
       {:error, {:unreadable, reason}} -> {:error, reason}
     end
   end

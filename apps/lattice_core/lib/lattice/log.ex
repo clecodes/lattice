@@ -334,14 +334,21 @@ defmodule Lattice.Log do
          # and the accessors assume a set of references and a quarantine list.
          {:lattice_log_dump_v1,
           %__MODULE__{ops: ops, referenced: %MapSet{}, quarantine: quarantine} = log}
-         when is_map(ops) and not is_struct(ops) and is_list(quarantine) <- term do
-      {:ok, upgrade_structs(log)}
+         # `length/1` fails the guard on an improper list.
+         when is_map(ops) and not is_struct(ops) and length(quarantine) >= 0 <- term do
+      upgrade_restored(log)
     else
       {:error, _} = err -> err
       _ -> {:error, :corrupt_dump}
     end
+  end
+
+  # A term-valid dump with the wrong shape must not crash the caller. The
+  # rescue covers only the upgrade of decoded content, so a bad argument still
+  # raises rather than being reported as a damaged file.
+  defp upgrade_restored(log) do
+    {:ok, upgrade_structs(log)}
   rescue
-    # A term-valid dump with the wrong shape must not crash the caller.
     _ -> {:error, :corrupt_dump}
   end
 

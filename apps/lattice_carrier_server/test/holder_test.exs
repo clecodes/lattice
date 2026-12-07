@@ -402,6 +402,37 @@ defmodule LatticeCarrierServer.HolderTest do
     end
   end
 
+  defmodule DriftNamedDurability do
+    def sync_file(_path), do: {:error, :disk_encoding_drift}
+    def rename(source, destination), do: File.rename(source, destination)
+    def sync_directory(_path), do: :ok
+  end
+
+  @tag :tmp_dir
+  test "a durability failure that shares the drift reason is still a durability failure", %{
+    tmp_dir: tmp_dir
+  } do
+    server_identity = Identity.from_seed("town-node", "carrier-holder-drift-named-failure")
+    path = Path.join(tmp_dir, "matter.log")
+    log = Log.new(@replica)
+    assert :ok = Log.dump(log, path)
+    assert File.read!(path) == Log.dump_bytes(log)
+    previous_flag = Process.flag(:trap_exit, true)
+
+    try do
+      assert {:error, {:durability_unsupported, :disk_encoding_drift}} =
+               Holder.start_link(
+                 name: {:global, {__MODULE__, make_ref()}},
+                 identity: server_identity,
+                 source: {:path, path},
+                 relay_realms: [server_identity.realm_id],
+                 durability: DriftNamedDurability
+               )
+    after
+      Process.flag(:trap_exit, previous_flag)
+    end
+  end
+
   defp start_holder(identity, path, relay_realms \\ []) do
     start_supervised!(
       {Holder,
