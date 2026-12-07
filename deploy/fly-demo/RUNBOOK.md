@@ -319,14 +319,13 @@ onto machine `85762e9f022508`. Replace the machine instead.
      fly ssh console -a lattice-demo-wss --machine <new machine id> -C 'curl -s --max-time 15 -o /dev/null -w %{http_code} http://127.0.0.1:4200/readyz'
      ```
 
-     It must answer 204 on either image. Any other answer (503 when a log is not writable) stops
-     the restore here: do not uncordon, and keep the old machine and volume.
-
-     Keep both volumes until you know which history is newest: destroy neither the clone nor its
-     volume. The old machine is fenced and its volume is the snapshot's predecessor, but the clone
-     may have answered for the seconds before its cordon landed. Re-run the step 0 op-count
-     one-liner with `--machine <new machine id>` and compare it with step 2's counts, which are
-     the snapshot's exact counts:
+     It must answer 204 on either image; on 204, continue with the restored clone. If the probe
+     does not print 204 (503 when a log is not writable), the restore stops here: do not
+     uncordon, and keep both volumes until you know which history is newest. Destroy neither the
+     clone nor its volume. The old machine is fenced and its volume is the snapshot's predecessor,
+     but the clone may have answered for the seconds before its cordon landed. Re-run the step 0
+     op-count one-liner with `--machine <new machine id>` and compare it with step 2's counts,
+     which are the snapshot's exact counts:
      - Every count equals step 2's: no accepted op shows on the clone's volume, so the clone did
        not accept writes. Resume on the old machine.
      - Any count above step 2's: the clone served, and returning traffic to the old volume would
@@ -353,8 +352,11 @@ onto machine `85762e9f022508`. Replace the machine instead.
    `POST /demo/admit` check. Its answer must match the image table at the top: 200 or 404 on the
    new image, 405 on the pre-admission image. With the old machine cordoned, every public answer
    comes from the new machine. Re-run the in-VM readiness command from step 4 of this section,
-   with `--machine <new machine id>`: it must still answer 204, or keep the old machine and
-   volume and do not go on to step 6.
+   with `--machine <new machine id>`: it must still answer 204. If it does not, the clone is
+   already serving public traffic: cordon it again first
+   (`fly machine cordon <new machine id> -a lattice-demo-wss`), then stop, and use the step 4
+   recovery note to decide which volume to keep, since the clone has by now served. Do not go on
+   to step 6.
 
 6. Only then destroy the old machine and then the old volume:
 
@@ -417,7 +419,9 @@ holding the old demo seeds is still trusted. Ops relayed since the last prepare 
    fly machine uncordon 85762e9f022508 -a lattice-demo-wss
    ```
 
-   Then re-run the in-VM readiness command above: it must still answer 204.
+   Then re-run the in-VM readiness command above: it must still answer 204. On any other
+   answer, cordon the machine again (`fly machine cordon 85762e9f022508 -a lattice-demo-wss`)
+   before you stop, because Fly only monitors `/livez` and will keep routing to it.
 
 ## Demo slots (row 623)
 
