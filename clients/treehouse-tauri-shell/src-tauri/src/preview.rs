@@ -1431,8 +1431,15 @@ fn recognized_identity_signing_payload(
         else {
             return Ok(false);
         };
-        // The signer field must be complete and followed by more of the payload.
+        // The signer field must be complete and followed by more of the payload, and the tag,
+        // replica and signer must use canonical (minimal) headers.
         if cbor_binary_at(bytes, &mut at) != Some(key.as_slice()) || bytes.len() <= at {
+            return Ok(false);
+        }
+        let mut canonical = prefix;
+        cbor_binary(&mut canonical, replica.as_bytes());
+        cbor_binary(&mut canonical, &key);
+        if canonical.len() != at || !bytes.starts_with(&canonical) {
             return Ok(false);
         }
         return identity_known_replica(replica, record, &key, thread_root);

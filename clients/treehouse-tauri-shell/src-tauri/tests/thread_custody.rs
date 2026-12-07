@@ -467,6 +467,24 @@ fn identity_key_refuses_unrecognized_payloads() {
         refusal,
         "a complete signer field with nothing after it"
     );
+    // Non-minimal headers: the signer as 0x59 0x00 0x20, then the replica in 0x59 form.
+    let mut wide_signer = vec![0x87];
+    wide_signer.extend([0x4d]);
+    wide_signer.extend(b"lattice-op-v2");
+    wide_signer.extend([0x58, held.len() as u8]);
+    wide_signer.extend(held.as_bytes());
+    wide_signer.extend([0x59, 0x00, 0x20]);
+    wide_signer.extend(&key);
+    wide_signer.push(1);
+    assert_eq!(sign(wide_signer), refusal, "a non-minimal signer header");
+    let mut wide_replica = vec![0x87, 0x4d];
+    wide_replica.extend(b"lattice-op-v2");
+    wide_replica.extend([0x59, 0x00, held.len() as u8]);
+    wide_replica.extend(held.as_bytes());
+    wide_replica.extend([0x58, 0x20]);
+    wide_replica.extend(&key);
+    wide_replica.push(1);
+    assert_eq!(sign(wide_replica), refusal, "a non-minimal replica header");
     // One positive case per allowed prefix.
     assert!(sign(unbound(b"carrier-session-v2", 0x89)).is_ok());
     assert!(sign(unbound(b"treehouse-invitation-acceptance-v1", 0x85)).is_ok());
