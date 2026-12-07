@@ -133,7 +133,7 @@ Follow the accessibility pattern of the existing sheet actions (labels, roles).
 `src/ui/message_sheet.ts` defines the action ids (`SheetItem`), their labels (`sheetItemLabel`) and
 eligibility, and today `sheetItems` returns `[]` for a removed message (`m.removed !== null`) and returns
 early with Copy only for a message that is not `honored`. Add a `details` item to `SheetItem` and
-`sheetItemLabel`, and update both guards so Details is offered for every message: removed, refused and
+`sheetItemLabel`, and exclude it from `ConfirmedItem` (`message_sheet.ts:20`, today `Exclude<SheetItem, "copy" | "edit">`). In `MessageSheet.tsx` `pick` (`:48-60`) sends every item except Copy and Edit to `setConfirming`, so Details would only redraw the sheet: give it its own non-confirming branch that closes the sheet and calls a new `onDetails(message)` prop, which `[replica].tsx` uses to open the route. Test that picking Details invokes that callback and never enters confirmation (extract the branch decision into `message_sheet.ts` if there is no render harness). Update both guards so Details is offered for every message: removed, refused and
 honored. `sheetFor` returns null when no item is left and `canOpenSheet` in `[replica].tsx:71` opens the
 sheet only when `sheetItems(...)` is non-empty, so both follow from the helper once Details is always
 present. Update `test/core/message_sheet.test.mts` (and every exact-list assertion in `review_239_fixes.test.mts` and

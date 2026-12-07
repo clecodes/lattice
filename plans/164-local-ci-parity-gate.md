@@ -491,6 +491,11 @@ Stop and report back (do not improvise) if:
 
 ## Round 7 addition (2026-12-07, from the Round 7 review of PR #290)
 
+This section overrides the "`unit` only" wording above (the out-of-scope line, the required header
+comment and checker step 2). The header must say the script mirrors the `unit` job plus two named
+product stages (`treehouse_mobile` and the browser starter) and still does not run `verify` or
+`packaged_macos`; the parity checker reads the `unit` job and those two jobs, no others.
+
 The command this plan builds (`scripts/verify_all.sh`) must also cover four client packages that the
 original table above does not list. Two of them, `clients/lattice-shell-kit` and
 `clients/lattice-mobile-core`, are checked inside the `unit` job (`flagship.yml:287-298`), so add

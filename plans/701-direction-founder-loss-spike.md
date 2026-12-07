@@ -146,7 +146,7 @@ it; whether an unleased transfer could hand off is untested, so do not state tha
 in the research document's threat analysis that witnesses can authorize a continuation before the
 predecessor's lease expires, so predecessor and successor authority can overlap. Without the beacon policy every post-loss beacon is refused as `unauthorized_beacon` and the
 lease never advances. If no TypeScript helper can author that combined pin, that is itself a
-finding for the research document: STOP the prototype step and record it. On that group, as a required step before any witnessed beacon advances, delete the founder's realm, log and capability state as the fixture does (`:64-69`); the verify condition below counts only after that deletion. Then advance witnessed beacons, have the witnesses and the nominee
+finding for the research document: STOP the prototype step and record it. On that group, as a required step before any witnessed beacon advances, delete the founder's realm, log and capability state as the fixture does (`:64-69`); then, once the leased transfer has synced, delete the leased holder's realm, log and capability state too. The holder is the current admin, and the fixture keeps it alive (it authors a later command), so deleting only the founder shows witness replacement with the admin still present, not admin loss; this step goes beyond the fixture, and a handoff that fails without the holder is a finding to record. The verify condition below counts only after both deletions. Then advance witnessed beacons, have the witnesses and the nominee
 complete the handoff, and print each member's judged roster before and after.
 
 **Verify**: the probe exits 0 and every remaining member's view names the same new admin; or the
