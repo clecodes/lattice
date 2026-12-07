@@ -197,7 +197,7 @@ succeeds during the loop.
 
 ## Maintenance notes
 
-- Not claimed: the read budget is per connection. One peer can open several sockets and get a fresh budget on each (demo admission records are reusable across sessions), so this plan bounds what one socket can cost, not what one peer can cost. A per-peer or per-admission budget and a connection cap are part of ledger row 703. Do not describe this plan as preventing read starvation of the public demo.
+- Not claimed: this plan ships no read budget at all (step 3 is deferred to row 716), so read work is unbounded per socket and per peer until that row ships. When it does, the budget will be per connection; a per-peer or per-admission budget and a connection cap are part of ledger row 703. Do not describe this plan as preventing read starvation of the public demo.
 
 - Follow-up recorded, not done: compute page snapshots (sorted ids, digest, topological order) once
   per log generation and serve pages from that immutable snapshot outside the Holder. That removes

@@ -134,7 +134,7 @@ Assert the exact results the current code produces, so the test passes before an
 Change `validate_delegations/5` to fold over the delegations carrying an accumulator map
 `%{id => result}`. `validate_delegation` and `validate_child_delegation` take and return that map:
 look up `d.id` first; on a miss compute as today (recursing with the map) and store the result.
-Each delegation's signature is then verified exactly once per analysis. Do not reorder the `cond`
+Each delegation's validation result is then computed once per analysis (its signature is still also checked once when delegations are collected, so expect about two `valid_sig?` calls per delegation, linear in chain depth, not one). Do not reorder the `cond`
 arms and do not change any returned value.
 
 **Verify**: the authority tests and the new test pass with identical assertions.
