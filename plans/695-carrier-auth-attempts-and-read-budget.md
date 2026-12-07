@@ -139,7 +139,7 @@ existing authentication deadline). Do not restart or extend that deadline: when 
 times out, the call and `@authentication_timeout_ms` are both 5 seconds and the deadline started
 first, so the client gets `unavailable` and the deadline then closes the still-unauthenticated
 socket. That close is accepted; never assert an open socket after a timed-out challenge. Do **not** catch
-them for `Holder.relay/4` (`web_socket.ex:390-394`) either: this step covers reads only. A relay whose Holder call exits keeps today's behaviour (the socket closes), because the client resubmits its outbox only through the reconnect and baseline sync that the close triggers; answering `unavailable` on an open socket would leave the op waiting for a manual sync. Do **not** catch
+them for `Holder.relay/4` (`web_socket.ex:390-394`) either: this step covers reads only. A relay whose Holder call exits keeps today's behaviour (the socket closes), because the close is the trigger the client reliably has for a reconnect and baseline sync that resubmits its outbox (a later poll, hint or manual sync can also retry it); answering `unavailable` on an open socket would remove that trigger and could leave the op waiting. Do **not** catch
 them for `subscribe` or `unsubscribe` (`web_socket.ex:310-325`): a timed-out `Holder.subscribe`
 can still run afterwards, so the Holder would record an outstanding notification for a socket whose
 `subscribed?` flag is false (the socket ignores the hint), and a retried subscribe keeps that entry
