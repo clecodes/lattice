@@ -185,6 +185,12 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Held back</dt><dd>698 (edits the Treehouse shell that PR #292 is changing), 696 and 701 (design and spike rows that end in a document), 164 (runs last), and rows without a plan file.</dd>
 </dl></section>
 
+<section class="d" id="r7-27"><h2><span>R7-27</span> Row 685 review stops after four rounds; the fourth round's five findings are declined</h2><dl>
+<dt>Decision</dt><dd>PR #294 ends at <code>1d91f9a1</code>. Round 3's findings about which Dockerfile CI builds were fixed (regular file under <code>deploy/</code>, <code>build-target</code> honoured, unknown <code>[build]</code> keys refused). Round 4 raised five more cases and all are declined.</dd>
+<dt>Why</dt><dd>Each round-4 case needs a maintainer to restructure the repository first: a NUL byte inside <code>build-target</code>, a symlinked <code>fly.toml</code>, a build input renamed to <code>.md</code>, <code>dist</code> removed from <code>.dockerignore</code>, or <code>|| true</code> added to the build step. None is reachable from the current tree, and the step already carries more parsing than the plan intended. The plan's purpose, that a broken starter or image fails CI, is met.</dd>
+<dt>Deferred</dt><dd>A pre-existing classifier quirk: a docs filename containing a quote is classified as core (it runs more jobs, not fewer). Not filed as a row.</dd>
+</dl></section>
+
 </main>
 </body>
 </html>
