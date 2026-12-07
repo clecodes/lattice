@@ -116,6 +116,8 @@ function emptyRoleState() {
 /**
  * Decide which role-holder writes are honored from their causal position.
  * Multi-write histories without complete authority evidence remain fail-closed.
+ * `ancCache` memoizes causal ancestor sets keyed by op id; it is valid only for this `byId`,
+ * so a caller may share it with other judging of the same op set but never across snapshots.
  */
 export function analyzeAuthority(schema, ops, included, order, byId, expectedReplica = undefined, ancCache = new Map()) {
     const visible = order.map((id) => byId.get(id));
@@ -152,7 +154,7 @@ export function analyzeAuthority(schema, ops, included, order, byId, expectedRep
     const { policies, recoveryPoliciesByRole } = collectPolicies(admitted, delegations);
     const root = resolveRoot(admitted, delegations);
     const { effectiveRevokes, unauthorizedRevokes } = collectRevokes(admitted, delegations, root);
-    const { validBeacons, invalidBeacons } = collectBeacons(admitted, byId, root, delegations);
+    const { validBeacons, invalidBeacons } = collectBeacons(admitted, byId, root, delegations, ancCache);
     const continuation = continuationContext(replica, admitted, delegations, root, validBeacons);
     const states = new Map();
     const honoredWrites = new Set();

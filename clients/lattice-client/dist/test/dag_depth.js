@@ -1,6 +1,12 @@
-// Plan 690: ancestors() must not recurse per dependency link.
+// Plan 690: ancestors() and depth() must not recurse per dependency link, must not re-merge a
+// dependency already covered, must refuse cycles without caching a partial set, and
+// analyzeAuthority must fill the caller's ancestor cache.
 import assert from "node:assert/strict";
-import { ancestors } from "../src/dag";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ancestors, depth } from "../src/dag";
+import { analyzeAuthority, canonicalOrder, carrierOpsToSemanticOps, decodeCarrierOpFrame, index, materialize, } from "../src/index";
 function mk(id, deps) {
     return { id, hash: id, deps };
 }
@@ -17,6 +23,7 @@ function mk(id, deps) {
     assert.ok(!anc.has(`c${n - 1}`));
     assert.ok(anc.has("c0"));
     console.log(`linear ${n}: ${ms.toFixed(0)} ms, heapUsed ${(process.memoryUsage().heapUsed / 1e6).toFixed(0)} MB`);
+    assert.equal(depth(`c${n - 1}`, byId), n - 1);
 }
 // Diamond-heavy DAG: each op depends on the previous two.
 {
@@ -31,5 +38,164 @@ function mk(id, deps) {
     assert.equal(anc.size, n - 1);
     assert.equal(cache.size, n);
     assert.equal(ancestors("d10", byId, cache).size, 10);
+}
+// Redundant dependencies: every op lists every earlier op, newest first. A dependency already
+// covered by an earlier dependency's closure is not merged again, so set insertions stay
+// quadratic (the size of the answer), not cubic.
+{
+    const n = 300;
+    const byId = new Map();
+    for (let i = 0; i < n; i++) {
+        const deps = [];
+        for (let j = i - 1; j >= 0; j--)
+            deps.push(`r${j}`);
+        byId.set(`r${i}`, mk(`r${i}`, deps));
+    }
+    const add = Set.prototype.add;
+    let adds = 0;
+    let anc;
+    Set.prototype.add = function (value) {
+        adds++;
+        return add.call(this, value);
+    };
+    try {
+        anc = ancestors(`r${n - 1}`, byId);
+    }
+    finally {
+        Set.prototype.add = add;
+    }
+    assert.equal(anc.size, n - 1);
+    assert.ok(adds < n * n, `redundant deps took ${adds} set insertions for ${n} ops`);
+}
+// Cycles are malformed input: refuse them, and never cache a set for a cycle member.
+{
+    const cycles = [
+        [["a"], [["a", ["a"]]]],
+        [["a", "b", "c"], [["a", ["b"]], ["b", ["c"]], ["c", ["a"]]]],
+        [["a", "b"], [["a", ["b", "c"]], ["b", ["a"]], ["c", []]]],
+    ];
+    for (const [members, edges] of cycles) {
+        const byId = new Map(edges.map(([id, deps]) => [id, mk(id, deps)]));
+        const cache = new Map();
+        assert.throws(() => ancestors("a", byId, cache), /cycle/);
+        for (const id of members)
+            assert.ok(!cache.has(id), `cycle member ${id} was cached`);
+        for (const id of members)
+            assert.throws(() => ancestors(id, byId, cache), /cycle/);
+        for (const id of members)
+            assert.throws(() => depth(id, byId), /cycle/);
+    }
+}
+// Differential check against the original recursive definition on random acyclic DAGs, with
+// missing deps, duplicate deps, shuffled dep order, unknown roots and one shared cache.
+{
+    function reference(id, byId, cache = new Map()) {
+        const hit = cache.get(id);
+        if (hit)
+            return hit;
+        const acc = new Set();
+        const op = byId.get(id);
+        if (op) {
+            for (const d of op.deps) {
+                if (!acc.has(d)) {
+                    acc.add(d);
+                    for (const a of reference(d, byId, cache))
+                        acc.add(a);
+                }
+            }
+        }
+        cache.set(id, acc);
+        return acc;
+    }
+    function referenceDepth(id, byId) {
+        const op = byId.get(id);
+        const ds = op ? op.deps : [];
+        return ds.length ? Math.max(...ds.map((x) => (byId.has(x) ? referenceDepth(x, byId) : -1))) + 1 : 0;
+    }
+    let seed = 690;
+    const rand = () => {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    for (let round = 0; round < 25; round++) {
+        const n = 20 + Math.floor(rand() * 60);
+        const byId = new Map();
+        for (let i = 0; i < n; i++) {
+            const deps = [];
+            const k = Math.floor(rand() * 5);
+            for (let j = 0; j < k && i > 0; j++)
+                deps.push(`g${Math.floor(rand() * i)}`);
+            if (rand() < 0.2)
+                deps.push(`missing${Math.floor(rand() * 3)}`);
+            if (deps.length > 0 && rand() < 0.3)
+                deps.push(deps[0]);
+            deps.sort(() => rand() - 0.5);
+            byId.set(`g${i}`, mk(`g${i}`, deps));
+        }
+        const ids = [...byId.keys(), "unknown"].sort(() => rand() - 0.5);
+        const shared = new Map();
+        const depthCache = new Map();
+        for (const id of ids) {
+            const want = [...reference(id, byId)].sort();
+            assert.deepEqual([...ancestors(id, byId)].sort(), want, `fresh cache ${id}`);
+            assert.deepEqual([...ancestors(id, byId, shared)].sort(), want, `shared cache ${id}`);
+            assert.equal(depth(id, byId, depthCache), referenceDepth(id, byId), `depth ${id}`);
+        }
+    }
+}
+// materialize on a 4,000-op chain with an LWW write at the tip must not overflow the stack.
+{
+    const schema = { name: "Depth.Fixture", fields: { title: { merge: "lww" }, posts: { merge: "causal_list" } } };
+    const n = 4000;
+    const ops = [];
+    for (let i = 0; i < n; i++) {
+        const last = i === n - 1;
+        ops.push({
+            id: `m${String(i).padStart(5, "0")}`,
+            hash: `m${String(i).padStart(5, "0")}`,
+            deps: i === 0 ? [] : [`m${String(i - 1).padStart(5, "0")}`],
+            kind: "command",
+            author: "alice",
+            field: last ? "title" : "posts",
+            mutation: last ? "write" : "append",
+            value: last ? "tip" : i,
+        });
+    }
+    const result = materialize(schema, ops);
+    assert.equal(result.state.title, "tip");
+    assert.equal(result.state.posts.length, n - 1);
+}
+// analyzeAuthority fills a caller-supplied ancestor cache (beacon and transfer paths) and decides
+// exactly what a default-cache run decides.
+{
+    const here = dirname(fileURLToPath(import.meta.url));
+    const project = (a) => JSON.stringify({
+        honored: [...a.honoredWrites].sort(),
+        quarantined: [...a.quarantinedWrites].sort(),
+        reasons: [...a.quarantineReasons].sort(),
+        acquires: [...a.acquiresByRole].sort(),
+    });
+    const cases = [
+        ["township_beacon_unauthorized.json", "beacon"],
+        ["township_authority_double_transfer.json", "transfer"],
+    ];
+    for (const [file, type] of cases) {
+        const vec = JSON.parse(readFileSync(join(here, "vectors", file), "utf8"));
+        const frames = vec.oracleCarrierOps.map((f) => decodeCarrierOpFrame(f));
+        const ops = carrierOpsToSemanticOps(frames, vec.realmByPubkey);
+        const byId = index(ops);
+        const included = new Set(ops.map((op) => op.id));
+        const order = canonicalOrder(ops, byId);
+        const replica = ops.find((op) => op.replica !== undefined)?.replica;
+        const targets = ops.filter((op) => op.kind === "authority" && op.authority?.type === type);
+        assert.ok(targets.length > 0, `${file} has a ${type} op`);
+        const cache = new Map();
+        const cached = analyzeAuthority(vec.schema, ops, included, order, byId, replica, cache);
+        for (const target of targets)
+            assert.ok(cache.has(target.id), `${file}: ${type} ${target.id} cached`);
+        assert.equal(project(cached), project(analyzeAuthority(vec.schema, ops, included, order, byId, replica)));
+    }
 }
 console.log("dag_depth ok");

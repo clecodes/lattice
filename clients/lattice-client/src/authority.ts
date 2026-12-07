@@ -259,6 +259,8 @@ interface CollectedDelegation {
 /**
  * Decide which role-holder writes are honored from their causal position.
  * Multi-write histories without complete authority evidence remain fail-closed.
+ * `ancCache` memoizes causal ancestor sets keyed by op id; it is valid only for this `byId`,
+ * so a caller may share it with other judging of the same op set but never across snapshots.
  */
 export function analyzeAuthority(
   schema: ReplicaSchema,
@@ -317,6 +319,7 @@ export function analyzeAuthority(
     byId as Map<string, Op>,
     root,
     delegations,
+    ancCache,
   );
   const continuation = continuationContext(replica, admitted, delegations, root, validBeacons);
   const states = new Map<string, RoleState>();

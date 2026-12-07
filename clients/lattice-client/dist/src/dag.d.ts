@@ -3,7 +3,10 @@ import type { Op } from "./op";
 export declare function index(ops: Op[]): Map<string, Op>;
 /**
  * Transitive causal ancestors of `id` (exclusive of `id`). Memoized in `cache`: every visited id
- * ends up cached. Iterative post-order walk, so chain length is not bounded by the call stack.
+ * ends up cached with its complete set. Iterative post-order walk, so chain length is not bounded
+ * by the call stack. A cache is valid only for the `byId` it was filled from; never reuse one
+ * across different op sets. A dependency cycle is malformed input and throws (the recursive
+ * predecessor overflowed the stack there); no cycle member is cached.
  */
 export declare function ancestors(id: string, byId: Map<string, Op>, cache?: Map<string, Set<string>>): Set<string>;
 /** Two ops are concurrent iff neither is an ancestor of the other. */

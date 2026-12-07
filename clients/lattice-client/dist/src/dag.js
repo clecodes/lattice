@@ -8,7 +8,10 @@ export function index(ops) {
 }
 /**
  * Transitive causal ancestors of `id` (exclusive of `id`). Memoized in `cache`: every visited id
- * ends up cached. Iterative post-order walk, so chain length is not bounded by the call stack.
+ * ends up cached with its complete set. Iterative post-order walk, so chain length is not bounded
+ * by the call stack. A cache is valid only for the `byId` it was filled from; never reuse one
+ * across different op sets. A dependency cycle is malformed input and throws (the recursive
+ * predecessor overflowed the stack there); no cycle member is cached.
  */
 export function ancestors(id, byId, cache = new Map()) {
     const root = cache.get(id);
@@ -22,7 +25,9 @@ export function ancestors(id, byId, cache = new Map()) {
         let descended = false;
         while (frame.next < deps.length) {
             const d = deps[frame.next++];
-            if (!cache.has(d) && !open.has(d)) {
+            if (open.has(d))
+                throw new Error(`ancestors: dependency cycle through ${d}`);
+            if (!cache.has(d)) {
                 open.add(d);
                 stack.push({ id: d, next: 0 });
                 descended = true;
@@ -33,6 +38,9 @@ export function ancestors(id, byId, cache = new Map()) {
             continue;
         const acc = new Set();
         for (const d of deps) {
+            // A dependency already in `acc` came with its whole (complete, cached) closure.
+            if (acc.has(d))
+                continue;
             acc.add(d);
             const sub = cache.get(d);
             if (sub)
@@ -58,13 +66,39 @@ export function depth(id, byId, cache = new Map()) {
     const hit = cache.get(id);
     if (hit !== undefined)
         return hit;
-    const op = byId.get(id);
-    const ds = op ? op.deps : [];
-    const d = ds.length
-        ? Math.max(...ds.map((x) => (byId.has(x) ? depth(x, byId, cache) : -1))) + 1
-        : 0;
-    cache.set(id, d);
-    return d;
+    // Iterative post-order walk (no recursion per chain link); a cycle throws, as in `ancestors`.
+    const stack = [{ id, next: 0 }];
+    const open = new Set([id]);
+    while (stack.length > 0) {
+        const frame = stack[stack.length - 1];
+        const ds = byId.get(frame.id)?.deps ?? [];
+        let descended = false;
+        while (frame.next < ds.length) {
+            const x = ds[frame.next++];
+            if (!byId.has(x))
+                continue;
+            if (open.has(x))
+                throw new Error(`depth: dependency cycle through ${x}`);
+            if (!cache.has(x)) {
+                open.add(x);
+                stack.push({ id: x, next: 0 });
+                descended = true;
+                break;
+            }
+        }
+        if (descended)
+            continue;
+        let max = -1;
+        for (const x of ds) {
+            const h = byId.has(x) ? cache.get(x) : -1;
+            if (h > max)
+                max = h;
+        }
+        cache.set(frame.id, ds.length ? max + 1 : 0);
+        open.delete(frame.id);
+        stack.pop();
+    }
+    return cache.get(id);
 }
 /**
  * Canonical linear extension of the DAG: a deterministic topological sort with
