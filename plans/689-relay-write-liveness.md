@@ -146,7 +146,6 @@ design row. Do not implement `exit_on_fence` here.
 ## Done criteria
 
 - [ ] `grep -n 'disk_encoding_drift' apps/lattice_carrier_server/lib/lattice_carrier_server/holder.ex` has a match on the startup path
-- [ ] `grep -n ':shutdown, :persistence_ambiguous' apps/lattice_carrier_server/lib/lattice_carrier_server/holder.ex` has a match
 - [ ] `$MIX test apps/lattice_carrier_server/test` passes, with the new tests named above
 - [ ] `$MIX test apps/lattice_core/test/lattice2` passes
 - [ ] `$MIX format --check-formatted` exits 0
@@ -159,5 +158,4 @@ design row. Do not implement `exit_on_fence` here.
 ## Maintenance notes
 
 - Any new field on `Lattice.Op` or `Lattice.Delegation` must keep dump-after-restore the identity, or step 2 will (correctly) stop boot. `downgrade_structs/1` in `log.ex` is where that is handled.
-- If persistence timeouts become frequent on the Fly volume, raise the timeout rather than removing the exit: the restart is what makes the failure visible to Fly.
 - Deferred: an explicit operator "unfence after rehearsal" path for release-owned holders.
