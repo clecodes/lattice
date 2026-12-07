@@ -76,6 +76,17 @@ fn replica(public: &str) -> String {
         URL_SAFE_NO_PAD.encode(Sha256::digest(BASE64.decode(public).unwrap()))
     )
 }
+/// An allowed prefix (array header, tag as binary) plus one extra byte; binds no replica.
+fn unbound(tag: &[u8], array: u8) -> Vec<u8> {
+    let mut bytes = vec![array];
+    bytes.push(if tag.len() < 24 { 0x40 + tag.len() as u8 } else { 0x58 });
+    if tag.len() >= 24 {
+        bytes.push(tag.len() as u8);
+    }
+    bytes.extend(tag);
+    bytes.push(1);
+    bytes
+}
 fn payload(replica: &str, public: &str) -> Vec<u8> {
     fn bin(out: &mut Vec<u8>, value: &[u8]) {
         if value.len() < 24 {
@@ -321,7 +332,7 @@ fn lost_pending_child_can_be_explicitly_abandoned_without_losing_history_or_bind
     assert!(store.commit(3, &cleared.to_string()).unwrap());
     assert_eq!(store.open().unwrap().record.unwrap(), cleared.to_string());
     assert!(
-        store.sign("YQ==").is_ok(),
+        store.sign(&BASE64.encode(unbound(b"carrier-session-v2", 0x89))).is_ok(),
         "the participant identity still works"
     );
     let mut reuse = cleared;
@@ -386,4 +397,96 @@ fn real_typescript_authoring_uses_native_op_and_v2_v3_delegation_signatures() {
         std::collections::HashSet::from([0x87, 0x88, 0x89]),
         "real op-v2, delegation-v2 and delegation-v3 bytes all pass the native scope filter"
     );
+}
+
+fn delegation(array: u8, tag: &[u8], replica: &str, signer: &[u8]) -> Vec<u8> {
+    fn bin(out: &mut Vec<u8>, value: &[u8]) {
+        if value.len() < 24 {
+            out.push(0x40 + value.len() as u8);
+        } else {
+            out.extend([0x58, value.len() as u8]);
+        }
+        out.extend(value);
+    }
+    let mut bytes = vec![array];
+    bin(&mut bytes, tag);
+    bin(&mut bytes, replica.as_bytes());
+    bin(&mut bytes, signer);
+    bytes.push(1);
+    bytes
+}
+
+#[test]
+fn identity_key_refuses_unrecognized_payloads() {
+    let dir = tempfile::tempdir().unwrap();
+    let keys = Arc::new(Keys::default());
+    let mut store = PreviewStore::at_directory(dir.path(), keys).unwrap();
+    let r = pending(&mut store);
+    let public = r["publicKey"].as_str().unwrap().to_string();
+    let key = BASE64.decode(&public).unwrap();
+    let held = r["profiles"][0]["replica"].as_str().unwrap().to_string();
+    let sign = |bytes: Vec<u8>| store.sign(&BASE64.encode(bytes));
+    let refusal = Err("unrecognized_signing_payload".to_string());
+    assert_eq!(sign(vec![b'a']), refusal);
+    assert_eq!(sign(vec![0; 32]), refusal);
+    assert_eq!(sign(unbound(b"carrier-session-v3", 0x89)), refusal);
+    assert_eq!(sign(unbound(b"carrier-session-v2", 0x88)), refusal);
+    assert_eq!(
+        sign(delegation(0x87, b"lattice-op-v2", "replica:treehouse:space:elsewhere", &key)),
+        refusal,
+        "an op naming a replica the install does not hold"
+    );
+    assert_eq!(
+        sign(delegation(0x89, b"lattice-delegation-v3", &held, &[9; 32])),
+        refusal,
+        "a delegation whose signer is a different key"
+    );
+    assert_eq!(
+        sign(delegation(0x88, b"lattice-delegation-v2", &held, &key[..31])),
+        refusal,
+        "a truncated signer field"
+    );
+    assert_eq!(
+        sign(delegation(0x87, b"lattice-op-v2", &held, &key)[..40].to_vec()),
+        refusal,
+        "a payload cut inside the signer field"
+    );
+    // One positive case per allowed prefix.
+    assert!(sign(unbound(b"carrier-session-v2", 0x89)).is_ok());
+    assert!(sign(unbound(b"treehouse-invitation-acceptance-v1", 0x85)).is_ok());
+    assert!(sign(payload(&held, &public)).is_ok());
+    assert!(sign(delegation(0x88, b"lattice-delegation-v2", &held, &key)).is_ok());
+    assert!(sign(delegation(0x89, b"lattice-delegation-v3", &held, &key)).is_ok());
+    // A pending Thread creation may sign for the replica it is about to mint, and no other.
+    assert!(sign(payload(&replica(&public), &public)).is_ok());
+    let mut wrong_nonce = replica(&public);
+    wrong_nonce.replace_range(25..26, "B");
+    assert_eq!(sign(payload(&wrong_nonce, &public)), refusal);
+}
+
+#[test]
+fn pending_space_creation_signs_only_its_own_bounded_replica() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = PreviewStore::at_directory(dir.path(), Arc::new(Keys::default())).unwrap();
+    let nonce = "A".repeat(43);
+    let mut r = json!({"version":2,"product":"treehouse","revision":1,"publicKey":null,"profiles":[],"active":null,
+      "intent":{"kind":"space","name":"Canopy","nonce":nonce},"clearedDrafts":{},"relay":null});
+    assert!(store.commit(0, &r.to_string()).unwrap());
+    let public = store.initialize().unwrap();
+    r["publicKey"] = json!(public);
+    r["revision"] = json!(2);
+    assert!(store.commit(1, &r.to_string()).unwrap());
+    let key = BASE64.decode(&public).unwrap();
+    let name = format!("replica:treehouse:space:{nonce}");
+    let bounded = format!(
+        "{name}#authority:bounded-continuation-v1#root:{}",
+        URL_SAFE_NO_PAD.encode(Sha256::digest(&key))
+    );
+    let sign = |replica: &str, signer: &[u8]| {
+        store.sign(&BASE64.encode(delegation(0x87, b"lattice-op-v2", replica, signer)))
+    };
+    assert!(sign(&bounded, &key).is_ok());
+    assert!(sign(&name, &key).is_ok());
+    let foreign = format!("{name}#authority:bounded-continuation-v1#root:{}", "B".repeat(43));
+    assert_eq!(sign(&foreign, &key), Err("unrecognized_signing_payload".into()));
 }

@@ -963,6 +963,9 @@ impl PreviewStore {
             return Err("signing_limit".into());
         }
         let (_, r) = self.captured()?;
+        if !recognized_identity_signing_payload(&bytes, &r) {
+            return Err("unrecognized_signing_payload".into());
+        }
         let key = self.loaded_key()?.ok_or("identity_unavailable")?;
         if r.public_key.as_deref() != Some(BASE64.encode(key.verifying_key().as_bytes()).as_str()) {
             return Err("identity_mismatch".into());
@@ -1286,19 +1289,128 @@ impl PreviewStore {
     }
 }
 
+/// Canonical byte-string header plus bytes, as `Lattice.Canonical` encodes a binary.
+fn cbor_binary(out: &mut Vec<u8>, value: &[u8]) {
+    match value.len() {
+        0..=23 => out.push(0x40 | value.len() as u8),
+        24..=255 => out.extend([0x58, value.len() as u8]),
+        _ => {
+            out.push(0x59);
+            out.extend((value.len() as u16).to_be_bytes());
+        }
+    }
+    out.extend(value);
+}
+
+/// Payloads the identity key signs that bind no replica: the carrier session transcript and the
+/// Treehouse invitation acceptance. Each is a canonical array header, then the tag as a binary.
+const TREEHOUSE_IDENTITY_UNBOUND_PAYLOADS: [(u8, &str); 2] = [
+    (0x89, "carrier-session-v2"),
+    (0x85, "treehouse-invitation-acceptance-v1"),
+];
+/// Payloads that name a replica and a signer after the tag: ops and delegations.
+const TREEHOUSE_IDENTITY_BOUND_PAYLOADS: [(u8, &str); 3] = [
+    (0x87, "lattice-op-v2"),
+    (0x88, "lattice-delegation-v2"),
+    (0x89, "lattice-delegation-v3"),
+];
+
+fn cbor_binary_at<'a>(bytes: &'a [u8], at: &mut usize) -> Option<&'a [u8]> {
+    let head = *bytes.get(*at)?;
+    let (len, used) = match head {
+        0x40..=0x57 => ((head & 0x1f) as usize, 1),
+        0x58 => (*bytes.get(*at + 1)? as usize, 2),
+        0x59 => (
+            u16::from_be_bytes([*bytes.get(*at + 1)?, *bytes.get(*at + 2)?]) as usize,
+            3,
+        ),
+        _ => return None,
+    };
+    let start = *at + used;
+    let value = bytes.get(start..start.checked_add(len)?)?;
+    *at = start + len;
+    Some(value)
+}
+
+/// The replicas this install may sign ops or delegations for: every held profile, plus the replica
+/// a pending creation intent is about to mint. A Space intent is the nonce replica or its bounded
+/// form under this identity key; a Thread intent is the nonce replica or any bounded form of it
+/// (the bounded root there can be a per-Thread key the identity key does not hold).
+fn identity_known_replica(replica: &str, record: &Record, key: &[u8]) -> bool {
+    if record.profiles.iter().any(|p| p.replica == replica) {
+        return true;
+    }
+    let Some(intent) = record.intent.as_ref() else { return false };
+    let name = match intent.kind.as_str() {
+        "space" | "thread" => format!("replica:treehouse:{}:{}", intent.kind, intent.nonce),
+        _ => return false,
+    };
+    if replica == name {
+        return true;
+    }
+    let Some(root) = replica
+        .strip_prefix(name.as_str())
+        .and_then(|rest| rest.strip_prefix(BOUNDED_MARK))
+    else {
+        return false;
+    };
+    if intent.kind == "space" {
+        root == URL_SAFE_NO_PAD.encode(Sha256::digest(key))
+    } else {
+        root.len() == 43
+            && root
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    }
+}
+
+/// Allow only recognized Lattice payloads; ops and delegations must also name a replica this
+/// install holds and this identity key as signer. Fixed domain tags, not an Authority evaluator.
+fn recognized_identity_signing_payload(bytes: &[u8], record: &Record) -> bool {
+    let encoded_prefix = |array: u8, tag: &str| {
+        let mut prefix = vec![array];
+        cbor_binary(&mut prefix, tag.as_bytes());
+        prefix
+    };
+    if TREEHOUSE_IDENTITY_UNBOUND_PAYLOADS
+        .iter()
+        .any(|(array, tag)| {
+            let prefix = encoded_prefix(*array, tag);
+            bytes.len() > prefix.len() && bytes.starts_with(&prefix)
+        })
+    {
+        return true;
+    }
+    let Some(key) = record
+        .public_key
+        .as_deref()
+        .and_then(|k| BASE64.decode(k).ok())
+        .filter(|k| k.len() == 32)
+    else {
+        return false;
+    };
+    TREEHOUSE_IDENTITY_BOUND_PAYLOADS.iter().any(|(array, tag)| {
+        let mut prefix = encoded_prefix(*array, tag);
+        if !bytes.starts_with(&prefix) {
+            return false;
+        }
+        let mut at = prefix.len();
+        let Some(replica) = cbor_binary_at(bytes, &mut at)
+            .and_then(|r| std::str::from_utf8(r).ok())
+        else {
+            return false;
+        };
+        if !identity_known_replica(replica, record, &key) {
+            return false;
+        }
+        cbor_binary(&mut prefix, replica.as_bytes());
+        cbor_binary(&mut prefix, &key);
+        bytes.len() > prefix.len() && bytes.starts_with(&prefix)
+    })
+}
+
 // Match the canonical domain, replica and signer prefix; this is not an Authority evaluator.
 fn thread_signing_prefix(bytes: &[u8], replica: &str, key: &[u8; 32]) -> bool {
-    fn binary(out: &mut Vec<u8>, value: &[u8]) {
-        match value.len() {
-            0..=23 => out.push(0x40 | value.len() as u8),
-            24..=255 => out.extend([0x58, value.len() as u8]),
-            _ => {
-                out.push(0x59);
-                out.extend((value.len() as u16).to_be_bytes());
-            }
-        }
-        out.extend(value);
-    }
     [
         (0x87, "lattice-op-v2"),
         (0x88, "lattice-delegation-v2"),
@@ -1307,9 +1419,9 @@ fn thread_signing_prefix(bytes: &[u8], replica: &str, key: &[u8; 32]) -> bool {
     .iter()
     .any(|(array, tag)| {
         let mut prefix = vec![*array];
-        binary(&mut prefix, tag.as_bytes());
-        binary(&mut prefix, replica.as_bytes());
-        binary(&mut prefix, key);
+        cbor_binary(&mut prefix, tag.as_bytes());
+        cbor_binary(&mut prefix, replica.as_bytes());
+        cbor_binary(&mut prefix, key);
         bytes.len() > prefix.len() && bytes.starts_with(&prefix)
     })
 }
