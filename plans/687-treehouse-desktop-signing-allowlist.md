@@ -217,6 +217,8 @@ it signs a tag missed in step 1, add that tag and repeat steps 2 and 3.
 
 ## Maintenance notes
 
+- Not bound by this plan: a `carrier-session-v2` payload is checked by tag only. Its transcript carries a caller-chosen local realm and replica, so a compromised webview can still get a session-authentication signature for a replica this install does not hold. Binding it to persisted routes belongs with per-flow native signing (ledger row 714). Do not describe session signing as bound.
+
 - Any new signed payload type must add its prefix here in the same PR, or the flow fails closed with `unrecognized_signing_payload`.
 - A reviewer should check that no allowed tag is a prefix of an unintended tag.
 - Deferred (row 714): the signer and replica binding does not stop a webview signing a well-formed op or delegation inside the install's own Space; only per-flow native commands that build the payload natively do.

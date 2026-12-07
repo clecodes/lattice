@@ -124,11 +124,13 @@ code turns everything on (`workflow_dispatch`, an empty or all-zero base, a base
 cannot be resolved) it runs `.github/scripts/classify_changes.sh --all >> "$GITHUB_OUTPUT"`;
 otherwise it runs the `git diff` and then
 `.github/scripts/classify_changes.sh < "$RUNNER_TEMP/changed-paths.txt" >> "$GITHUB_OUTPUT"`.
-The fallback must stay fail-closed: a missing or empty path list must never mean "run nothing".
+The fallback must stay fail-closed: when the path list could not be computed, everything runs. A
+path list that was computed and is empty (an empty commit against a valid base) is different and
+keeps today's behaviour: the path loop has no iterations and every product flag stays false.
 Create `scripts/tests/changes_classifier.mjs` (model it on `scripts/tests/required_job_results.mjs`,
 which shells out to its script): a table of path to expected flags covering one path per existing
 arm, plus `mix.exs` (core, everything on), plus `--all` (every flag true) and empty stdin without
-`--all` (assert what today's inline code does for an empty diff, and say which it is in a comment). Add a `node --test scripts/tests/changes_classifier.mjs`
+`--all` (every product flag false, as today for an empty diff). Add a `node --test scripts/tests/changes_classifier.mjs`
 step to `unit`, next to the existing two `node --test` steps.
 
 **Verify**: the classifier test passes with behaviour unchanged from today.
