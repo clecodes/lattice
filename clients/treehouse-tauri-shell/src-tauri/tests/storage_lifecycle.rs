@@ -1,3 +1,4 @@
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use lattice_mobile_core::{InMemoryCarrierKeySeedStore, ProductDatabase};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -36,7 +37,14 @@ fn failed_write_and_unknown_envelope_preserve_original_storage() {
         PreviewStore::at_directory(dir.path(), Arc::new(InMemoryCarrierKeySeedStore::default()))
             .unwrap();
     assert_eq!(missing.open().unwrap().key_status, "missing");
-    assert!(missing.sign("YWJj").is_err());
+    // An allowed carrier-session-v2 payload passes the guard, so the refusal is the missing key.
+    let mut session = vec![0x89, 0x52];
+    session.extend(b"carrier-session-v2");
+    session.push(1);
+    assert_eq!(
+        missing.sign(&BASE64.encode(session)),
+        Err("identity_unavailable".to_string())
+    );
 }
 #[test]
 fn native_boundary_reads_only_the_closed_n_minus_one_envelope_and_requires_current_writes() {

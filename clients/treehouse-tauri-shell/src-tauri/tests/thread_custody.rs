@@ -22,9 +22,13 @@ struct Keys {
     fail_after_save: AtomicBool,
     disappear_on_load: AtomicBool,
     identity_unavailable: AtomicBool,
+    identity_loads: AtomicUsize,
 }
 impl CarrierKeySeedStore for Keys {
     fn load_seed(&self, alias: &str) -> Result<Option<[u8; 32]>, String> {
+        if !alias.starts_with("thread-root-v1:") {
+            self.identity_loads.fetch_add(1, Ordering::SeqCst);
+        }
         if !alias.starts_with("thread-root-v1:") && self.identity_unavailable.load(Ordering::SeqCst) {
             return Err("injected_identity_unavailable".into());
         }
@@ -575,6 +579,66 @@ fn pending_space_creation_signs_only_its_own_bounded_replica() {
 }
 
 #[test]
+fn pending_space_with_a_noncanonical_nonce_signs_no_bounded_replica() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = PreviewStore::at_directory(dir.path(), Arc::new(Keys::default())).unwrap();
+    // A legal intent token whose last character has nonzero unused base64url bits.
+    let nonce = "a".repeat(43);
+    let mut r = json!({"version":2,"product":"treehouse","revision":1,"publicKey":null,"profiles":[],"active":null,
+      "intent":{"kind":"space","name":"Canopy","nonce":nonce},"clearedDrafts":{},"relay":null});
+    assert!(store.commit(0, &r.to_string()).unwrap());
+    let public = store.initialize().unwrap();
+    r["publicKey"] = json!(public);
+    r["revision"] = json!(2);
+    assert!(store.commit(1, &r.to_string()).unwrap());
+    let key = BASE64.decode(&public).unwrap();
+    let bounded = format!(
+        "replica:treehouse:space:{nonce}#authority:bounded-continuation-v1#root:{}",
+        URL_SAFE_NO_PAD.encode(Sha256::digest(&key))
+    );
+    assert_eq!(
+        store.sign(&BASE64.encode(delegation(0x87, b"lattice-op-v2", &bounded, &key))),
+        Err("unrecognized_signing_payload".to_string())
+    );
+}
+
+#[test]
+fn a_second_space_intent_beside_a_held_space_signs_no_new_replica() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = PreviewStore::at_directory(dir.path(), Arc::new(Keys::default())).unwrap();
+    let nonce = "A".repeat(43);
+    let mut r = json!({"version":2,"product":"treehouse","revision":1,"publicKey":null,"profiles":[],"active":null,
+      "intent":{"kind":"space","name":"Canopy","nonce":nonce},"clearedDrafts":{},"relay":null});
+    assert!(store.commit(0, &r.to_string()).unwrap());
+    let public = store.initialize().unwrap();
+    let held = format!("replica:treehouse:space:{nonce}#root:{}", "B".repeat(43));
+    let id = "C".repeat(43);
+    r["publicKey"] = json!(public);
+    r["profiles"] = json!([{"product":"Treehouse.Space","replica":held,"frames":[{"v":1,"id":id,"replica":held,
+      "author":public,"deps":[],"kind":"authority","body":["nil"],"cap":["nil"],"sig":"retention-test-sentinel"}],"outbox":[id],"acked":[]}]);
+    r["active"] = json!(held);
+    r["intent"] = Value::Null;
+    r["revision"] = json!(2);
+    assert!(store.commit(1, &r.to_string()).unwrap());
+    // A second Space intent with a different canonical nonce: it can never complete, because a
+    // record holds exactly one Space, so it must not widen what the identity key signs.
+    let second = "Q".repeat(43);
+    r["revision"] = json!(3);
+    r["intent"] = json!({"kind":"space","name":"Grove","nonce":second});
+    assert!(store.commit(2, &r.to_string()).unwrap());
+    let key = BASE64.decode(&public).unwrap();
+    let bounded = format!(
+        "replica:treehouse:space:{second}#authority:bounded-continuation-v1#root:{}",
+        URL_SAFE_NO_PAD.encode(Sha256::digest(&key))
+    );
+    assert_eq!(
+        store.sign(&BASE64.encode(delegation(0x87, b"lattice-op-v2", &bounded, &key))),
+        Err("unrecognized_signing_payload".to_string())
+    );
+    assert!(store.sign(&BASE64.encode(payload(&held, &public))).is_ok());
+}
+
+#[test]
 fn key_store_failure_on_an_in_scope_payload_is_reported_as_itself() {
     let dir = tempfile::tempdir().unwrap();
     let keys = Arc::new(Keys::default());
@@ -595,7 +659,13 @@ fn key_store_failure_on_an_in_scope_payload_is_reported_as_itself() {
     );
     assert_eq!(sign(vec![b'a']), Err("unrecognized_signing_payload".into()));
     keys.identity_unavailable.store(false, Ordering::SeqCst);
+    let before = keys.identity_loads.load(Ordering::SeqCst);
     assert!(sign(payload(&replica(&thread_public), &public)).is_ok());
+    assert_eq!(
+        keys.identity_loads.load(Ordering::SeqCst) - before,
+        1,
+        "a pending Thread signature reads the identity key exactly once"
+    );
 }
 
 #[test]

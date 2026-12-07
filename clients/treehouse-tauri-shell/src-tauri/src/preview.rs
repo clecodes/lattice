@@ -1386,7 +1386,16 @@ fn identity_known_replica(
     };
     let identity_root = URL_SAFE_NO_PAD.encode(Sha256::digest(key));
     let expected = match (intent.kind.as_str(), intent.setup.is_some()) {
-        ("space", _) => format!("{name}{BOUNDED_MARK}{identity_root}"),
+        // The bounded grammar requires a canonical nonce; a merely legal intent token is refused.
+        // A record holds at most one Space, so a Space intent beside a held Space can never
+        // complete; only a record without a Space may sign for the intent's replica.
+        ("space", _)
+            if canonical_token(&intent.nonce)
+                && !record.profiles.iter().any(|p| p.product == "Treehouse.Space") =>
+        {
+            format!("{name}{BOUNDED_MARK}{identity_root}")
+        }
+        ("space", _) => return Ok(false),
         ("thread", true) => {
             if !replica.starts_with(&format!("{name}{BOUNDED_MARK}")) {
                 return Ok(false);
