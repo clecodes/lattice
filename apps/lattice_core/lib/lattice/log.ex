@@ -336,6 +336,9 @@ defmodule Lattice.Log do
       {:error, _} = err -> err
       _ -> {:error, :corrupt_dump}
     end
+  rescue
+    # A term-valid dump with the wrong shape must not crash the caller.
+    _ -> {:error, :corrupt_dump}
   end
 
   @doc """

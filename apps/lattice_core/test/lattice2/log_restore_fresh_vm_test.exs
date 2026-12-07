@@ -5,6 +5,20 @@ defmodule Lattice2.LogRestoreFreshVmTest do
   alias Lattice.Authority.Delegation
   alias Lattice.{Identity, Log, Op}
 
+  @tag :tmp_dir
+  test "a term-valid dump with the wrong shape is a corrupt_dump error, not a raise", %{
+    tmp_dir: tmp_dir
+  } do
+    path = Path.join(tmp_dir, "shape.log")
+
+    File.write!(
+      path,
+      :erlang.term_to_binary({:lattice_log_dump_v1, %Log{ops: :not_a_map}})
+    )
+
+    assert Log.restore(path) == {:error, :corrupt_dump}
+  end
+
   # `Log.restore/1` decodes dumps with `:safe`, which refuses atoms the running
   # VM has not interned. A freshly booted server VM loads modules lazily, so the
   # decoder module itself must keep the dump format's policy vocabulary alive:
