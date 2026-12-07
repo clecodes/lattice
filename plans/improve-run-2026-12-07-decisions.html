@@ -157,6 +157,14 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Why</dt><dd>The workflow runs two review rounds and fixes only after the first. Leaving the bare-name acceptance in would have contradicted the plan's rooted-replica rule.</dd>
 </dl></section>
 
+<h2 class="group">Slice 686, 2026-12-07</h2>
+
+<section class="d" id="r7-23"><h2><span>R7-23</span> Slice 686 ran alongside the 687 review, and its runbook gained readiness gates the plan did not list</h2><dl>
+<dt>Decision</dt><dd>Slice 686 started while the 687 confirming review was still running, an exception to R7-02. Draft PR #293 keeps review-driven additions inside the plan's three files: rehearsal scenario C1 asserts the <code>/readyz</code> route change and then excludes it from its config diff; the runbook checks public <code>/readyz</code> for a 404; snapshot restore and wipe require an in-VM 204 before uncordoning.</dd>
+<dt>Why</dt><dd>686 touches only the demo's Caddy config, rehearsal script and runbook, so it does not compete with 687's cargo builds. Removing public readiness had silently removed the readiness gate from the restore and wipe procedures; the gates put it back from inside the machine.</dd>
+<dt>Not claimed</dt><dd>Nothing is live until an operator deploys the image (row 724). Rolling back to the pinned old image reopens public <code>/readyz</code>.</dd>
+</dl></section>
+
 </main>
 </body>
 </html>
