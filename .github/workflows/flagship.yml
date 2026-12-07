@@ -2031,8 +2031,27 @@ jobs:
       - name: Starter tests
         working-directory: clients/lattice-browser-starter
         run: npm test
+      - name: Fly image Dockerfile resolution regression
+        run: node --test scripts/tests/fly_image_dockerfile.mjs
       - name: Build the Fly demo image
-        run: docker build -f deploy/fly-demo/Dockerfile -t lattice-demo:ci .
+        # Build the Dockerfile that fly.toml's [build] section names, so CI and Fly cannot drift apart.
+        # A missing key, a non-basic-string value or an absent file fails closed rather than defaulting.
+        run: |
+          set -euo pipefail
+          dockerfile="$(awk '
+            /^[[:space:]]*\[/ { section = $0; gsub(/[[:space:]]/, "", section); next }
+            section == "[build]" && /^[[:space:]]*dockerfile[[:space:]]*=/ {
+              if (match($0, /=[[:space:]]*"[^"]*"/)) {
+                value = substr($0, RSTART, RLENGTH); sub(/^=[[:space:]]*"/, "", value); sub(/"$/, "", value)
+                print value
+              }
+              exit
+            }' fly.toml)"
+          if [ -z "$dockerfile" ] || [ ! -f "$dockerfile" ]; then
+            echo "fly.toml [build] dockerfile is missing or names no file: '${dockerfile}'" >&2
+            exit 1
+          fi
+          docker build -f "$dockerfile" -t lattice-demo:ci .
 
   required:
     name: Required checks
