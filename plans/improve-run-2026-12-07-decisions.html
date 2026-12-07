@@ -190,6 +190,11 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Why</dt><dd>Each round-4 case needs a maintainer to restructure the repository first: a NUL byte inside <code>build-target</code>, a symlinked <code>fly.toml</code>, a build input renamed to <code>.md</code>, <code>dist</code> removed from <code>.dockerignore</code>, or <code>|| true</code> added to the build step. None is reachable from the current tree, and the step already carries more parsing than the plan intended. The plan's purpose, that a broken starter or image fails CI, is met.</dd>
 <dt>Deferred</dt><dd>A pre-existing classifier quirk: a docs filename containing a quote is classified as core (it runs more jobs, not fewer). Not filed as a row.</dd>
 </dl></section>
+<section class="d" id="r7-28"><h2><span>R7-28</span> Row 689 leaves <code>runtime.ex</code> alone; the preflight gap is row 727</h2><dl>
+<dt>Decision</dt><dd>PR #295 (draft, <code>671174a7</code>) changes only <code>holder.ex</code>, <code>log.ex</code> and their tests. Both reviewers asked twice for the same byte check in <code>Runtime.preflight_instance</code>. It is filed as row 727 and not patched here.</dd>
+<dt>Why</dt><dd>The plan's scope excludes <code>runtime.ex</code>, and the holder already refuses the log, so the change fails closed. What is left is that the operator incarnation marker advances before the refusal. That is a separate, small change with its own test.</dd>
+<dt>Also recorded</dt><dd>Two fixes were made by inspection with no test: the non-UTF-8 path in the boot comparison (APFS rejects such names) and the unreadable-file case (reachable only by a race). Rows 728 and 729 cover the neighbouring code. The PR stays a draft until the confirming round reports.</dd>
+</dl></section>
 
 </main>
 </body>
