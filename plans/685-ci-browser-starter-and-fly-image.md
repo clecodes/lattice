@@ -127,7 +127,10 @@ a shell-kit change (which is not core) or a `apps/township_web` change.
 old and new arms: `git diff -U0 .github/workflows/flagship.yml | grep '^[-+] '`. Modified lines show
 as a `-` line followed by a `+` twin. Each `-` line (the initialiser, the `workflow_dispatch` branch,
 the shell-kit arm, the `if [ "$core" = true ]` line, the `for k in` line, the `echo` line) must have a
-`+` twin that is the same text plus `starter`. A `-` line with no twin is a removed arm: STOP.
+`+` twin that is the same text plus `starter`. One exception: the township arm's `-` line has a `+`
+twin that is the same text with only the `apps/township_web/*` pattern removed, plus the one new
+`apps/township_web/*)` line. Every other path pattern on that arm must still be present, character
+for character. A `-` line with no twin, or a path pattern that disappeared, is a removed route: STOP.
 Also run `grep -n 'apps/township_web/\*) township=true; starter=true' .github/workflows/flagship.yml`
 (one match) and confirm `grep -n 'apps/township_web/\*|' .github/workflows/flagship.yml` prints nothing.
 
