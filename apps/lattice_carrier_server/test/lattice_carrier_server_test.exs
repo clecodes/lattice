@@ -221,6 +221,96 @@ defmodule LatticeCarrierServerTest do
     assert %{"type" => "error", "reason" => "unavailable"} = Jason.decode!(response)
   end
 
+  defmodule StoppingHolder do
+    @moduledoc false
+    use GenServer
+
+    def start(reason), do: GenServer.start(__MODULE__, reason)
+
+    @impl GenServer
+    def init(reason), do: {:ok, reason}
+
+    # The Holder stops while the caller waits, so the call exits with this
+    # reason rather than :timeout or :noproc.
+    @impl GenServer
+    def handle_call(_request, _from, reason), do: {:stop, reason, reason}
+  end
+
+  defmodule ContextHolder do
+    @moduledoc false
+    use GenServer
+
+    def start_link(context), do: GenServer.start_link(__MODULE__, context)
+
+    @impl GenServer
+    def init(context), do: {:ok, context}
+
+    @impl GenServer
+    def handle_call(:session_context, _from, context), do: {:reply, context, context}
+  end
+
+  test "a holder that stops during a read or a challenge answers unavailable" do
+    trusted_identity = Identity.from_seed("instrument", "carrier-inflight-stop-trusted")
+    server_nonce = Base.url_encode64(:binary.copy(<<37>>, 32), padding: false)
+    challenge = signed_challenge(trusted_identity, server_nonce: server_nonce)
+
+    for reason <- [:normal, :shutdown, {:shutdown, :replaced}] do
+      for message <- [%{type: "frontier"}, %{type: "pull", have: []}, %{type: "state"}] do
+        {:ok, holder} = StoppingHolder.start(reason)
+        state = %{authenticated?: true, holder: holder}
+
+        assert {:reply, {:text, response}, ^state} =
+                 ServerWebSocket.websocket_handle({:text, Jason.encode!(message)}, state)
+
+        assert %{"type" => "error", "reason" => "unavailable"} = Jason.decode!(response)
+      end
+
+      {:ok, holder} = StoppingHolder.start(reason)
+
+      state = %{
+        authenticated?: false,
+        holder: holder,
+        trusted_peers: %{trusted_identity.realm_id => trusted_identity.pub},
+        server_nonce: server_nonce
+      }
+
+      assert {:reply, {:text, response}, ^state} =
+               ServerWebSocket.websocket_handle({:text, Jason.encode!(challenge)}, state)
+
+      assert %{"type" => "error", "reason" => "unavailable"} = Jason.decode!(response)
+    end
+  end
+
+  test "a valid challenge handled after the authentication deadline stops the socket" do
+    server_identity = Identity.from_seed("town-node", "carrier-late-challenge-server")
+    trusted_identity = Identity.from_seed("instrument", "carrier-late-challenge-trusted")
+    server_nonce = Base.url_encode64(:binary.copy(<<41>>, 32), padding: false)
+    {:ok, holder} = ContextHolder.start_link({server_identity, @replica})
+    challenge = signed_challenge(trusted_identity, server_nonce: server_nonce)
+    now_ms = System.monotonic_time(:millisecond)
+
+    state = %{
+      authenticated?: false,
+      holder: holder,
+      trusted_peers: %{trusted_identity.realm_id => trusted_identity.pub},
+      server_nonce: server_nonce
+    }
+
+    # Within the window the same challenge authenticates, so only the elapsed
+    # deadline refuses it below.
+    open = Map.put(state, :authentication_deadline_ms, now_ms + 60_000)
+
+    assert {:reply, {:text, response}, %{authenticated?: true}} =
+             ServerWebSocket.websocket_handle({:text, Jason.encode!(challenge)}, open)
+
+    assert %{"type" => "carrier_hello"} = Jason.decode!(response)
+
+    expired = Map.put(state, :authentication_deadline_ms, now_ms - 1)
+
+    assert {:stop, %{authenticated?: false}} =
+             ServerWebSocket.websocket_handle({:text, Jason.encode!(challenge)}, expired)
+  end
+
   @tag timeout: 30_000
   test "a read that outlasts the real holder call timeout answers unavailable" do
     {:ok, holder} = SlowHolder.start_link(6_000)
