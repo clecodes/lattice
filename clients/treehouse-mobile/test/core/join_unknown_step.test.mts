@@ -3,8 +3,8 @@ import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { JOINER_CEREMONY_ID } from "../../src/session/ceremony/types";
 import { launchStage } from "../../src/ui/onboarding_view";
-import { afterDiscard, discardingScreen, JOIN_DISCARD_ACTION, JOIN_RECONNECT_ACTION, joinScreen, nextDiscardPhase, reconnectFailedScreen } from "../../src/ui/join_view";
-import type { DiscardPhase } from "../../src/ui/join_view";
+import { afterDiscard, discardingScreen, JOIN_DISCARD_ACTION, JOIN_RECONNECT_ACTION, joinScreen, nextDiscardPhase, reconnectFailedScreen, runDiscardAction } from "../../src/ui/join_view";
+import type { DiscardActionPorts, DiscardPhase } from "../../src/ui/join_view";
 import { UNRECOGNIZED_STEP } from "../../src/session/ceremony/joiner_saga";
 import type { JoinerView } from "../../src/session/ceremony/joiner_saga";
 import { launchJoiner, PhoneDisks } from "../support/ceremony_harness";
@@ -83,27 +83,59 @@ test("a second discard press while one is under way changes nothing; only a refu
   assert.equal(nextDiscardPhase("reconnecting", "resumed"), "idle");
 });
 
-test("the same discard dispatched twice deletes the record once and the second refusal leaves it gone", async () => {
+/** The Join screen's discard ports over a phase held like its ref, counting the provider's retry() calls. */
+function screenPorts(joiner: DiscardActionPorts["joiner"]) {
+  let phase: DiscardPhase = "idle";
+  const seen = { retries: 0 };
+  const ports: DiscardActionPorts = {
+    phase: () => phase,
+    advance: (event) => {
+      phase = nextDiscardPhase(phase, event);
+    },
+    joiner,
+    retry: () => {
+      seen.retries++;
+    },
+  };
+  return { ports, seen, phase: () => phase };
+}
+
+test("the same discard dispatched twice deletes the record once, reconnects once, and the second press cannot undo it", async () => {
   const { phone, stageOf } = await phoneAt("future_step");
   try {
-    let phase: DiscardPhase = "idle";
-    let reconnects = 0;
-    // The Join screen's discard branch, as join.tsx runs it, over a phase read and written synchronously.
-    const press = async () => {
-      if (phase !== "idle") return "ignored";
-      phase = nextDiscardPhase(phase, "press");
-      const outcome = await phone.ceremony.discardUnrecognized();
-      phase = nextDiscardPhase(phase, outcome.ok ? "deleted" : "refused");
-      if (outcome.ok) reconnects++;
-      return outcome.ok ? "deleted" : "refused";
-    };
-    assert.deepEqual(await Promise.all([press(), press()]), ["deleted", "ignored"]);
-    assert.equal(phase, "reconnecting");
-    assert.equal(reconnects, 1);
+    const screen = screenPorts(phone.ceremony);
+    assert.deepEqual(await Promise.all([runDiscardAction(JOIN_DISCARD_ACTION, screen.ports), runDiscardAction(JOIN_DISCARD_ACTION, screen.ports)]), [true, true]);
+    assert.equal(screen.phase(), "reconnecting");
+    assert.equal(screen.seen.retries, 1);
     assert.equal(phone.local.ceremony(JOINER_CEREMONY_ID), null);
     assert.equal(stageOf(), "onboarding");
+    // A late third press after the record is gone is ignored too, not refused back to idle.
+    assert.equal(await runDiscardAction(JOIN_DISCARD_ACTION, screen.ports), true);
+    assert.equal(screen.phase(), "reconnecting");
   } finally {
     await phone.close();
+  }
+});
+
+test("the reconnect action calls the provider's retry with no joiner, and only while a discard is reconnecting", async () => {
+  const idle = screenPorts(null);
+  assert.equal(await runDiscardAction(JOIN_RECONNECT_ACTION, idle.ports), true);
+  assert.equal(idle.seen.retries, 0, "no discard under way: nothing to reconnect for");
+  const failed = screenPorts({ discardUnrecognized: async () => ({ ok: true }) });
+  assert.equal(await runDiscardAction(JOIN_DISCARD_ACTION, failed.ports), true);
+  assert.equal(failed.seen.retries, 1);
+  failed.ports.joiner = null; // the failed reconnect cleared the joiner
+  assert.equal(await runDiscardAction(JOIN_RECONNECT_ACTION, failed.ports), true);
+  assert.equal(failed.seen.retries, 2);
+  assert.equal(await runDiscardAction("retry", failed.ports), false, "other ids are the ceremony's");
+});
+
+test("a discard that is refused or throws returns to idle and does not reconnect", async () => {
+  for (const discardUnrecognized of [async () => ({ ok: false }), async () => Promise.reject(new Error("disk"))]) {
+    const screen = screenPorts({ discardUnrecognized });
+    assert.equal(await runDiscardAction(JOIN_DISCARD_ACTION, screen.ports), true);
+    assert.equal(screen.phase(), "idle");
+    assert.equal(screen.seen.retries, 0);
   }
 });
 

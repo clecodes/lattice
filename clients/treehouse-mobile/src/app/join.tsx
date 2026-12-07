@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore }
 import { AccessibilityInfo, AppState } from "react-native";
 import { Redirect, router } from "expo-router";
 import { copyText, pasteText, shareText } from "../ui/handoff";
-import { afterDiscard, discardingScreen, JOIN_DISCARD_ACTION, JOIN_RECONNECT_ACTION, joinScreen, nextDiscardPhase, reconnectFailedScreen } from "../ui/join_view";
+import { afterDiscard, discardingScreen, joinScreen, nextDiscardPhase, reconnectFailedScreen, runDiscardAction } from "../ui/join_view";
 import type { DiscardEvent, DiscardPhase } from "../ui/join_view";
 import { ArtifactBox, Body, Button, ErrorLine, Page } from "../ui/OnboardingParts";
 import { useSession } from "../ui/SessionProvider";
@@ -31,7 +31,10 @@ export default function Join(): React.JSX.Element {
   const [phase, setPhase] = useState<DiscardPhase>("idle");
   const phaseRef = useRef<DiscardPhase>("idle");
   const discardedFrom = useRef<JoinerCeremony | null>(null);
+  const joinerRef = useRef(joiner);
+  joinerRef.current = joiner;
   const advance = useCallback((event: DiscardEvent): DiscardPhase => {
+    if (event === "press" && phaseRef.current === "idle") discardedFrom.current = joinerRef.current;
     const next = nextDiscardPhase(phaseRef.current, event);
     phaseRef.current = next;
     setPhase(next);
@@ -75,11 +78,9 @@ export default function Join(): React.JSX.Element {
 
   const act = useCallback(
     async (id: string) => {
-      // The reconnect after a failed discard runs with no joiner (a failed connect clears it): the provider's retry.
-      if (id === JOIN_RECONNECT_ACTION) {
-        if (phaseRef.current === "reconnecting") retry();
-        return;
-      }
+      // The discard of an unrecognised saved record, and the reconnect after a failed one (which runs with no joiner,
+      // since a failed connect clears it), are handled before the joiner guard.
+      if (await runDiscardAction(id, { phase: () => phaseRef.current, advance, joiner, retry })) return;
       if (!joiner) return;
       setNotice(null);
       if (id === "share" && artifact) await shareText(artifact).catch(() => undefined);
@@ -94,18 +95,7 @@ export default function Join(): React.JSX.Element {
         const confirmed = await joiner.confirmOffer();
         if (confirmed.ok) await joiner.verify();
       } else if (id === "cancel") joiner.cancel();
-      else if (id === JOIN_DISCARD_ACTION) {
-        // The saved step is unknown to this build: delete the record, then reconnect so the launch stage is recomputed.
-        // A press while a discard is under way changes nothing (its refusal would otherwise undo the first).
-        if (phaseRef.current !== "idle") return;
-        advance("press");
-        discardedFrom.current = joiner;
-        // The phase moves on and the provider's error is cleared in one update, so no earlier connect is read as this one.
-        if ((await joiner.discardUnrecognized()).ok) {
-          advance("deleted");
-          retry();
-        } else advance("refused");
-      } else if (id === "retry") await joiner.verify();
+      else if (id === "retry") await joiner.verify();
       else if (id === "sync") await joiner.checkAdmitted();
       else if (id === "open") {
         if (await finishJoin()) router.replace("/threads");

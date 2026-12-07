@@ -51,6 +51,42 @@ export function nextDiscardPhase(phase: DiscardPhase, event: DiscardEvent): Disc
   return phase === "reconnecting" ? "idle" : phase;
 }
 
+/** What the discard and reconnect actions need from the Join screen; `joiner` is null after a failed connect. */
+export interface DiscardActionPorts {
+  /** Read synchronously (a ref), so a second press dispatched in the same batch sees the first's phase. */
+  phase(): DiscardPhase;
+  advance(event: DiscardEvent): void;
+  joiner: { discardUnrecognized(): Promise<{ ok: boolean }> } | null;
+  /** The provider's retry(): clears its error and reconnects. */
+  retry(): void;
+}
+
+/**
+ * Run JOIN_DISCARD_ACTION or JOIN_RECONNECT_ACTION; false for any other id. The Join screen calls this before its
+ * `joiner` guard: the reconnect action runs with no joiner (a failed connect clears it) and calls the provider's
+ * retry() while a discard is reconnecting. The discard runs from "idle" only; once the record is deleted, the phase
+ * moves on and retry() is called in the same synchronous step (one update with the cleared error). A delete that is
+ * refused, or throws, returns to "idle".
+ */
+export async function runDiscardAction(id: string, ports: DiscardActionPorts): Promise<boolean> {
+  if (id === JOIN_RECONNECT_ACTION) {
+    if (ports.phase() === "reconnecting") ports.retry();
+    return true;
+  }
+  if (id !== JOIN_DISCARD_ACTION) return false;
+  if (!ports.joiner || ports.phase() !== "idle") return true;
+  ports.advance("press");
+  let ok = false;
+  try {
+    ok = (await ports.joiner.discardUnrecognized()).ok;
+  } catch {
+    ok = false;
+  }
+  ports.advance(ok ? "deleted" : "refused");
+  if (ok) ports.retry();
+  return true;
+}
+
 /** What the provider reports while the reconnect that follows a discard runs or after it finished. */
 export interface DiscardFacts {
   loading: boolean;
