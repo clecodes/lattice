@@ -158,6 +158,17 @@ intent to the allowed set (match the `replica:treehouse:<kind>:<intent nonce>` p
 `replica_tail` grammar, `preview.rs:163-173`); keep the replica check for every op and delegation
 payload. Do not skip the replica check for any tag.
 
+Bind the root part too, where native code can compute it. The grammar check alone accepts any
+well-formed root after the right nonce. For a Thread, the root is the SHA-256 of the bound Thread
+key, which the store already computes (`preview.rs:818-824`): require that exact replica. For a
+Space, read how the root after `#root:` is derived (search the shell's `SPACE_REPLICA` builder in
+`clients/treehouse-tauri-shell/src` and its native counterpart). If it is a function of something
+the native store holds (a key or a persisted value), require the exact replica and add a test that
+the same nonce with a different root is refused. If the root is a commitment only the webview can
+compute before the profile exists (for example a hash of the first frame), bind the nonce and the
+grammar only for that pending case, say so in your report, and add the same-nonce, different-root
+case to the test as a documented acceptance, so the gap is visible and not silent.
+
 **Verify**: `cargo test --locked` compiles; failures at this point should be only tests that sign
 arbitrary bytes.
 

@@ -157,11 +157,14 @@ when, the record's step is not in `JOINER_STEPS`. Add the string to `src/ui/stri
 strings. Then wire the action in `src/app/join.tsx`: its `act` callback dispatches fixed action ids
 (`cancel`, `retry`, `sync`, ...) and silently ignores an unknown one, so add a branch for the new
 action id that calls the saga method (or the existing deletion path) and then recomputes the stage.
-The stored `stage` is written only during connect (`SessionProvider.tsx:163` and `:249`) and
+The stored `stage` is written during connect (`SessionProvider.tsx:163` and `:249`) and by `finishJoin()` and
 `src/app/index.tsx:17` routes on it, so after the record is gone it would stay `"joining"` and send the
 user back to `/join`. `SessionProvider` already has `retry()` (`:371`), which bumps the attempt counter
 and re-runs `boot.connect`, recomputing the stage from the store. Call `retry()` after the discard
-(through the session context `join.tsx` already reads); add no new stage logic. The package has no render-level test harness, so assert the id the view emits equals the
+(through the session context `join.tsx` already reads); add no new stage logic. After the reconnect the
+stage can be `"onboarding"`, and `join.tsx:82` redirects only for `"group"`, so also redirect to the
+app's entry route (`/`, which routes on the stage) when the stage is neither `"joining"` nor
+`"group"`. The package has no render-level test harness, so assert the id the view emits equals the
 id the `act` branch handles by exporting the id as a constant from `join_view.ts` and importing it
 in `join.tsx`. Add a view test: a record with `step: "future_step"` yields at least one enabled action. Add a saga
 test: after that action runs, the local store holds no joiner ceremony record and the launch stage
