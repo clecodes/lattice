@@ -753,19 +753,29 @@ defmodule LatticeCarrierServer.Holder do
   # serialization/IO, not a cryptographic replay on every participant relay.
   # Read at most the expected dump length plus one byte, including corrupt files.
   defp disk_matches(path, log) do
+    case compare_disk(path, log) do
+      :ok -> :ok
+      {:error, _reason} -> {:error, :disk_history_diverged}
+    end
+  end
+
+  # `:file.open/2` takes the binary path as raw bytes, so a valid filesystem
+  # path that is not UTF-8 is compared rather than raised on.
+  defp compare_disk(path, log) do
     expected = Log.dump_bytes(log)
 
-    with {:ok, file} <- :file.open(String.to_charlist(path), [:read, :binary, :raw]) do
+    with {:ok, file} <- :file.open(path, [:read, :binary, :raw]) do
       try do
         case :file.read(file, byte_size(expected) + 1) do
           {:ok, ^expected} -> :ok
-          _ -> {:error, :disk_history_diverged}
+          {:error, reason} -> {:error, {:unreadable, reason}}
+          _other -> {:error, :mismatch}
         end
       after
         :file.close(file)
       end
     else
-      {:error, _} -> {:error, :disk_history_diverged}
+      {:error, reason} -> {:error, {:unreadable, reason}}
     end
   end
 
@@ -923,10 +933,12 @@ defmodule LatticeCarrierServer.Holder do
 
   defp rehearse_durability(_source, _relay_realms, _log, _durability), do: :ok
 
+  # A file the service cannot read is a durability failure, not drift.
   defp verify_round_trip(path, log) do
-    case disk_matches(path, log) do
+    case compare_disk(path, log) do
       :ok -> :ok
-      {:error, _reason} -> {:error, :disk_encoding_drift}
+      {:error, :mismatch} -> {:error, :disk_encoding_drift}
+      {:error, {:unreadable, reason}} -> {:error, reason}
     end
   end
 

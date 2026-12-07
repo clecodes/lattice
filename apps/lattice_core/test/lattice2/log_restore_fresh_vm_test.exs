@@ -33,6 +33,33 @@ defmodule Lattice2.LogRestoreFreshVmTest do
     end
   end
 
+  @tag :tmp_dir
+  test "a dump whose quarantine or references have the wrong shape is a corrupt_dump error", %{
+    tmp_dir: tmp_dir
+  } do
+    path = Path.join(tmp_dir, "fields_shape.log")
+
+    for log <- [
+          %{Log.new("replica:test") | quarantine: :invalid_log},
+          %{Log.new("replica:test") | referenced: [:not_a_set]}
+        ] do
+      File.write!(path, :erlang.term_to_binary({:lattice_log_dump_v1, log}))
+
+      assert Log.restore(path) == {:error, :corrupt_dump}, "log: #{inspect(log)}"
+    end
+  end
+
+  @tag :tmp_dir
+  test "a well-shaped dump holding a value that is not an op is a corrupt_dump error", %{
+    tmp_dir: tmp_dir
+  } do
+    path = Path.join(tmp_dir, "op_shape.log")
+    log = %{Log.new("replica:test") | ops: %{"op:id" => :not_an_op}}
+    File.write!(path, :erlang.term_to_binary({:lattice_log_dump_v1, log}))
+
+    assert Log.restore(path) == {:error, :corrupt_dump}
+  end
+
   # `Log.restore/1` decodes dumps with `:safe`, which refuses atoms the running
   # VM has not interned. A freshly booted server VM loads modules lazily, so the
   # decoder module itself must keep the dump format's policy vocabulary alive:
