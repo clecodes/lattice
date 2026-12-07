@@ -165,6 +165,12 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Not claimed</dt><dd>Nothing is live until an operator deploys the image (row 724). Rolling back to the pinned old image reopens public <code>/readyz</code>.</dd>
 </dl></section>
 
+<section class="d" id="r7-24"><h2><span>R7-24</span> Row 686 review stops after four rounds; the boot-wait watchdog is replaced, two findings are declined</h2><dl>
+<dt>Decision</dt><dd>PR #293 ends at <code>789b0d98</code>. Round 3's fix bounded the in-container readiness probe with a background watchdog; round 4 showed the watchdog could overrun its deadline and leak timer processes, so it is replaced by a foreground-polled bound (TERM, then KILL after 2 s). Every destructive or readiness-gating <code>fly ssh console</code> command in the runbook is pinned with <code>--machine</code>. Declined: a 404 for <code>/readyz/</code> with a trailing slash, and an extra public-route check on the old image in scenario R6.</dd>
+<dt>Why</dt><dd>The trailing-slash path is served by Caddy's file server and never reaches the carrier probe, so it leaks nothing. The plan allows exactly one public <code>/readyz</code> check in the script, and scenario C1 already asserts the old route's handler. Each round's fix was adding script complexity, so the last fix was verified by a stub harness and a full rehearsal on the final head instead of a fifth review.</dd>
+<dt>Not claimed</dt><dd>A fifth review of the round-4 fix. Bash 5 was not available locally; the construction was tested on bash 3.2 only.</dd>
+</dl></section>
+
 </main>
 </body>
 </html>
