@@ -160,7 +160,12 @@ payload. Do not skip the replica check for any tag.
 
 Bind the root part too, where native code can compute it. The grammar check alone accepts any
 well-formed root after the right nonce. For a Thread, the root is the SHA-256 of the bound Thread
-key, which the store already computes (`preview.rs:818-824`): require that exact replica. For a
+key, which the store already computes (`preview.rs:818-824`): require that exact replica. That is
+the bounded Thread. A legacy Thread, created without `setup`, is signed by the identity key
+(`clients/treehouse-tauri-shell/src/treehouse_workflow.ts:546-550`, the `else` branch), so its
+root derives from the identity public key, not a Thread key: read that branch, compute the root
+the same way natively, and require it. Test both kinds against a different root with the same
+nonce. For a
 Space, read how the root after `#root:` is derived (search the shell's `SPACE_REPLICA` builder in
 `clients/treehouse-tauri-shell/src` and its native counterpart). If it is a function of something
 the native store holds (a key or a persisted value), require the exact replica and add a test that
