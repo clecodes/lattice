@@ -1,0 +1,139 @@
+# Plan 686: The public demo relay no longer serves `/readyz` to anonymous callers
+
+> **Executor instructions**: Follow this plan step by step. Run every verification command and
+> confirm the expected result before moving on. If a STOP condition occurs, stop and report; do not
+> improvise. Report your final status to whoever dispatched you; edit the `plans/README.md` row only
+> if they did not say they maintain the index.
+>
+> **Drift check (run first)**: `git diff --stat 88d406b6..HEAD -- deploy/fly-demo fly.toml`
+> If anything changed, compare the excerpts below with the live files; a mismatch is a STOP condition.
+
+## Status
+
+- **Priority**: P1
+- **Effort**: S
+- **Risk**: LOW
+- **Depends on**: none
+- **Category**: security
+- **Planned at**: commit `88d406b6`, 2026-12-06
+
+## Why this matters
+
+The carrier's readiness endpoint was designed for a loopback-only listener: its own module doc says
+operators must restrict access. The Fly demo's Caddy site proxies it to the public internet. Each
+`GET /readyz` makes every relay instance re-read its identity file and spawn an `id -u` subprocess,
+and one request every five seconds keeps a full-log rehearsal running (signature re-verification
+under the same lock that relay persistence takes) on a 1 GB shared-CPU machine. An anonymous caller
+can therefore slow or fail real posts. After this plan the public site answers 404 for `/readyz`,
+and every script that needs readiness asks from inside the container.
+
+## Current state
+
+- `deploy/fly-demo/Caddyfile:6-14` (the public `:8080` site):
+
+```
+:8080 {
+  # Carrier health probes
+  handle /livez {
+    reverse_proxy 127.0.0.1:4200
+  }
+  handle /readyz {
+    reverse_proxy 127.0.0.1:4200
+  }
+```
+
+- `fly.toml:25-30`: the only Fly health check is `GET /livez`. It does not use `/readyz`.
+- `apps/lattice_carrier_server/lib/lattice_carrier_server/health.ex:5-6`: "`/livez` is
+  unauthenticated liveness: 200 whenever the VM answers HTTP. `/readyz` is content-free readiness:
+  204 only when every manifest instance ..." The identity gate runs on every request
+  (`health.ex:171-174`) and `manifest.ex:295` runs `System.cmd("id", ["-u"], ...)`.
+- `deploy/fly-demo/entrypoint.sh:118` already asks readiness the right way, from inside:
+  `curl -s --max-time 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:4200/readyz`.
+- Callers that use the public or Caddy path today:
+  - `deploy/fly-demo/rehearse.sh:125-131` (`wait_boot`: "/readyz 204 through Caddy") and the checks
+    at lines 290, 392 and 471 (`check "GET /readyz" "$(code GET /readyz)" 204`).
+  - `deploy/fly-demo/RUNBOOK.md:153` (`for path in /livez /readyz /demo-endpoints.json /township`)
+    and `:437` ("After `/readyz` answers from inside").
+- `rehearse.sh` starts with `set -euo pipefail`, uses fixed container names, and has a `code` helper
+  that returns an HTTP status through Caddy. Read the helper before editing.
+
+## Commands you will need
+
+| Purpose | Command | Expected |
+|---|---|---|
+| Shell syntax | `bash -n deploy/fly-demo/rehearse.sh && bash -n deploy/fly-demo/entrypoint.sh` | exit 0 |
+| Caddy syntax (needs Docker) | `docker run --rm -v "$PWD/deploy/fly-demo/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile` | `Valid configuration` |
+| Rehearsal (needs Docker, slow) | read the usage comment at the top of `deploy/fly-demo/rehearse.sh`, then run it as documented | every `check` line passes |
+
+## Scope
+
+**In scope**: `deploy/fly-demo/Caddyfile`, `deploy/fly-demo/rehearse.sh`, `deploy/fly-demo/RUNBOOK.md`.
+
+**Out of scope**: `health.ex` and any carrier server code (plan 689 covers relay liveness),
+`fly.toml` (the check already uses `/livez`), `entrypoint.sh`, and any deploy to Fly. Deploying the
+new image is an operator step; this plan ends at the repository.
+
+## Git workflow
+
+- Branch `claude/686-demo-private-readyz` from `origin/main`.
+- Commit subject style: `fix(demo): ...`. Do not push or open a PR unless told.
+
+## Steps
+
+### Step 1: Make Caddy refuse public `/readyz`
+
+Replace the `/readyz` block with:
+
+```
+  # Readiness is for the operator, from inside the machine (entrypoint.sh, `fly ssh console`).
+  # The probe is not cached per request and takes the relay persistence lock, so it is not public.
+  handle /readyz {
+    respond 404
+  }
+```
+
+Keep the `/livez` block unchanged.
+
+**Verify**: the Caddy syntax command prints `Valid configuration` (skip with a note if Docker is absent).
+
+### Step 2: Move the rehearsal's readiness checks inside the container
+
+In `rehearse.sh`, add a helper next to `code` that returns the in-container status, using
+`docker exec <container> curl -s --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:4200/readyz`
+with the script's existing container-name variable. Use it in `wait_boot` and in the three
+`check "GET /readyz" ...` lines (expected value stays `204`). Add one new check that the public
+path is closed: `check "GET /readyz (public)" "$(code GET /readyz)" 404`.
+
+**Verify**: `bash -n deploy/fly-demo/rehearse.sh` exits 0, and
+`grep -n 'code GET /readyz' deploy/fly-demo/rehearse.sh` shows only the new 404 check.
+
+### Step 3: Update the runbook
+
+In `RUNBOOK.md`, remove `/readyz` from the public path loop at line 153, and add the sentence:
+"Readiness is asked from inside: `fly ssh console -C 'curl -s -o /dev/null -w %{http_code} http://127.0.0.1:4200/readyz'`
+answers 204 when ready. The public site answers 404 for `/readyz`." Keep line 437 as it is.
+
+**Verify**: `grep -n 'readyz' deploy/fly-demo/RUNBOOK.md` shows no instruction to fetch it from the public origin.
+
+### Step 4: Run the rehearsal if Docker is available
+
+**Verify**: every `check` line passes. If Docker is absent, say "rehearsal not run" in your report.
+
+## Done criteria
+
+- [ ] `grep -A2 'handle /readyz' deploy/fly-demo/Caddyfile` shows `respond 404` and no `reverse_proxy`
+- [ ] `bash -n deploy/fly-demo/rehearse.sh` exits 0
+- [ ] `grep -c 'code GET /readyz' deploy/fly-demo/rehearse.sh` prints `1`
+- [ ] `git status --short` shows only the three in-scope files
+
+## STOP conditions
+
+- `rehearse.sh` has no single container-name variable to pass to `docker exec`.
+- Any other tracked file fetches `/readyz` from the public origin (`grep -rn 'readyz' scripts clients docs deploy`): list them and stop.
+- A Fly check or the entrypoint turns out to depend on `/readyz` through Caddy.
+
+## Maintenance notes
+
+- The change takes effect on the testbed only after an operator deploys the image.
+- If a public readiness signal is ever wanted, serve a cached last-known result, never the live probe.
+- Related, not done here: the admission and slot endpoints have only global rate limits (recorded on ledger row 643).

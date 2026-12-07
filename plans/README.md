@@ -244,7 +244,7 @@ the integration/branch strategy. The direction spikes 010–013 are out of that 
 | 161 | Close the three silent verification gaps (Sobelow, orphaned suites, format scope) | P1 | S–M | 165 Part B (sequencing only — refuted as a real dependency; Sobelow cannot see umbrella `config/`, see plan 161 step 3 correction) | DONE (scope amendment authorized; Claude review fixes landed; a parallel advisor-branch run `cc56d133..2b2ae207` remains unmerged and superseded) |
 | 162 | Bind root-less delegations and genesis authorship to the replica root | **P0** | M | 161 (rec.) | DONE (Round 5 amendment step 2b executed — `cap_ok/9` + `validate_delegation/6` cross-replica guard and `role_event/3` malformed-tick guard in Elixir, compaction_spike, `authority.ts`, and `capability.ts`; unbound validate skip dropped to match `cap_ok`/`verify_chain`; redundant timeline-time replica clauses removed after review; sibling replay vector pins genesis/command `:wrong_replica`, transfer `:invalid_transfer`, and unchanged holder; mutation evidence corrected; vectors regenerated, all gates green) |
 | 163 | Pin TypeScript ingest to the paired replica + fail-closed command decode | P1 | S–M | 162 (rec.) | DONE (Round 4; dual-reviewed, format denials deferred) |
-| 164 | One local command mirroring CI, and stop `dist/` from lying | P2 | S | 161, 166 (rec.) | TODO (Round 4; run last) |
+| 164 | One local command mirroring CI, and stop `dist/` from lying. Round 7: the command must also cover `lattice-shell-kit`, `lattice-mobile-core`, `treehouse-mobile` and the browser starter; version pins are row 706 | P2 | S | 161, 166 (rec.) | TODO (Round 4; run last) |
 | 165 | Boundary hardening: WebView signing oracle + CSP, committed dev secret, relay rate | P1 | M | — | DONE (Parts A/B/C dual-reviewed; quarantine journal, read/peer admission, and KV bounds deferred; a parallel Part B run `8ab09e9e` remains unmerged and superseded) |
 | 166 | Typecheck the shell test tree and retire the prose-pinning suite | P2 | M | — | TODO (Round 4) |
 | 167 | Divergence explainer (`Township.Divergence.explain/2` + mix task) | P2 | M | 162 (rec.) | DONE (2026-11-17, [#226](https://github.com/treetopdevs/lattice/pull/226) merged 50b6e0121; D-730; follow-up row 420) |
@@ -662,11 +662,11 @@ SEC-01 and CRYPTO-01 entries above should be read as "now plan 184".
 | 640 | PR #238 review, fourth round, deferred: `--reset` refuses a partly generated fixture directory (only `identities` and `logs`) that the prepare script itself tells the user to reset; the launcher prints the default health port for a fixture prepared on another base port; IndexedDB custody is shared between tabs when Web Locks are unavailable; the Township and Toolshed routes wait on the Treehouse Space pre-sync; the quick start still passes `--reset` and warns only afterwards; the relay persists a borrow handoff's custody transfer and its lease separately, so an interruption can show custody moved without a usable lease; the dev and preview middleware serves the demo seeds with no loopback restriction | P2 | M | PR #238 | TODO (filed 2026-11-30 from PR #238; the first item is a regression from that PR's own reset guard) |
 | 641 | Treehouse Mobile Start a group on the demo testbed: a claim helper in the demo composition and the Start a group screen over the row 623 slot pool, with a Core test against a loopback relay. New thread and rollover stay blocked on Thread key custody (open decision O-11) | P1 | M | PRs #272, #273 | IN PROGRESS (2026-11-30: slice running, Core tier target; filed from PR #273) |
 | 642 | Demo slot pool: per-slot ceilings lower than the shared demo admission limits, and a measurement on Fly of the cost of rewriting a full log on each relay. Required before the slot pool is deployed | P1 | M | PR #273 | TODO (filed 2026-11-30 from PR #273 and the design review) |
-| 643 | Deploy the demo slot pool to the Fly testbed (`DEMO_SLOTS=1`) by the runbook, after a rehearsal on the deployed head | P2 | S | 641; 642; operator go-ahead (D-994 covers the admit path only) | PARKED (rule 8: needs an operator go-ahead; D-994 covers the admit path only; filed 2026-11-30 from PR #273) |
+| 643 | Deploy the demo slot pool to the Fly testbed (`DEMO_SLOTS=1`) by the runbook, after a rehearsal on the deployed head | P2 | S | 641; 642; 703; operator go-ahead (D-994 covers the admit path only) | PARKED (rule 8: needs an operator go-ahead; D-994 covers the admit path only; filed 2026-11-30 from PR #273) |
 | 644 | Row 632 follow-up: a first post with a phone's own key on the public demo relay, as the last step of row 624's exit | P2 | M | PR #272; operator go-ahead for the public post | PARKED (rule 8: waits on the operator go-ahead to post on the public relay; the simulator run against a local relay is done, PR #275) |
 | 645 | Row 632 follow-ups that need no operator input: redial in place when a permanent admit refusal arrives late; keep the demo choice across relaunches; show the remaining share of the 32 KiB budget while a key is admitted | P2 | M | PR #272 | TODO (filed 2026-11-30 from PRs #272 and #275) |
 | 656 | Treehouse Mobile read marker: hold only the ids the thread screen actually showed (FlatList viewability), scroll to the unread divider on open, and first replace the positional "Arrived later" rule in `thread_timeline.ts` with an arrival-based one. Today opening a thread marks every counted id read, including rows never put on screen | P2 | M | PR #239 | TODO (filed 2026-12-01 from the PR #239 review; recorded in `docs/treehouse-mobile/PROGRESS.md` Known gaps and Next up) |
-| 657 | Treehouse Mobile session judgment: make the replica view incremental, so an append or a pulled batch judges only the new frames. Today `viewReplica` re-judges the full history on the React Native JS thread on every change, which is slow near the 4,000-op rollover. Needs a lattice-client change and a Hermes measurement | P2 | M | PR #239 | TODO (filed 2026-12-01 from the PR #239 review; recorded in `docs/treehouse-mobile/PROGRESS.md` Next up) |
+| 657 | Treehouse Mobile session judgment: make the replica view incremental, so an append or a pulled batch judges only the new frames. Today `viewReplica` re-judges the full history on the React Native JS thread on every change, which is slow near the 4,000-op rollover. Needs a lattice-client change and a Hermes measurement. Round 7 mechanisms: the recursive `ancestors` in `dag.ts:12-24` (plan 690 fixes the stack overflow and repeated cold walks) and the per-command copy of the whole causal past in `quarantine.ts:109-121` (still open here) | P2 | M | PR #239; 690 (rec.) | TODO (filed 2026-12-01 from the PR #239 review; recorded in `docs/treehouse-mobile/PROGRESS.md` Next up) |
 | 658 | Treehouse Mobile audit after a reconnect: a retained relay match must read "not current" until the first sync on the new connection completes. Today shell-kit's feed sets the route `live` with the live message as soon as it resubscribes and keeps the old `matchesRelay`, so `projectAuditView` can show the earlier "Yes" as current for the time that sync takes. Needs a mark on shell-kit's `RouteFeedState` (or `matchesRelay` reset on reconnect) and a regression test over a dropped and restored FakeRelay connection | P3 | S | PR #239 | TODO (filed 2026-12-01 from the second PR #239 review; recorded in `docs/treehouse-mobile/PROGRESS.md` log) |
 | 659 | Treehouse Mobile relay comparison bound to what was compared: shell-kit's `RouteFeedState` says a route is `live` and keeps its last `matchesRelay`, but carries no mark of which held history that comparison covered or whether the latest sync attempt completed. Two readings follow from it: `projectAuditView` can keep "Matches relay: Yes" after a pull changes held history while `pending` stays zero, and `stampSync` advances "last synced" after a sync whose comparison failed on a route that stays `live`. Needs a completed-comparison mark on the route state (a counter, or the frontier compared), then Audit shows "Yes" only for the current held revision and `lastSyncMs` moves only on a completed comparison; tests over FakeRelay for a pull with zero pending and for a failed comparison. Same shell-kit gap as row 658; do them together | P3 | S | PR #239, row 658 | TODO (filed 2026-12-01 from the third PR #239 review) |
 | 660 | Treehouse Mobile overlapping demo connects on one database: a second Reconnect can start while the first is still inside `boot.connect`, so two `SqliteReplicaStore`s can open the same file for the same key and epoch and adopt replicas in separate `withTransactionAsync` calls. Whether the second `BEGIN` can fail and roll back the first depends on whether expo-sqlite 58 shares one native connection per file name and on its failed-`BEGIN` behaviour, which has not been checked on a simulator or device. Check that first; if it can happen, serialize connects per database name in the demo provider | P3 | S | PR #239 | TODO (filed 2026-12-01 from the third PR #239 review; needs a Simulator run) |
@@ -693,8 +693,102 @@ SEC-01 and CRYPTO-01 entries above should be read as "now plan 184".
 | 681 | Treehouse Mobile relay-loss card, three from the 2026-12-05 CodeRabbit review of PR #274: (a) a `nothing_to_send` refusal line uses the displayed check's unrouted count, not the send's own check; return the count with the refusal; (b) `complete` compares the final advertise with the route's held ids at the start, so frames saved during the copy are ignored; recompute against the ids held at the final advertise or say the result covers the snapshot; (c) the result says the relay now holds the copy when it only advertises the ids; the copy should say advertised, since the operator may still withhold them | P3 | S | PR #274 | TODO (filed 2026-12-05) |
 | 682 | Treehouse Mobile route dial, one fault from the 2026-12-05 Codex review of PR #274: a `connector.connect()` still pending at the 30 s deadline is not aborted; the expiry only arranges to close a connection if the dial resolves, and the rejection path drops its closer from `routeClosers`, so a later background or session close cannot stop it. Abort the dial's `AbortController` at the deadline, or keep the closer until the dial settles, with a fake-connector test | P3 | XS | PR #274 | TODO (filed 2026-12-05) |
 | 683 | Treehouse Mobile held copy, one fault from the 2026-12-05 Codex review of PR #274: a `close()` and reopen of the same session while a copy check or send awaits history verification leaves `opened` true and the background epoch unchanged, so the old run dials or sends on a pre-close confirmation; capture the session generation per run and refuse `not_open` after any close | P2 | XS | PR #274 | TODO (filed 2026-12-05) |
+| 685 | [CI builds the browser starter and the Fly demo image](685-ci-browser-starter-and-fly-image.md); a starter build break reached main on 2026-11-30 (Round 7) | P1 | S | — | TODO (filed 2026-12-06, Round 7) |
+| 686 | [Public demo relay answers 404 for `/readyz`](686-demo-relay-private-readyz.md); readiness is asked from inside the machine (Round 7) | P1 | S | — | TODO (filed 2026-12-06, Round 7; takes effect on deploy) |
+| 687 | [Treehouse desktop identity key signs only recognized payloads](687-treehouse-desktop-signing-allowlist.md); row 165 covered Township only (Round 7) | P1 | S–M | — | TODO (filed 2026-12-06, Round 7; second review required) |
+| 688 | [CI routing](688-ci-routing-and-cancellation.md): cancel superseded PR runs, route `plans/*.html` as docs, gate the native matrix, test the classifier (Round 7) | P1 | S–M | 685 | TODO (filed 2026-12-06, Round 7; second review required) |
+| 689 | [Relay write liveness](689-relay-write-liveness.md): boot checks the log re-serializes to its own bytes, a fenced owner-less holder exits, `Log.restore/1` never raises (Round 7) | P1 | S–M | — | TODO (filed 2026-12-06, Round 7) |
+| 690 | [TS judge ancestors are iterative with one shared cache](690-ts-judge-iterative-ancestors.md); removes a stack overflow on deep chains; first half of row 657 (Round 7) | P1 | M | — | TODO (filed 2026-12-06, Round 7; second review required) |
+| 691 | [Refuse ops whose `deps` are not sorted and unique](691-refuse-non-normalized-op-deps.md), in Elixir and TypeScript (Round 7) | P2 | S | — | TODO (filed 2026-12-06, Round 7; second review required) |
+| 692 | [CI exports the mobile release bundle and checks the demo fence](692-ci-mobile-release-bundle.md) (Round 7) | P2 | S–M | 685, 688 | TODO (filed 2026-12-06, Round 7) |
+| 693 | [Four Treehouse Mobile lifecycle guards](693-mobile-lifecycle-guards.md): `syncNow` after background, joiner step serialisation, unknown ceremony step, bounded demo fetches (Round 7) | P2 | S | — | TODO (filed 2026-12-06, Round 7) |
+| 694 | [Delegation chains validated once per delegation](694-delegation-validation-memo.md); depth cap left as an operator decision (Round 7) | P2 | S–M | — | TODO (filed 2026-12-06, Round 7; second review required) |
+| 695 | [Carrier closes a socket after a failed challenge and bounds reads per connection](695-carrier-auth-attempts-and-read-budget.md) (Round 7) | P2 | S + M | — | TODO (filed 2026-12-06, Round 7) |
+| 696 | **(design)** [Pull stays incremental past about 1,000 ops](696-design-pull-have-list-cliff.md): measurement and wire options (Round 7) | P2 | M | — | TODO (filed 2026-12-06, Round 7; ends at an operator choice) |
+| 697 | [Property tests for delivery order, authority actions, list edits and deletes](697-property-tests-order-and-authority.md); tests only (Round 7) | P2 | M | — | TODO (filed 2026-12-06, Round 7) |
+| 698 | [Treehouse desktop shell hygiene](698-treehouse-tauri-shell-hygiene.md): async store commands, verified-frame cache, judge-spike variant removed (Round 7) | P3 | S + M + S | — | TODO (filed 2026-12-06, Round 7; second review required) |
+| 699 | **(direction)** [Clone-to-two-devices quickstart and launcher](699-direction-demo-quickstart-and-launcher.md) (Round 7) | P2 | S–M | — | TODO (filed 2026-12-06, Round 7) |
+| 700 | **(direction)** [Script that seeds a 9 to 15 person group on a local relay](700-direction-seeded-demo-group.md) (Round 7) | P2 | M | — | TODO (filed 2026-12-06, Round 7) |
+| 701 | **(direction, spike)** [Can the app show a group surviving the loss of its admin?](701-direction-founder-loss-spike.md) (Round 7) | P2 | M | 700 | TODO (filed 2026-12-06, Round 7; ends at a recommendation) |
+| 702 | **(direction)** [Message details sheet](702-direction-message-details.md) explaining where a post sits and why (Round 7) | P3 | S–M | 656 (step 4 only) | TODO (filed 2026-12-06, Round 7) |
+| 703 | Demo relay abuse bounds, required before the slot pool is deployed: a per-source limit on admit and claim (both buckets are global, `demo_admission.ex:513,561-570`); a separate write budget for keys that are not members of a log (strangers and members share one cutoff, `demo_admission.ex:235-236`); a slot lease or reclaim (`demo_slots.ex:39`, "no automatic reclaim") | P1 | M | — | TODO (filed 2026-12-06, Round 7) |
+| 704 | Pilot release distribution: the `lattice_carrier_pilot` release in the root `mix.exs` has no overlays and the tree has no `rel/env.sh.eex`, so epmd and distribution take their defaults. Bind both to loopback and add a release test for the listen address | P2 | S | — | TODO (filed 2026-12-06, Round 7) |
+| 705 | Fold `treehouse_packaged_macos` into `treehouse_offline_enrollment_macos`: the first job's five steps (`flagship.yml:1106-1131`) are the first five of the second (`:1218-1256`), each on a macOS Intel runner. Needs a re-pin in `enrollment_ci_contract.mjs` | P3 | M | 688 | TODO (filed 2026-12-06, Round 7) |
+| 706 | Toolchain pins and TypeScript skew: no `rust-toolchain.toml`, root `.tool-versions` or `.nvmrc` is tracked; CI uses OTP 28.1 while `AGENTS.md` says 28.3.1; the mobile app uses TypeScript 6.0 and the other packages 5.9; `@types/node` is 24 or 26 on Node 22; `lattice-mobile-core` tests are not typechecked (`tsconfig.json` includes only `src`) | P3 | S | 164 (rec.) | TODO (filed 2026-12-06, Round 7) |
+| 707 | Dependency automation and caches: no `dependabot.yml` (only security alerts open PRs), SHA-pinned actions never move, the Android jobs have no Gradle or NDK cache, and the Fly image's base images are pinned by tag only | P3 | S–M | — | TODO (filed 2026-12-06, Round 7) |
+| 708 | **(decision)** A maximum delegation chain depth as an explicit quarantine reason. It bounds worst-case judge work on every platform but changes verdicts, so it needs an ADR, a shared vector and the same rule in the TypeScript judge | P2 | M | 694; operator decision | PARKED (rule 8: needs an operator decision on a verdict change; filed 2026-12-06, Round 7) |
+| 709 | Carrier read pages from a per-generation snapshot outside the Holder: every page sorts all op ids and re-walks the log (`holder.ex:559-574`). Also resolve `:telemetry` availability once, not per event (`lattice/carrier/telemetry.ex:52-55`) | P2 | M | 695 | TODO (filed 2026-12-06, Round 7) |
+| 710 | Engine per-read cost: `Lattice.state/2` topologically sorts the log four times per read (`authority.ex:731-732`, `reduce.ex:52,76`), and `Treehouse.MemberContinuity` re-walks ancestors per command (`member_continuity.ex:133-142`) | P3 | S–M | — | TODO (filed 2026-12-06, Round 7) |
+| 711 | Treehouse Tauri shell debt: split `preview.rs` (1,315 lines, five concerns); one checked CBOR byte-string header helper in place of four copies that truncate with `as u16`; a record differential between the TypeScript `parseState` and the Rust `parse`; replace the unmaintained `fs2` | P3 | M–L | 698 | TODO (filed 2026-12-06, Round 7) |
+| 712 | Treehouse Mobile follow-ups: `keychain_custody.ts:56-70` keeps a cached seed after a read reports "unavailable"; 17 Core test files read source as text (for example `app_session.test.mts:809` reads `SessionProvider.tsx`) and need a render harness; lint and `expo install --check` cannot run today | P3 | M | — | TODO (filed 2026-12-06, Round 7) |
+| 713 | Ledger and doc corrections: rewrite the Round 5 bullets that say `pull` is unpaginated and `relay` has no rate limit (both stale); close the `PROGRESS.md` known-gap rows for ReplicaDb handles and foreground reconnect (both fixed in code); add a check that new index rows have six cells and a status cell of at most 200 characters | P3 | XS | — | TODO (filed 2026-12-06, Round 7) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (one-line reason) | PARKED (one-line reason: a STOP condition fired; resumes on a named operator decision) | REJECTED (one-line rationale)
+
+## Round 7 (deep audit, all categories, 2026-12-06, against `origin/main` @ `88d406b6`)
+
+An `improve deep` pass with eight read-only auditors, partitioned by package cluster: core engine,
+carrier server, the public demo relay path, `lattice-client`, the mobile app and shared kits, the
+Treehouse Tauri shell, CI/tooling/dependencies/docs, and direction. Every finding in rows 685 to 702
+was re-opened against source by the lead before it was filed. The operator selected all fourteen
+findings and all four direction options on 2026-12-06. Plans were written in a separate worktree;
+row 684 was left free for the ledger branch that already uses it.
+
+**Rule 11 check.** One Round 5c "record only" item was still open: CRYPTO-02 (`township_bench`
+reports `verify_warm_seconds` as cold × 0.15). It is rejected below because the product is frozen
+under rule 10. Round 5c SEC-02 to SEC-06 are moot: `apps/lattice_carrier_spike` was retired by plan 183.
+
+**Suggested order.** 685, then 688, then 692 (all edit `flagship.yml`). 686, 687 and 689 are
+independent and small. 690 before any work on row 657. 700 before 701. 696 and 701 end at an
+operator decision and write no production code.
+
+**Follow-up rows without a plan file (703 to 713).** Every vetted finding that was not selected for
+a plan, and every item a plan defers, has its own row, so this round leaves no record-only finding
+(rule 11). Three existing rows were edited in this change (rule 7): row 643 now depends on row 703;
+row 164 names the packages it must also cover and points at row 706; row 657 names its two
+mechanisms and points at plan 690.
+
+**Stale text found.** The Round 5 bullets saying `pull` with `have: []` builds the whole log into
+one frame and that `relay` has no rate limit are no longer true: the server paginates
+(`holder.ex:559-639`) and rate-limits relays per connection (`web_socket.ex:349-369`).
+`docs/treehouse-mobile/PROGRESS.md` known-gap rows "ReplicaDb handles never closed" and "connect
+does not rerun on foreground" are fixed in code (`app_session.ts:211-217`,
+`SessionProvider.tsx:286-290`). Row 713 owns the corrections.
+
+**Not audited.** Township and Toolshed (frozen, rule 10): `clients/township-tauri-shell`,
+`apps/township_web`, `apps/township_bench`, `lib/township`, `lib/toolshed`. Catalog trust (parked,
+D-993): every `catalog_*` module in Elixir, TypeScript and Rust. Also not reached: the Android-only
+witness modules in the Tauri shell, most operator modules under
+`apps/lattice_carrier_server/lib/lattice_carrier_server/operator/`, `lattice-browser-starter/src`
+in depth, the mobile People, Group and Audit screens, and `mix hex.audit` and `cargo audit`
+(not run; `npm audit --omit=dev` found nothing outside build-tool transitives).
+
+### Round 7 findings considered and rejected
+
+- **TypeScript sorts `deps` and delegation names by UTF-16 code unit, BEAM by byte**
+  (`clients/lattice-client/src/codec.ts:768`). REJECTED 2026-12-06 as unreachable: op ids are
+  base64url SHA-256 (`op.ex:126`), a dependency must already be in the log, and delegation names come
+  from the closed wire vocabulary. All are ASCII, where the two orders agree.
+- **Demo relay transport seeds are derived from public constants**
+  (`scripts/demo_ecosystem_prepare.exs:460`). REJECTED 2026-12-06 as deliberate
+  (`deploy/fly-demo/RUNBOOK.md:322-327`). Consequence to keep in mind: the pinned `peer_pubkey` on
+  the five fixture instances proves nothing about the server; only TLS does.
+- **`npm audit` advisories in `treehouse-mobile`** (cross-spawn, minimatch through Expo tooling).
+  REJECTED 2026-12-06 as the noise floor, as in Rounds 4 and 5c.
+- **Round 5c CRYPTO-02** (`apps/township_bench/lib/township_bench/reporter.ex:58-59`). REJECTED
+  2026-12-06: frozen product (rule 10). If the bench is ever unfrozen, rename the field to
+  `estimated_verify_warm_seconds` first.
+- **`lattice_server` DemoHub fan-out and unbounded `story_runs`**. REJECTED 2026-12-06 as already
+  covered by the promotion blocker below; the app is loopback-only.
+- **Older plan files and status cells over the Round 6 limits** (24 plan files over 400 lines, 21
+  status cells over 200 characters, almost all below row 400). REJECTED 2026-12-06: the limits were
+  adopted on 2026-10-08 and the older text is history. Row 713 adds a check for new rows only.
+- **Moving a group to a new relay address** (plan 177's AF-1 asks for a different path and service
+  identity; the app reseeds the same address). REJECTED 2026-12-06 as a new row: row 625 already
+  records that R16 stays open.
+- **Browser starter feature parity with the phone** (join, invite, People, audit, delete).
+  REJECTED 2026-12-06 for now: the starter is meant to stay thin and joining needs real browser key
+  custody. Revisit after plan 700.
 
 ## ⚠️ Promotion blocker — `apps/lattice_server`
 

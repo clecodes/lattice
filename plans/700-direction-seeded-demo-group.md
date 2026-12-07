@@ -1,0 +1,141 @@
+# Plan 700 (direction): A script that seeds a 9 to 15 person Treehouse group on a local relay
+
+> **Executor instructions**: Follow this plan step by step. Run every verification command and
+> confirm the expected result before moving on. If a STOP condition occurs, stop and report; do not
+> improvise. Report your final status to whoever dispatched you; edit the `plans/README.md` row only
+> if they did not say they maintain the index.
+>
+> **Drift check (run first)**:
+> `git diff --stat 88d406b6..HEAD -- clients/treehouse-mobile/test/support clients/treehouse-mobile/package.json clients/treehouse-mobile/src/session/ceremony`
+> If anything changed, re-read the harness files named below before starting.
+
+## Status
+
+- **Priority**: P2
+- **Effort**: M
+- **Risk**: LOW (test-support code only)
+- **Depends on**: none (plan 699's guide gains a section when this lands)
+- **Category**: direction
+- **Planned at**: commit `88d406b6`, 2026-12-06
+
+## Why this matters
+
+The product is described as a group chat for 9 to 15 people (`plans/177-group-first-antifragile-reaim.md`),
+but nothing in the tree ever exercises more than two or three participants, and a person evaluating
+it with one simulator sees an empty group. The repository already has a Node admin and a Node
+joiner that run the real invitation ceremony against a local relay. A script that loops them can
+give a lone evaluator a populated group: a roster, unread counts, an edited post, a deleted post, a
+removed member, all produced by the real ceremony and command code. It also gives the project its
+first evidence at the group size it is designed for, at the Core tier.
+
+## Current state
+
+All paths are under `clients/treehouse-mobile/`.
+
+- `test/support/ceremony_admin.mts`: a Node admin. Its header (`:15-22`) says: run
+  `npm run ceremony:admin`, paste the join request, later the acceptance; it prints the offer and
+  each post by the joiner "pulled over an observer's own connection and judged by lattice-client";
+  it needs the BEAM test build (`MIX_ENV=test ~/.asdf/shims/mix compile`) and "Stops its own relay
+  on exit".
+- `test/support/loopback_demo_server.mts` (`npm run ceremony:relay`): a local relay for the demo path.
+- `test/support/demo_own_key_run.mts`, `demo_start_group_run.mts`, `demo_relay_loss_run.mts`:
+  scripted runs through the session API (`npm run demo:own-key`, `demo:start-group`, `demo:relay-loss`).
+  Read all three; they show how to open a session with a Node key custody, run saga steps, post and sync.
+- `src/session/ceremony/admin_saga.ts` and `joiner_saga.ts`: the real ceremony state machines. The
+  admin saga serialises its steps; the joiner saga is step-at-a-time.
+- Limits that shape the script: an invitation offer names at most 16 routes and 16 threads
+  (`src/session/route_validators.ts:8`; the offer decoder in `clients/lattice-client/src/treehouse_enrollment.ts`);
+  a replica holds up to 4,000 ops before rollover; messages are text only, at most 4,000 characters.
+- The app shows demo scaffolding with explicit labels (the demo bar). Seeded members must be
+  labelled as scripted, in the same spirit.
+- Rules: every commit under this package adds a line to `docs/treehouse-mobile/PROGRESS.md`
+  (`scripts/check_treehouse_mobile_progress.sh`). Nothing may reach the public relay
+  (`lattice-demo-wss.fly.dev`); local loopback only. Tests exercise behaviour and never read source
+  files as text. Read `clients/treehouse-mobile/AGENTS.md` first.
+
+## Commands you will need
+
+```sh
+export PATH="$HOME/.asdf/installs/erlang/28.3.1/bin:$HOME/.asdf/installs/elixir/1.19.5-otp-28/bin:$HOME/.nvm/versions/node/v22.15.1/bin:$PATH"
+```
+
+| Purpose | Command | Expected |
+|---|---|---|
+| Prerequisites | `MIX_ENV=test ~/.asdf/shims/mix compile && npm --prefix clients/lattice-client ci && npm --prefix clients/lattice-client run build && npm --prefix clients/lattice-shell-kit ci && npm --prefix clients/treehouse-mobile ci` | exit 0 |
+| Existing scripted run | `cd clients/treehouse-mobile && npm run demo:start-group` | exits 0 and prints its summary |
+| Typecheck | `cd clients/treehouse-mobile && npm run typecheck` | exit 0 |
+| Core suite | `cd clients/treehouse-mobile && npm run test:core` | all pass |
+| New script | `cd clients/treehouse-mobile && npm run demo:seed-group -- --members 12` | exits 0, prints the summary described in step 3 |
+
+## Scope
+
+**In scope**: `test/support/demo_seed_group_run.mts` (create); `package.json` (one script,
+`demo:seed-group`); one Core test `test/core/demo_seed_group.test.mts`;
+`docs/treehouse-mobile/PROGRESS.md` (the log line).
+
+**Out of scope**: anything under `src/` (if the sagas need a change to be driven N times, STOP),
+the public relay, the browser starter, simulator automation.
+
+## Git workflow
+
+- Branch `claude/700-seeded-demo-group` from `origin/main`. Commit style: `test(treehouse-mobile): ...`, each commit with its `PROGRESS.md` line.
+- Do not push or open a PR unless told.
+
+## Steps
+
+### Step 1: Read the three existing scripted runs and run one
+
+**Verify**: `npm run demo:start-group` exits 0 on your machine.
+
+### Step 2: Seed members
+
+Write `demo_seed_group_run.mts`. Arguments: `--members N` (default 12, allowed 3 to 15),
+`--seed <text>` (deterministic petnames and message text; keys still come from the platform's
+secure random source), `--keep` (leave the relay running and print how a simulator or browser can
+join it; without it the script stops its relay on exit). It starts the local relay as the existing
+runs do, creates the group with one admin, then for each further member runs the joiner and admin
+sagas through all three hand-offs (join request, offer, acceptance), exactly as the app would.
+Petnames carry a visible "(scripted)" suffix.
+
+**Verify**: with `--members 12` the script reports 12 members and the admin's roster projection
+lists 12.
+
+### Step 3: Play a short activity script and print a summary
+
+After seeding: every member posts once; three members post a second time; one member edits a post;
+one deletes a post; the admin removes one member; the removed member attempts a post (which the
+judge must refuse or quarantine). Sync all. Then print, from the admin's judged view: member count,
+thread count, posts visible, edits, deletions, quarantined ops with reasons, total ops in each
+replica, and wall time for the whole run and for the final full judge of the largest replica.
+
+**Verify**: the summary shows 11 current members, 1 removed, at least 14 visible posts, 1 edit,
+1 deletion, and at least 1 refused or quarantined op from the removed member.
+
+### Step 4: A Core test that it converges
+
+`demo_seed_group.test.mts` runs the script's main function with `--members 9` against the local
+relay and asserts: every remaining member's judged view of the thread is identical (same ordered
+post ids, same roster), and the removed member's late post is honored by nobody.
+
+**Verify**: `npm run typecheck && npm run test:core` pass. Note the new test's run time; if it
+exceeds 60 seconds, reduce to the smallest count that still exercises removal and say so.
+
+## Done criteria
+
+- [ ] `npm run demo:seed-group -- --members 12` exits 0 and prints the summary
+- [ ] `demo_seed_group.test.mts` passes inside `npm run test:core`
+- [ ] `grep -rn 'lattice-demo-wss' clients/treehouse-mobile/test/support/demo_seed_group_run.mts` prints nothing
+- [ ] `docs/treehouse-mobile/PROGRESS.md` has the log line, stating tier "Core" and the measured times
+- [ ] `git status --short` shows only in-scope files
+
+## STOP conditions
+
+- Driving the sagas for N members needs a change under `src/` (for example the admin saga cannot hold more than one invitation in progress): report the limit you hit, with the line; that is a product finding.
+- The invitation offer size or the route limit stops the group before 9 members.
+- The final full judge of the largest replica takes more than 10 seconds in Node: report the number (it bears on ledger row 657) and continue with fewer posts.
+
+## Maintenance notes
+
+- This is Core-tier evidence at group size. It says nothing about a phone's performance with 12 members; that needs a Simulator pass using `--keep`.
+- The summary's quarantine reasons are a cheap regression signal: if they change, a judge rule changed.
+- A founder-loss beat (plan 701) would build on this group, because witnesses must exist when the group is created.

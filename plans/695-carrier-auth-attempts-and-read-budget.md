@@ -1,0 +1,168 @@
+# Plan 695: The carrier closes a socket after a failed challenge and bounds read work per connection
+
+> **Executor instructions**: Follow this plan step by step. Run every verification command and
+> confirm the expected result before moving on. If a STOP condition occurs, stop and report; do not
+> improvise. Report your final status to whoever dispatched you; edit the `plans/README.md` row only
+> if they did not say they maintain the index.
+>
+> **Drift check (run first)**:
+> `git diff --stat 88d406b6..HEAD -- apps/lattice_carrier_server/lib/lattice_carrier_server/web_socket.ex apps/lattice_carrier_server/lib/lattice_carrier_server/holder.ex`
+> If anything changed, compare the excerpts below with the live files; a mismatch is a STOP condition.
+
+## Status
+
+- **Priority**: P2
+- **Effort**: S (steps 1 and 2), M (step 3)
+- **Risk**: MED (step 3 changes what a fast-polling client sees)
+- **Depends on**: none (plan 689 edits `holder.ex`; rebase if it landed)
+- **Category**: security
+- **Planned at**: commit `88d406b6`, 2026-12-06
+
+## Why this matters
+
+The carrier server (`apps/lattice_carrier_server`) faces the public internet on the demo relay.
+Three gaps let one connection consume disproportionate work. (1) A failed authentication challenge
+gets an error reply and the socket stays open for the rest of its 5-second window, so a peer can
+send thousands of bad challenges, each costing a Holder call and a signature verification. (2) Read
+requests (`frontier`, `pull`, `state`) call the single Holder process with the default 5-second
+`GenServer.call` timeout and do not catch the exit, so when the Holder is busy the socket process
+crashes instead of answering `unavailable`. (3) Every read page re-sorts every op id and
+re-computes a whole-log topological walk inside the Holder, and reads have no per-connection rate
+limit (writes do), so one authenticated or demo-admitted peer looping `pull` can starve relays.
+
+## Current state
+
+All paths are under `apps/lattice_carrier_server/lib/lattice_carrier_server/`.
+
+- `web_socket.ex:269-284`:
+
+```elixir
+defp authentication_failure(reason, challenge, state) do
+  peer_realm = Map.get(challenge, "local_realm")
+  Telemetry.execute([:lattice, :carrier, :auth_failure], %{}, %{reason: auth_failure_reason(reason), ...})
+  {%{type: "error", reason: "unauthenticated"}, state}
+end
+```
+
+  The only thing that ends an unauthenticated socket is the deadline at `:125-127`
+  (`websocket_info(:authentication_deadline, %{authenticated?: false} = state)` returns `{:stop, ...}`).
+- `web_socket.ex:135-146`: `authenticate/2` calls `peer_key`, `Holder.session_context(state.holder)`
+  and `Session.verify_challenge(...)` per attempt.
+- `web_socket.ex:430-435`:
+
+```elixir
+defp read_page(holder, kind, have, cursor) do
+  case Holder.read_page(holder, kind, have, cursor) do
+    {:ok, reply} -> reply
+    {:error, reason} -> %{type: "error", reason: Atom.to_string(reason)}
+  end
+end
+```
+
+- A relay token bucket already exists for writes: `take_relay_token/1` near `web_socket.ex:349-369`,
+  seeded in the state at `:56` (`relay_refilled_at_ms`). Its comment says it is per connection, not
+  per peer or address. Use it as the pattern for step 3.
+- `holder.ex:234-236`: `handle_call({:read_page, kind, have_ids, cursor}, ...)` runs
+  `build_read_page(state.log, ...)` inside the GenServer. `holder.ex:559-574`:
+
+```elixir
+ids = log |> Log.op_ids() |> Enum.sort()
+have = have_ids |> Enum.uniq() |> Enum.sort()
+snapshot = page_digest({:carrier_page_v1, kind, log.replica, ids})
+...
+entries = if kind == :pull, do: Sync.missing(log, MapSet.new(have)), else: ids
+```
+
+- The client side: `clients/lattice-client/src/carrier.ts` allows one request in flight and treats
+  an `error` frame with a known reason as a refusal. Check which reasons it understands before
+  choosing the reason string in step 3 (`grep -n '"rate_limited"\|"unavailable"' clients/lattice-client/src/carrier.ts`).
+- Tests: `apps/lattice_carrier_server/test/lattice_carrier_server_test.exs` ("authentication
+  failures stay coarse while telemetry retains the reason" at line 94 is the model for step 1),
+  `pagination_test.exs`, `durability_test.exs`.
+- Conventions: error frames are `%{type: "error", reason: "<coarse string>"}`; detailed reasons go
+  only to telemetry. The server never judges semantic authority; do not add any.
+
+## Commands you will need
+
+```sh
+export PATH="$HOME/.asdf/installs/erlang/28.3.1/bin:$HOME/.asdf/installs/elixir/1.19.5-otp-28/bin:$HOME/.nvm/versions/node/v22.15.1/bin:$PATH"
+MIX=~/.asdf/shims/mix     # plain `mix` is a broken shim locally; in CI plain mix works
+```
+
+| Purpose | Command | Expected |
+|---|---|---|
+| Server tests | `$MIX test apps/lattice_carrier_server/test` | all pass |
+| Format | `$MIX format --check-formatted` | exit 0 |
+| TS relay gates | `npm --prefix clients/lattice-client ci && cd clients/lattice-client && npm run build && npm run carrier:relay && npm run carrier:relay-sync && npm run carrier:feed` | exit 0 |
+
+## Scope
+
+**In scope**: `web_socket.ex`; tests in `apps/lattice_carrier_server/test/`.
+
+**Out of scope**: `holder.ex` (caching the page snapshot is a recorded follow-up, not this plan),
+`demo_admission.ex`, `demo_slots.ex`, `apps/lattice_server`, per-address limits (the listener is
+loopback behind a proxy and has no client address), and the TypeScript client.
+
+## Git workflow
+
+- Branch `claude/695-carrier-auth-and-read-budget` from `origin/main`. Commit style: `fix(carrier): ...`, one commit per step.
+- Do not push or open a PR unless told.
+
+## Steps
+
+### Step 1: One failed challenge closes the socket
+
+Make `authentication_failure/3` send the same `unauthenticated` error frame and then close: return
+the reply and stop the handler (Cowboy `{:reply, frame, state}` followed by a close frame, matching
+how the handler already closes on oversized frames; find that code with `grep -n ':close' web_socket.ex`).
+Add a test beside the line-94 test: after one bad challenge the client receives the error and then
+the socket closes; a second challenge on that socket is impossible. The probe-refusal path is
+separate and stays as it is.
+
+**Verify**: the server tests pass.
+
+### Step 2: A busy Holder yields `unavailable`, not a crash
+
+In `read_page/4` and every other `Holder.*` call made from a websocket request path
+(`session_context`, `state_report`, `subscribe`), catch `:exit, {:timeout, _}` and
+`:exit, {:noproc, _}` and answer `%{type: "error", reason: "unavailable"}`. Add a test using a
+holder stub that sleeps past a short configured call timeout, asserting the client gets the error
+frame and the socket stays open.
+
+**Verify**: the server tests pass.
+
+### Step 3: Per-connection read budget
+
+Add a second token bucket in the socket state for `frontier`, `pull` and `state` requests, modelled
+on `take_relay_token/1`. Size it so a legitimate full pull is never refused: the client pages up to
+1,024 pages per pull, so allow a burst of at least 1,100 and a refill of about 50 per second.
+When empty, answer with the same reason string the relay limiter uses if the TypeScript client
+already handles it; otherwise `unavailable`. Add a test that 1,100 back-to-back reads succeed and a
+sustained loop beyond the refill rate is refused, and that a relay on another connection still
+succeeds during the loop.
+
+**Verify**: the server tests pass; the TS relay gates pass; `$MIX format --check-formatted` exits 0.
+
+## Done criteria
+
+- [ ] New tests for: socket closed after one failed challenge; `unavailable` on Holder timeout; read budget refusal
+- [ ] `$MIX test apps/lattice_carrier_server/test` passes
+- [ ] The three TS relay gates exit 0
+- [ ] `$MIX format --check-formatted` exits 0
+- [ ] `git status --short` shows only `web_socket.ex` and test files
+
+## STOP conditions
+
+- A legitimate client retries a challenge on the same socket (search `carrier_challenge` in `clients/lattice-client/src/carrier.ts` and `apps/lattice_web_socket/lib`): if any does, report instead of closing on first failure.
+- The read budget breaks `pagination_test.exs` or a packaged-app gate that pulls a large log; raise the burst and report the number needed.
+- The reason string chosen in step 3 is one the client treats as fatal.
+
+## Maintenance notes
+
+- Follow-up recorded, not done: compute page snapshots (sorted ids, digest, topological order) once
+  per log generation and serve pages from that immutable snapshot outside the Holder. That removes
+  the per-page whole-log work that step 3 only rate-limits.
+- Ledger text near "carrier egress and per-message work" still says `pull` builds the whole log into
+  one frame and relay has no rate limit; both are stale (the code paginates and rate-limits per
+  connection). Whoever maintains the index should rewrite those two bullets.
+- Not addressed: `Carrier.Telemetry.execute` calls `Application.ensure_all_started(:telemetry)` on every event (`apps/lattice_core/lib/lattice/carrier/telemetry.ex:52-55`), a global call on these same flood paths.
