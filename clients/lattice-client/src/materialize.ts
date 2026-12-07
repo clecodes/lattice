@@ -204,6 +204,9 @@ export function materialize(
     quarantined.add(id);
     quarantineReasons.set(id, reason);
   }
+  // Judging is done with the shared ancestor cache. Release it before reduction, whose OR-set
+  // reducer builds its own, so two full copies of the ancestry are never live at once.
+  ancCache.clear();
 
   if (carrierAuthorityReport !== null) {
     const localIds = quarantine.filter(

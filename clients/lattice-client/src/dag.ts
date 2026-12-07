@@ -32,7 +32,9 @@ export function ancestors(id: string, byId: Map<string, Op>, cache = new Map<str
   const open = new Set<string>([id]);
   while (stack.length > 0) {
     const frame = stack[stack.length - 1]!;
-    const deps = byId.get(frame.id)?.deps ?? [];
+    // Only an absent op is a root; a present op with malformed `deps` throws, as before.
+    const op = byId.get(frame.id);
+    const deps = op ? op.deps : [];
     let descended = false;
     while (frame.next < deps.length) {
       const d = deps[frame.next++]!;
@@ -78,7 +80,8 @@ export function depth(id: string, byId: Map<string, Op>, cache = new Map<string,
   const open = new Set<string>([id]);
   while (stack.length > 0) {
     const frame = stack[stack.length - 1]!;
-    const ds = byId.get(frame.id)?.deps ?? [];
+    const op = byId.get(frame.id);
+    const ds = op ? op.deps : [];
     let descended = false;
     while (frame.next < ds.length) {
       const x = ds[frame.next++]!;

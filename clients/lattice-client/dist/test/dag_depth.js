@@ -41,7 +41,9 @@ function mk(id, deps) {
 }
 // Redundant dependencies: every op lists every earlier op, newest first. A dependency already
 // covered by an earlier dependency's closure is not merged again, so set insertions stay
-// quadratic (the size of the answer), not cubic.
+// quadratic (the size of the answer), not cubic. This holds only for newest-first listing:
+// oldest-first listing is still cubic (as on the recursive predecessor), because merging out of
+// listed order would change the returned set's iteration order. That is a row 657 follow-up.
 {
     const n = 300;
     const byId = new Map();
@@ -85,6 +87,12 @@ function mk(id, deps) {
         for (const id of members)
             assert.throws(() => depth(id, byId), DagCycleError);
     }
+}
+// A present op with a malformed dependency list is not a root: both walks throw TypeError.
+{
+    const byId = new Map([["a", { id: "a", hash: "a", deps: null }]]);
+    assert.throws(() => ancestors("a", byId), TypeError);
+    assert.throws(() => depth("a", byId), TypeError);
 }
 // Differential check against the original recursive definition on random acyclic DAGs, with
 // missing deps, duplicate deps, shuffled dep order, unknown roots and one shared cache.
@@ -166,6 +174,82 @@ function mk(id, deps) {
     const result = materialize(schema, ops);
     assert.equal(result.state.title, "tip");
     assert.equal(result.state.posts.length, n - 1);
+}
+// materialize must not hold the authority pass's ancestor sets while the OR-set reducer builds its
+// own: with a beacon (walked by analyzeAuthority) and an observed OR-set removal at the tip of a
+// chain, at most one full chain closure of cached ancestor ids is live at any moment. This counts
+// cached entries (deterministic), not heap bytes. The cache holding the beacon's ancestry (filled
+// by analyzeAuthority) must be materialize's own, released before any other cache is filled.
+{
+    const schema = { name: "Depth.OrSet", fields: { tags: { merge: "or_set" }, posts: { merge: "causal_list" } } };
+    const n = 400;
+    const oid = (i) => `o${String(i).padStart(5, "0")}`;
+    const ops = [];
+    for (let i = 0; i < n; i++) {
+        const base = { id: oid(i), hash: oid(i), deps: i === 0 ? [] : [oid(i - 1)], author: "alice" };
+        if (i === 0)
+            ops.push({ ...base, kind: "command", field: "tags", mutation: "add", value: "x" });
+        else if (i === n - 2) {
+            ops.push({ ...base, kind: "authority", field: "beacon", mutation: "write", value: 1, authority: { type: "beacon", epoch: 1 } });
+        }
+        else if (i === n - 1)
+            ops.push({ ...base, kind: "command", field: "tags", mutation: "remove", value: "x" });
+        else
+            ops.push({ ...base, kind: "command", field: "posts", mutation: "append", value: i });
+    }
+    const ids = new Set(ops.map((op) => op.id));
+    const liveByMap = new Map();
+    let live = 0;
+    let peak = 0;
+    const cleared = new Set();
+    let beaconCache;
+    let beaconCacheReleasedFirst;
+    const set = Map.prototype.set;
+    const clear = Map.prototype.clear;
+    const del = Map.prototype.delete;
+    Map.prototype.set = function (key, value) {
+        if (typeof key === "string" && ids.has(key) && value instanceof Set && !this.has(key)) {
+            if (beaconCache === undefined && key === oid(n - 2))
+                beaconCache = this;
+            if (beaconCache !== undefined && this !== beaconCache && beaconCacheReleasedFirst === undefined) {
+                beaconCacheReleasedFirst = cleared.has(beaconCache);
+            }
+            liveByMap.set(this, (liveByMap.get(this) ?? 0) + value.size);
+            live += value.size;
+            if (live > peak)
+                peak = live;
+        }
+        return set.call(this, key, value);
+    };
+    Map.prototype.clear = function () {
+        cleared.add(this);
+        live -= liveByMap.get(this) ?? 0;
+        liveByMap.delete(this);
+        return clear.call(this);
+    };
+    Map.prototype.delete = function (key) {
+        const value = this.get(key);
+        if (liveByMap.has(this) && typeof key === "string" && ids.has(key) && value instanceof Set) {
+            liveByMap.set(this, liveByMap.get(this) - value.size);
+            live -= value.size;
+        }
+        return del.call(this, key);
+    };
+    let result;
+    try {
+        result = materialize(schema, ops);
+    }
+    finally {
+        Map.prototype.set = set;
+        Map.prototype.clear = clear;
+        Map.prototype.delete = del;
+    }
+    assert.deepEqual(result.state.tags, []);
+    assert.ok(beaconCache !== undefined, "the authority pass cached the beacon's ancestry");
+    assert.equal(beaconCacheReleasedFirst, true, "the authority pass's ancestor cache is materialize's, released before reduction");
+    assert.deepEqual(result.quarantine, [oid(n - 2)]);
+    const closure = (n * (n - 1)) / 2;
+    assert.ok(peak <= closure, `peak live cached ancestor ids ${peak} exceeds one chain closure ${closure}`);
 }
 // analyzeAuthority fills a caller-supplied ancestor cache (beacon and transfer paths) and decides
 // exactly what a default-cache run decides.
