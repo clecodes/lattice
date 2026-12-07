@@ -521,7 +521,7 @@ commands below and note it.
 Done criteria for this addition:
 
 - [ ] `grep -c 'lattice-shell-kit' scripts/verify_all.sh` is at least 1 and a run shows its typecheck and `npm run check` boundary check executing
-- [ ] `grep -c 'lattice-mobile-core' scripts/verify_all.sh` is at least 1 and a run shows its typecheck and tests executing
+- [ ] `grep -c 'lattice-mobile-core' scripts/verify_all.sh` is at least 1 and a run shows its `npm run build` and tests executing
 - [ ] `grep -c 'treehouse-mobile' scripts/verify_all.sh` is at least 1 and the script compiles the BEAM test build and rebuilds `clients/lattice-client` before the Core suite
 - [ ] `grep -c 'lattice-browser-starter' scripts/verify_all.sh` is at least 1 and a run shows its build and test executing
 - [ ] Removing one package's stage from the script makes the parity checker exit non-zero (demonstrated and reverted), for at least `treehouse-mobile`; for `lattice-mobile-core` demonstrate it by removing its commands from the `unit` mirror
