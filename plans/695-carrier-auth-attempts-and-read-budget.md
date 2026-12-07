@@ -128,7 +128,7 @@ separate and stays as it is.
 ### Step 2: A busy Holder yields `unavailable`, not a crash
 
 In `read_page/4` and every other `Holder.*` call made from a websocket request path
-(`session_context`, `state_report`, and `Holder.relay/4` at `web_socket.ex:390-394`, whose failures already answer `unavailable`; a relay that timed out may still be applied, which is safe because the client resubmits and a duplicate op is accepted as already held), catch `:exit, {:timeout, _}` and
+(`session_context`, `state_report`), catch `:exit, {:timeout, _}` and
 `:exit, {:noproc, _}` and answer `%{type: "error", reason: "unavailable"}`. One call site needs its own
 branch: `Holder.session_context/1` runs inside `authenticate/2`, whose catch-all `else` goes to
 `authentication_failure/3`, which after step 1 closes the socket as `unauthenticated`. A Holder
@@ -139,6 +139,7 @@ existing authentication deadline). Do not restart or extend that deadline: when 
 times out, the call and `@authentication_timeout_ms` are both 5 seconds and the deadline started
 first, so the client gets `unavailable` and the deadline then closes the still-unauthenticated
 socket. That close is accepted; never assert an open socket after a timed-out challenge. Do **not** catch
+them for `Holder.relay/4` (`web_socket.ex:390-394`) either: this step covers reads only. A relay whose Holder call exits keeps today's behaviour (the socket closes), because the client resubmits its outbox only through the reconnect and baseline sync that the close triggers; answering `unavailable` on an open socket would leave the op waiting for a manual sync. Do **not** catch
 them for `subscribe` or `unsubscribe` (`web_socket.ex:310-325`): a timed-out `Holder.subscribe`
 can still run afterwards, so the Holder would record an outstanding notification for a socket whose
 `subscribed?` flag is false (the socket ignores the hint), and a retried subscribe keeps that entry

@@ -494,7 +494,12 @@ Stop and report back (do not improvise) if:
 This section overrides the "`unit` only" wording above (the out-of-scope line, the required header
 comment and checker step 2). The header must say the script mirrors the `unit` job plus two named
 product stages (`treehouse_mobile` and the browser starter) and still does not run `verify` or
-`packaged_macos`; the parity checker reads the `unit` job and those two jobs, no others.
+`packaged_macos`; the parity checker reads the `unit` job and those two jobs, no others. For the two
+product jobs the checker does not use step 2's three command patterns: it compares every `run:` step
+against an explicit list (the commands the script runs, named setup steps such as `npm ci`, and the
+one allowed exclusion, the Docker image build), so any other command fails the check. Done
+criterion: adding an unlisted `run:` step to the browser job makes the checker exit non-zero
+(demonstrated and reverted).
 
 The command this plan builds (`scripts/verify_all.sh`) must also cover four client packages that the
 original table above does not list. Two of them, `clients/lattice-shell-kit` and
