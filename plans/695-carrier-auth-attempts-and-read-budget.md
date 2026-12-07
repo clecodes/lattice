@@ -151,7 +151,14 @@ returns at once.
 
 **Verify**: the server tests pass.
 
-### Step 3: Per-connection read budget
+### Step 3: Per-connection read budget (DO NOT IMPLEMENT in this plan; blocked on ledger row 716)
+
+> Deferred 2026-12-07. The client treats a refused read as fatal, and a legitimate sync can exceed
+> any fixed burst: when another connection adds frames after this client's `advertise()`, relay
+> submission gets an empty report for each now-duplicate frame and `syncCarrierOnce` calls
+> `advertise()` again per frame (`clients/lattice-client/src/carrier.ts:1366-1368`). So the budget
+> cannot ship before the client can back off and retry (row 716). The text below is kept as the
+> specification for that later change. Execute steps 1 and 2 only.
 
 Add a second token bucket in the socket state for `frontier`, `pull` and `state` requests, modelled
 on `take_relay_token/1`. Size it so a legitimate full pull is never refused: the client pages up to
@@ -171,7 +178,7 @@ succeeds during the loop.
 
 ## Done criteria
 
-- [ ] New tests for: socket closed after one failed challenge; `unavailable` on Holder timeout; read budget refusal
+- [ ] New tests for: socket closed after one failed challenge; `unavailable` on Holder timeout (the read budget is deferred, see step 3)
 - [ ] `$MIX test apps/lattice_carrier_server/test` passes
 - [ ] The three TS relay gates exit 0
 - [ ] `$MIX format --check-formatted` exits 0
@@ -180,8 +187,6 @@ succeeds during the loop.
 ## STOP conditions
 
 - A legitimate client retries a challenge on the same socket (search `carrier_challenge` in `clients/lattice-client/src/carrier.ts` and `apps/lattice_web_socket/lib`): if any does, report instead of closing on first failure.
-- The read budget breaks `pagination_test.exs` or a packaged-app gate that pulls a large log; raise the burst and report the number needed.
-- Any TS relay gate, or any existing server test, is refused by the read budget: the sizing is wrong; report the sequence of reads that reached it.
 
 ## Maintenance notes
 
