@@ -128,10 +128,11 @@ run_ctr() { # <name> <image> <volume> [docker run args...]
   docker run -d --name "$name" -p "127.0.0.1:${HOST_PORT}:8080" -v "${vol}:/data" "$@" "$image" >/dev/null
 }
 
-wait_boot() { # <name>: in-container /readyz 204 and /livez 200 through Caddy, which the entrypoint starts last
+wait_boot() { # <name>: /livez 200 through Caddy, which the entrypoint starts last, then in-container /readyz 204
   local name="$1" i
   for ((i = 0; i < BOOT_TIMEOUT; i += 2)); do
-    [[ "$(ready_code "$name")" == "204" && "$(code GET /livez)" == "200" ]] && return 0
+    # /livez first: the readiness probe checks storage, so run it only once Caddy is up.
+    [[ "$(code GET /livez)" == "200" && "$(ready_code "$name")" == "204" ]] && return 0
     if [[ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" != "true" ]]; then
       docker logs --tail 40 "$name" 2>&1 | sed 's/^/  | /'
       fail "container ${name} exited before /readyz answered 204 and Caddy served /livez"

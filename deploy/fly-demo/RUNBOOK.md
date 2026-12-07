@@ -381,12 +381,22 @@ holding the old demo seeds is still trusted. Ops relayed since the last prepare 
 
    The entrypoint then prepares a fresh fixture and writes its completion marker.
 4. Check the fresh fixture from inside (the step 0 op-count one-liner shows only the fixture's
-   initial ops; `fly logs` shows the prepare and the relay start), then return the machine to
-   public routing and run the step 4 public health loop:
+   initial ops; `fly logs` shows the prepare and the relay start), then ask readiness from inside
+   the machine; the public loop cannot see it (row 686):
+
+   ```sh
+   fly ssh console -a lattice-demo-wss --machine 85762e9f022508 -C 'curl -s --max-time 15 -o /dev/null -w %{http_code} http://127.0.0.1:4200/readyz'
+   ```
+
+   It must answer 204. Any other answer (503 when a log is not writable) means the wipe did not
+   leave a serving relay: keep the machine cordoned and do not go on. Only after the 204, return
+   the machine to public routing and run the step 4 public health loop (expect 200, 200, 200):
 
    ```sh
    fly machine uncordon 85762e9f022508 -a lattice-demo-wss
    ```
+
+   Then re-run the in-VM readiness command above: it must still answer 204.
 
 ## Demo slots (row 623)
 
