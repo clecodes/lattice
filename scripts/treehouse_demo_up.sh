@@ -16,6 +16,8 @@ cd "$ROOT_DIR"
 
 WEB_PORT=5180
 RELAY_PORT=4200
+# The relay binds six consecutive loopback ports starting at RELAY_PORT.
+RELAY_PORTS=(4200 4201 4202 4203 4204 4205)
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -31,7 +33,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 # A listener already on one of our ports would make the printed URLs lie.
-for port in "$RELAY_PORT" "$WEB_PORT"; do
+for port in "${RELAY_PORTS[@]}" "$WEB_PORT"; do
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
     echo "Port $port is already in use; stop that process first." >&2
     exit 1
@@ -47,18 +49,50 @@ mkfifo "$RELAY_IN" "$RELAY_OUT"
 
 RELAY_PID=""
 WEB_PID=""
+DRAIN_PID=""
+
+# Print a pid and all of its descendants (the relay's BEAM is a grandchild of the shell).
+descendants() {
+  local child
+  for child in $(pgrep -P "$1" 2>/dev/null || true); do
+    echo "$child"
+    descendants "$child"
+  done
+}
 
 cleanup() {
+  trap - EXIT INT TERM
   echo ""
   echo "Shutting down the Treehouse demo..."
-  [[ -n "$WEB_PID" ]] && kill "$WEB_PID" 2>/dev/null || true
-  # Closing the relay's stdin is how its entrypoint is told to stop; the kill is a backstop.
+  [[ -n "$WEB_PID" ]] && { descendants "$WEB_PID" | xargs kill 2>/dev/null || true; kill "$WEB_PID" 2>/dev/null || true; }
+  [[ -n "$DRAIN_PID" ]] && kill "$DRAIN_PID" 2>/dev/null || true
+  # Closing the relay's stdin is how its entrypoint is told to stop. Only this shell holds the
+  # write end (the other children start with 4>&-), so the close delivers EOF.
   exec 4>&- 2>/dev/null || true
-  [[ -n "$RELAY_PID" ]] && kill "$RELAY_PID" 2>/dev/null || true
+  if [[ -n "$RELAY_PID" ]]; then
+    local i tree
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      kill -0 "$RELAY_PID" 2>/dev/null || break
+      sleep 0.5
+    done
+    # Backstop: the relay runs in its own process group (set -m), so stop the whole group and
+    # any remaining descendants, including the BEAM.
+    tree="$(descendants "$RELAY_PID")"
+    kill -- "-$RELAY_PID" 2>/dev/null || true
+    kill "$RELAY_PID" $tree 2>/dev/null || true
+    sleep 1
+    kill -9 -- "-$RELAY_PID" 2>/dev/null || true
+    # shellcheck disable=SC2086
+    [[ -n "$tree" ]] && kill -9 $tree 2>/dev/null || true
+  fi
   rm -rf "$DEMO_TMP"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+
+# Job control gives the relay its own process group, so a terminal Ctrl-C reaches only this
+# script (which then stops the relay on purpose) and not the BEAM's BREAK handler.
+set -m
 
 scripts/demo_ecosystem_relay.sh --reset < "$RELAY_IN" > "$RELAY_OUT" 2>&1 &
 RELAY_PID=$!
@@ -79,10 +113,11 @@ if [[ "$READY" -ne 1 ]]; then
 fi
 
 # Drain relay logs in the background so its pipe never blocks.
-(while IFS= read -r line; do echo "[relay] $line"; done < "$RELAY_OUT") &
+(while IFS= read -r line; do echo "[relay] $line"; done < "$RELAY_OUT") 4>&- &
+DRAIN_PID=$!
 
 # --strictPort: the URL printed below must be the one the starter listens on.
-npm --prefix clients/lattice-browser-starter run dev -- --port "$WEB_PORT" --strictPort &
+npm --prefix clients/lattice-browser-starter run dev -- --port "$WEB_PORT" --strictPort 4>&- &
 WEB_PID=$!
 
 deadline=$((SECONDS + 60))

@@ -1,7 +1,7 @@
 # Treehouse demo quickstart: two participants on one host
 
 Evidence tier: Core. This guide was walked on one macOS host with Node, Elixir and two
-isolated browser contexts over loopback; no iOS Simulator and no physical device was used. You start one
+isolated browser contexts over loopback. The mobile app's own demo path was not walked (see "Mobile app demo" below), and no physical device was used. You start one
 local relay and the browser starter, open the founder and the neighbor as two participants, and watch a
 post made by one appear for the other.
 
@@ -47,7 +47,7 @@ two participant URLs. Startup took about 45 to 65 seconds. It stops both process
 temporary directory on Ctrl-C. It stays on loopback, never starts a simulator, and never contacts the
 public relay. Pass `--web-port <port>` to move the starter.
 
-Check the relay: `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4200/readyz` prints `200`.
+Check the relay: `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4200/readyz` prints `204` (ready, no body; `503` while an instance is not ready).
 
 ## Open the first participant (browser)
 
@@ -87,6 +87,15 @@ mobile-app demo script (`demo:relay-loss` in `clients/treehouse-mobile`) and was
 - No physical-device evidence of any kind, and no iOS Simulator run in this walkthrough.
 - Losing the founder is not survivable today.
 - The group is the fixture's own; nothing here joins a group on any other relay.
+
+## Mobile app demo (separate path)
+
+Not walked, so no commands are given here. Xcode is installed on the host used for this guide, but the
+walk was not done: this worktree has no `clients/treehouse-mobile/node_modules` and no native `ios/` project,
+so it needs a native build of the app on a simulator that other work on the host was already using, and a
+manual join hand-off through the app. The mobile app has its own group and relay (`ceremony:admin` builds
+them) and its phone does not join the browser starter's group. Evidence tier for this path: none from this
+guide; the maintainer's scripts and `clients/treehouse-mobile` documentation remain the source.
 
 ## Troubleshooting
 
