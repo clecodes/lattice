@@ -2034,27 +2034,42 @@ jobs:
       - name: Fly image Dockerfile resolution regression
         run: node --test scripts/tests/fly_image_dockerfile.mjs
       - name: Build the Fly demo image
-        # Build the Dockerfile that fly.toml's [build] section names, so CI and Fly cannot drift apart.
-        # A real TOML parser reads the table; invalid TOML, a missing or non-string key, or a path that
-        # is not a regular file inside the checkout fails closed rather than defaulting.
+        # Build what fly.toml's [build] section names, so CI and Fly cannot drift apart. A real TOML
+        # parser reads the table; invalid TOML, a [build] key this step does not reproduce, a missing or
+        # non-string value, or a Dockerfile that is not a regular file under deploy/ (which the changes
+        # job routes to core, so a change to it alone runs this job) fails closed rather than defaulting.
+        # Each option is one --name=value argument, so docker cannot read a path as a flag or stdin.
         run: |
           set -euo pipefail
-          dockerfile="$(python3 - <<'PY'
+          options="$(python3 - <<'PY'
           import os, sys, tomllib
           with open("fly.toml", "rb") as handle:
               config = tomllib.load(handle)
           build = config.get("build")
-          value = build.get("dockerfile") if isinstance(build, dict) else None
-          if not isinstance(value, str) or value == "" or "\n" in value:
-              sys.exit("fly.toml [build] dockerfile is missing or not a one-line string")
-          root = os.path.realpath(".")
-          target = os.path.realpath(value)
-          if os.path.isabs(value) or os.path.commonpath([root, target]) != root or not os.path.isfile(target):
-              sys.exit(f"fly.toml [build] dockerfile names no file inside the checkout: {value!r}")
-          print(value)
+          if not isinstance(build, dict):
+              sys.exit("fly.toml has no [build] table")
+          extra = sorted(set(build) - {"dockerfile", "build-target"})
+          if extra:
+              sys.exit(f"fly.toml [build] sets keys this build does not reproduce: {extra}")
+          def one_line(key):
+              value = build[key]
+              if not isinstance(value, str) or value == "" or "\n" in value:
+                  sys.exit(f"fly.toml [build] {key} is not a one-line string")
+              return value
+          if "dockerfile" not in build:
+              sys.exit("fly.toml [build] dockerfile is missing")
+          value = one_line("dockerfile")
+          path = os.path.relpath(os.path.realpath(value), os.path.realpath("."))
+          if os.path.normpath(value) != path or not path.startswith("deploy/") or path.endswith(".md") or not os.path.isfile(path):
+              sys.exit(f"fly.toml [build] dockerfile names no regular non-.md file under deploy/: {value!r}")
+          print(f"--file=./{path}")
+          if "build-target" in build:
+              print(f"--target={one_line('build-target')}")
           PY
           )"
-          docker build -f "$dockerfile" -t lattice-demo:ci .
+          build_options=()
+          while IFS= read -r option; do build_options+=("$option"); done <<< "$options"
+          docker build "${build_options[@]}" -t lattice-demo:ci .
 
   required:
     name: Required checks
