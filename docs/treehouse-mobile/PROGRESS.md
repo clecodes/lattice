@@ -191,6 +191,10 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-07 · row 693 step 1: Sync now respects a stopped link
+
+`syncNow` now returns the idle state, as `goOnline` does, when the session is in the background or closed, so it no longer restarts the relay link against the no-background-work rule. New Core test in `link_commands.test.mts` (fails without the guard, passes with it); that file passes 6/6. Tier: Core. Simulator not run.
+
 ### 2026-12-05 · merge row 641 (#276) into the simulator pass (row 644)
 
 #276 landed on main first. PROGRESS took both sides: the status table keeps this pass's Simulator results for
