@@ -159,10 +159,12 @@ done
 
 Expect 200, 200, 200.
 
-Readiness is asked from inside, never from the public origin:
+Readiness is asked from inside, never from the public origin. Name the machine that serves
+public traffic (`85762e9f022508`, or the new id after a restore): without `--machine`, `fly ssh`
+picks the first started machine, which can be a cordoned clone left by an interrupted restore.
 
 ```sh
-fly ssh console -a lattice-demo-wss -C 'curl -s --max-time 15 -o /dev/null -w %{http_code} http://127.0.0.1:4200/readyz'
+fly ssh console -a lattice-demo-wss --machine 85762e9f022508 -C 'curl -s --max-time 15 -o /dev/null -w %{http_code} http://127.0.0.1:4200/readyz'
 ```
 
 Expect 204. The public site answers 404 for `/readyz` (row 686). Confirm the new Caddy config is
@@ -536,7 +538,8 @@ the next boot.
    `fly machine restart 85762e9f022508 -a lattice-demo-wss`; the log then shows
    `DEMO_SLOTS_READY 0/16`. Claims or slot writes accepted between the cordon and the restart
    are discarded with the slots.
-4. After `/readyz` answers from inside, return the machine to public routing:
+4. Only after the section 4 in-VM readiness probe (with `--machine 85762e9f022508`) prints 204,
+   return the machine to public routing; any other status keeps it cordoned:
    `fly machine uncordon 85762e9f022508 -a lattice-demo-wss`.
 
 **In-VM smoke** (uses 2 slots and 2 hourly claim tokens; through the loopback Caddy only):

@@ -107,9 +107,23 @@ code() { # <method> <path> [curl args...]: HTTP status through the host-mapped C
   curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X "$method" "$@" "${BASE}${path}" || true
 }
 
-ready_code() { # <container>: HTTP status of the in-container /readyz (it is not served publicly)
-  # 15 s like `code`: a valid probe can wait on the holder and then on the storage check.
-  docker exec "$1" curl -s --max-time 15 -o /dev/null -w '%{http_code}' http://127.0.0.1:4200/readyz || true
+ready_code() { # <container> [bound s]: HTTP status of the in-container /readyz (it is not served publicly)
+  # curl waits up to 15 s like `code` (a valid probe can wait on the holder, then the storage
+  # check). The whole `docker exec` is killed at the bound (default 20 s), since a stall creating
+  # the exec process is outside curl's timer. A failed or killed exec prints `exec-failed`, never
+  # a status it streamed before failing.
+  local bound="${2:-20}" out pid watchdog rc=0
+  out="$(mktemp "${WORK}/ready.XXXXXX")"
+  docker exec "$1" curl -s --max-time "$((bound < 15 ? bound : 15))" -o /dev/null -w '%{http_code}' \
+    http://127.0.0.1:4200/readyz >"$out" 2>/dev/null &
+  pid=$!
+  { sleep "$bound"; kill "$pid"; } >/dev/null 2>&1 &
+  watchdog=$!
+  wait "$pid" || rc=$?
+  kill "$watchdog" 2>/dev/null || true
+  wait "$watchdog" 2>/dev/null || true
+  if ((rc == 0)); then cat "$out"; else printf 'exec-failed'; fi
+  rm -f "$out"
 }
 
 stop_running() {
@@ -129,10 +143,14 @@ run_ctr() { # <name> <image> <volume> [docker run args...]
 }
 
 wait_boot() { # <name>: /livez 200 through Caddy, which the entrypoint starts last, then in-container /readyz 204
-  local name="$1" i
-  for ((i = 0; i < BOOT_TIMEOUT; i += 2)); do
+  local name="$1" deadline=$((SECONDS + BOOT_TIMEOUT)) left
+  # Each probe is capped at the time left, so no probe outlives the wall-clock deadline.
+  while left=$((deadline - SECONDS)); ((left > 0)); do
     # /livez first: the readiness probe checks storage, so run it only once Caddy is up.
-    [[ "$(code GET /livez)" == "200" && "$(ready_code "$name")" == "204" ]] && return 0
+    if [[ "$(code GET /livez --max-time "$((left < 15 ? left : 15))")" == "200" ]]; then
+      left=$((deadline - SECONDS))
+      if ((left > 0)) && [[ "$(ready_code "$name" "$left")" == "204" ]]; then return 0; fi
+    fi
     if [[ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" != "true" ]]; then
       docker logs --tail 40 "$name" 2>&1 | sed 's/^/  | /'
       fail "container ${name} exited before /readyz answered 204 and Caddy served /livez"
