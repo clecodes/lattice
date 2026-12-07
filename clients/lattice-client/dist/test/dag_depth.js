@@ -10,6 +10,37 @@ import { analyzeAuthority, canonicalOrder, carrierOpsToSemanticOps, decodeCarrie
 function mk(id, deps) {
     return { id, hash: id, deps };
 }
+// The recursive predecessors from origin/main, verbatim, as the oracle for what each walk returns.
+function reference(id, byId, cache = new Map()) {
+    const hit = cache.get(id);
+    if (hit)
+        return hit;
+    const acc = new Set();
+    const op = byId.get(id);
+    if (op) {
+        for (const d of op.deps) {
+            if (!acc.has(d)) {
+                acc.add(d);
+                for (const a of reference(d, byId, cache))
+                    acc.add(a);
+            }
+        }
+    }
+    cache.set(id, acc);
+    return acc;
+}
+function referenceDepth(id, byId, cache = new Map()) {
+    const hit = cache.get(id);
+    if (hit !== undefined)
+        return hit;
+    const op = byId.get(id);
+    const ds = op ? op.deps : [];
+    const d = ds.length
+        ? Math.max(...ds.map((x) => (byId.has(x) ? referenceDepth(x, byId, cache) : -1))) + 1
+        : 0;
+    cache.set(id, d);
+    return d;
+}
 // Linear chain at the replica rollover cap (4,000 ops).
 {
     const n = 4000;
@@ -94,32 +125,61 @@ function mk(id, deps) {
     assert.throws(() => ancestors("a", byId), TypeError);
     assert.throws(() => depth("a", byId), TypeError);
 }
+// Dependency lists that are not plain dense arrays read exactly as the recursive predecessors read
+// them: `ancestors` through the iteration protocol, `depth` through `.map` (holes skipped, NaN
+// from `Math.max`, NaN propagated to children). Same result, same iteration order, same throw.
+{
+    const outcome = (f) => {
+        try {
+            return { ok: f() };
+        }
+        catch (error) {
+            return { error: error.constructor.name };
+        }
+    };
+    // eslint-disable-next-line no-sparse-arrays
+    const sparse = [, "missing"];
+    const shapes = [
+        ["set deps", [["a", []], ["b", ["a"]], ["c", new Set(["b"])]]],
+        ["string deps", [["a", []], ["b", "a"]]],
+        ["sparse deps", [["a", sparse], ["b", ["a"]], ["z", []]]],
+        ["hole then present", [["a", []], ["b", [, "a"]]]],
+        ["set deps with length-free depth", [["a", []], ["b", new Set(["a"])], ["c", ["b"]]]],
+    ];
+    for (const [name, edges] of shapes) {
+        const byId = new Map(edges.map(([id, deps]) => [id, mk(id, deps)]));
+        for (const id of [...byId.keys()]) {
+            const want = outcome(() => [...reference(id, byId)]);
+            assert.deepEqual(outcome(() => [...ancestors(id, byId)]), want, `${name}: ancestors ${id}`);
+            const wantDepth = outcome(() => referenceDepth(id, byId));
+            const gotDepth = outcome(() => depth(id, byId));
+            if ("ok" in wantDepth && "ok" in gotDepth) {
+                assert.ok(Object.is(gotDepth.ok, wantDepth.ok), `${name}: depth ${id} is ${gotDepth.ok}, want ${wantDepth.ok}`);
+            }
+            else {
+                assert.deepEqual(gotDepth, wantDepth, `${name}: depth ${id}`);
+            }
+        }
+    }
+}
+// The same through materialize: an OR-set removal whose deps are a Set still observes the add,
+// and a sparse dependency list keeps the LWW winner it had.
+{
+    const orSetSchema = { name: "Depth.SetDeps", fields: { tags: { merge: "or_set" } } };
+    const add = { id: "a", hash: "a", deps: [], kind: "command", author: "alice", field: "tags", mutation: "add", value: "x" };
+    const bridge = { id: "b", hash: "b", deps: ["a"], kind: "command", author: "alice", field: "tags", mutation: "add", value: "y" };
+    const remove = { id: "c", hash: "c", deps: new Set(["b"]), kind: "command", author: "alice", field: "tags", mutation: "remove", value: "x" };
+    assert.deepEqual(materialize(orSetSchema, [add, bridge, remove]).state.tags, ["y"]);
+    const lwwSchema = { name: "Depth.Sparse", fields: { title: { merge: "lww" } } };
+    // eslint-disable-next-line no-sparse-arrays
+    const holed = [, "missing"];
+    const a = { id: "a", hash: "a", deps: holed, kind: "command", author: "alice", field: "title", mutation: "write", value: "from a" };
+    const z = { id: "z", hash: "z", deps: [], kind: "command", author: "alice", field: "title", mutation: "write", value: "from z" };
+    assert.equal(materialize(lwwSchema, [a, z]).state.title, "from a");
+}
 // Differential check against the original recursive definition on random acyclic DAGs, with
 // missing deps, duplicate deps, shuffled dep order, unknown roots and one shared cache.
 {
-    function reference(id, byId, cache = new Map()) {
-        const hit = cache.get(id);
-        if (hit)
-            return hit;
-        const acc = new Set();
-        const op = byId.get(id);
-        if (op) {
-            for (const d of op.deps) {
-                if (!acc.has(d)) {
-                    acc.add(d);
-                    for (const a of reference(d, byId, cache))
-                        acc.add(a);
-                }
-            }
-        }
-        cache.set(id, acc);
-        return acc;
-    }
-    function referenceDepth(id, byId) {
-        const op = byId.get(id);
-        const ds = op ? op.deps : [];
-        return ds.length ? Math.max(...ds.map((x) => (byId.has(x) ? referenceDepth(x, byId) : -1))) + 1 : 0;
-    }
     let seed = 690;
     const rand = () => {
         seed = (seed + 0x6d2b79f5) | 0;
@@ -175,11 +235,106 @@ function mk(id, deps) {
     assert.equal(result.state.title, "tip");
     assert.equal(result.state.posts.length, n - 1);
 }
-// materialize must not hold the authority pass's ancestor sets while the OR-set reducer builds its
-// own: with a beacon (walked by analyzeAuthority) and an observed OR-set removal at the tip of a
-// chain, at most one full chain closure of cached ancestor ids is live at any moment. This counts
-// cached entries (deterministic), not heap bytes. The cache holding the beacon's ancestry (filled
-// by analyzeAuthority) must be materialize's own, released before any other cache is filled.
+// Counts cached ancestor sets (a Map entry whose key is one of `ids` and whose value is a Set) per
+// Map while `run` executes: the peak number of cached ancestor ids live at once, the peak number of
+// Maps holding any such entry at once, and the first Map to cache `firstKey` (with whether it was
+// ever cleared). The Map prototype patches are installed inside the `try` and each one that took is
+// restored in `finally`, so a failed installation or a failing `run` never leaks a patch.
+function trackAncestorCaches(ids, firstKey, run) {
+    const entries = new Map();
+    let live = 0;
+    let peak = 0;
+    let peakMaps = 0;
+    let firstCache;
+    let firstCacheCleared = false;
+    const proto = Map.prototype;
+    const originals = { set: proto.set, clear: proto.clear, delete: proto.delete };
+    const tracked = (map, key) => {
+        if (typeof key !== "string" || !ids.has(key))
+            return undefined;
+        const value = proto.get.call(map, key);
+        return value instanceof Set ? value.size : undefined;
+    };
+    const drop = (map, size) => {
+        const e = entries.get(map);
+        e.count -= 1;
+        e.size -= size;
+        live -= size;
+        if (e.count === 0)
+            entries.delete(map);
+    };
+    const patches = {
+        set(key, value) {
+            const before = tracked(this, key);
+            if (before !== undefined)
+                drop(this, before);
+            const result = originals.set.call(this, key, value);
+            const after = tracked(this, key);
+            if (after !== undefined) {
+                if (firstCache === undefined && key === firstKey)
+                    firstCache = this;
+                const e = entries.get(this) ?? { count: 0, size: 0 };
+                e.count += 1;
+                e.size += after;
+                originals.set.call(entries, this, e);
+                live += after;
+                peak = Math.max(peak, live);
+                peakMaps = Math.max(peakMaps, entries.size);
+            }
+            return result;
+        },
+        clear() {
+            if (this === firstCache)
+                firstCacheCleared = true;
+            const e = entries.get(this);
+            if (e !== undefined) {
+                live -= e.size;
+                entries.delete(this);
+            }
+            return originals.clear.call(this);
+        },
+        delete(key) {
+            const before = tracked(this, key);
+            if (before !== undefined)
+                drop(this, before);
+            return originals.delete.call(this, key);
+        },
+    };
+    const installed = [];
+    let result;
+    try {
+        for (const name of ["set", "clear", "delete"]) {
+            proto[name] = patches[name];
+            installed.push(name);
+        }
+        result = run();
+    }
+    finally {
+        for (const name of installed)
+            proto[name] = originals[name];
+    }
+    return { result, peak, peakMaps, firstCache, firstCacheCleared };
+}
+// The tracker leaves no patch behind when a later patch cannot be installed.
+{
+    const native = { set: Map.prototype.set, clear: Map.prototype.clear, delete: Map.prototype.delete };
+    const descriptor = Object.getOwnPropertyDescriptor(Map.prototype, "delete");
+    Object.defineProperty(Map.prototype, "delete", { ...descriptor, writable: false });
+    try {
+        assert.throws(() => trackAncestorCaches(new Set(), "", () => undefined), TypeError);
+    }
+    finally {
+        Object.defineProperty(Map.prototype, "delete", descriptor);
+    }
+    assert.equal(Map.prototype.set, native.set);
+    assert.equal(Map.prototype.clear, native.clear);
+    assert.equal(Map.prototype.delete, native.delete);
+}
+// materialize must not hold its judging ancestor cache while the OR-set reducer builds its own: at
+// most one Map holds cached ancestor sets at any moment, and at most one full chain closure of
+// cached ancestor ids is live. This counts cached entries (deterministic), not heap bytes. The Map
+// that first caches the beacon's ancestry (filled by analyzeAuthority) is materialize's own and is
+// cleared.
 {
     const schema = { name: "Depth.OrSet", fields: { tags: { merge: "or_set" }, posts: { merge: "causal_list" } } };
     const n = 400;
@@ -197,59 +352,42 @@ function mk(id, deps) {
         else
             ops.push({ ...base, kind: "command", field: "posts", mutation: "append", value: i });
     }
-    const ids = new Set(ops.map((op) => op.id));
-    const liveByMap = new Map();
-    let live = 0;
-    let peak = 0;
-    const cleared = new Set();
-    let beaconCache;
-    let beaconCacheReleasedFirst;
-    const set = Map.prototype.set;
-    const clear = Map.prototype.clear;
-    const del = Map.prototype.delete;
-    Map.prototype.set = function (key, value) {
-        if (typeof key === "string" && ids.has(key) && value instanceof Set && !this.has(key)) {
-            if (beaconCache === undefined && key === oid(n - 2))
-                beaconCache = this;
-            if (beaconCache !== undefined && this !== beaconCache && beaconCacheReleasedFirst === undefined) {
-                beaconCacheReleasedFirst = cleared.has(beaconCache);
-            }
-            liveByMap.set(this, (liveByMap.get(this) ?? 0) + value.size);
-            live += value.size;
-            if (live > peak)
-                peak = live;
-        }
-        return set.call(this, key, value);
-    };
-    Map.prototype.clear = function () {
-        cleared.add(this);
-        live -= liveByMap.get(this) ?? 0;
-        liveByMap.delete(this);
-        return clear.call(this);
-    };
-    Map.prototype.delete = function (key) {
-        const value = this.get(key);
-        if (liveByMap.has(this) && typeof key === "string" && ids.has(key) && value instanceof Set) {
-            liveByMap.set(this, liveByMap.get(this) - value.size);
-            live -= value.size;
-        }
-        return del.call(this, key);
-    };
-    let result;
-    try {
-        result = materialize(schema, ops);
-    }
-    finally {
-        Map.prototype.set = set;
-        Map.prototype.clear = clear;
-        Map.prototype.delete = del;
-    }
-    assert.deepEqual(result.state.tags, []);
-    assert.ok(beaconCache !== undefined, "the authority pass cached the beacon's ancestry");
-    assert.equal(beaconCacheReleasedFirst, true, "the authority pass's ancestor cache is materialize's, released before reduction");
-    assert.deepEqual(result.quarantine, [oid(n - 2)]);
+    const run = trackAncestorCaches(new Set(ops.map((op) => op.id)), oid(n - 2), () => materialize(schema, ops));
+    assert.deepEqual(run.result.state.tags, []);
+    assert.deepEqual(run.result.quarantine, [oid(n - 2)]);
+    assert.ok(run.firstCache !== undefined, "the authority pass cached the beacon's ancestry");
+    assert.ok(run.firstCacheCleared, "the authority pass's ancestor cache is materialize's, released before reduction");
+    assert.equal(run.peakMaps, 1, `${run.peakMaps} ancestor caches were live at once`);
     const closure = (n * (n - 1)) / 2;
-    assert.ok(peak <= closure, `peak live cached ancestor ids ${peak} exceeds one chain closure ${closure}`);
+    assert.ok(run.peak <= closure, `peak live cached ancestor ids ${run.peak} exceeds one chain closure ${closure}`);
+}
+// The same with an application conflict policy, which walks ancestry after the quarantine pass:
+// the judging cache is released only after command conflicts are decided, so conflict resolution
+// never refills it while the OR-set reducer builds its own.
+{
+    const schema = { name: "PolicyFixture", fields: { events: { merge: "causal_list" }, tags: { merge: "or_set" } } };
+    const n = 300;
+    const oid = (i) => `p${String(i).padStart(5, "0")}`;
+    const claim = (id, deps) => ({ id, hash: id, deps, author: "alice", kind: "command", command: "claim", field: "events", mutation: "append", value: { kind: "claim", key: "k", label: id } });
+    const ops = [];
+    for (let i = 0; i < n; i++) {
+        const deps = i === 0 ? [] : [oid(i - 1)];
+        if (i === 0)
+            ops.push({ id: oid(i), hash: oid(i), deps, author: "alice", kind: "command", field: "tags", mutation: "add", value: "x" });
+        else if (i === n - 2)
+            ops.push(claim(oid(i), deps));
+        else if (i === n - 1)
+            ops.push({ id: oid(i), hash: oid(i), deps, author: "alice", kind: "command", field: "tags", mutation: "remove", value: "x" });
+        else
+            ops.push({ id: oid(i), hash: oid(i), deps, author: "alice", kind: "command", field: "events", mutation: "append", value: i });
+    }
+    ops.push(claim("q-independent", []));
+    const run = trackAncestorCaches(new Set(ops.map((op) => op.id)), oid(n - 2), () => materialize(schema, ops));
+    assert.deepEqual(run.result.state.tags, []);
+    assert.deepEqual(run.result.quarantine, ["q-independent"]);
+    assert.equal(run.result.quarantineReasons.get("q-independent"), "application_conflict");
+    assert.ok(run.firstCacheCleared, "materialize released its judging ancestor cache");
+    assert.equal(run.peakMaps, 1, `${run.peakMaps} ancestor caches were live at once`);
 }
 // analyzeAuthority fills a caller-supplied ancestor cache (beacon and transfer paths) and decides
 // exactly what a default-cache run decides.

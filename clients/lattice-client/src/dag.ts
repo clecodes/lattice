@@ -28,20 +28,26 @@ export class DagCycleError extends Error {
 export function ancestors(id: string, byId: Map<string, Op>, cache = new Map<string, Set<string>>()): Set<string> {
   const root = cache.get(id);
   if (root) return root;
-  const stack: Array<{ id: string; next: number }> = [{ id, next: 0 }];
+  // Dependencies are read with the iteration protocol, as the recursive predecessor's `for...of`
+  // did: a non-array iterable keeps its meaning, and a non-iterable throws TypeError.
+  const depsOf = (at: string): readonly string[] => {
+    const op = byId.get(at);
+    // Only an absent op is a root; a present op with malformed `deps` throws, as before.
+    if (!op) return [];
+    return Array.isArray(op.deps) ? op.deps : [...op.deps];
+  };
+  const stack: Array<{ id: string; deps: readonly string[]; next: number }> = [{ id, deps: depsOf(id), next: 0 }];
   const open = new Set<string>([id]);
   while (stack.length > 0) {
     const frame = stack[stack.length - 1]!;
-    // Only an absent op is a root; a present op with malformed `deps` throws, as before.
-    const op = byId.get(frame.id);
-    const deps = op ? op.deps : [];
+    const deps = frame.deps;
     let descended = false;
     while (frame.next < deps.length) {
       const d = deps[frame.next++]!;
       if (open.has(d)) throw new DagCycleError(d);
       if (!cache.has(d)) {
         open.add(d);
-        stack.push({ id: d, next: 0 });
+        stack.push({ id: d, deps: depsOf(d), next: 0 });
         descended = true;
         break;
       }
@@ -76,31 +82,42 @@ export function depth(id: string, byId: Map<string, Op>, cache = new Map<string,
   const hit = cache.get(id);
   if (hit !== undefined) return hit;
   // Iterative post-order walk (no recursion per chain link); a cycle throws, as in `ancestors`.
-  const stack: Array<{ id: string; next: number }> = [{ id, next: 0 }];
+  // Each value is exactly the recursive predecessor's
+  // `deps.length ? Math.max(...deps.map(dep => present ? depth : -1)) + 1 : 0`: `.map` is called
+  // on the deps (so a non-array without `.map` throws TypeError), a hole is skipped by `.map` and
+  // yields NaN in `Math.max`, and a NaN dependency depth propagates.
+  const depsOf = (at: string): { deps: readonly string[]; any: boolean } => {
+    const op = byId.get(at);
+    const ds = op ? op.deps : [];
+    if (!ds.length) return { deps: [], any: false };
+    return { deps: Array.isArray(ds) ? ds : (ds as string[]).map((x) => x), any: true };
+  };
+  const stack: Array<{ id: string; deps: readonly string[]; any: boolean; next: number }> = [{ id, ...depsOf(id), next: 0 }];
   const open = new Set<string>([id]);
   while (stack.length > 0) {
     const frame = stack[stack.length - 1]!;
-    const op = byId.get(frame.id);
-    const ds = op ? op.deps : [];
+    const ds = frame.deps;
     let descended = false;
     while (frame.next < ds.length) {
-      const x = ds[frame.next++]!;
+      const i = frame.next++;
+      if (!(i in ds)) continue;
+      const x = ds[i]!;
       if (!byId.has(x)) continue;
       if (open.has(x)) throw new DagCycleError(x);
       if (!cache.has(x)) {
         open.add(x);
-        stack.push({ id: x, next: 0 });
+        stack.push({ id: x, ...depsOf(x), next: 0 });
         descended = true;
         break;
       }
     }
     if (descended) continue;
-    let max = -1;
-    for (const x of ds) {
-      const h = byId.has(x) ? cache.get(x)! : -1;
-      if (h > max) max = h;
+    let max = -Infinity;
+    for (let i = 0; i < ds.length; i++) {
+      const h = !(i in ds) ? NaN : byId.has(ds[i]!) ? cache.get(ds[i]!)! : -1;
+      max = Math.max(max, h);
     }
-    cache.set(frame.id, ds.length ? max + 1 : 0);
+    cache.set(frame.id, frame.any ? max + 1 : 0);
     open.delete(frame.id);
     stack.pop();
   }
