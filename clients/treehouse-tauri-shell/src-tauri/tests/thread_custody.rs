@@ -21,9 +21,13 @@ struct Keys {
     writes: AtomicUsize,
     fail_after_save: AtomicBool,
     disappear_on_load: AtomicBool,
+    identity_unavailable: AtomicBool,
 }
 impl CarrierKeySeedStore for Keys {
     fn load_seed(&self, alias: &str) -> Result<Option<[u8; 32]>, String> {
+        if !alias.starts_with("thread-root-v1:") && self.identity_unavailable.load(Ordering::SeqCst) {
+            return Err("injected_identity_unavailable".into());
+        }
         let mut seeds = self.seeds.lock().unwrap();
         if alias.starts_with("thread-root-v1:")
             && self.disappear_on_load.swap(false, Ordering::SeqCst)
@@ -436,6 +440,12 @@ fn identity_key_refuses_unrecognized_payloads() {
         refusal,
         "an op naming a replica the install does not hold"
     );
+    let foreign = format!("replica:treehouse:space:{}#root:{}", "D".repeat(43), "E".repeat(43));
+    assert_eq!(
+        sign(delegation(0x87, b"lattice-op-v2", &foreign, &key)),
+        refusal,
+        "a well-formed Space replica other than the held one"
+    );
     assert_eq!(
         sign(delegation(0x89, b"lattice-delegation-v3", &held, &[9; 32])),
         refusal,
@@ -446,10 +456,16 @@ fn identity_key_refuses_unrecognized_payloads() {
         refusal,
         "a truncated signer field"
     );
+    let whole = delegation(0x87, b"lattice-op-v2", &held, &key);
     assert_eq!(
-        sign(delegation(0x87, b"lattice-op-v2", &held, &key)[..40].to_vec()),
+        sign(whole[..whole.len() - 2].to_vec()),
         refusal,
-        "a payload cut inside the signer field"
+        "a signer field that declares 32 bytes and ends after 31"
+    );
+    assert_eq!(
+        sign(whole[..whole.len() - 1].to_vec()),
+        refusal,
+        "a complete signer field with nothing after it"
     );
     // One positive case per allowed prefix.
     assert!(sign(unbound(b"carrier-session-v2", 0x89)).is_ok());
@@ -533,4 +549,131 @@ fn pending_space_creation_signs_only_its_own_bounded_replica() {
     assert!(sign(&name, &key).is_ok());
     let foreign = format!("{name}#authority:bounded-continuation-v1#root:{}", "B".repeat(43));
     assert_eq!(sign(&foreign, &key), Err("unrecognized_signing_payload".into()));
+}
+
+#[test]
+fn key_store_failure_on_an_in_scope_payload_is_reported_as_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let keys = Arc::new(Keys::default());
+    let mut store = PreviewStore::at_directory(dir.path(), keys.clone()).unwrap();
+    let r = pending(&mut store);
+    let public = r["publicKey"].as_str().unwrap().to_string();
+    let thread_public = store.initialize_thread(&"A".repeat(43)).unwrap();
+    keys.identity_unavailable.store(true, Ordering::SeqCst);
+    let sign = |bytes: Vec<u8>| store.sign(&BASE64.encode(bytes));
+    assert_eq!(
+        sign(payload(&replica(&thread_public), &public)),
+        Err("key_store_unavailable".into()),
+        "the exact bound replica of the pending Thread, authored by the participant key"
+    );
+    assert_eq!(
+        sign(payload(&r["profiles"][0]["replica"].as_str().unwrap().to_string(), &public)),
+        Err("key_store_unavailable".into())
+    );
+    assert_eq!(sign(vec![b'a']), Err("unrecognized_signing_payload".into()));
+    keys.identity_unavailable.store(false, Ordering::SeqCst);
+    assert!(sign(payload(&replica(&thread_public), &public)).is_ok());
+}
+
+#[test]
+fn real_typescript_participant_v3_delegation_signs_through_the_identity_key() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = PreviewStore::at_directory(dir.path(), Arc::new(Keys::default())).unwrap();
+    let r = pending(&mut store);
+    let public = r["publicKey"].as_str().unwrap().to_string();
+    let thread = replica(&store.initialize_thread(&"A".repeat(43)).unwrap());
+    let client = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lattice-client");
+    // The participant identity key issues a leased (v3) delegation on the pending Thread's exact
+    // bound replica; every signature comes from `PreviewStore::sign` and is verified by the codec.
+    let script = r#"
+import assert from "node:assert/strict";
+import { createInterface } from "node:readline";
+import { ed25519 } from "@noble/curves/ed25519.js";
+import { authorTownshipDelegation, verifyCarrierOp } from "./src/index";
+const [issuer, replica] = process.argv.slice(1);
+const lines = createInterface({ input: process.stdin });
+const input = lines[Symbol.asyncIterator]();
+const signer = { publicKey: Buffer.from(issuer, "base64"), sign: async (bytes) => {
+  process.stdout.write(JSON.stringify({ sign: Buffer.from(bytes).toString("base64") }) + "\n");
+  const reply = await input.next();
+  assert(!reply.done, "native signer must answer");
+  return Buffer.from(reply.value, "base64");
+} };
+(async () => {
+  const frame = await authorTownshipDelegation({ replica, signer, deps: [],
+    audiencePubkey: ed25519.getPublicKey(new Uint8Array(32).fill(105)),
+    ops: ["post"], roles: [], live: false, expiresEpoch: 7 });
+  const verified = await verifyCarrierOp(frame, { verify: async (pub, bytes, sig) =>
+    ed25519.verify(sig, bytes, Buffer.from(pub, "base64"), { zip215: false }) });
+  assert(verified.valid, "the native identity signature must verify through the client codec");
+  process.stdout.write(JSON.stringify({ done: true }) + "\n", () => { lines.close(); process.stdin.destroy(); });
+})();
+"#;
+    let mut child = Command::new(client.join("node_modules/.bin/tsx"))
+        .current_dir(&client)
+        .arg("-e")
+        .arg(script)
+        .arg(&public)
+        .arg(&thread)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("prepare lattice-client npm dependencies before native reciprocal tests");
+    let mut sink = child.stdin.take().unwrap();
+    let lines = BufReader::new(child.stdout.take().unwrap());
+    let mut domains = std::collections::HashSet::new();
+    let mut done = false;
+    for line in lines.lines() {
+        let message: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        if let Some(encoded) = message["sign"].as_str() {
+            domains.insert(BASE64.decode(encoded).unwrap()[0]);
+            let signature = store.sign(encoded).unwrap();
+            writeln!(sink, "{signature}").unwrap();
+            sink.flush().unwrap();
+        } else {
+            assert_eq!(message["done"], true);
+            done = true;
+        }
+    }
+    assert!(child.wait().unwrap().success());
+    assert!(done);
+    assert_eq!(
+        domains,
+        std::collections::HashSet::from([0x87, 0x89]),
+        "a real delegation-v3 and its authority op-v2 both pass the identity filter"
+    );
+}
+
+/// Documented acceptance (finding round 1, deferred to ledger row 714): native `commit` checks
+/// retained-history structure, not that the held Space references a new Thread, so a committed
+/// Thread profile the Space never names is in the identity key's signing scope. The TypeScript
+/// workflow refuses such a profile, but a compromised webview can also have the identity key sign
+/// a held-Space `create_thread` op naming that Thread, so a native reference check alone would not
+/// close the gap; only per-flow native authoring does.
+#[test]
+fn committed_thread_profile_is_in_scope_without_a_space_reference() {
+    let dir = tempfile::tempdir().unwrap();
+    let keys = Arc::new(Keys::default());
+    let mut store = PreviewStore::at_directory(dir.path(), keys).unwrap();
+    let nonce = "A".repeat(43);
+    let mut r = json!({"version":2,"product":"treehouse","revision":1,"publicKey":null,"profiles":[],"active":null,
+      "intent":{"kind":"space","name":"Canopy","nonce":nonce},"clearedDrafts":{},"relay":null});
+    assert!(store.commit(0, &r.to_string()).unwrap());
+    let public = store.initialize().unwrap();
+    let held = format!("replica:treehouse:space:{nonce}#root:{}", "B".repeat(43));
+    let orchard = format!("replica:treehouse:thread:{}#root:{}", "D".repeat(43), "E".repeat(43));
+    let frame = |replica: &str, id: &str| json!({"v":1,"id":id,"replica":replica,"author":public,"deps":[],
+      "kind":"authority","body":["nil"],"cap":["nil"],"sig":"retention-test-sentinel"});
+    let (space_id, thread_id) = ("C".repeat(43), "F".repeat(43));
+    r["publicKey"] = json!(public);
+    r["profiles"] = json!([
+      {"product":"Treehouse.Space","replica":held,"frames":[frame(&held, &space_id)],"outbox":[space_id],"acked":[]},
+      {"product":"Treehouse.Thread","replica":orchard,"frames":[frame(&orchard, &thread_id)],"outbox":[thread_id],"acked":[]}]);
+    r["active"] = json!(held);
+    r["intent"] = Value::Null;
+    r["revision"] = json!(2);
+    assert!(store.commit(1, &r.to_string()).unwrap());
+    assert!(store.sign(&BASE64.encode(payload(&orchard, &public))).is_ok());
 }
