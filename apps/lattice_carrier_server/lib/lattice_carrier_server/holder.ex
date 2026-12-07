@@ -169,6 +169,7 @@ defmodule LatticeCarrierServer.Holder do
 
     with {:ok, lease} <- startup_lease(owner, key),
          {:ok, log} <- load_source(source),
+         :ok <- verify_round_trip(source, relay_realms, log),
          :ok <- rehearse_durability(source, relay_realms, durability),
          :ok <- startup_complete(owner, lease, key) do
       {:ok,
@@ -896,6 +897,18 @@ defmodule LatticeCarrierServer.Holder do
       {:error, reason} -> {:error, reason, :unchanged}
     end
   end
+
+  # Every relay compares the file with `Log.dump_bytes/1` of the in-memory log,
+  # so a relay-enabled holder whose file does not re-serialize to its own bytes
+  # would boot ready and refuse every write. Refuse that boot instead.
+  defp verify_round_trip({:path, path}, [_realm | _realms], log) do
+    case disk_matches(path, log) do
+      :ok -> :ok
+      {:error, _reason} -> {:error, :disk_encoding_drift}
+    end
+  end
+
+  defp verify_round_trip(_source, _relay_realms, _log), do: :ok
 
   # Only relay-enabled path holders persist, so only they must prove the
   # durability sequence before serving.

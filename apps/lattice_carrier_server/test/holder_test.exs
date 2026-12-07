@@ -355,6 +355,44 @@ defmodule LatticeCarrierServer.HolderTest do
     refute_receive {:lattice_carrier_ops_available, ^holder, _availability}, 50
   end
 
+  @tag :tmp_dir
+  test "a relay-enabled holder refuses a log that does not re-serialize to its own bytes", %{
+    tmp_dir: tmp_dir
+  } do
+    server_identity = Identity.from_seed("town-node", "carrier-holder-encoding-drift")
+    path = Path.join(tmp_dir, "matter.log")
+    # Same log, different (compressed, non-deterministic) encoding: restores fine,
+    # but Log.dump_bytes/1 would not reproduce the file.
+    log = Log.new(@replica)
+    File.write!(path, :erlang.term_to_binary({:lattice_log_dump_v1, log}, [:compressed]))
+    assert {:ok, _} = Log.restore(path)
+    refute File.read!(path) == Log.dump_bytes(log)
+    previous_flag = Process.flag(:trap_exit, true)
+
+    try do
+      assert {:error, {:source_error, :disk_encoding_drift}} =
+               Holder.start_link(
+                 name: {:global, {__MODULE__, make_ref()}},
+                 identity: server_identity,
+                 source: {:path, path},
+                 relay_realms: [server_identity.realm_id]
+               )
+
+      # Read-only holders never persist, so the same file still boots.
+      assert {:ok, pid} =
+               Holder.start_link(
+                 name: {:global, {__MODULE__, make_ref()}},
+                 identity: server_identity,
+                 source: {:path, path},
+                 relay_realms: []
+               )
+
+      GenServer.stop(pid)
+    after
+      Process.flag(:trap_exit, previous_flag)
+    end
+  end
+
   defp start_holder(identity, path, relay_realms \\ []) do
     start_supervised!(
       {Holder,
