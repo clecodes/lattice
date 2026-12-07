@@ -58,7 +58,7 @@ defmodule LatticeCarrierServer.WebSocket do
 
   @impl :cowboy_websocket
   def websocket_handle({:text, text}, state) do
-    {reply, state} =
+    result =
       case Jason.decode(text) do
         {:ok, %{"type" => "carrier_challenge"} = challenge} ->
           if Map.get(state, :probe?, false),
@@ -72,7 +72,15 @@ defmodule LatticeCarrierServer.WebSocket do
           {%{type: "error", reason: "malformed"}, state}
       end
 
-    {:reply, {:text, Jason.encode!(reply)}, state}
+    case result do
+      # A failed challenge ends the socket after its coarse error frame, so one
+      # connection cannot spend unbounded Holder calls and signature checks.
+      {:close, reply, state} ->
+        {:reply, [{:text, Jason.encode!(reply)}, {:close, 1008, "unauthenticated"}], state}
+
+      {reply, state} ->
+        {:reply, {:text, Jason.encode!(reply)}, state}
+    end
   end
 
   def websocket_handle(_frame, state) do
@@ -135,7 +143,7 @@ defmodule LatticeCarrierServer.WebSocket do
   defp authenticate(challenge, state) do
     with %{"local_realm" => peer_realm, "replica" => replica} <- challenge,
          {:ok, peer_pubkey, grant} <- peer_key(state, peer_realm),
-         {identity, ^replica} <- Holder.session_context(state.holder),
+         {identity, ^replica} <- session_context(state.holder),
          :ok <-
            Session.verify_challenge(challenge,
              expected_realm: peer_realm,
@@ -155,9 +163,14 @@ defmodule LatticeCarrierServer.WebSocket do
        |> Map.put(:peer_realm, peer_realm)
        |> Map.put(:realm, identity.realm_id)}
     else
+      # A busy or absent Holder is not an authentication failure: answer
+      # unavailable and leave the existing authentication deadline in force.
+      :holder_unavailable -> {%{type: "error", reason: "unavailable"}, state}
       reason -> authentication_failure(reason, challenge, state)
     end
   end
+
+  defp session_context(holder), do: holder_available(fn -> Holder.session_context(holder) end)
 
   # Trusted peers first and unchanged; only a miss for the reserved probe realm
   # consults the instance's live single-use grant. Only then, and only for a
@@ -280,7 +293,7 @@ defmodule LatticeCarrierServer.WebSocket do
       }
     )
 
-    {%{type: "error", reason: "unauthenticated"}, state}
+    {:close, %{type: "error", reason: "unauthenticated"}, state}
   end
 
   defp auth_failure_reason({:error, reason}), do: reason
@@ -381,9 +394,10 @@ defmodule LatticeCarrierServer.WebSocket do
   end
 
   defp handle_message("state", _message, state) do
-    case Holder.state_report(state.holder) do
+    case holder_available(fn -> Holder.state_report(state.holder) end) do
       {:ok, report} -> Map.put(report, :type, "state_result")
       {:error, :read_only} -> %{type: "error", reason: "read_only"}
+      :holder_unavailable -> %{type: "error", reason: "unavailable"}
     end
   end
 
@@ -428,10 +442,20 @@ defmodule LatticeCarrierServer.WebSocket do
   end
 
   defp read_page(holder, kind, have, cursor) do
-    case Holder.read_page(holder, kind, have, cursor) do
+    case holder_available(fn -> Holder.read_page(holder, kind, have, cursor) end) do
       {:ok, reply} -> reply
       {:error, reason} -> %{type: "error", reason: Atom.to_string(reason)}
+      :holder_unavailable -> %{type: "error", reason: "unavailable"}
     end
+  end
+
+  # Reads only: a timed-out or missing Holder answers unavailable. Relay,
+  # subscribe and unsubscribe stay uncaught on purpose (a timed-out subscribe
+  # can still run in the Holder, so the socket must close to resubscribe clean).
+  defp holder_available(call) do
+    call.()
+  catch
+    :exit, {reason, _call} when reason in [:timeout, :noproc] -> :holder_unavailable
   end
 
   defp queue_availability(state, availability) do

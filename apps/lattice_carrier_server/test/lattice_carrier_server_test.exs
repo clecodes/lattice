@@ -139,6 +139,116 @@ defmodule LatticeCarrierServerTest do
     assert metadata.side == :server
   end
 
+  defmodule SlowHolder do
+    @moduledoc false
+    use GenServer
+
+    def start_link(delay_ms), do: GenServer.start_link(__MODULE__, delay_ms)
+
+    @impl GenServer
+    def init(delay_ms), do: {:ok, delay_ms}
+
+    @impl GenServer
+    def handle_call(_request, _from, delay_ms) do
+      Process.sleep(delay_ms)
+      {:reply, :late, delay_ms}
+    end
+  end
+
+  test "one failed challenge is answered coarsely and then the socket closes" do
+    server_identity = Identity.from_seed("town-node", "carrier-server-close-after-failure")
+    trusted_identity = Identity.from_seed("instrument", "carrier-close-trusted")
+    wrong_identity = Identity.from_seed("instrument", "carrier-close-wrong")
+    instance = {:test, System.unique_integer([:positive])}
+
+    start_supervised!(
+      {LatticeCarrierServer,
+       instance: instance,
+       identity: server_identity,
+       trusted_peers: %{trusted_identity.realm_id => trusted_identity.pub},
+       source: {:log, Log.new(@replica)},
+       listener: [ip: {127, 0, 0, 1}, port: 0]}
+    )
+
+    assert {:ok, client} =
+             Client.connect(
+               hostname: "127.0.0.1",
+               port: LatticeCarrierServer.port(instance),
+               path: "/carrier"
+             )
+
+    server_nonce = assert_server_nonce(client)
+    bad = signed_challenge(wrong_identity, server_nonce: server_nonce)
+    assert :ok = Client.send_envelope(client, bad)
+
+    assert {:ok, %{"type" => "error", "reason" => "unauthenticated"}} =
+             Client.recv_envelope(client, 1_000)
+
+    assert {:error, :closed} = Client.recv_envelope(client, 1_000)
+
+    good = signed_challenge(trusted_identity, server_nonce: server_nonce)
+    assert match?({:error, _}, Client.send_envelope(client, good))
+  end
+
+  test "a stopped holder answers unavailable to reads and to a challenge without closing" do
+    {:ok, holder} = SlowHolder.start_link(0)
+    GenServer.stop(holder)
+
+    trusted_identity = Identity.from_seed("instrument", "carrier-noproc-trusted")
+    server_nonce = Base.url_encode64(:binary.copy(<<31>>, 32), padding: false)
+
+    for message <- [%{type: "frontier"}, %{type: "pull", have: []}, %{type: "state"}] do
+      state = %{authenticated?: true, holder: holder}
+
+      assert {:reply, {:text, response}, ^state} =
+               ServerWebSocket.websocket_handle({:text, Jason.encode!(message)}, state)
+
+      assert %{"type" => "error", "reason" => "unavailable"} = Jason.decode!(response)
+    end
+
+    state = %{
+      authenticated?: false,
+      holder: holder,
+      trusted_peers: %{trusted_identity.realm_id => trusted_identity.pub},
+      server_nonce: server_nonce
+    }
+
+    challenge = signed_challenge(trusted_identity, server_nonce: server_nonce)
+
+    assert {:reply, {:text, response}, ^state} =
+             ServerWebSocket.websocket_handle({:text, Jason.encode!(challenge)}, state)
+
+    assert %{"type" => "error", "reason" => "unavailable"} = Jason.decode!(response)
+  end
+
+  @tag timeout: 30_000
+  test "a read that outlasts the real holder call timeout answers unavailable" do
+    {:ok, holder} = SlowHolder.start_link(6_000)
+    state = %{authenticated?: true, holder: holder}
+
+    assert {:reply, {:text, response}, ^state} =
+             ServerWebSocket.websocket_handle(
+               {:text, Jason.encode!(%{type: "pull", have: []})},
+               state
+             )
+
+    assert %{"type" => "error", "reason" => "unavailable"} = Jason.decode!(response)
+  end
+
+  @tag timeout: 30_000
+  test "a subscribe that times out exits the handler instead of answering unavailable" do
+    {:ok, holder} = SlowHolder.start_link(6_000)
+    state = %{authenticated?: true, holder: holder, subscribed?: false}
+
+    assert {:timeout, _call} =
+             catch_exit(
+               ServerWebSocket.websocket_handle(
+                 {:text, Jason.encode!(%{type: "subscribe"})},
+                 state
+               )
+             )
+  end
+
   test "a captured signed challenge cannot authenticate a new connection" do
     server_identity = Identity.from_seed("town-node", "carrier-server-replay")
     client_identity = Identity.from_seed("instrument", "carrier-replay-client")
