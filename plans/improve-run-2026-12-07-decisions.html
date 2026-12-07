@@ -171,6 +171,12 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Not claimed</dt><dd>A fifth review of the round-4 fix. Bash 5 was not available locally; the construction was tested on bash 3.2 only.</dd>
 </dl></section>
 
+<section class="d" id="r7-25"><h2><span>R7-25</span> Row 687 review stops after four rounds; a pending Space intent signs only on a record with no Space</h2><dl>
+<dt>Decision</dt><dd>PR #292 ends at <code>b7b742c8</code>. Round 4 (Codex; agy passed) found two ways a pending Space intent could still obtain a signature: a nonce that is a legal token but not canonical, and a leftover intent beside an already held Space. The guard now honours a Space intent only when its nonce is canonical and the record holds no Space profile. The weak missing-key test in <code>storage_lifecycle.rs</code> now signs an allowed payload and asserts <code>identity_unavailable</code>.</dd>
+<dt>Why</dt><dd>The store holds at most one Space, so an intent beside a held Space can never complete; the real creation flow always runs on a record with no profiles. <code>storage_lifecycle.rs</code> is outside the plan's file list, but the guard had made its one assertion vacuous.</dd>
+<dt>Not claimed</dt><dd>A fifth review round; the new second-intent test was not observed failing with the fix removed. Formatting was not checked locally (no rustfmt for the pinned toolchain).</dd>
+</dl></section>
+
 </main>
 </body>
 </html>
