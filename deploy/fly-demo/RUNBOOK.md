@@ -93,7 +93,7 @@ Clients must treat 404, 405 and any non-JSON reply as "no demo admission".
    the same Elixir line.
 
    ```sh
-   fly ssh console -a lattice-demo-wss -C "elixir -e 'for p <- Enum.sort(Path.wildcard(~S(/data/demo_ecosystem/logs/*.log))), do: (({:lattice_log_dump_v1, l} = :erlang.binary_to_term(File.read!(p))); IO.inspect({Path.basename(p), File.stat!(p).size, map_size(l.ops), length(l.quarantine)}))'"
+   fly ssh console -a lattice-demo-wss --machine 85762e9f022508 -C "elixir -e 'for p <- Enum.sort(Path.wildcard(~S(/data/demo_ecosystem/logs/*.log))), do: (({:lattice_log_dump_v1, l} = :erlang.binary_to_term(File.read!(p))); IO.inspect({Path.basename(p), File.stat!(p).size, map_size(l.ops), length(l.quarantine)}))'"
    ```
 
    Each line is `{log, bytes, ops, quarantined}`. On 2026-11-30 it printed:
@@ -180,7 +180,7 @@ Expect 404. A 204 means the image still proxies readiness publicly: the deploy d
   - "Adopting the existing demo fixture" (first deploy only);
   - "Demo admission ON";
   - "Demo admit listener ready".
-- `fly ssh console -a lattice-demo-wss -C 'cat /data/demo_ecosystem/.prepared.json'` shows
+- `fly ssh console -a lattice-demo-wss --machine 85762e9f022508 -C 'cat /data/demo_ecosystem/.prepared.json'` shows
   `{"base_port":4200}`.
 - Re-run the op-count one-liner from step 0. Every count must be at least step 0's: the logs
   are append-only and public writers are live, so a higher count is a relayed op, not a fault.
@@ -190,10 +190,11 @@ Expect 404. A 204 means the image still proxies readiness publicly: the deploy d
 
 This smoke writes no relay log (`--no-post`), but it is not read-only: it admits one fresh
 disposable key, which holds one admission row and its share of the admission capacity until the
-row expires or the relay restarts. Do not loop it. It runs in the VM over loopback, through Caddy:
+row expires or the relay restarts. Do not loop it. It runs in the VM over loopback, through Caddy,
+on the serving machine (`85762e9f022508`, or the new id after a restore):
 
 ```sh
-fly ssh console -a lattice-demo-wss -C "setpriv --reuid=1000 --regid=1000 --clear-groups -- sh -c 'cd /app && HOME=/home/lattice MIX_ENV=prod SECRET_KEY_BASE=\$(openssl rand -hex 48) LIVE_VIEW_SIGNING_SALT=\$(openssl rand -hex 16) mix run --no-compile --no-start scripts/demo_admit_smoke.exs --dir /data/demo_ecosystem --admit-url http://127.0.0.1:8080/demo/admit --routes-origin http://127.0.0.1:8080 --no-post'"
+fly ssh console -a lattice-demo-wss --machine 85762e9f022508 -C "setpriv --reuid=1000 --regid=1000 --clear-groups -- sh -c 'cd /app && HOME=/home/lattice MIX_ENV=prod SECRET_KEY_BASE=\$(openssl rand -hex 48) LIVE_VIEW_SIGNING_SALT=\$(openssl rand -hex 16) mix run --no-compile --no-start scripts/demo_admit_smoke.exs --dir /data/demo_ecosystem --admit-url http://127.0.0.1:8080/demo/admit --routes-origin http://127.0.0.1:8080 --no-post'"
 ```
 
 `config/runtime.exs` requires `SECRET_KEY_BASE` and `LIVE_VIEW_SIGNING_SALT` under `MIX_ENV=prod`.
@@ -282,7 +283,7 @@ onto machine `85762e9f022508`. Replace the machine instead.
 
    `<old machine image>` is the Image line of `fly machine status 85762e9f022508`, so the
    inspector has the same Elixir. `fly machine status` must list no services for the inspector. Re-run the step 0 op-count
-   one-liner with `--machine <inspector id>` added after `fly ssh console`. These are the
+   one-liner with `--machine <inspector id>` in place of `--machine 85762e9f022508`. These are the
    snapshot's exact counts: each must be at least the step 1 floor, and they are the counts the
    restore is judged by. Then free the volume:
 
@@ -372,17 +373,20 @@ holding the old demo seeds is still trusted. Ops relayed since the last prepare 
 
    Connections already open stay up until the restart; anything they write after this point is
    discarded with the fixture.
-3. Remove the fixture and restart at once. This also removes every demo slot
+3. Remove the fixture and restart at once, on the machine just cordoned (`85762e9f022508`, or
+   the new id after a restore): without `--machine`, `fly ssh` could delete a started clone's
+   data instead. This also removes every demo slot
    (`/data/demo_ecosystem/slots`): their claims, transport identities and logs. To reset the
    slots only, see "Demo slots (row 623)" below.
 
    ```sh
-   fly ssh console -a lattice-demo-wss -C 'rm -rf /data/demo_ecosystem'
+   fly ssh console -a lattice-demo-wss --machine 85762e9f022508 -C 'rm -rf /data/demo_ecosystem'
    fly machine restart 85762e9f022508 -a lattice-demo-wss
    ```
 
    The entrypoint then prepares a fresh fixture and writes its completion marker.
-4. Check the fresh fixture from inside (the step 0 op-count one-liner shows only the fixture's
+4. Check the fresh fixture from inside (the step 0 op-count one-liner, with the same
+   `--machine`, shows only the fixture's
    initial ops; `fly logs` shows the prepare and the relay start), then ask readiness from inside
    the machine; the public loop cannot see it (row 686):
 
@@ -533,8 +537,9 @@ the next boot.
 2. Fence the machine from public routing first (as in the wipe above), so no claim races the
    delete and no client is handed a route to a slot about to vanish:
    `fly machine cordon 85762e9f022508 -a lattice-demo-wss`
-3. Remove the slots and restart at once:
-   `fly ssh console -a lattice-demo-wss -C 'rm -rf /data/demo_ecosystem/slots'`, then
+3. Remove the slots and restart at once, on the cordoned machine (`85762e9f022508`, or the new
+   id after a restore):
+   `fly ssh console -a lattice-demo-wss --machine 85762e9f022508 -C 'rm -rf /data/demo_ecosystem/slots'`, then
    `fly machine restart 85762e9f022508 -a lattice-demo-wss`; the log then shows
    `DEMO_SLOTS_READY 0/16`. Claims or slot writes accepted between the cordon and the restart
    are discarded with the slots.
@@ -542,10 +547,11 @@ the next boot.
    return the machine to public routing; any other status keeps it cordoned:
    `fly machine uncordon 85762e9f022508 -a lattice-demo-wss`.
 
-**In-VM smoke** (uses 2 slots and 2 hourly claim tokens; through the loopback Caddy only):
+**In-VM smoke** (uses 2 slots and 2 hourly claim tokens; through the loopback Caddy only, on the
+serving machine `85762e9f022508`, or the new id after a restore):
 
 ```sh
-fly ssh console -a lattice-demo-wss -C "setpriv --reuid=1000 --regid=1000 --clear-groups -- sh -c 'cd /app && HOME=/home/lattice MIX_ENV=prod SECRET_KEY_BASE=\$(openssl rand -hex 48) LIVE_VIEW_SIGNING_SALT=\$(openssl rand -hex 16) mix run --no-compile --no-start scripts/demo_slot_smoke.exs --dir /data/demo_ecosystem --claim-url http://127.0.0.1:8080/demo/slots/claim --admit-url http://127.0.0.1:8080/demo/admit --routes-origin http://127.0.0.1:8080'"
+fly ssh console -a lattice-demo-wss --machine 85762e9f022508 -C "setpriv --reuid=1000 --regid=1000 --clear-groups -- sh -c 'cd /app && HOME=/home/lattice MIX_ENV=prod SECRET_KEY_BASE=\$(openssl rand -hex 48) LIVE_VIEW_SIGNING_SALT=\$(openssl rand -hex 16) mix run --no-compile --no-start scripts/demo_slot_smoke.exs --dir /data/demo_ecosystem --claim-url http://127.0.0.1:8080/demo/slots/claim --admit-url http://127.0.0.1:8080/demo/admit --routes-origin http://127.0.0.1:8080'"
 ```
 
 It prints `CLAIMED space NN`, `CLAIMED thread NN`, `JOINED`, `POSTED accepted <id>`,
