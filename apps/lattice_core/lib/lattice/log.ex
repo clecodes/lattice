@@ -330,7 +330,9 @@ defmodule Lattice.Log do
     with :ok <- ensure_dump_vocabulary(),
          {:ok, bin} <- File.read(path),
          {:ok, term} <- safe_binary_to_term(bin),
-         {:lattice_log_dump_v1, %__MODULE__{} = log} <- term do
+         # `Map.new/2` in `upgrade_structs/1` would silently coerce a list or set.
+         {:lattice_log_dump_v1, %__MODULE__{ops: ops} = log}
+         when is_map(ops) and not is_struct(ops) <- term do
       {:ok, upgrade_structs(log)}
     else
       {:error, _} = err -> err
