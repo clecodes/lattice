@@ -1,5 +1,5 @@
 import { JOINER_STEPS } from "../session/ceremony/types";
-import { ADMISSION_LOST, REPLACEABLE_INVITATION } from "../session/ceremony/joiner_saga";
+import { ADMISSION_LOST, REPLACEABLE_INVITATION, UNRECOGNIZED_STEP } from "../session/ceremony/joiner_saga";
 import type { JoinerView } from "../session/ceremony/joiner_saga";
 import { ceremonyRefusalCopy, HOSTING_SENTENCE, joinFlow } from "./strings";
 
@@ -29,6 +29,32 @@ export interface JoinScreen {
 
 /** Steps this build can show: the saved ones, and the two the view adds before a record exists. */
 const KNOWN_STEPS: readonly string[] = [...JOINER_STEPS, "no_key", "key_unavailable"];
+
+/** What the provider reports about the reconnect that follows a discard. */
+export interface DiscardFacts {
+  /** True once this reconnect has been seen running (loading), so an earlier finished connect is not mistaken for it. */
+  sawConnect: boolean;
+  loading: boolean;
+  stage: string | null;
+  error: string | null;
+}
+
+/**
+ * After a discard: "wait" while the reconnect has not finished; "failed" when it finished with the stage still
+ * "joining" and an error (a failed connect leaves the stage as it was, so the error is this reconnect's); else
+ * "leave" (replace the route with `/`), whatever error a finished connect left: the entry route routes on the new
+ * stage, and the tabs and the problem card show the error. An error alone is not a failure: a foreground reconnect
+ * that succeeded does not clear an earlier one.
+ */
+export function afterDiscard(facts: DiscardFacts): "wait" | "leave" | "failed" {
+  if (!facts.sawConnect || facts.loading) return "wait";
+  return facts.stage === "joining" && facts.error !== null ? "failed" : "leave";
+}
+
+/** While the reconnect after a discard runs: no panel and no action (the discarded record's view is stale). */
+export function discardingScreen(): JoinScreen {
+  return { panel: "none", title: joinFlow.screenTitle, body: "", refusal: null, hosting: null, actions: [] };
+}
 
 /** After a saved record was discarded and the reconnect failed: the error, and one way to reconnect again. */
 export function reconnectFailedScreen(error: string): JoinScreen {
@@ -125,8 +151,9 @@ export function joinScreen(view: JoinerView): JoinScreen {
         };
       return { ...base, panel: "ready", title: joinFlow.readyTitle, body: joinFlow.readyBody, actions: [{ id: "open", label: joinFlow.open, disabled: busy }] };
     default:
-      // A saved step this build does not know (written by a newer build): say so, and offer the one way out.
-      if (!KNOWN_STEPS.includes(view.step))
+      // A saved step this build does not know (written by a newer build): say so, and offer the one way out. The saga
+      // names it UNRECOGNIZED_STEP, so a saved "no_key" or "key_unavailable" is offered the discard too.
+      if (view.step === UNRECOGNIZED_STEP || !KNOWN_STEPS.includes(view.step))
         return {
           ...base,
           panel: "none",

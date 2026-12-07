@@ -52,15 +52,32 @@ export interface FetchReply {
 
 export type FetchLike = (input: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal; cache?: string }) => Promise<FetchReply>;
 
+/** The UTF-8 length of `text` in bytes (a lone surrogate counts 3, as TextEncoder writes U+FFFD). */
+export function utf8Bytes(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i);
+    if (unit < 0x80) bytes += 1;
+    else if (unit < 0x800) bytes += 2;
+    else if (unit >= 0xd800 && unit <= 0xdbff && i + 1 < text.length && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+      bytes += 4;
+      i++;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
 /**
- * The reply text, read only up to MAX_REPLY_BYTES; null when it is larger, or when its size cannot be bounded.
- * With a body stream, reading stops past the bound. Without one (React Native), the text is read only when a
- * content-length within the bound announces it; no length is not read at all (fail closed: decided in review
- * round 2, so a relay or proxy that sends no length gives no demo access rather than an unbounded read). React
- * Native's fetch (whatwg-fetch over XHR) resolves only after the whole body has downloaded, so there this skips
- * the copy into JS and the parse, not the download; the 10 s abort is the only bound on the download itself.
+ * The reply text, read only up to `maxBytes` (MAX_REPLY_BYTES by default); null when it is larger, or when its size
+ * cannot be bounded. With a body stream, reading stops past the bound. Without one (React Native), the text is read
+ * only when a content-length within the bound announces it; no length is not read at all (fail closed: decided in
+ * review round 2, so a relay or proxy that sends no length gives no demo access rather than an unbounded read),
+ * unless `readUnannounced` is set. React Native's fetch (whatwg-fetch over XHR) resolves only after the whole body
+ * has downloaded, so there this skips the copy into JS and the parse, not the download; the 10 s abort is the only
+ * bound on the download itself. `readUnannounced` (the public-demo manifest and seed fetches, plan 693: a chunked
+ * reply has no length) reads such a body and then bounds it. Text read without a stream is measured in UTF-8 bytes.
  */
-export async function boundedText(res: FetchReply, maxBytes: number = MAX_REPLY_BYTES): Promise<string | null> {
+export async function boundedText(res: FetchReply, maxBytes: number = MAX_REPLY_BYTES, readUnannounced = false): Promise<string | null> {
   const length = res.headers.get("content-length");
   const announced = length !== null && /^\d+$/.test(length.trim()) ? Number(length.trim()) : null;
   if (announced !== null && announced > maxBytes) return null;
@@ -87,9 +104,9 @@ export async function boundedText(res: FetchReply, maxBytes: number = MAX_REPLY_
     }
     return new TextDecoder().decode(bytes);
   }
-  if (announced === null) return null;
+  if (announced === null && !readUnannounced) return null;
   const text = await res.text();
-  return text.length > maxBytes ? null : text;
+  return utf8Bytes(text) > maxBytes ? null : text;
 }
 
 const nonNegative = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;

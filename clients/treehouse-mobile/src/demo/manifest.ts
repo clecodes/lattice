@@ -84,7 +84,7 @@ export async function fetchBoundedJson(
   const read = async (): Promise<{ status: number } | { value: unknown }> => {
     const res = await fetchImpl(url, { cache: "no-store", signal: abort.signal });
     if (res.status < 200 || res.status > 299) return { status: res.status };
-    const text = await boundedText(res, maxBytes);
+    const text = await boundedText(res, maxBytes, true);
     if (text === null) throw new Error("too_large");
     try {
       return { value: JSON.parse(text) as unknown };
@@ -105,20 +105,36 @@ export async function fetchBoundedJson(
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** The endpoint products the app dials (a Treehouse Space or Thread); the composition root's routes use only these. */
+export function isTreehouseRouteProduct(product: string): product is "Treehouse.Space" | "Treehouse.Thread" {
+  return product === "Treehouse.Space" || product === "Treehouse.Thread";
+}
+
+/** A written port is canonical decimal from 1 to 65535 (the route validator's rule); no port is fine. */
+function portInRange(url: string): boolean {
+  const authority = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)(:[^/?#]*)?/i.exec(url.trim());
+  if (!authority) return false;
+  const port = authority[2];
+  if (port === undefined || port === ":") return true;
+  return /^:[1-9]\d{0,4}$/.test(port) && Number(port.slice(1)) <= 65_535;
+}
+
 /**
  * The manifest's shape, as far as the app reads it: endpoints, each with string replica, product, ws_url, peer_realm
- * and peer_pubkey, and every ws_url on the demo origin's host (wss, or ws when the origin is http). Ports are not
- * compared, and `localhost` equals `127.0.0.1` (routesOnOrigin).
+ * and peer_pubkey, and every ws_url on the demo origin's host (wss, or ws when the origin is http) with a port, if
+ * written, in range. Ports are not compared, and `localhost` equals `127.0.0.1` (routesOnOrigin). At least one
+ * endpoint must be a product the app dials: an empty list, or only other products, leaves the app no route.
  */
 function validManifest(value: unknown, origin: string): value is DemoEndpointsManifest {
   if (!isObject(value) || !Array.isArray(value.endpoints)) return false;
   const scheme = /^http:/i.test(origin) ? "ws:" : "wss:";
-  return value.endpoints.every((ep: unknown) => {
+  const shaped = value.endpoints.every((ep: unknown) => {
     if (!isObject(ep)) return false;
     for (const key of ["replica", "product", "ws_url", "peer_realm", "peer_pubkey"]) if (typeof ep[key] !== "string") return false;
     const url = ep.ws_url as string;
-    return url.toLowerCase().startsWith(`${scheme}//`) && routesOnOrigin(origin, [{ url }]);
+    return url.toLowerCase().startsWith(`${scheme}//`) && portInRange(url) && routesOnOrigin(origin, [{ url }]);
   });
+  return shaped && value.endpoints.some((ep) => isTreehouseRouteProduct((ep as DemoEndpoint).product));
 }
 
 export async function fetchDemoEndpoints(origin = DEFAULT_DEMO_WSS_ORIGIN, fetchImpl?: FetchLike): Promise<DemoEndpointsManifest> {

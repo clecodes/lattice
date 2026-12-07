@@ -50,9 +50,42 @@ test("an oversized manifest or seed body rejects", async () => {
   await assert.rejects(fetchDemoEndpoints("https://demo.example", serving(big)), /demo_endpoints_fetch_failed:too_large/);
   const bigSeed = JSON.stringify({ realm: "r", seedHex: "a".repeat(64), pad: "x".repeat(MAX_SEED_BYTES) });
   await assert.rejects(fetchDemoSeed("https://demo.example", "founder", serving(bigSeed)), /demo_seed_fetch_failed:founder:too_large/);
-  // No announced length is never read (fail closed).
-  const noLength: FetchLike = async () => ({ status: 200, headers: { get: () => null }, text: async () => "{}", body: null });
-  await assert.rejects(fetchDemoEndpoints("https://demo.example", noLength), /too_large/);
+});
+
+/** A reply with no body stream (React Native's fetch), and no content-length (a chunked reply), or the one given. */
+const native = (body: string, length: string | null = null): FetchLike => async () => ({
+  status: 200,
+  headers: { get: (name) => (name.toLowerCase() === "content-length" ? length : null) },
+  text: async () => body,
+  body: null,
+});
+
+test("without a body stream, a chunked reply with no length is read and then bounded", async () => {
+  const { fetchDemoEndpoints, MAX_MANIFEST_BYTES, MAX_SEED_BYTES } = await import("../../src/demo/manifest");
+  const { fetchDemoSeed } = await import("../../src/demo/identities");
+  const own = manifest("wss://demo.example/carrier");
+  assert.deepEqual(await fetchDemoEndpoints("https://demo.example", native(JSON.stringify(own))), own);
+  const hex = "cd".repeat(32);
+  assert.deepEqual(await fetchDemoSeed("https://demo.example", "founder", native(JSON.stringify({ realm: "r", seedHex: hex }))), { realm: "r", seedHex: hex });
+  await assert.rejects(fetchDemoEndpoints("https://demo.example", native(JSON.stringify({ ...own, pad: "x".repeat(MAX_MANIFEST_BYTES) }))), /demo_endpoints_fetch_failed:too_large/);
+  await assert.rejects(fetchDemoSeed("https://demo.example", "founder", native(JSON.stringify({ realm: "r", seedHex: hex, pad: "x".repeat(MAX_SEED_BYTES) }))), /too_large/);
+});
+
+test("text read without a stream is bounded in UTF-8 bytes, not UTF-16 code units, whatever length was announced", async () => {
+  const { MAX_SEED_BYTES } = await import("../../src/demo/manifest");
+  const { fetchDemoSeed } = await import("../../src/demo/identities");
+  // 3,000 two-byte characters: about 6,100 bytes, but only about 3,100 code units, under a small (compressed) length.
+  const body = JSON.stringify({ realm: "r", seedHex: "ab".repeat(32), pad: "\u00e9".repeat(3_000) });
+  assert.ok(body.length < MAX_SEED_BYTES && Buffer.byteLength(body) > MAX_SEED_BYTES);
+  await assert.rejects(fetchDemoSeed("https://demo.example", "founder", native(body, "85")), /demo_seed_fetch_failed:founder:too_large/);
+  await assert.rejects(fetchDemoSeed("https://demo.example", "founder", native(body)), /too_large/);
+});
+
+test("the admit reply keeps failing closed on a reply with no length and no stream", async () => {
+  const { boundedText } = await import("../../src/demo/admission");
+  const reply = { status: 200, headers: { get: () => null }, text: async () => "{}", body: null };
+  assert.equal(await boundedText(reply), null);
+  assert.equal(await boundedText(reply, 16, true), "{}");
 });
 
 test("non-2xx, non-JSON and wrong-shaped manifest replies reject with their reason", async () => {
@@ -66,6 +99,24 @@ test("non-2xx, non-JSON and wrong-shaped manifest replies reject with their reas
     throw new TypeError("Network request failed");
   };
   await assert.rejects(fetchDemoEndpoints("https://demo.example", failing), /demo_endpoints_fetch_failed:network/);
+});
+
+test("a manifest with no route the app dials rejects: no endpoints, or only other products", async () => {
+  const { fetchDemoEndpoints } = await import("../../src/demo/manifest");
+  await assert.rejects(fetchDemoEndpoints("https://demo.example", serving({ endpoints: [] })), /demo_endpoints_fetch_failed:invalid_shape/);
+  const township = { ...manifest(), endpoints: [endpoint("wss://demo.example/carrier", { product: "Township.Matter" })] };
+  await assert.rejects(fetchDemoEndpoints("https://demo.example", serving(township)), /demo_endpoints_fetch_failed:invalid_shape/);
+  // One Treehouse endpoint among others is enough.
+  const mixed = { ...manifest(), endpoints: [...township.endpoints, endpoint("wss://demo.example/carrier")] };
+  assert.deepEqual(await fetchDemoEndpoints("https://demo.example", serving(mixed)), mixed);
+});
+
+test("an endpoint whose port is out of range or not canonical rejects with invalid_shape", async () => {
+  const { fetchDemoEndpoints } = await import("../../src/demo/manifest");
+  for (const url of ["wss://demo.example:70000/carrier", "wss://demo.example:0/c", "wss://demo.example:0443/c", "wss://demo.example:44a/c"])
+    await assert.rejects(fetchDemoEndpoints("https://demo.example", serving(manifest(url))), /demo_endpoints_fetch_failed:invalid_shape/, url);
+  const edge = manifest("wss://demo.example:65535/carrier", "wss://demo.example:/c");
+  assert.deepEqual(await fetchDemoEndpoints("https://demo.example", serving(edge)), edge);
 });
 
 test("an endpoint whose ws_url is on another host or another scheme rejects", async () => {

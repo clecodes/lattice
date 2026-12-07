@@ -41,9 +41,15 @@ export interface OfferReview {
   relayAddresses: string[];
 }
 
+/** The view's step for a saved joiner record whose step this build does not know; it can only be discarded. */
+export const UNRECOGNIZED_STEP = "unrecognized_saved_step" as const;
+
 export interface JoinerView {
-  /** "no_key" before a key exists; "key_unavailable" when custody did not answer. */
-  step: JoinerStep | "no_key" | "key_unavailable";
+  /**
+   * "no_key" before a key exists; "key_unavailable" when custody did not answer; UNRECOGNIZED_STEP for a saved step
+   * this build does not know.
+   */
+  step: JoinerStep | "no_key" | "key_unavailable" | typeof UNRECOGNIZED_STEP;
   publicKey: string | null;
   /** Set while an offer is reviewed in memory (offer_reviewed). */
   review: OfferReview | null;
@@ -121,6 +127,12 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   let openedFor: string | null = null;
   /** Set by close(), for good: the provider drops a closed ceremony and connects a new one. */
   let closed = false;
+  /**
+   * Set once discardUnrecognized() deleted the saved record, for good: this ceremony saves nothing again (a step
+   * queued or started after the discard, such as the request the Join screen asks for at key_ready, must not write
+   * a new record). The provider reconnects and the next ceremony starts from what the store holds.
+   */
+  let discarded = false;
   /** The openGroup in flight (settled, never rejected). */
   let opening: Promise<void> | null = null;
   let view: JoinerView = { step: "no_key", publicKey: null, review: null, acceptance: null, refusal: null, busy: false };
@@ -137,8 +149,12 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   };
 
   function publish(): void {
+    const saved = savedStep();
+    // A saved step this build does not know (a newer build's, or a name that collides with the view's own no_key and
+    // key_unavailable) is shown as one fixed step, which offers the discard.
+    const known = saved === null || JOINER_STEPS.includes(saved) ? saved : UNRECOGNIZED_STEP;
     const step: JoinerView["step"] =
-      custodyState === "unavailable" ? "key_unavailable" : publicKey === null ? "no_key" : pending ? "offer_reviewed" : (savedStep() ?? "key_ready");
+      custodyState === "unavailable" ? "key_unavailable" : publicKey === null ? "no_key" : pending ? "offer_reviewed" : (known ?? "key_ready");
     view = { step, publicKey, review: pending?.review ?? null, acceptance: record()?.acceptance ?? null, refusal, busy };
     for (const listener of [...listeners]) listener(view);
   }
@@ -174,6 +190,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   /** Saves the joiner record at `next` (with `extra`), durable before the caller returns anything. */
   async function save(next: JoinerStep, extra: Partial<CeremonyRecord> = {}): Promise<CeremonyRefusal | null> {
     if (publicKey === null) return "identity_unavailable";
+    if (discarded) return "not_open";
     if (otherKeyBound()) return "identity_mismatch";
     // A Group saved here with no joiner record (a finished demo start, row 641 review round 4) is never demoted to an
     // unfinished ceremony: the record would send the next launch to onboarding over it, or replace it.
@@ -450,6 +467,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
         } catch {
           return refuse("storage_failed");
         }
+        discarded = true;
         return ok(null);
       }),
     cancel() {

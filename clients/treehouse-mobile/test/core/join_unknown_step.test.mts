@@ -3,22 +3,72 @@ import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { JOINER_CEREMONY_ID } from "../../src/session/ceremony/types";
 import { launchStage } from "../../src/ui/onboarding_view";
-import { JOIN_DISCARD_ACTION, JOIN_RECONNECT_ACTION, joinScreen, reconnectFailedScreen } from "../../src/ui/join_view";
+import { afterDiscard, discardingScreen, JOIN_DISCARD_ACTION, JOIN_RECONNECT_ACTION, joinScreen, reconnectFailedScreen } from "../../src/ui/join_view";
+import { UNRECOGNIZED_STEP } from "../../src/session/ceremony/joiner_saga";
 import type { JoinerView } from "../../src/session/ceremony/joiner_saga";
 import { launchJoiner, PhoneDisks } from "../support/ceremony_harness";
 
 // Plan 693 step 3: a saved joiner step this build does not know (written by a newer build) reads, and can be
-// discarded. Behaviour only: the views are pure functions and the saga runs over memory disks.
+// discarded. Behaviour only: the views are pure functions and the saga runs over memory disks. There is no render
+// harness, so join.tsx's wiring of these functions is not exercised here.
 
 const seed = () => new Uint8Array(randomBytes(32));
-const view = (step: string): JoinerView => ({ step: step as JoinerView["step"], publicKey: "k", review: null, acceptance: null, refusal: null, busy: false });
+const view = (step: string, publicKey: string | null = "k"): JoinerView => ({ step: step as JoinerView["step"], publicKey, review: null, acceptance: null, refusal: null, busy: false });
 
-test("a record with an unknown step shows a body and one enabled discard action; known empty steps stay as they were", () => {
-  const shown = joinScreen(view("future_step"));
-  assert.ok(shown.body.length > 0);
-  assert.deepEqual(shown.actions.map((a) => [a.id, a.disabled]), [[JOIN_DISCARD_ACTION, false]]);
-  assert.equal(joinScreen({ ...view("future_step"), busy: true }).actions[0]!.disabled, true, "disabled while a step runs");
-  for (const step of ["no_key", "key_unavailable"]) assert.deepEqual(joinScreen(view(step)).actions, [], `${step} keeps its empty screen`);
+/** A phone whose saved joiner record, for its own key, is at `step`. */
+async function phoneAt(step: string, group = false) {
+  const disks = new PhoneDisks();
+  const s = seed();
+  const first = await launchJoiner(disks, s);
+  assert.ok((await first.ceremony.createKey()).ok);
+  const publicKey = first.ceremony.state().publicKey!;
+  await first.local.saveCeremony(JOINER_CEREMONY_ID, { side: "joiner", step: step as never, recipient: publicKey });
+  if (group) await first.local.saveGroup({ localRealm: "j-00", space: "replica:treehouse:space:AAAAAAAAAAAAAAAA", routes: [] });
+  await first.close();
+  const phone = await launchJoiner(disks, s);
+  const stageOf = () =>
+    launchStage({ custody: "available", ceremonyStep: phone.local.ceremony(JOINER_CEREMONY_ID)?.step ?? null, groupSaved: phone.local.group() !== null, ceremonyOwnKey: true });
+  return { phone, stageOf };
+}
+
+test("a record with an unknown step shows a body and one enabled discard action; the view's own empty steps stay as they were", () => {
+  for (const step of ["future_step", UNRECOGNIZED_STEP]) {
+    const shown = joinScreen(view(step));
+    assert.ok(shown.body.length > 0);
+    assert.deepEqual(shown.actions.map((a) => [a.id, a.disabled]), [[JOIN_DISCARD_ACTION, false]]);
+    assert.equal(joinScreen({ ...view(step), busy: true }).actions[0]!.disabled, true, "disabled while a step runs");
+  }
+  for (const step of ["no_key", "key_unavailable"]) assert.deepEqual(joinScreen(view(step, null)).actions, [], `${step} keeps its empty screen`);
+});
+
+test("a saved step named like the view's own no_key or key_unavailable is unrecognised, offered the discard, and discarded", async () => {
+  for (const step of ["no_key", "key_unavailable"]) {
+    const { phone, stageOf } = await phoneAt(step);
+    try {
+      assert.equal(stageOf(), "joining", `${step}: the launch routes to /join`);
+      assert.equal(phone.ceremony.state().step, UNRECOGNIZED_STEP);
+      assert.deepEqual(joinScreen(phone.ceremony.state()).actions.map((a) => a.id), [JOIN_DISCARD_ACTION]);
+      assert.deepEqual(await phone.ceremony.discardUnrecognized(), { ok: true, value: null });
+      assert.equal(phone.local.ceremony(JOINER_CEREMONY_ID), null);
+    } finally {
+      await phone.close();
+    }
+  }
+});
+
+test("after a discard: wait for the reconnect, leave on any other stage (even with an earlier error), fail only when still joining with an error", () => {
+  // Not yet seen running, or running: wait (the stage and error are the previous connect's).
+  assert.equal(afterDiscard({ sawConnect: false, loading: false, stage: "joining", error: null }), "wait");
+  assert.equal(afterDiscard({ sawConnect: false, loading: false, stage: "group", error: null }), "wait", "the reconnect publishes the stage before it finishes");
+  assert.equal(afterDiscard({ sawConnect: true, loading: true, stage: "group", error: null }), "wait", "still installing the session");
+  // Finished.
+  assert.equal(afterDiscard({ sawConnect: true, loading: false, stage: "onboarding", error: null }), "leave");
+  assert.equal(afterDiscard({ sawConnect: true, loading: false, stage: "group", error: null }), "leave", "a saved Group leaves through / too");
+  assert.equal(afterDiscard({ sawConnect: true, loading: false, stage: "group", error: "history_invalid (x)" }), "leave", "the tabs show the error");
+  assert.equal(afterDiscard({ sawConnect: true, loading: false, stage: "onboarding", error: "key_store_locked" }), "leave", "a foreground reconnect that succeeded");
+  assert.equal(afterDiscard({ sawConnect: true, loading: false, stage: "key_unavailable", error: "locked" }), "leave", "the problem card shows it");
+  assert.equal(afterDiscard({ sawConnect: true, loading: false, stage: "joining", error: "key_store_locked" }), "failed");
+  assert.deepEqual(discardingScreen().actions, [], "nothing to press while the reconnect runs");
 });
 
 test("a discarded record whose reconnect failed shows the error and one enabled reconnect action", () => {
@@ -28,26 +78,43 @@ test("a discarded record whose reconnect failed shows the error and one enabled 
 });
 
 test("discarding an unknown step deletes the record and the launch stage is no longer joining", async () => {
-  const disks = new PhoneDisks();
-  const s = seed();
-  const first = await launchJoiner(disks, s);
-  assert.ok((await first.ceremony.createKey()).ok);
-  const publicKey = first.ceremony.state().publicKey!;
-  await first.local.saveCeremony(JOINER_CEREMONY_ID, { side: "joiner", step: "future_step" as never, recipient: publicKey });
-  await first.close();
-
-  const phone = await launchJoiner(disks, s);
+  const { phone, stageOf } = await phoneAt("future_step");
   try {
-    const stageOf = () =>
-      launchStage({ custody: "available", ceremonyStep: phone.local.ceremony(JOINER_CEREMONY_ID)?.step ?? null, groupSaved: phone.local.group() !== null, ceremonyOwnKey: true });
-    assert.equal(phone.ceremony.state().step, "future_step");
+    assert.equal(phone.ceremony.state().step, UNRECOGNIZED_STEP);
     assert.equal(stageOf(), "joining");
     assert.ok(joinScreen(phone.ceremony.state()).actions.some((a) => a.id === JOIN_DISCARD_ACTION && !a.disabled));
 
     assert.deepEqual(await phone.ceremony.discardUnrecognized(), { ok: true, value: null });
     assert.equal(phone.local.ceremony(JOINER_CEREMONY_ID), null, "no joiner record remains");
-    assert.notEqual(stageOf(), "joining");
     assert.equal(stageOf(), "onboarding");
+  } finally {
+    await phone.close();
+  }
+});
+
+test("after a discard the ceremony saves nothing again: a request asked for at the exposed key_ready writes no record", async () => {
+  const { phone, stageOf } = await phoneAt("future_step");
+  try {
+    // A request queued behind the discard (the Join screen's key_ready effect on the stale ceremony), and one after.
+    const discard = phone.ceremony.discardUnrecognized();
+    const queued = phone.ceremony.joinRequest();
+    assert.deepEqual(await discard, { ok: true, value: null });
+    assert.equal(phone.ceremony.state().step, "key_ready", "the stale ceremony now shows key_ready");
+    assert.deepEqual(await queued, { ok: false, reason: "not_open" });
+    assert.deepEqual(await phone.ceremony.joinRequest(), { ok: false, reason: "not_open" });
+    assert.equal(phone.local.ceremony(JOINER_CEREMONY_ID), null, "no record was written back");
+    assert.equal(stageOf(), "onboarding");
+  } finally {
+    await phone.close();
+  }
+});
+
+test("with a saved Group, discarding an unknown step leaves the group stage", async () => {
+  const { phone, stageOf } = await phoneAt("future_step", true);
+  try {
+    assert.equal(stageOf(), "joining");
+    assert.ok((await phone.ceremony.discardUnrecognized()).ok);
+    assert.equal(stageOf(), "group");
   } finally {
     await phone.close();
   }
@@ -62,6 +129,7 @@ test("discardUnrecognized never deletes a record with a step this build knows", 
     const before = JSON.parse(JSON.stringify(phone.local.ceremony(JOINER_CEREMONY_ID)));
     assert.deepEqual(await phone.ceremony.discardUnrecognized(), { ok: false, reason: "not_open" });
     assert.deepEqual(phone.local.ceremony(JOINER_CEREMONY_ID), before);
+    assert.ok((await phone.ceremony.joinRequest()).ok, "a refused discard leaves the ceremony usable");
   } finally {
     await phone.close();
   }
