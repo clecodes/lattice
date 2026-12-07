@@ -120,7 +120,7 @@ permissions); `npm --prefix clients/treehouse-tauri-shell test` passes.
 
 In the workflow class, keep a private `Map<string, string>` from frame id to a digest of the exact
 frame content that was verified (id, replica, author, deps, kind, body, cap and signature,
-serialised deterministically, hashed with the SHA-256 helper the file already imports). In
+serialised deterministically, hashed with `canonicalHash` from `lattice-client` (`clients/lattice-client/src/codec.ts:128`, async, SHA-256 base64url; `verifyProfile` is already async) or `crypto.subtle.digest("SHA-256", ...)` as `witness_adapter.ts:216` does. `treehouse_workflow.ts` imports no hash function today; do not import `@noble/hashes`, which this package does not declare, and do not touch the lockfile). In
 `verifyProfile`, skip `verifyCarrierOp` only when the map holds the same digest for that id;
 otherwise verify and record. Keep the replica check, the duplicate-id check and every later
 observation step unchanged. Clear the map when the identity changes or the workflow closes.
