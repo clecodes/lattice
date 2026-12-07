@@ -500,14 +500,14 @@ commands below and note it.
 
 | Package | Local commands (each after its own `npm ci`) | Notes |
 |---|---|---|
-| `clients/lattice-shell-kit` | `npm run typecheck` | the package has no test script; typecheck is its whole gate |
+| `clients/lattice-shell-kit` | `npm run typecheck && npm run check` | `check` is the boundary script (`node scripts/boundary.mjs`); CI runs both (`flagship.yml:299`); the package has no test script |
 | `clients/lattice-mobile-core` | `npm run typecheck && npm test` | its `tsconfig.json` includes only `src`, so test files are not typechecked (row 706) |
 | `clients/treehouse-mobile` | `npm run typecheck && npm run test:core` | needs `MIX_ENV=test mix compile` and a fresh `clients/lattice-client` build first, or Core reports "missing BEAM test build" |
 | `clients/lattice-browser-starter` | `npm run build && npm test` | `build` already runs `vue-tsc`; the Docker image build stays CI-only |
 
 Done criteria for this addition:
 
-- [ ] `grep -c 'lattice-shell-kit' scripts/verify_all.sh` is at least 1 and a run shows its typecheck executing
+- [ ] `grep -c 'lattice-shell-kit' scripts/verify_all.sh` is at least 1 and a run shows its typecheck and `npm run check` boundary check executing
 - [ ] `grep -c 'lattice-mobile-core' scripts/verify_all.sh` is at least 1 and a run shows its typecheck and tests executing
 - [ ] `grep -c 'treehouse-mobile' scripts/verify_all.sh` is at least 1 and the script compiles the BEAM test build and rebuilds `clients/lattice-client` before the Core suite
 - [ ] `grep -c 'lattice-browser-starter' scripts/verify_all.sh` is at least 1 and a run shows its build and test executing

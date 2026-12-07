@@ -32,6 +32,8 @@ recorded decision, not done here.
 
 ## Current state
 
+In `apps/lattice_core/lib/lattice/authority.ex`, `Delegation` is the alias of `Lattice.Authority.Delegation` (the `alias Lattice.Authority.{... Delegation ...}` group at `:76-82`); `valid_sig?/1` is defined at `apps/lattice_core/lib/lattice/authority/delegation.ex:119`. No module named `Lattice.Delegation` exists.
+
 `apps/lattice_core/lib/lattice/authority.ex`:
 
 - `:990-999`:
@@ -114,7 +116,7 @@ audience. `Sim.grant/4` takes no `parent_id` option: it finds the issuer's own d
 it as the parent (`apps/lattice_core/lib/lattice/sim.ex:93-99`, `parent_delegation/3`), so granting
 from realm N to realm N+1 extends the chain. Assert the chain's shape by checking each returned
 delegation's `parent_id` equals the previous delegation's `id`. To corrupt a signature or widen ops
-mid-chain, build that one delegation directly with `Lattice.Delegation.new/4` (as
+mid-chain, build that one delegation directly with `Lattice.Authority.Delegation.new/4` (as
 `authority_test.exs:342` does) and deliver it in a `{:grant, d}` op the way the file's other
 malformed-delegation tests do. Record
 `Authority.analyze` output (the reasons map and the valid delegation set) for: the honest chain; the
@@ -139,8 +141,8 @@ arms and do not change any returned value.
 
 ### Step 3: Prove the cost changed
 
-In the new test, count calls instead of timing them. Trace `Lattice.Delegation.valid_sig?/1` for
-the test process with `:erlang.trace_pattern({Lattice.Delegation, :valid_sig?, 1}, true, [:local])`
+In the new test, count calls instead of timing them. First confirm the trace sees a non-zero count on unmodified code (run the traced analysis before step 2 and assert the count is large, about D²/2); a zero count means the pattern names the wrong module or the analysis runs in another process. Trace `Lattice.Authority.Delegation.valid_sig?/1` for
+the test process with `:erlang.trace_pattern({Lattice.Authority.Delegation, :valid_sig?, 1}, true, [:local])`
 and `:erlang.trace(self(), true, [:call])`, run the analysis of the 200-deep chain, turn tracing
 off, then call `ref = :erlang.trace_delivered(self())` and wait with
 `assert_receive {:trace_delivered, _, ^ref}` (trace messages are delivered asynchronously, so

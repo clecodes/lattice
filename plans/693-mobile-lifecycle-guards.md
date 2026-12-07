@@ -108,10 +108,11 @@ Without the first command the Core suite reports dozens of "missing BEAM test bu
 ## Scope
 
 **In scope**: the source files named above, `src/app/join.tsx` (one new branch in its `act` callback,
-step 3), `src/ui/strings.ts` (one new string for step 3),
+step 3), `src/ui/strings.ts` (one new string for step 3), `src/ui/SessionProvider.tsx` (step 3 only: the
+stage recompute after the discard, nothing else in that file),
 tests under `test/core/`, and the `PROGRESS.md` log line.
 
-**Out of scope**: `src/ui/SessionProvider.tsx`, the admin saga, `send_held_copy.ts`, the relay-loss
+**Out of scope**: the rest of `src/ui/SessionProvider.tsx`, the admin saga, `send_held_copy.ts`, the relay-loss
 card, anything in pull requests #285 and #288, and the public demo relay itself.
 
 ## Git workflow
@@ -155,12 +156,17 @@ step passes its guards; if it is gated, add one saga method that deletes the rec
 when, the record's step is not in `JOINER_STEPS`. Add the string to `src/ui/strings.ts` next to the other `joinFlow`
 strings. Then wire the action in `src/app/join.tsx`: its `act` callback dispatches fixed action ids
 (`cancel`, `retry`, `sync`, ...) and silently ignores an unknown one, so add a branch for the new
-action id that calls the saga method (or the existing deletion path) and then lets the screen
-refresh. The package has no render-level test harness, so assert the id the view emits equals the
+action id that calls the saga method (or the existing deletion path) and then recomputes the stage.
+The stored `stage` is written only during connect (`SessionProvider.tsx:163` and `:249`) and
+`src/app/index.tsx:17` routes on it, so after the record is gone it would stay `"joining"` and send the
+user back to `/join`. `SessionProvider` already has `retry()` (`:371`), which bumps the attempt counter
+and re-runs `boot.connect`, recomputing the stage from the store. Call `retry()` after the discard
+(through the session context `join.tsx` already reads); add no new stage logic. The package has no render-level test harness, so assert the id the view emits equals the
 id the `act` branch handles by exporting the id as a constant from `join_view.ts` and importing it
 in `join.tsx`. Add a view test: a record with `step: "future_step"` yields at least one enabled action. Add a saga
 test: after that action runs, the local store holds no joiner ceremony record and the launch stage
-is no longer `"joining"`.
+is no longer `"joining"` (drive the same connect function `SessionProvider` calls on `retry()` against
+the emptied store, since there is no render harness).
 
 **Verify**: `npm run typecheck` and the join view test pass.
 
@@ -172,12 +178,17 @@ shape before returning. The app dials `endpoints[].ws_url` (`src/composition.tsx
 `manifest.endpoints` into routes; `treehouse_routes` is not consumed there), so validate that array:
 each entry must have string `replica`, `product`, `ws_url`, `peer_realm` and `peer_pubkey` fields,
 and every `ws_url` must parse as a `wss:` URL (or `ws:` when the demo origin is `http:`) whose
-hostname equals the demo origin's hostname. Compare hostnames only, not ports. The seed reply must
+hostname equals the demo origin's hostname. Compare hostnames only, not ports. Reuse `routesOnOrigin`
+(`src/demo/own_key.ts:35`, already imported by `src/demo/slots.ts`) for that comparison, or mirror its
+loopback equivalence exactly: it treats `localhost` and `127.0.0.1` as one host, so an
+`http://localhost:4177` origin legitimately gets `ws://127.0.0.1:<port>` endpoints and must be accepted.
+Do not write a stricter plain string comparison. The seed reply must
 have string `realm` and a 64-character hex `seedHex`. On any failure throw the file's existing
 `demo_endpoints_fetch_failed:` / `demo_seed_fetch_failed:` error style with a reason suffix. Add
 tests with a fake `fetch`: a reply that never resolves rejects after the timeout (use fake timers),
-an oversized body rejects, an endpoint whose `ws_url` is on another host rejects, and a valid
-manifest whose relay port differs from the origin's port is accepted.
+an oversized body rejects, an endpoint whose `ws_url` is on another host rejects, a valid
+manifest whose relay port differs from the origin's port is accepted, and an `http://localhost:4177`
+origin with a `ws://127.0.0.1:<port>` endpoint is accepted (while `ws://example.test` still rejects).
 
 **Verify**: `npm run typecheck && npm run test:core` pass.
 

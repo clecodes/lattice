@@ -84,13 +84,18 @@ above the tier you actually ran.
 ### Step 1: Walk the path yourself and write down every command
 
 On a clean clone (or a clean worktree), go from nothing to: local relay running, the browser starter
-open as one participant, and a second participant posting. Use the iOS Simulator for the second
-participant if Xcode is installed. Without Xcode, use the browser starter's own two roles (founder
-and neighbor, each in its own browser profile or private window) and say so. Do not use the Node
-`ceremony:admin` script for this: it builds its own group and relay and waits for a phone's join
-request (`clients/treehouse-mobile/test/support/ceremony_admin.mts:43-52`), so it never joins the
-browser starter's group.
-Record each command, how long it took, and every error you hit with its fix.
+open as one participant, and a second participant posting. The supported two-participant path is the
+browser starter's own founder and neighbor roles (each in its own browser profile or private window).
+The starter has no invitation, offer or acceptance code (`grep -rniE 'invit|offer|accept|ceremony'
+clients/lattice-browser-starter/src` finds nothing) and its seeded founder cannot issue one, so the
+iOS Simulator app cannot be joined into the starter's group; do not write or imply that it can, and
+do not point this step at `ceremony_admin.mts` (it builds its own group and relay and waits for a
+phone's join request, `clients/treehouse-mobile/test/support/ceremony_admin.mts:43-52`).
+Separately, if Xcode is installed, walk the mobile app's own demo path as its own labelled section:
+`npm --prefix clients/treehouse-mobile run ceremony:relay` (the loopback demo relay, see the header of
+`test/support/loopback_demo_server.mts`), Metro started with `EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN=<origin>`,
+and `npm --prefix clients/treehouse-mobile run ceremony:admin` as the group's admin. That group is the
+mobile demo's own, not the browser starter's. Record each command, how long it took, and every error you hit with its fix.
 
 **Verify**: a post made by one participant appears for the other. Save a screenshot or terminal
 capture under `docs/treehouse-mobile/evidence/` only if the mobile `PROGRESS.md` rule allows it;
@@ -100,9 +105,12 @@ otherwise keep it out of the tree and describe it in your report.
 
 Sections, in order: "What you will see" (three sentences); "Prerequisites" (versions and how to
 check each); "Start the relay"; "Open the first participant (browser)"; "Open the second participant
-(Simulator, or the starter's second role)"; "Invite and join" (Simulator path only: the three hand-offs, join request, offer and acceptance, as
-`ceremony_admin.mts` describes them; on the browser-only path say that the fixture already admits
-the neighbor, so there is no ceremony to run); "Try the beats" (pause sync and post on both sides; relay
+(the starter's neighbor role)"; "Invite and join" (browser path: the fixture already admits the
+neighbor, so there is no ceremony to run); "Mobile app demo (separate path)" (Simulator only, clearly
+labelled as a different group on the loopback demo relay: `ceremony:relay`, Metro with
+`EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN`, then the three ceremony hand-offs, join request, offer and
+acceptance, as `ceremony_admin.mts` describes them; say plainly that the phone does not join the
+browser starter's group); "Try the beats" (pause sync and post on both sides; relay
 loses its copy and a member reseeds it), each with the exact script or screen; "What this does not
 show" (no end-to-end encryption, relay can read everything, no physical-device evidence, founder
 loss not survivable today); "Troubleshooting" (the errors from step 1). State the evidence tier in
@@ -129,7 +137,7 @@ leaves no process listening on the ports it printed (`lsof -i :<port>` prints no
 
 ## Done criteria
 
-- [ ] `docs/treehouse_demo_quickstart.md` exists with the nine sections
+- [ ] `docs/treehouse_demo_quickstart.md` exists with ten sections
 - [ ] `grep -n 'treehouse_demo_quickstart' README.md` has a match
 - [ ] The report lists the commands run in step 1 with timings, and the tier reached (Core or Simulator)
 - [ ] `git status --short` shows only in-scope files

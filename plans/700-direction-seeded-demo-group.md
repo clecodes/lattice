@@ -103,23 +103,24 @@ lists 12.
 ### Step 3: Play a short activity script and print a summary
 
 After seeding: every member posts once; three members post a second time; one member edits a post;
-one deletes a post; the admin removes one member; the removed member attempts a post. The mobile session may refuse to sign it (the Thread grant can
-still be live after the Space removal, so a post that is signed anyway could be honored by the
-judge: `test/core/m1_close.test.mts` covers that state). Accept either outcome and print which one
-happened; do not require a quarantined op. Sync all. Then print, from the admin's judged view: member count,
+one deletes a post; the admin removes one member; the removed member attempts a post through the mobile session. Assert that the session refuses to sign it
+(`test/core/m1_close.test.mts:54` shows a removed key gets no composer and signs nothing) and print
+"refused by the session". Non-claim: the Thread grant can still be live after the Space removal, so a
+post signed some other way (outside the session) could be honored by the Thread judge; this script does
+not claim the judge rejects it and does not require a quarantined op. Sync all. Then print, from the admin's judged view: member count,
 thread count, posts visible, edits, deletions, quarantined ops with reasons (zero is allowed), total ops in each
 replica, and wall time for the whole run and for the final full judge of the largest replica. If that final
 judge takes more than 10 seconds in Node, this is not a STOP: keep the post counts above, print the
 number, and put it in the report and the `PROGRESS.md` line (it bears on ledger row 657).
 
 **Verify**: the summary shows 11 current members, 1 removed, at least 14 visible posts, 1 edit,
-1 deletion, and the removed member's post attempt shown as refused by the session or not honored by the judge (a session refusal is enough; no quarantined op is required).
+1 deletion, and the removed member's post attempt shown as refused by the session (no quarantined op is required, and nothing is claimed about the Thread judge).
 
 ### Step 4: A Core test that it converges
 
 `demo_seed_group.test.mts` runs the script's main function with `--members 9` against the local
 relay and asserts: every remaining member's judged view of the thread is identical (same ordered
-post ids, same roster), and the removed member's late post is honored by nobody.
+post ids, same roster), and the removed member's post attempt is refused by the session (so no member's view contains it); the test makes no claim about what the Thread judge would do with a post signed outside the session.
 
 **Verify**: `npm run typecheck && npm run test:core` pass. Note the new test's run time; if it
 exceeds 60 seconds, reduce to the smallest count that still exercises removal and say so.

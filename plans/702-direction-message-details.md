@@ -70,7 +70,8 @@ export PATH="$HOME/.asdf/installs/erlang/28.3.1/bin:$HOME/.asdf/installs/elixir/
 ## Scope
 
 **In scope**: a new route file for the details screen under `src/app/thread/`; a new
-`src/ui/message_details_view.ts` and its Core test; the sheet component (one new action);
+`src/ui/message_details_view.ts` and its Core test; the sheet component (one new action); `src/ui/message_sheet.ts` and
+`test/core/message_sheet.test.mts` (see step 3);
 `src/app/thread/[replica].tsx` (it owns the sheet callback, the router and the merged late-arrival
 flag, so it opens the details route with the message id and that flag);
 `src/ui/strings.ts`; `docs/treehouse-mobile/04-screens-and-flows.md` (remove the two "does not exist"
@@ -127,6 +128,16 @@ Add the route and a thin screen that renders the view model. There is no per-mes
 replica), so this plan adds no Verify action; row 715 carries it. Add
 "Details" to the message sheet for every message, as `04-screens-and-flows.md:177` specifies.
 Follow the accessibility pattern of the existing sheet actions (labels, roles).
+
+`src/ui/message_sheet.ts` defines the action ids (`SheetItem`), their labels (`sheetItemLabel`) and
+eligibility, and today `sheetItems` returns `[]` for a removed message (`m.removed !== null`) and returns
+early with Copy only for a message that is not `honored`. Add a `details` item to `SheetItem` and
+`sheetItemLabel`, and update both guards so Details is offered for every message: removed, refused and
+honored. `sheetFor` returns null when no item is left and `canOpenSheet` in `[replica].tsx:71` opens the
+sheet only when `sheetItems(...)` is non-empty, so both follow from the helper once Details is always
+present. Update `test/core/message_sheet.test.mts` (and any assertion in `review_239_fixes.test.mts` or
+`refusal_states.test.mts` that expects an empty or Copy-only list) so removed, refused and honored messages
+each include `details`, and the existing Copy, Edit, Delete and Remove eligibility is otherwise unchanged.
 
 **Verify**: `npm run typecheck` and `npm run test:core` pass. If Xcode is available, open a thread
 in the Simulator, long-press a post, open Details, and record the screenshot per the package's

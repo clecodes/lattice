@@ -147,10 +147,16 @@ replica field is one the native store already knows for this install (the captur
 replica and any Thread or other replica ids the store persists; list where each comes from in your
 report). Reuse the `binary` encoder from `thread_signing_prefix` by lifting it to a module-level
 function; do not write a second copy. Return `Err("unrecognized_signing_payload".into())` on a
-mismatch. If step 1 shows the identity key legitimately signs an op or delegation for a replica the
-native side cannot know (for example a replica created in the webview before any native record
-exists), keep the signer check, skip the replica check for that tag only, and say so in your report
-with the call path.
+mismatch. Space or Thread creation signs its first frames with the identity key before the profile
+is committed, so the stored record then holds a creation intent instead of a profile (`Intent`
+`{kind, name, nonce, setup}`, `preview.rs:72`; `initialize` accepts a `space` or `join` intent,
+`preview.rs:765-775`; `initialize_thread` and `sign_thread` treat a `thread` intent with `setup` as
+pending, `preview.rs:815` and `926`). The replica for that flow is derived from the intent, not
+stored: `replica:treehouse:space:<intent nonce>...` or `replica:treehouse:thread:<intent nonce>...`
+(`preview.rs:288-292`, `823`, `923`). So add the pending replica derived from the persisted creation
+intent to the allowed set (match the `replica:treehouse:<kind>:<intent nonce>` prefix and the existing
+`replica_tail` grammar, `preview.rs:163-173`); keep the replica check for every op and delegation
+payload. Do not skip the replica check for any tag.
 
 **Verify**: `cargo test --locked` compiles; failures at this point should be only tests that sign
 arbitrary bytes.
@@ -188,6 +194,7 @@ it signs a tag missed in step 1, add that tag and repeat steps 2 and 3.
 
 ## STOP conditions
 
+- A legitimate flow signs for a replica that is neither stored nor derivable from a persisted creation intent.
 - A payload signed through this command has no fixed domain-tag prefix.
 - The list in step 1 exceeds about ten tags; report it for a design decision (per-flow commands may be better than one wide allowlist).
 - A hosted packaged macOS job fails after this change with an identity or signing error.
