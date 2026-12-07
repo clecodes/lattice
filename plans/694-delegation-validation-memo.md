@@ -145,7 +145,7 @@ and `:erlang.trace(self(), true, [:call])`, run the analysis of the 200-deep cha
 off, then call `ref = :erlang.trace_delivered(self())` and wait with
 `assert_receive {:trace_delivered, _, ^ref}` (trace messages are delivered asynchronously, so
 counting before this barrier can see only a prefix and let the old code pass), and only then count
-the `{:trace, _, :call, _}` messages in the mailbox. Assert the count is at most 2 per delegation
+the `{:trace, _, :call, _}` messages in the mailbox. Assert the count is at most 3 per delegation (the analysis also checks each signature once when it collects delegations and once more for the genesis delegation, so a correct result is about 2 per delegation plus 1). Assert the count is at most 3 per delegation
 in the log (the old code makes about 20,000 calls for this chain). If the analysis runs in another
 process so no calls are seen, STOP and report; do not fall back to a wall-clock ratio, which is
 flaky on a loaded machine and in CI.

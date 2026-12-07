@@ -18,6 +18,11 @@
 - **Category**: perf
 - **Planned at**: commit `88d406b6`, 2026-12-06
 
+> **Execution note, 2026-12-07**: executed as draft PR #291. Review found that `depth()` in the same
+> file is recursive too and overflowed on the same chain, so the pull request also makes `depth()`
+> iterative, refuses dependency cycles with `DagCycleError`, and clears the shared cache before
+> reduction (decision R7-17). Anyone re-running this plan should include `depth()`.
+
 ## Why this matters
 
 `clients/lattice-client` is the judge every app runs (the Expo app runs it on the React Native JS

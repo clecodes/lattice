@@ -71,6 +71,8 @@ export PATH="$HOME/.asdf/installs/erlang/28.3.1/bin:$HOME/.asdf/installs/elixir/
 
 **In scope**: a new route file for the details screen under `src/app/thread/`; a new
 `src/ui/message_details_view.ts` and its Core test; the sheet component (one new action);
+`src/app/thread/[replica].tsx` (it owns the sheet callback, the router and the merged late-arrival
+flag, so it opens the details route with the message id and that flag);
 `src/ui/strings.ts`; `docs/treehouse-mobile/04-screens-and-flows.md` (remove the two "does not exist"
 notes) and `PROGRESS.md`.
 
