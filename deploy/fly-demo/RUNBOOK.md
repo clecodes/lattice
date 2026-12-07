@@ -321,6 +321,21 @@ onto machine `85762e9f022508`. Replace the machine instead.
 
      It must answer 204 on either image. Any other answer (503 when a log is not writable) stops
      the restore here: do not uncordon, and keep the old machine and volume.
+
+     Keep both volumes until you know which history is newest: destroy neither the clone nor its
+     volume. The old machine is fenced and its volume is the snapshot's predecessor, but the clone
+     may have answered for the seconds before its cordon landed. Re-run the step 0 op-count
+     one-liner with `--machine <new machine id>` and compare it with step 2's counts, which are
+     the snapshot's exact counts:
+     - Every count equals step 2's: no accepted op shows on the clone's volume, so the clone did
+       not accept writes. Resume on the old machine.
+     - Any count above step 2's: the clone served, and returning traffic to the old volume would
+       drop what it acknowledged.
+     - The one-liner cannot run: the runbook has no other reliable check for writes (the logs
+       are not one), so treat the clone as having served.
+
+     If the clone served or you cannot tell, do not return traffic to the old volume. Keep the app
+     cordoned, preserve the clone's volume as the newest history, and stop for the maintainer.
    - The checks that depend on the image:
 
      | Clone runs | Check |
