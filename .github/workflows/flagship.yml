@@ -2035,22 +2035,25 @@ jobs:
         run: node --test scripts/tests/fly_image_dockerfile.mjs
       - name: Build the Fly demo image
         # Build the Dockerfile that fly.toml's [build] section names, so CI and Fly cannot drift apart.
-        # A missing key, a non-basic-string value or an absent file fails closed rather than defaulting.
+        # A real TOML parser reads the table; invalid TOML, a missing or non-string key, or a path that
+        # is not a regular file inside the checkout fails closed rather than defaulting.
         run: |
           set -euo pipefail
-          dockerfile="$(awk '
-            /^[[:space:]]*\[/ { section = $0; gsub(/[[:space:]]/, "", section); next }
-            section == "[build]" && /^[[:space:]]*dockerfile[[:space:]]*=/ {
-              if (match($0, /=[[:space:]]*"[^"]*"/)) {
-                value = substr($0, RSTART, RLENGTH); sub(/^=[[:space:]]*"/, "", value); sub(/"$/, "", value)
-                print value
-              }
-              exit
-            }' fly.toml)"
-          if [ -z "$dockerfile" ] || [ ! -f "$dockerfile" ]; then
-            echo "fly.toml [build] dockerfile is missing or names no file: '${dockerfile}'" >&2
-            exit 1
-          fi
+          dockerfile="$(python3 - <<'PY'
+          import os, sys, tomllib
+          with open("fly.toml", "rb") as handle:
+              config = tomllib.load(handle)
+          build = config.get("build")
+          value = build.get("dockerfile") if isinstance(build, dict) else None
+          if not isinstance(value, str) or value == "" or "\n" in value:
+              sys.exit("fly.toml [build] dockerfile is missing or not a one-line string")
+          root = os.path.realpath(".")
+          target = os.path.realpath(value)
+          if os.path.isabs(value) or os.path.commonpath([root, target]) != root or not os.path.isfile(target):
+              sys.exit(f"fly.toml [build] dockerfile names no file inside the checkout: {value!r}")
+          print(value)
+          PY
+          )"
           docker build -f "$dockerfile" -t lattice-demo:ci .
 
   required:
