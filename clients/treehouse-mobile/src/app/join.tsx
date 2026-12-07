@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, AppState } from "react-native";
 import { Redirect, router } from "expo-router";
 import { copyText, pasteText, shareText } from "../ui/handoff";
-import { joinScreen } from "../ui/join_view";
+import { JOIN_DISCARD_ACTION, JOIN_RECONNECT_ACTION, joinScreen, reconnectFailedScreen } from "../ui/join_view";
 import { ArtifactBox, Body, Button, ErrorLine, Page } from "../ui/OnboardingParts";
 import { useSession } from "../ui/SessionProvider";
 import type { JoinerView } from "../session/ceremony/joiner_saga";
@@ -17,14 +17,30 @@ const IDLE: JoinerView = { step: "no_key", publicKey: null, review: null, accept
 const WAIT_MS = 5_000;
 
 export default function Join(): React.JSX.Element {
-  const { joiner, finishJoin, stage } = useSession();
+  const { joiner, finishJoin, stage, retry, error, loading } = useSession();
   const view = useSyncExternalStore(
     (cb) => joiner?.subscribe(() => cb()) ?? (() => undefined),
     () => joiner?.state() ?? IDLE,
   );
   const [request, setRequest] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const screen = joinScreen(view);
+  // Set once a saved record this build does not know was discarded: the provider reconnects to recompute the stage.
+  const [discarded, setDiscarded] = useState(false);
+  const sawConnect = useRef(false);
+  const failedAfterDiscard = discarded && error !== null && !loading;
+  const screen = failedAfterDiscard ? reconnectFailedScreen(error) : joinScreen(view);
+
+  // After a discard, leave /join once the reconnect has finished and the stage is no longer "joining" (the entry
+  // route then picks onboarding or the tabs). A failed reconnect stays here, with its error and a retry.
+  useEffect(() => {
+    if (!discarded) return;
+    if (loading) {
+      sawConnect.current = true;
+      return;
+    }
+    if (!sawConnect.current || error !== null) return;
+    if (stage !== null && stage !== "joining") router.replace("/");
+  }, [discarded, loading, error, stage]);
 
   // Show your join request: its text is the public key; asking for it saves request_shown.
   useEffect(() => {
@@ -52,6 +68,12 @@ export default function Join(): React.JSX.Element {
 
   const act = useCallback(
     async (id: string) => {
+      // The reconnect after a failed discard runs with no joiner (a failed connect clears it): the provider's retry.
+      if (id === JOIN_RECONNECT_ACTION) {
+        sawConnect.current = false;
+        retry();
+        return;
+      }
       if (!joiner) return;
       setNotice(null);
       if (id === "share" && artifact) await shareText(artifact).catch(() => undefined);
@@ -66,13 +88,20 @@ export default function Join(): React.JSX.Element {
         const confirmed = await joiner.confirmOffer();
         if (confirmed.ok) await joiner.verify();
       } else if (id === "cancel") joiner.cancel();
-      else if (id === "retry") await joiner.verify();
+      else if (id === JOIN_DISCARD_ACTION) {
+        // The saved step is unknown to this build: delete the record, then reconnect so the launch stage is recomputed.
+        if ((await joiner.discardUnrecognized()).ok) {
+          sawConnect.current = false;
+          setDiscarded(true);
+          retry();
+        }
+      } else if (id === "retry") await joiner.verify();
       else if (id === "sync") await joiner.checkAdmitted();
       else if (id === "open") {
         if (await finishJoin()) router.replace("/threads");
       }
     },
-    [joiner, artifact, finishJoin],
+    [joiner, artifact, finishJoin, retry],
   );
 
   useEffect(() => {

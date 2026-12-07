@@ -69,6 +69,11 @@ export interface JoinerCeremony {
   finish(): Promise<Outcome<TreehouseSession, CeremonyRefusal>>;
   /** Drop an offer under review (memory only). Saved steps and the saved Group are never deleted here. */
   cancel(): void;
+  /**
+   * Delete this key's saved joiner record when, and only when, its step is not one this build knows (written by a
+   * newer build). Any known step refuses with "not_open" and nothing is deleted.
+   */
+  discardUnrecognized(): Promise<Outcome<null, CeremonyRefusal>>;
   /** The session opened for the saved Group, once one is open. */
   session(): TreehouseSession | null;
   /** Close the opened session, for good: a closed ceremony opens no session again (a relaunch makes a new one). */
@@ -435,6 +440,17 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
           if (failed) return refuse(failed);
         }
         return opened;
+      }),
+    discardUnrecognized: () =>
+      step(async () => {
+        const saved = record();
+        if (!saved || JOINER_STEPS.includes(saved.step as JoinerStep)) return refuse("not_open");
+        try {
+          await local.saveCeremony(JOINER_CEREMONY_ID, null);
+        } catch {
+          return refuse("storage_failed");
+        }
+        return ok(null);
       }),
     cancel() {
       pending = null;

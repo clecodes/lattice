@@ -191,6 +191,10 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-07 · row 693 step 3: an unknown saved joiner step can be read and discarded
+
+A joiner record whose step this build does not know now shows a Join screen with a body and one "Discard saved invitation" action, instead of an empty screen. `discardUnrecognized()` on the joiner saga deletes this key's record only when its step is not in `JOINER_STEPS` (a known step refuses with not_open and keeps the record); no existing path deleted a joiner record. `join.tsx` handles the new action ids (exported as constants from `join_view.ts`): discard, then the provider's `retry()` to recompute the stage, then replace the route with `/` once the reconnect finished with a stage other than joining; a failed reconnect shows its error with one Try again that calls `retry()` before the no-joiner guard. New `join_unknown_step.test.mts` (4 tests: views, discard then `launchStage` is onboarding, known step refused). Core 435/435, `tsc --noEmit` clean. Not run: `composition.tsx`'s `connectJoiner` itself (the test drives `launchStage`, the function it calls), the `join.tsx` effect and handlers (no render harness), any Simulator. Tier: Core.
+
 ### 2026-12-07 · row 693 step 2: joiner steps run one at a time
 
 The joiner saga's `step()` now runs through a promise chain like the admin saga's, so two overlapping steps cannot both open a session on the same replica file; `busy` stays true until the last queued step settles. New Core test in `joiner_guards.test.mts` (resume's open pending, a verify tap arrives: fails without the chain with a second open, passes with one open and one close). Joiner and ceremony test files pass 60/60 and `tsc --noEmit` is clean. Tier: Core. Simulator not run.
