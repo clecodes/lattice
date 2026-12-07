@@ -152,12 +152,15 @@ Expect a short outage: one volume means one machine. `fly.toml` sets `DEMO_ADMIS
 ## 4. Health checks
 
 ```sh
-for path in /livez /readyz /demo-endpoints.json /township; do
+for path in /livez /demo-endpoints.json /township; do
   printf '%s ' "$path"; curl -s -o /dev/null -w '%{http_code}\n' "https://lattice-demo-wss.fly.dev${path}"
 done
 ```
 
-Expect 200, 204, 200, 200.
+Readiness is asked from inside: `fly ssh console -C 'curl -s -o /dev/null -w %{http_code} http://127.0.0.1:4200/readyz'`
+answers 204 when ready. The public site answers 404 for `/readyz`.
+
+Expect 200, 200, 200.
 
 - `fly logs -a lattice-demo-wss` shows these lines:
   - "Adopting the existing demo fixture" (first deploy only);

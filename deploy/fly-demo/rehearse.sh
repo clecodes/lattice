@@ -107,6 +107,10 @@ code() { # <method> <path> [curl args...]: HTTP status through the host-mapped C
   curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X "$method" "$@" "${BASE}${path}" || true
 }
 
+ready_code() { # <container>: HTTP status of the in-container /readyz (it is not served publicly)
+  docker exec "$1" curl -s --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:4200/readyz || true
+}
+
 stop_running() {
   local ids
   ids="$(docker ps -q --filter "name=^lattice-rehearsal-" 2>/dev/null || true)"
@@ -123,13 +127,13 @@ run_ctr() { # <name> <image> <volume> [docker run args...]
   docker run -d --name "$name" -p "127.0.0.1:${HOST_PORT}:8080" -v "${vol}:/data" "$@" "$image" >/dev/null
 }
 
-wait_boot() { # <name>: /readyz 204 through Caddy, which the entrypoint starts last
+wait_boot() { # <name>: in-container /readyz 204 and /livez 200 through Caddy, which the entrypoint starts last
   local name="$1" i
   for ((i = 0; i < BOOT_TIMEOUT; i += 2)); do
-    [[ "$(code GET /readyz)" == "204" ]] && return 0
+    [[ "$(ready_code "$name")" == "204" && "$(code GET /livez)" == "200" ]] && return 0
     if [[ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" != "true" ]]; then
       docker logs --tail 40 "$name" 2>&1 | sed 's/^/  | /'
-      fail "container ${name} exited before /readyz answered 204"
+      fail "container ${name} exited before /readyz answered 204 and Caddy served /livez"
     fi
     sleep 2
   done
@@ -288,7 +292,8 @@ R1=lattice-rehearsal-r1
 run_ctr "$R1" "$NEW_IMG" "$VOL_A" -e DEMO_ADMISSION=1
 wait_boot "$R1"
 check "GET /livez" "$(code GET /livez)" 200
-check "GET /readyz" "$(code GET /readyz)" 204
+check "GET /readyz" "$(ready_code "$R1")" 204
+check "GET /readyz (public)" "$(code GET /readyz)" 404
 check "GET /demo-endpoints.json" "$(code GET /demo-endpoints.json)" 200
 check "endpoint count" "$(curl -s --max-time 15 "${BASE}/demo-endpoints.json" | jq '.endpoints | length')" 5
 check "GET /demo-seed/founder" "$(code GET /demo-seed/founder)" 200
@@ -390,7 +395,7 @@ check "POST /demo/slots/claim" "$(code POST /demo/slots/claim -H 'content-type: 
 check "GET /ws/slot/01" "$(code GET /ws/slot/01)" 404
 check "admit port inside the container" \
   "$(docker exec "$R4" curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:4210/demo/admit || true)" 000
-check "GET /readyz" "$(code GET /readyz)" 204
+check "GET /readyz" "$(ready_code "$R4")" 204
 if OUT="$(smoke "$R4" --no-post)"; then
   indent "$OUT"
   fail "the smoke passed with admission off"
@@ -472,7 +477,7 @@ hashes "$VOL_B" >"$WORK/r6-before"
 R6=lattice-rehearsal-r6
 run_ctr "$R6" "$OLD_IMG" "$VOL_B" -e DEMO_ADMISSION=0
 wait_boot "$R6"
-check "GET /readyz" "$(code GET /readyz)" 204
+check "GET /readyz" "$(ready_code "$R6")" 204
 check "GET /demo-endpoints.json" "$(code GET /demo-endpoints.json)" 200
 hashes "$VOL_B" >"$WORK/r6-after"
 diff -q "$WORK/r6-before" "$WORK/r6-after" >/dev/null || fail "the old image's boot changed a fixture file: $(diff "$WORK/r6-before" "$WORK/r6-after")"
