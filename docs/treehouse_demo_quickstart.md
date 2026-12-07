@@ -17,28 +17,36 @@ second participant can go offline, post, and catch up after reconnecting.
 | Need | Check | Expected |
 |---|---|---|
 | Node 22.12 or later (the starter's Vite needs at least 22.12.0) | `node -v` | `v22.12.0` or later |
-| Erlang/OTP 28 and Elixir 1.19.5 | `mix --version` (if `mix` is missing from `PATH`, or is a mise shim that errors, use `~/.asdf/shims/mix` as `AGENTS.md` describes; the launcher also honours `MIX=/path/to/mix`) | `Mix 1.19.5 (compiled with Erlang/OTP 28)` |
+| Erlang/OTP 28 and Elixir 1.19.5 | the `"$MIX" --version` line of the setup block below | `Mix 1.19.5 (compiled with Erlang/OTP 28)` |
 | Rust's `cargo` (the umbrella compile builds a Rustler NIF for `apps/township_bench`) | `cargo --version` | a version line |
 | Ports 4200 to 4205 and 5180 free | `lsof -nP -iTCP:4200 -sTCP:LISTEN` | no output |
 | `curl` and `lsof` | `command -v curl lsof` | two paths |
 | A private temporary directory | `echo "$TMPDIR"` | a directory that no ancestor makes group or other writable (see Troubleshooting) |
 
 One-time setup from the repository root (about 4 seconds for deps and about 10 seconds for the npm steps;
-the first Elixir compile took about 6 minutes on a busy machine, so allow time):
+the first Elixir compile took about 6 minutes on a busy machine, so allow time). The first line picks the
+`mix` the launcher will use: `$MIX` if you set it, else the asdf shim if you have one, else `mix` on
+`PATH`. A mise `mix` shim that is first on `PATH` can fail even when asdf works (`AGENTS.md`), so the block
+never calls a bare `mix`. If you use asdf, also put its Erlang and Elixir `bin` directories first on `PATH`
+as `AGENTS.md` shows, so the BEAM processes the relay starts do not pick up another Erlang.
 
 ```sh
-mix deps.get
+if [ -z "${MIX:-}" ]; then if [ -x "$HOME/.asdf/shims/mix" ]; then MIX="$HOME/.asdf/shims/mix"; else MIX=mix; fi; fi; export MIX
+"$MIX" --version
+"$MIX" deps.get
 npm --prefix clients/lattice-client ci
 npm --prefix clients/lattice-client run build
 npm --prefix clients/lattice-shell-kit ci
 npm --prefix clients/lattice-browser-starter ci
-mix compile
+"$MIX" compile
 ```
 
 The relay is started without compiling (`mix run --no-compile`), so `mix compile` must have run first.
-The launcher does not install packages or build the clients: it checks for this setup's output and stops,
-naming what is missing, before it starts the relay. Its fixture step (`mix run`) may still recompile Elixir
-sources that changed since your last `mix compile`.
+The launcher does not install packages or build the clients: it checks for this setup's output (including
+`_build/` and the client's `dist/src/index.js`) and stops, naming what is missing, before it starts the
+relay. Its runtime data stays in a temporary directory, but build caches in the checkout do not: the
+fixture step (`mix run`) may recompile Elixir sources that changed since your last `mix compile` into
+`_build/`, and Vite keeps its caches under `clients/lattice-browser-starter/node_modules/`.
 
 ## Start the relay
 
@@ -50,13 +58,18 @@ The launcher prepares a fresh demo fixture in a new temporary directory, starts 
 `127.0.0.1:4200` to `4205`, starts the browser starter's Vite server on `127.0.0.1:5180`, and prints the
 two participant URLs. Startup took about 45 to 65 seconds. It stops both processes and deletes the
 temporary directory on Ctrl-C. It stays on loopback, never starts a simulator, and never contacts the
-public relay. Pass `--web-port <port>` to move the starter (1 to 65535, not 4200 to 4205).
+public relay. It ignores any carrier deployment settings in your shell (`LATTICE_CARRIER_*`,
+`RELEASE_ROOT`, `PHX_SERVER`), so those variables cannot point its relay at a deployment you operate from the same shell. Pass
+`--web-port <port>` to move the starter (1024 to 65535, not 4200 to 4205, and not a port browsers refuse
+to open such as 6667).
 
-The relay starts empty on every launch. Open the participants in new private windows each time (or in
-profiles with no stored data for `127.0.0.1:5180`); a window kept from an earlier launch holds history the
-new relay does not have.
+The relay starts empty on every launch, but the browser keeps what each participant stored. Private
+windows of one browser share one private session until the last of them closes: in Chrome, a new
+Incognito window opened while any Incognito window is still open reuses the earlier history. Before each
+launch, close every private window of that browser (or use two browser profiles with no stored data for
+`127.0.0.1:5180`). A session kept from an earlier launch holds history the new relay does not have.
 
-Check the relay: `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4200/readyz` prints `204` (ready, no body; `503` while an instance is not ready).
+Check the relay: `curl --noproxy '*' -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4200/readyz` prints `204` (ready, no body; `503` while an instance is not ready).
 
 ## Open the first participant (browser)
 
@@ -106,9 +119,10 @@ guide.
 | Symptom | Cause and fix |
 |---|---|
 | `Port 4200 is already in use` (or 5180) | Another listener holds the port. Stop it, or pass `--web-port` for the starter. The relay ports are fixed. |
-| `No temporary directory the relay accepts` | The carrier server refuses a manifest unless every ancestor directory is owned by root or you and is not group or other writable, so Linux `/tmp` (mode 1777) never qualifies. The launcher tries `$TMPDIR`, then `$XDG_RUNTIME_DIR`, then `/tmp`. Point `TMPDIR` at a directory only you can write, for example `mkdir -m 700 -p "$HOME/.treehouse-demo-tmp"` and `export TMPDIR="$HOME/.treehouse-demo-tmp"`. |
+| `Could not check whether port ... is free` | `lsof` failed to inspect the port. The launcher stops rather than assume the port is free; run `lsof -nP -iTCP:<port> -sTCP:LISTEN` yourself to see why. |
+| `No temporary directory the relay accepts` | The carrier server refuses a manifest unless every ancestor directory is owned by root or you and is not group or other writable, so Linux `/tmp` (mode 1777) never qualifies. The launcher tries `$TMPDIR`, then `$XDG_RUNTIME_DIR`, then `/tmp`, and skips one it cannot create a directory in. Point `TMPDIR` at a directory only you can write, for example `mkdir -m 700 -p "$HOME/.treehouse-demo-tmp"` and `export TMPDIR="$HOME/.treehouse-demo-tmp"`. |
 | `manifest_path_permissions` refusal when you run the relay script yourself | The same rule. Give `DEMO_ECOSYSTEM_DIR` a real path (no symlinks) whose ancestors pass it. |
 | `The one-time setup is incomplete` | Run the setup block again; the message names the missing piece. |
 | `Demo relay failed to start within 600 seconds.` | Read the `[relay]` lines above it. If a setup step was skipped, run the setup block again. |
 | `mix compile` fails building `township_bench` | `cargo` is not on `PATH` (`AGENTS.md` lists it for this NIF; not reproduced for this guide). Install Rust and retry. |
-| A new post stays pending after restarting the launcher | The window or profile kept history from an earlier launch that the new, empty relay does not have. Close it and open a new private window. |
+| A new post stays pending after restarting the launcher | The browser kept history from an earlier launch that the new, empty relay does not have. Closing only that window is not enough while any other private window of the same browser is open. Close every private window of that browser, then open two new ones (or use fresh profiles). |
