@@ -157,10 +157,22 @@ for path in /livez /demo-endpoints.json /township; do
 done
 ```
 
-Readiness is asked from inside: `fly ssh console -C 'curl -s -o /dev/null -w %{http_code} http://127.0.0.1:4200/readyz'`
-answers 204 when ready. The public site answers 404 for `/readyz`.
-
 Expect 200, 200, 200.
+
+Readiness is asked from inside, never from the public origin:
+
+```sh
+fly ssh console -a lattice-demo-wss -C 'curl -s --max-time 15 -o /dev/null -w %{http_code} http://127.0.0.1:4200/readyz'
+```
+
+Expect 204. The public site answers 404 for `/readyz` (row 686). Confirm the new Caddy config is
+live; this request never reaches the carrier on the new image:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' https://lattice-demo-wss.fly.dev/readyz
+```
+
+Expect 404. A 204 means the image still proxies readiness publicly: the deploy did not take.
 
 - `fly logs -a lattice-demo-wss` shows these lines:
   - "Adopting the existing demo fixture" (first deploy only);
@@ -213,6 +225,11 @@ This can run from any checkout:
 - the old entrypoint ignores the variable;
 - the old image does not serve `/demo/admit`, so it answers 405;
 - the rest of `fly.toml` is byte-identical to `91f68015a`.
+
+Rollback reopens public readiness: the pinned image's Caddy proxies `/readyz` to the carrier on
+port 4200, whatever `DEMO_ADMISSION` says, so anonymous callers can again trigger the full
+readiness probe (row 686). Treat the rollback as temporary and redeploy an image built from row
+686 or later once the fault is fixed.
 
 The rehearsal's R6 boots the old image on a volume that holds the completion marker and a
 demo-key op, and checks that the boot leaves every fixture file byte-identical.
@@ -293,6 +310,14 @@ onto machine `85762e9f022508`. Replace the machine instead.
    restored volume attached to the new machine.
    - Re-run the step 0 op-count one-liner with `--machine <new machine id>`. Every count must be
      at least step 2's; a higher count is a write from the window above.
+   - Ask readiness from inside the new machine; the public loop cannot see it (row 686):
+
+     ```sh
+     fly ssh console -a lattice-demo-wss --machine <new machine id> -C 'curl -s --max-time 15 -o /dev/null -w %{http_code} http://127.0.0.1:4200/readyz'
+     ```
+
+     It must answer 204 on either image. Any other answer (503 when a log is not writable) stops
+     the restore here: do not uncordon, and keep the old machine and volume.
    - The checks that depend on the image:
 
      | Clone runs | Check |
@@ -306,10 +331,11 @@ onto machine `85762e9f022508`. Replace the machine instead.
    fly machine uncordon <new machine id> -a lattice-demo-wss
    ```
 
-   Then run the step 4 public health loop (expect 200, 204, 200, 200) and the public
+   Then run the step 4 public health loop (expect 200, 200, 200) and the public
    `POST /demo/admit` check. Its answer must match the image table at the top: 200 or 404 on the
    new image, 405 on the pre-admission image. With the old machine cordoned, every public answer
-   comes from the new machine.
+   comes from the new machine. Re-run the step 4 in-VM readiness command on the new machine: it
+   must still answer 204, or keep the old machine and volume and do not go on to step 6.
 
 6. Only then destroy the old machine and then the old volume:
 

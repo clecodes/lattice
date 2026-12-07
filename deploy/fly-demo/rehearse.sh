@@ -108,7 +108,8 @@ code() { # <method> <path> [curl args...]: HTTP status through the host-mapped C
 }
 
 ready_code() { # <container>: HTTP status of the in-container /readyz (it is not served publicly)
-  docker exec "$1" curl -s --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:4200/readyz || true
+  # 15 s like `code`: a valid probe can wait on the holder and then on the storage check.
+  docker exec "$1" curl -s --max-time 15 -o /dev/null -w '%{http_code}' http://127.0.0.1:4200/readyz || true
 }
 
 stop_running() {
@@ -279,11 +280,20 @@ check "request_body max_size on the /demo/slots/claim route" "$CLAIM_MAX_SIZE" "
 # rename groups by first appearance before comparing, so only a real route change differs.
 # shellcheck disable=SC2016 # a jq program, not shell
 CANON_GROUPS='([.. | objects | select(has("group")) | .group] | reduce .[] as $g ([]; if index([$g]) then . else . + [$g] end)) as $order | ($order | to_entries | map({key: .value, value: ("g\(.key)")}) | from_entries) as $names | walk(if type == "object" and has("group") then .group = $names[.group] else . end)'
-jq -S "$CANON_GROUPS" "$WORK/old.json" >"$WORK/old-canon.json"
-jq -S "walk(if type == \"array\" then map(select((type != \"object\") or (((.match // []) | map(.path // []) | flatten | map(select(. == \"/demo/admit\" or . == \"/demo/slots/claim\" or startswith(\"/ws/slot/\"))) | length) == 0))) else . end) | $CANON_GROUPS" \
-  "$WORK/new.json" >"$WORK/new-without-admit.json"
+# Row 686: the old image proxies /readyz to the carrier; the new one answers a static 404.
+READYZ_HANDLERS='[.. | objects | select(has("match")) | select([.match[] | (.path // [])[]] | index("/readyz")) | .. | objects | select(has("handler") and .handler != "subroute") | if .handler == "static_response" then "static_response \(.status_code)" else .handler end]'
+check "handlers on the /readyz route in the old config" "$(jq -c "$READYZ_HANDLERS" "$WORK/old.json")" '["reverse_proxy"]'
+check "handlers on the /readyz route in the new config" "$(jq -c "$READYZ_HANDLERS" "$WORK/new.json")" '["static_response 404"]'
+# Drops the routes matching any listed path, then renames the groups (see CANON_GROUPS).
+without_routes() { # <json file> <jq boolean over a path string>
+  jq -S "walk(if type == \"array\" then map(select((type != \"object\") or (((.match // []) | map(.path // []) | flatten | map(select($2)) | length) == 0))) else . end) | $CANON_GROUPS" "$1"
+}
+without_routes "$WORK/old.json" '. == "/readyz"' >"$WORK/old-canon.json"
+without_routes "$WORK/new.json" \
+  '. == "/readyz" or . == "/demo/admit" or . == "/demo/slots/claim" or startswith("/ws/slot/")' \
+  >"$WORK/new-without-admit.json"
 diff -q "$WORK/old-canon.json" "$WORK/new-without-admit.json" >/dev/null ||
-  fail "the adapted configs differ beyond the /demo/admit, /demo/slots/claim and /ws/slot/NN routes: $(diff "$WORK/old-canon.json" "$WORK/new-without-admit.json" | head -20)"
+  fail "the adapted configs differ beyond the /readyz, /demo/admit, /demo/slots/claim and /ws/slot/NN routes: $(diff "$WORK/old-canon.json" "$WORK/new-without-admit.json" | head -20)"
 pass
 
 # --- R1 --------------------------------------------------------------------------------------
