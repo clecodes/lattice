@@ -24,8 +24,9 @@
 # or an ephemeral port when the base is 0). Slot claims and logs live under the directory
 # and survive restarts. The relay operator can read every stored operation in every slot
 # and can withhold any of them; every admitted key (anyone can admit one) can read every
-# slot. Prints `DEMO_SLOTS_READY <claimed>/<total>` once the slot
-# owner runs. `--slot-*` without `--slots-dir` is a usage error.
+# slot. Once the slot owner runs it prints `DEMO_SLOT_LIMITS ...` (row 642: the effective
+# per-slot ceiling and cutoff and the slot pool's volume bound), then
+# `DEMO_SLOTS_READY <claimed>/<total>`. `--slot-*` without `--slots-dir` is a usage error.
 
 usage = fn ->
   IO.puts(
@@ -114,11 +115,20 @@ end)
 if slots do
   spawn(fn ->
     Enum.reduce_while(1..1_200, nil, fn _attempt, nil ->
-      case LatticeCarrierServer.DemoSlots.status() do
-        {claimed, total} ->
-          IO.puts("DEMO_SLOTS_READY #{claimed}/#{total}")
-          {:halt, :ok}
+      # Row 642: the effective per-slot limits need the admission table too.
+      with {claimed, total} <- LatticeCarrierServer.DemoSlots.status(),
+           %{} = limits <- LatticeCarrierServer.DemoAdmission.limits_for({:demo_slot, 1}) do
+        pool = LatticeCarrierServer.DemoSlots.pool_bound_bytes(Map.put(limits, :slots, total))
 
+        IO.puts(
+          "DEMO_SLOT_LIMITS ceiling=#{limits.ceiling_bytes}B/#{limits.ceiling_ops} " <>
+            "cutoff=#{limits.admitted_cutoff_bytes}B/#{limits.admitted_cutoff_ops} " <>
+            "pool_at_rest=#{pool.at_rest}B pool_peak=#{pool.peak}B"
+        )
+
+        IO.puts("DEMO_SLOTS_READY #{claimed}/#{total}")
+        {:halt, :ok}
+      else
         nil ->
           Process.sleep(50)
           {:cont, nil}
