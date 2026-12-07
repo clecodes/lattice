@@ -103,7 +103,9 @@ lists 12.
 ### Step 3: Play a short activity script and print a summary
 
 After seeding: every member posts once; three members post a second time; one member edits a post;
-one deletes a post; the admin removes one member; the removed member attempts a post through the mobile session. Assert that the session refuses to sign it
+one deletes a post; the admin removes one member; the removed member's session syncs until its local status is
+`removed` (the session refuses to sign only after it has received the removal, as
+`m1_close.test.mts` does); only then the removed member attempts a post through the mobile session. Assert that the session refuses to sign it
 (`test/core/m1_close.test.mts:54` shows a removed key gets no composer and signs nothing) and print
 "refused by the session". Non-claim: the Thread grant can still be live after the Space removal, so a
 post signed some other way (outside the session) could be honored by the Thread judge; this script does
