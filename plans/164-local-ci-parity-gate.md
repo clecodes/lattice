@@ -511,7 +511,7 @@ commands below and note it.
 | `clients/lattice-shell-kit` | `npm run typecheck && npm run check` | `check` is the boundary script (`node scripts/boundary.mjs`); CI runs both (`flagship.yml:299`); the package has no test script |
 | `clients/lattice-mobile-core` | `npm run typecheck && npm test` | its `tsconfig.json` includes only `src`, so test files are not typechecked (row 706) |
 | `clients/treehouse-mobile` | `npm run typecheck && npm run test:core` | needs `MIX_ENV=test mix compile` and a fresh `clients/lattice-client` build first, or Core reports "missing BEAM test build" |
-| `clients/lattice-browser-starter` | `npm run build && npm test` | `build` already runs `vue-tsc`; the Docker image build stays CI-only |
+| `clients/lattice-browser-starter` | `npm run build && npm test` | `build` already runs `vue-tsc`; the Docker image build is an intentional exclusion: the script header names it as not run locally, and the parity checker carries it as an explicit allowed exclusion (so a second unlisted command in that job still fails the check) |
 
 Done criteria for this addition:
 

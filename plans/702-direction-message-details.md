@@ -74,7 +74,7 @@ export PATH="$HOME/.asdf/installs/erlang/28.3.1/bin:$HOME/.asdf/installs/elixir/
 `test/core/message_sheet.test.mts`, `test/core/review_239_fixes.test.mts` and
 `test/core/refusal_states.test.mts` (see step 3);
 `src/app/thread/[replica].tsx` (it owns the sheet callback, the router and the merged late-arrival
-flag, so it opens the details route with the message id and that flag);
+flag, so it opens the details route with the replica, the message id and that flag; timelines are keyed by replica and a sibling route does not inherit `[replica].tsx`'s parameter, so the details screen reads `timelines[replica]` from its own parameter and never scans other threads; cover that lookup in the view test);
 `src/ui/strings.ts`; `docs/treehouse-mobile/04-screens-and-flows.md` (remove the two "does not exist"
 notes) and `PROGRESS.md`.
 

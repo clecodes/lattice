@@ -145,9 +145,9 @@ In the new test, count calls instead of timing them. `:erlang.trace_pattern/3` i
 test module must be `async: false`, and the pattern must be reset with
 `:erlang.trace_pattern({Lattice.Authority.Delegation, :valid_sig?, 1}, false, [:local])` in an
 `on_exit` (or `after`) so a failed assertion cannot leave it installed. First confirm the trace sees a non-zero count on unmodified code (run the traced analysis once before step 2 and look at the count, which should be about D²/2; this is a one-off check, do not commit an assertion for it, because step 2 makes it false); a zero count means the pattern names the wrong module or the analysis runs in another process. Trace `Lattice.Authority.Delegation.valid_sig?/1` for
-the test process with `:erlang.trace_pattern({Lattice.Authority.Delegation, :valid_sig?, 1}, true, [:local])`
-and `:erlang.trace(self(), true, [:call])`, run the analysis of the 200-deep chain, turn tracing
-off, then call `ref = :erlang.trace_delivered(self())` and wait with
+a separate worker process: a process cannot be its own tracer, so the test process is the tracer and the analysis runs in a spawned worker. Set `:erlang.trace_pattern({Lattice.Authority.Delegation, :valid_sig?, 1}, true, [:local])`,
+spawn a worker that waits for a go message, call `:erlang.trace(worker, true, [:call])`, send go, let the worker run the analysis of the 200-deep chain and send its result back, turn tracing
+off, then call `ref = :erlang.trace_delivered(worker)` and wait with
 `assert_receive {:trace_delivered, _, ^ref}` (trace messages are delivered asynchronously, so
 counting before this barrier can see only a prefix and let the old code pass), and only then count
 the `{:trace, _, :call, _}` messages in the mailbox. Assert the count is greater than zero (a trace that silently observes nothing must fail) and at most 3 per delegation (the analysis also checks each signature once when it collects delegations and once more for the genesis delegation, so a correct result is about 2 per delegation plus 1).

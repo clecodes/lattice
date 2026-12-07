@@ -127,7 +127,7 @@ In `holder.ex`, for relay-enabled path holders only (the same clause head as
 `rehearse_durability({:path, path}, [_realm | _realms], durability)`), call `disk_matches(path, log)`
 after `load_source` and map a mismatch to `{:error, :disk_encoding_drift}` so `init/1` stops with
 that reason. Read-only holders keep booting. Add a `holder_test.exs` case: write a valid dump, append
-one byte to the file, start a relay-enabled holder, assert start fails with `:disk_encoding_drift`;
+one byte to the file, start a relay-enabled holder, assert start fails with `{:source_error, :disk_encoding_drift}` (the existing catch-all at `holder.ex:192` wraps the reason; add no new `init/1` branch);
 and a case showing a read-only holder on the same file still starts (if `Log.restore` accepts the
 trailing byte; if it does not, assert the existing error instead and say so).
 
