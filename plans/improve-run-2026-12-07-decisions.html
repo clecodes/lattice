@@ -118,6 +118,14 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Why</dt><dd>Closing that needs native commands that build each payload from typed arguments. That is a design row (714), not a patch to an allowlist.</dd>
 </dl></section>
 
+<h2 class="group">Slice 690, 2026-12-07</h2>
+
+<section class="d" id="r7-17"><h2><span>R7-17</span> Plan 690's review-driven additions are accepted; the pull request stays a draft until a third round confirms them</h2><dl>
+<dt>Decision</dt><dd>PR #291 keeps three things the plan did not list: <code>depth()</code> is also iterative, a dependency cycle throws a new <code>DagCycleError</code>, and <code>materialize</code> clears the shared cache before reduction. It is a draft until Codex Sol 6.2 and Neon review the last fix commit.</dd>
+<dt>Why</dt><dd>All three came from reviewer findings that were reproduced with a failing test first, and all stay inside the plan's files. <code>depth()</code> overflowed on the same 4,000-op chain, so fixing only <code>ancestors</code> would have left the thread unreadable. The last fixes had been seen by no reviewer, and <code>authority.ts</code> is under the second-review rule.</dd>
+<dt>Deferred</dt><dd>Rows 718 (OR-set reducer cache), 719 (bind the cache to its op set) and 720 (cycle refusal in <code>canonicalOrder</code>). The oldest-first cubic walk stays with row 657.</dd>
+</dl></section>
+
 </main>
 </body>
 </html>
