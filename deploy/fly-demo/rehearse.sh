@@ -162,15 +162,18 @@ run_ctr() { # <name> <image> <volume> [docker run args...]
 }
 
 wait_boot() { # <name>: /livez 200 through Caddy, which the entrypoint starts last, then in-container /readyz 204
-  local name="$1" deadline=$((SECONDS + BOOT_TIMEOUT)) left
-  # Each probe is capped at the time left, so none outlives the deadline by more than its 2 s kill grace.
+  local name="$1" deadline=$((SECONDS + BOOT_TIMEOUT)) left state
+  # Each probe is capped at the time left, so none outlives the deadline by more than its 2 s kill
+  # grace. The state check and the failure-path logs are bounded separately (15 s each).
   while left=$((deadline - SECONDS)); ((left > 0)); do
     # /livez first: the readiness probe checks storage, so run it only once Caddy is up.
     if [[ "$(code GET /livez --max-time "$((left < 15 ? left : 15))")" == "200" ]]; then
       left=$((deadline - SECONDS))
       if ((left > 0)) && [[ "$(ready_code "$name" "$left")" == "204" ]]; then return 0; fi
     fi
-    if [[ "$(bounded 15 docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" != "true" ]]; then
+    # A stopped (slow) inspect is not an exit: 124 keeps waiting, and the deadline still governs.
+    state="$(bounded 15 docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" || state="$?"
+    if [[ "$state" != "true" && "$state" != "124" ]]; then
       boot_logs "$name"
       fail "container ${name} exited before /readyz answered 204 and Caddy served /livez"
     fi
