@@ -144,6 +144,19 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Why</dt><dd>Each push draws a new round, and the rounds were finding narrower cases each time. The plans are checked again when each one is executed.</dd>
 </dl></section>
 
+<h2 class="group">Slice 687, 2026-12-07</h2>
+
+<section class="d" id="r7-21"><h2><span>R7-21</span> Slice 687: the signing guard is stricter than the plan, and the committed-profile gap is recorded, not patched</h2><dl>
+<dt>Decision</dt><dd>Draft PR #292 keeps four things beyond the plan's text: a pending intent signs only for its exact rooted replica (never the bare nonce name), the bound prefix must use minimal CBOR headers, the signer is checked before the replica, and a key-store failure on an in-scope payload is reported as itself. A Thread profile the webview has committed stays signable; the test <code>committed_thread_profile_is_in_scope_without_a_space_reference</code> documents that and must flip when row 714 lands.</dd>
+<dt>Why</dt><dd>Each addition came from a reviewer finding checked against the TypeScript builders, which always bind the root before asking for a signature. A native "Space references Thread" check would not close the committed-profile gap, because native commit does not verify frame signatures and the held Space can sign a reference to any Thread.</dd>
+<dt>Not claimed</dt><dd>A full local <code>cargo test --locked</code>: the BEAM-peer tests fail in the worktree on a Mix dependency error (row 722). Hosted CI, including the packaged macOS jobs, is the gate.</dd>
+</dl></section>
+
+<section class="d" id="r7-22"><h2><span>R7-22</span> The slice workflow's closing step failed on a network error; the coordinator pushed and opened the PR</h2><dl>
+<dt>Decision</dt><dd>The four round-two Codex findings (all P3) had no fix pass in the workflow, so one Opus agent fixed them in the same worktree (<code>d7770fe2</code>) before a confirming review.</dd>
+<dt>Why</dt><dd>The workflow runs two review rounds and fixes only after the first. Leaving the bare-name acceptance in would have contradicted the plan's rooted-replica rule.</dd>
+</dl></section>
+
 </main>
 </body>
 </html>
