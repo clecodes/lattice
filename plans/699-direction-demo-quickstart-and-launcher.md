@@ -106,8 +106,11 @@ otherwise keep it out of the tree and describe it in your report.
 Sections, in order: "What you will see" (three sentences); "Prerequisites" (versions and how to
 check each); "Start the relay"; "Open the first participant (browser)"; "Open the second participant
 (the starter's neighbor role)"; "Invite and join" (browser path: the fixture already admits the
-neighbor, so there is no ceremony to run); "Mobile app demo (separate path)" (Simulator only, clearly
-labelled as a different group on the loopback demo relay: `ceremony:relay`, Metro with
+neighbor, so there is no ceremony to run); "Mobile app demo (separate path)" (include this section only if you ran it in step 1, which needs
+Xcode; without Xcode leave it out, the guide then has nine sections, and say so in your report.
+Simulator only, clearly labelled as a different group with its own relay: `ceremony:admin` builds
+its own group and starts its own relay, and its offer routes the phone there, so name that relay,
+not the browser starter's, when you describe stopping or wiping it. Commands: `ceremony:relay`, Metro with
 `EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN`, then the three ceremony hand-offs, join request, offer and
 acceptance, as `ceremony_admin.mts` describes them; say plainly that the phone does not join the
 browser starter's group); "Try the beats" (pause sync and post on both sides; relay
@@ -137,7 +140,7 @@ leaves no process listening on the ports it printed (`lsof -i :<port>` prints no
 
 ## Done criteria
 
-- [ ] `docs/treehouse_demo_quickstart.md` exists with ten sections
+- [ ] `docs/treehouse_demo_quickstart.md` exists with ten sections (nine if the mobile section was left out for lack of Xcode)
 - [ ] `grep -n 'treehouse_demo_quickstart' README.md` has a match
 - [ ] The report lists the commands run in step 1 with timings, and the tier reached (Core or Simulator)
 - [ ] `git status --short` shows only in-scope files

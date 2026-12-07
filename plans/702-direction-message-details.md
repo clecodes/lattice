@@ -71,7 +71,8 @@ export PATH="$HOME/.asdf/installs/erlang/28.3.1/bin:$HOME/.asdf/installs/elixir/
 
 **In scope**: a new route file for the details screen under `src/app/thread/`; a new
 `src/ui/message_details_view.ts` and its Core test; the sheet component (one new action); `src/ui/message_sheet.ts` and
-`test/core/message_sheet.test.mts` (see step 3);
+`test/core/message_sheet.test.mts`, `test/core/review_239_fixes.test.mts` and
+`test/core/refusal_states.test.mts` (see step 3);
 `src/app/thread/[replica].tsx` (it owns the sheet callback, the router and the merged late-arrival
 flag, so it opens the details route with the message id and that flag);
 `src/ui/strings.ts`; `docs/treehouse-mobile/04-screens-and-flows.md` (remove the two "does not exist"
@@ -135,8 +136,8 @@ early with Copy only for a message that is not `honored`. Add a `details` item t
 `sheetItemLabel`, and update both guards so Details is offered for every message: removed, refused and
 honored. `sheetFor` returns null when no item is left and `canOpenSheet` in `[replica].tsx:71` opens the
 sheet only when `sheetItems(...)` is non-empty, so both follow from the helper once Details is always
-present. Update `test/core/message_sheet.test.mts` (and any assertion in `review_239_fixes.test.mts` or
-`refusal_states.test.mts` that expects an empty or Copy-only list) so removed, refused and honored messages
+present. Update `test/core/message_sheet.test.mts` (and every exact-list assertion in `review_239_fixes.test.mts` and
+`refusal_states.test.mts`, including lists such as `["copy", "delete"]`, which now also contain `details`) so removed, refused and honored messages
 each include `details`, and the existing Copy, Edit, Delete and Remove eligibility is otherwise unchanged.
 
 **Verify**: `npm run typecheck` and `npm run test:core` pass. If Xcode is available, open a thread

@@ -107,7 +107,7 @@ Without the first command the Core suite reports dozens of "missing BEAM test bu
 
 ## Scope
 
-**In scope**: the source files named above, `src/app/join.tsx` (the redirect described in step 3 and one new branch in its `act` callback,
+**In scope**: the source files named above, `src/app/join.tsx` (one new branch in its `act` callback, which also navigates as step 3 says,
 step 3), `src/ui/strings.ts` (one new string for step 3), `src/ui/SessionProvider.tsx` (step 3 only: the
 stage recompute after the discard, nothing else in that file),
 tests under `test/core/`, and the `PROGRESS.md` log line.
@@ -162,10 +162,12 @@ The stored `stage` is written during connect (`SessionProvider.tsx:163` and `:24
 user back to `/join`. `SessionProvider` already has `retry()` (`:371`), which bumps the attempt counter
 and re-runs `boot.connect`, recomputing the stage from the store. Call `retry()` after the discard
 (through the session context `join.tsx` already reads); add no new stage logic. After the reconnect the
-stage can be `"onboarding"`, and `join.tsx:82` redirects only for `"group"`, so also redirect to the
-app's entry route (`/`, which routes on the stage) when the stage is neither `"joining"` nor
-`"group"`. There is no render harness, so check the resulting route by hand if a Simulator is
-available (discard, then confirm the app leaves `/join`) and say in your report whether you did. The package has no render-level test harness, so assert the id the view emits equals the
+stage can be `"onboarding"`. Do not add a stage-based redirect to `join.tsx`: an onboarding user
+reaches `/join` from Choose ("Join a group"), so redirecting on that stage would make the ceremony
+unreachable. Instead, in the discard branch only, after `retry()` call the router's replace to the
+entry route (`/`), which routes on the fresh stage. There is no render harness, so check by hand if
+a Simulator is available (discard leaves `/join`; "Join a group" from Choose still opens it) and
+say in your report whether you did. The package has no render-level test harness, so assert the id the view emits equals the
 id the `act` branch handles by exporting the id as a constant from `join_view.ts` and importing it
 in `join.tsx`. Add a view test: a record with `step: "future_step"` yields at least one enabled action. Add a saga
 test: after that action runs, the local store holds no joiner ceremony record and the launch stage
