@@ -202,6 +202,11 @@ tests with a fake `fetch`: a reply that never resolves rejects after the timeout
 an oversized body rejects, an endpoint whose `ws_url` is on another host rejects, a valid
 manifest whose relay port differs from the origin's port is accepted, and an `http://localhost:4177`
 origin with a `ws://127.0.0.1:<port>` endpoint is accepted (while `ws://example.test` still rejects).
+The validated manifest must also yield at least one route the app can use: `routesOf()` in
+`src/composition.tsx` drops entries whose `product` is not a Treehouse Space or Thread, and an empty
+route list would put the app in the Group stage unable to connect. Reject a manifest with an empty
+`endpoints` array or with no entry of a supported product (reuse the product test `routesOf()`
+applies; do not duplicate the list), and add a test for each.
 
 **Verify**: `npm run typecheck && npm run test:core` pass.
 
