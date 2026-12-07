@@ -100,8 +100,11 @@ Keep the `/livez` block unchanged.
 
 In `rehearse.sh`, add a helper next to `code` that returns the in-container status, using
 `docker exec <container> curl -s --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:4200/readyz`
-with the script's existing container-name variable. Use it in `wait_boot` and in the three
-`check "GET /readyz" ...` lines (expected value stays `204`). Add one new check that the public
+taking the container name as its first argument. There is no single container variable: `wait_boot`
+receives a local `name`, and each scenario has its own (`R1`, `R3`, `R7`, `R8` and so on), so pass
+the scenario's own variable at every call site and never guess the running container. Use the
+helper in `wait_boot` (with `"$name"`) and in the three `check "GET /readyz" ...` lines (expected
+value stays `204`). Add one new check that the public
 path is closed: `check "GET /readyz (public)" "$(code GET /readyz)" 404`.
 
 **Verify**: `bash -n deploy/fly-demo/rehearse.sh` exits 0, and
@@ -128,7 +131,7 @@ answers 204 when ready. The public site answers 404 for `/readyz`." Keep line 43
 
 ## STOP conditions
 
-- `rehearse.sh` has no single container-name variable to pass to `docker exec`.
+- A `/readyz` check sits where no scenario container variable is in scope.
 - Any other tracked file fetches `/readyz` from the public origin (`grep -rn 'readyz' scripts clients docs deploy`): list them and stop.
 - A Fly check or the entrypoint turns out to depend on `/readyz` through Caddy.
 

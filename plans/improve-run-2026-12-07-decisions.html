@@ -80,6 +80,18 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Why</dt><dd>Row 642 added per-slot ceilings and wrote down what one abuser can still do: hold all 16 slots within about three hours and cut off joiners on every slot in about a minute. That is the gap row 703 names, so the row is still needed.</dd>
 </dl></section>
 
+<h2 class="group">Review of the plans, 2026-12-07</h2>
+
+<section class="d" id="r7-09"><h2><span>R7-09</span> Plan 687 binds replica and signer, and says plainly what it does not close</h2><dl>
+<dt>Decision</dt><dd>The desktop signing guard checks the domain tag for every payload and, for ops and delegations, also the replica and signer fields. The plan no longer says it removes the signing oracle. Row 714 (P1, design) covers per-flow native signing.</dd>
+<dt>Why</dt><dd>The review bot on PR #290 was right: ops and delegations are on the allowlist, so a tag check alone still signs a delegation the webview invents. The webview legitimately authors those payloads today, so the full fix is a redesign, not a patch.</dd>
+</dl></section>
+
+<section class="d" id="r7-10"><h2><span>R7-10</span> Ten other plan corrections from the PR #290 review were accepted</h2><dl>
+<dt>Decision</dt><dd>All were checked against the code and fixed in the plan files: 686 (pass each scenario's container to the readiness helper), 688 (commit the classifier script executable), 689 (forward the new option through <code>lattice_carrier_server.ex</code>), 692 (the negative export sets <code>EXPO_PUBLIC_TREEHOUSE_DEMO=1</code>), 693 (validate <code>endpoints[].ws_url</code> by hostname), 694 (count signature calls, no timing ratio), 695 (answer <code>rate_limited</code>; client backoff is row 716), 696 (the probe's build output is in scope), 699 (use the browser starter's two roles when there is no Simulator), 702 (show only fields the timeline item carries; the rest is row 715).</dd>
+<dt>Why</dt><dd>Each finding described a step that would have failed or hit its own stop condition during execution.</dd>
+</dl></section>
+
 </main>
 </body>
 </html>

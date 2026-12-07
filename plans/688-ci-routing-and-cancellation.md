@@ -116,6 +116,8 @@ Pushes to `main` keep running to completion.
 
 Create `.github/scripts/classify_changes.sh`: it reads changed paths from stdin, one per line, and
 prints `key=value` lines for every flag, with exactly today's case arms and the `core` fan-out.
+Commit it executable (`chmod +x`, then `git ls-files -s .github/scripts/classify_changes.sh` must
+show mode `100755`, like the two existing scripts there).
 The workflow step keeps the event/base checks and the `git diff`, then runs
 `.github/scripts/classify_changes.sh < "$RUNNER_TEMP/changed-paths.txt" >> "$GITHUB_OUTPUT"`.
 Create `scripts/tests/changes_classifier.mjs` (model it on `scripts/tests/required_job_results.mjs`,

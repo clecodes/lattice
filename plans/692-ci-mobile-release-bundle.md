@@ -118,7 +118,9 @@ Add `.export-ci` to the package's ignore file if one exists (`git check-ignore` 
 
 ### Step 3: Prove the check can fail
 
-Run `EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN=https://lattice-demo-wss.fly.dev npm run export:fence`.
+Run `EXPO_PUBLIC_TREEHOUSE_DEMO=1 npm run export:fence`. The demo modules are required only when
+`EXPO_PUBLIC_TREEHOUSE_DEMO === "1"` in a release build (`src/composition.tsx:26`); the origin
+variable only selects the origin once the demo is on, so setting it alone proves nothing.
 
 **Verify**: it exits non-zero and names at least one literal. If it exits 0, the fence does not
 depend on that variable at build time: STOP and report.
@@ -127,7 +129,8 @@ depend on that variable at build time: STOP and report.
 
 In `treehouse_mobile`, after "Core suite", add a step "Release bundle and demo fence" with
 `working-directory: clients/treehouse-mobile` and `run: npm run export:fence`, with
-`EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN` explicitly empty in `env:` and `EXPO_NO_TELEMETRY: "1"`.
+`EXPO_PUBLIC_TREEHOUSE_DEMO` and `EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN` explicitly empty in `env:` and
+`EXPO_NO_TELEMETRY: "1"`.
 Raise the job's `timeout-minutes` only if the measured export time requires it.
 
 **Verify**: `cd clients/treehouse-tauri-shell && node test/enrollment_ci_contract.mjs` passes (it

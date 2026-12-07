@@ -81,7 +81,9 @@ export PATH="$HOME/.asdf/installs/erlang/28.3.1/bin:$HOME/.asdf/installs/elixir/
 under `clients/lattice-client/test/` named `pull_have_cliff_probe.ts` (kept, wired as an npm script
 `carrier:have-cliff`, prints numbers, asserts nothing about time).
 
-**Out of scope**: any change to `carrier.ts`, `holder.ex`, `sync.ex`, `wire.ex`, or `dist/`.
+**Out of scope**: any change to `carrier.ts`, `holder.ex`, `sync.ex` or `wire.ex`, and any `dist/`
+change other than the probe's own build output (`tsconfig.json` includes `test`, so the committed
+`dist/test/pull_have_cliff_probe.*` files appear and must be committed).
 
 ## Git workflow
 

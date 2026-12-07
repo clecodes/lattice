@@ -85,7 +85,11 @@ above the tier you actually ran.
 
 On a clean clone (or a clean worktree), go from nothing to: local relay running, the browser starter
 open as one participant, and a second participant posting. Use the iOS Simulator for the second
-participant if Xcode is installed; otherwise use the Node `ceremony:admin` participant and say so.
+participant if Xcode is installed. Without Xcode, use the browser starter's own two roles (founder
+and neighbor, each in its own browser profile or private window) and say so. Do not use the Node
+`ceremony:admin` script for this: it builds its own group and relay and waits for a phone's join
+request (`clients/treehouse-mobile/test/support/ceremony_admin.mts:43-52`), so it never joins the
+browser starter's group.
 Record each command, how long it took, and every error you hit with its fix.
 
 **Verify**: a post made by one participant appears for the other. Save a screenshot or terminal

@@ -97,7 +97,8 @@ MIX=~/.asdf/shims/mix     # plain `mix` is a broken shim on the maintainer's mac
 
 ## Scope
 
-**In scope**: `holder.ex`; `runtime.ex` (passing one start option, step 3 only);
+**In scope**: `holder.ex`; `runtime.ex` and `apps/lattice_carrier_server/lib/lattice_carrier_server.ex`
+(passing one start option, step 3 only);
 `apps/lattice_core/lib/lattice/log.ex` (`restore/1` only); the three server test files,
 `demo_slots_test.exs` (one assertion) and `log_restore_fresh_vm_test.exs`.
 
@@ -143,6 +144,10 @@ Holders are supervised in two ways, and only one of them restarts:
 - Demo slot instances are started with `restart: :temporary` (`demo_slots.ex:565`); the module doc
   says "A crashed slot instance also stays down until the next boot". An exit there could turn a
   write refusal into a slot that is down until the machine restarts. Slots must keep today's behaviour.
+
+`Runtime.start_route/2` passes options to `LatticeCarrierServer.start_link/1`, whose `init/1` builds
+the Holder child from an explicit option list (`lattice_carrier_server.ex:66-74`) and drops anything
+else. Forward the new option there with `Keyword.get(opts, :exit_on_fence, false)`.
 
 So add a holder start option `exit_on_fence` (default `false`). Trace how `Runtime` and
 `RouteOwner` pass options down to `Holder.start_link` and set `exit_on_fence: true` only on that

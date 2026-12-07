@@ -161,12 +161,16 @@ is no longer `"joining"`.
 
 In `manifest.ts` and `identities.ts`, use an `AbortController` with the same 10-second timeout and
 read the body with `boundedText` from `admission.ts` (export it if it is not exported). Validate the
-shape before returning: the manifest's route entries must have string `url`, `peer_realm` and
-`peer_pubkey` fields, and every route URL must be on the demo origin's host; the seed reply must
+shape before returning. The app dials `endpoints[].ws_url` (`src/composition.tsx:101-109` maps
+`manifest.endpoints` into routes; `treehouse_routes` is not consumed there), so validate that array:
+each entry must have string `replica`, `product`, `ws_url`, `peer_realm` and `peer_pubkey` fields,
+and every `ws_url` must parse as a `wss:` URL (or `ws:` when the demo origin is `http:`) whose
+hostname equals the demo origin's hostname. Compare hostnames only, not ports. The seed reply must
 have string `realm` and a 64-character hex `seedHex`. On any failure throw the file's existing
 `demo_endpoints_fetch_failed:` / `demo_seed_fetch_failed:` error style with a reason suffix. Add
 tests with a fake `fetch`: a reply that never resolves rejects after the timeout (use fake timers),
-an oversized body rejects, a route on another host rejects.
+an oversized body rejects, an endpoint whose `ws_url` is on another host rejects, and a valid
+manifest whose relay port differs from the origin's port is accepted.
 
 **Verify**: `npm run typecheck && npm run test:core` pass.
 
@@ -182,7 +186,7 @@ an oversized body rejects, a route on another host rejects.
 
 - A step's file was rewritten by pull request #285 or #288 since this plan was written: skip that step and report.
 - Serialising joiner steps makes an existing joiner test time out (a step that awaits another step would deadlock): report the call path.
-- The demo manifest's real shape differs from the fields named in step 4: read `DemoEndpointsManifest` in `manifest.ts` and use its fields; if routes legitimately live on another host, stop.
+- The demo manifest's real shape differs from the fields named in step 4: read `DemoEndpointsManifest` and `DemoEndpoint` in `manifest.ts` and use their fields; if endpoints legitimately live on another host, stop.
 
 ## Maintenance notes
 

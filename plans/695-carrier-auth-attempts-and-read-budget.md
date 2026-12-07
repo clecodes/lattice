@@ -136,8 +136,12 @@ frame and the socket stays open.
 Add a second token bucket in the socket state for `frontier`, `pull` and `state` requests, modelled
 on `take_relay_token/1`. Size it so a legitimate full pull is never refused: the client pages up to
 1,024 pages per pull, so allow a burst of at least 1,100 and a refill of about 50 per second.
-When empty, answer with the same reason string the relay limiter uses if the TypeScript client
-already handles it; otherwise `unavailable`. Add a test that 1,100 back-to-back reads succeed and a
+When empty, answer `%{type: "error", reason: "rate_limited"}`. The TypeScript client treats every
+error frame on a read as fatal today (`carrier.ts:1085` throws `CarrierPeerError`, and
+`syncCarrierOnce` at `:1236-1237` does not catch it; the `rate_limited` handling at `:1350-1361`
+covers relay submission only). That is acceptable here only because the budget is sized so that no
+client in the tree can reach it: the largest legitimate burst is one full pull of 1,024 pages.
+Client-side backoff for a refused read is ledger row 716. Add a test that 1,100 back-to-back reads succeed and a
 sustained loop beyond the refill rate is refused, and that a relay on another connection still
 succeeds during the loop.
 

@@ -136,17 +136,19 @@ arms and do not change any returned value.
 
 ### Step 3: Prove the cost changed
 
-In the new test, count signature verifications for the 200-deep chain by wrapping the analysis in
-`:erlang.trace` or by timing: assert the analysis of the 200-deep chain takes less than 10 times the
-analysis of a 20-deep chain (linear growth; the old code is about 100 times). Tag the test so it
-does not flake under load: use a generous bound and run each measurement three times, taking the
-minimum.
+In the new test, count calls instead of timing them. Trace `Lattice.Delegation.valid_sig?/1` for
+the test process with `:erlang.trace_pattern({Lattice.Delegation, :valid_sig?, 1}, true, [:local])`
+and `:erlang.trace(self(), true, [:call])`, run the analysis of the 200-deep chain, turn tracing
+off, and count the `{:trace, _, :call, _}` messages. Assert the count is at most 2 per delegation
+in the log (the old code makes about 20,000 calls for this chain). If the analysis runs in another
+process so no calls are seen, STOP and report; do not fall back to a wall-clock ratio, which is
+flaky on a loaded machine and in CI.
 
 **Verify**: the engine suite passes; `$MIX format --check-formatted` exits 0; vectors are unchanged.
 
 ## Done criteria
 
-- [ ] `delegation_chain_cost_test.exs` exists with the three verdict cases and the growth assertion, and passes
+- [ ] `delegation_chain_cost_test.exs` exists with the three verdict cases and the call-count assertion, and passes
 - [ ] `$MIX test apps/lattice_core/test/lattice2 apps/lattice_core/test/treehouse` passes
 - [ ] No test vector file under `clients/lattice-client/test/vectors` changed (`git status --short`)
 - [ ] `$MIX format --check-formatted` exits 0

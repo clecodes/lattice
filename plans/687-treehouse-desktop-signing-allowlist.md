@@ -25,8 +25,16 @@ read it. But the native command `treehouse_sign_carrier` signs any bytes the web
 script running in the webview (a dependency compromise or an injection bug) can therefore obtain a
 valid signature under the identity key over a payload of its choosing, for example a capability
 delegation. For a founder that key is also the Space root. The older Township shell closed the same
-hole with a prefix allowlist (ledger row 165, done for Township only). This plan gives Treehouse the
-same guard: the key signs only payloads that start with a known domain tag.
+hole with a prefix allowlist (ledger row 165, done for Township only). This plan gives Treehouse a
+stricter version of that guard: the key signs only payloads that start with a known domain tag, and
+an op or delegation payload must also name a replica this install holds and this key as its signer.
+
+What this does and does not close: it stops signatures over arbitrary bytes, over other protocols'
+payloads, and over ops or delegations for a replica the install does not hold. It does **not** stop
+a compromised webview from signing a well-formed op or delegation inside the install's own Space,
+because the legitimate flows author exactly those payloads in the webview. Closing that needs
+per-flow native commands that build the payload natively (ledger row 714, a design row). Do not
+describe this plan's result as removing the signing oracle.
 
 ## Current state
 
@@ -131,6 +139,19 @@ exactly the prefixes from step 1, and a function `recognized_identity_signing_pa
 In `sign`, after the size checks and before loading the key, return
 `Err("unrecognized_signing_payload".into())` when it is false.
 
+Then bind the op and delegation tags. Their canonical layout is array header, tag, replica, signer
+(see `thread_signing_prefix`, `preview.rs:1290-1315`, which already checks all three for the
+per-Thread key). For a payload whose tag is `lattice-op-v2`, `lattice-delegation-v2` or
+`lattice-delegation-v3`, require that the signer field equals the identity public key, and that the
+replica field is one the native store already knows for this install (the captured record's Space
+replica and any Thread or other replica ids the store persists; list where each comes from in your
+report). Reuse the `binary` encoder from `thread_signing_prefix` by lifting it to a module-level
+function; do not write a second copy. Return `Err("unrecognized_signing_payload".into())` on a
+mismatch. If step 1 shows the identity key legitimately signs an op or delegation for a replica the
+native side cannot know (for example a replica created in the webview before any native record
+exists), keep the signer check, skip the replica check for that tag only, and say so in your report
+with the call path.
+
 **Verify**: `cargo test --locked` compiles; failures at this point should be only tests that sign
 arbitrary bytes.
 
@@ -138,8 +159,9 @@ arbitrary bytes.
 
 In `thread_custody.rs`, change the `store.sign("YQ==")` assertion to sign a minimal payload carrying
 an allowed prefix, and add a test `identity_key_refuses_unrecognized_payloads` asserting that
-`sign` returns `Err("unrecognized_signing_payload")` for: one arbitrary byte, 32 zero bytes, and a
-payload whose tag is one character off an allowed tag. Add one positive case per allowed prefix.
+`sign` returns `Err("unrecognized_signing_payload")` for: one arbitrary byte, 32 zero bytes, a
+payload whose tag is one character off an allowed tag, an op payload naming another replica, and a
+delegation payload whose signer field is a different key. Add one positive case per allowed prefix.
 `real_typescript_authoring_uses_native_op_and_v2_v3_delegation_signatures` must pass unchanged.
 
 **Verify**: both cargo commands pass.

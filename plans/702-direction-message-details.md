@@ -92,7 +92,15 @@ reason, whether it was edited or deleted and by whom, the ids of the posts it wa
 (its dependencies, resolved to the nearest visible posts), and whether this device saw it after
 later posts. Write the list into your report.
 
-**Verify**: each field is read from an existing projection; none needs a new call into the judge.
+Known before you start: the timeline item type (`MessageView`) carries no dependency ids, and it
+records a removal only as by the author or by a moderator, without the remover's identity. So the
+sheet shows only what the item carries today: author, op id, honored or refused with the reason,
+edited or deleted and by which role, and whether this device saw it after later posts. Do not add
+"written after" rows or name the person who removed a post; those need projection changes and are
+ledger row 715.
+
+**Verify**: each field is read from an existing projection; none needs a new call into the judge
+or a change to the projection.
 
 ### Step 2: The view function and its test
 
