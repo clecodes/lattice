@@ -10,7 +10,7 @@ defmodule Lattice2.DelegationChainCostTest do
   use ExUnit.Case, async: false
 
   alias Lattice.Authority
-  alias Lattice.Authority.Delegation
+  alias Lattice.Authority.{Continuation, Delegation}
   alias Lattice.{Log, Op, Sim}
 
   @replica "replica:thread:row694-chain"
@@ -122,11 +122,129 @@ defmodule Lattice2.DelegationChainCostTest do
     assert active == for(i <- 0..(@depth - 1), do: i < 100)
   end
 
-  test "each delegation's signature is checked a bounded number of times per analysis" do
-    {log, _genesis, delegs, _ops} = build()
+  test "an honest chain's analysis checks each signature at most twice" do
+    {log, genesis, delegs, _ops} = build()
+    {analysis, per_id} = sig_checks(fn -> Authority.analyze(Lattice.Demo.Thread, log) end)
+    assert MapSet.size(analysis.quarantine) == 0
+    assert_bounded(per_id, genesis, delegs)
+  end
+
+  test "a rejected verdict is cached: the widening grant is checked at most twice" do
+    {log, genesis, delegs, _ops} = build(widen_at: 100)
+    {analysis, per_id} = sig_checks(fn -> Authority.analyze(Lattice.Demo.Thread, log) end)
+    assert MapSet.size(analysis.quarantine) == @depth - 100
+    assert_bounded(per_id, genesis, delegs)
+  end
+
+  test "the batch helper checks each requested chain's signatures at most twice" do
+    {log, genesis, delegs, _ops} = build()
+    ids = [genesis.id | Enum.map(delegs, & &1.id)]
+    {active, per_id} = sig_checks(fn -> Authority.delegations_active(log, ids) end)
+    assert map_size(active) == length(ids)
+    assert Enum.all?(Map.values(active))
+    assert_bounded(per_id, genesis, delegs)
+  end
+
+  test "repeated introductions of one delegation check its signature once" do
+    names = ["root", "member"]
+    sim = Sim.new(Lattice.Demo.Thread, @replica, names, seed: "row694-repeat")
+    {sim, genesis_op} = Sim.create_replica(sim, "root", ops: [:post])
+    genesis = hd(sim.caps["root"])
+    root = Sim.identity(sim, "root")
+    member = Sim.identity(sim, "member")
+    d = Delegation.new(root, sim.replica, member.pub, ops: [:post], parent_id: genesis.id)
+
+    {log, grant_ops} =
+      Enum.reduce(1..@depth, {Log.append!(Log.new(sim.replica), genesis_op), []}, fn _,
+                                                                                     {log, ops} ->
+        op = Op.new(root, sim.replica, Log.frontier(log), :authority, {:grant, d})
+        {Log.append!(log, op), [op | ops]}
+      end)
+
+    assert length(Enum.uniq_by(grant_ops, & &1.id)) == @depth
+
+    {analysis, per_id} = sig_checks(fn -> Authority.analyze(Lattice.Demo.Thread, log) end)
+    assert analysis.reasons == %{}
+    assert Map.keys(per_id) |> Enum.sort() == Enum.sort([genesis.id, d.id])
+    assert per_id[d.id] <= 2
+    assert per_id[genesis.id] <= 2
+  end
+
+  test "repeated genesis introductions check the genesis signature at most twice" do
+    sim = Sim.new(Lattice.Demo.Thread, @replica, ["root"], seed: "row694-genesis")
+    {sim, genesis_op} = Sim.create_replica(sim, "root", ops: [:post])
+    genesis = hd(sim.caps["root"])
+    root = Sim.identity(sim, "root")
+    {:genesis, %Delegation{}, policies} = genesis_op.body
+
+    {log, genesis_ops} =
+      Enum.reduce(2..@depth//1, {Log.append!(Log.new(sim.replica), genesis_op), [genesis_op]}, fn
+        _, {log, ops} ->
+          op =
+            Op.new(
+              root,
+              sim.replica,
+              Log.frontier(log),
+              :authority,
+              {:genesis, genesis, policies}
+            )
+
+          {Log.append!(log, op), [op | ops]}
+      end)
+
+    assert length(Enum.uniq_by(genesis_ops, & &1.id)) == @depth
+
+    {analysis, per_id} = sig_checks(fn -> Authority.analyze(Lattice.Demo.Thread, log) end)
+    assert analysis.reasons == %{}
+    assert Map.keys(per_id) == [genesis.id]
+    assert per_id[genesis.id] <= 2
+
+    forged = %{genesis | sig: <<0::512>>}
+
+    forged_log =
+      Enum.reduce(1..@depth, Log.new(sim.replica), fn _, log ->
+        op =
+          Op.new(root, sim.replica, Log.frontier(log), :authority, {:genesis, forged, policies})
+
+        Log.append!(log, op)
+      end)
+
+    {forged_analysis, forged_per_id} =
+      sig_checks(fn -> Authority.analyze(Lattice.Demo.Thread, forged_log) end)
+
+    assert map_size(forged_analysis.reasons) == @depth
+    assert Enum.all?(Map.values(forged_analysis.reasons), &(&1 == :bad_delegation_sig))
+    assert Map.keys(forged_per_id) == [genesis.id]
+    assert forged_per_id[genesis.id] <= 2
+  end
+
+  test "an unsupported profile answers false without re-validating requested delegations" do
+    name = "replica:treehouse:thread:case#authority:unknown"
+    assert Continuation.family(name) == :unsupported
+    sim = Sim.new(Lattice.Demo.Thread, @replica, ["root"], seed: "row694-unsupported")
+    root = Sim.identity(sim, "root")
+    d = Delegation.genesis(root, name, ops: [:post], roles: [], live: true)
+    log = Log.append!(Log.new(name), Op.new(root, name, [], :authority, {:genesis, d, %{}}))
+
+    {active, per_id} = sig_checks(fn -> Authority.delegations_active(log, [d.id]) end)
+    assert active == %{d.id => false}
+    assert per_id[d.id] <= 2
+  end
+
+  # Each delegation, genesis included, is checked once at collection and once by
+  # the memoized validation; genesis quarantine reuses the collection result.
+  defp assert_bounded(per_id, genesis, delegs) do
+    assert map_size(per_id) == length(delegs) + 1
+    assert per_id[genesis.id] <= 2
+    assert delegs |> Enum.map(&Map.fetch!(per_id, &1.id)) |> Enum.max() <= 2
+  end
+
+  # Runs `fun` in a traced worker and returns {result, %{delegation_id => valid_sig? calls}}.
+  # A process cannot trace itself, so this process is the tracer. Tracing stops while
+  # the worker is alive, and the count waits for `trace_delivered` so it is complete.
+  defp sig_checks(fun) do
     pattern = {Delegation, :valid_sig?, 1}
     on_exit(fn -> :erlang.trace_pattern(pattern, false, [:local]) end)
-
     test_pid = self()
 
     worker =
@@ -135,8 +253,7 @@ defmodule Lattice2.DelegationChainCostTest do
           :go -> :ok
         end
 
-        analysis = Authority.analyze(Lattice.Demo.Thread, log)
-        send(test_pid, {:analysis_done, MapSet.size(analysis.quarantine)})
+        send(test_pid, {:sig_checks_done, fun.()})
 
         receive do
           :release -> :ok
@@ -146,24 +263,25 @@ defmodule Lattice2.DelegationChainCostTest do
     assert 1 = :erlang.trace_pattern(pattern, true, [:local])
     assert 1 = :erlang.trace(worker, true, [:call])
     send(worker, :go)
-    assert_receive {:analysis_done, 0}, 120_000
+    assert_receive {:sig_checks_done, result}, 120_000
 
-    # Stop tracing while the worker is still alive, then wait for delivery.
     assert 1 = :erlang.trace(worker, false, [:call])
     ref = :erlang.trace_delivered(worker)
     assert_receive {:trace_delivered, ^worker, ^ref}, 30_000
     send(worker, :release)
+    :erlang.trace_pattern(pattern, false, [:local])
 
-    calls = count_calls(0)
-    assert calls > 0
-    assert calls <= 3 * length(delegs)
+    per_id = count_calls(%{})
+    assert map_size(per_id) > 0
+    {result, per_id}
   end
 
-  defp count_calls(n) do
+  defp count_calls(acc) do
     receive do
-      {:trace, _pid, :call, _mfa} -> count_calls(n + 1)
+      {:trace, _pid, :call, {Delegation, :valid_sig?, [%Delegation{id: id}]}} ->
+        count_calls(Map.update(acc, id, 1, &(&1 + 1)))
     after
-      0 -> n
+      0 -> acc
     end
   end
 end
