@@ -323,18 +323,29 @@ onto machine `85762e9f022508`. Replace the machine instead.
      does not print 204 (503 when a log is not writable), the restore stops here: do not
      uncordon, and keep both volumes until you know which history is newest. Destroy neither the
      clone nor its volume. The old machine is fenced and its volume is the snapshot's predecessor,
-     but the clone may have answered for the seconds before its cordon landed. Re-run the step 0
-     op-count one-liner with `--machine <new machine id>` and compare it with step 2's counts,
-     which are the snapshot's exact counts:
-     - Every count equals step 2's: no accepted op shows on the clone's volume, so the clone did
-       not accept writes. Resume on the old machine.
+     but the clone may have answered for the seconds before its cordon landed. Connections opened
+     before the cordon stay up until a restart, so a write can still land after a count is read.
+     Restart the clone first, and keep it cordoned until the decision is made:
+
+     ```sh
+     fly machine restart <new machine id> -a lattice-demo-wss
+     ```
+
+     Then re-run the step 0 op-count one-liner with `--machine <new machine id>` and compare it
+     with step 2's counts, which are the snapshot's exact counts:
+     - Every count equals step 2's: no accepted op shows in the clone's main logs. The one-liner
+       reads only `logs/*.log`, not slot state, so this says nothing about demo slots. If
+       `DEMO_SLOTS=1` is set on this deployment, a slot claim or slot write on the clone is
+       invisible to it: treat the clone as possibly having served (below). Only with demo slots
+       off and every count equal to step 2's, resume on the old machine.
      - Any count above step 2's: the clone served, and returning traffic to the old volume would
        drop what it acknowledged.
      - The one-liner cannot run: the runbook has no other reliable check for writes (the logs
        are not one), so treat the clone as having served.
 
-     If the clone served or you cannot tell, do not return traffic to the old volume. Keep the app
-     cordoned, preserve the clone's volume as the newest history, and stop for the maintainer.
+     If the clone served, possibly served, or you cannot tell, do not return traffic to the old
+     volume. Keep the app cordoned, preserve the clone's volume as the newest history, and stop
+     for the maintainer.
    - The checks that depend on the image:
 
      | Clone runs | Check |
