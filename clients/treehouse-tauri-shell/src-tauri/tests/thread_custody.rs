@@ -457,11 +457,55 @@ fn identity_key_refuses_unrecognized_payloads() {
     assert!(sign(payload(&held, &public)).is_ok());
     assert!(sign(delegation(0x88, b"lattice-delegation-v2", &held, &key)).is_ok());
     assert!(sign(delegation(0x89, b"lattice-delegation-v3", &held, &key)).is_ok());
-    // A pending Thread creation may sign for the replica it is about to mint, and no other.
-    assert!(sign(payload(&replica(&public), &public)).is_ok());
-    let mut wrong_nonce = replica(&public);
+    // A pending bounded Thread: unbound until its key exists, then only the exact root.
+    let nonce_replica = format!("replica:treehouse:thread:{}", "A".repeat(43));
+    let rooted = |root: &str| format!("{nonce_replica}#authority:bounded-continuation-v1#root:{root}");
+    assert_eq!(sign(payload(&replica(&public), &public)), refusal, "no bound Thread key yet");
+    assert!(sign(payload(&nonce_replica, &public)).is_ok());
+    let thread_public = store.initialize_thread(&"A".repeat(43)).unwrap();
+    let sign = |bytes: Vec<u8>| store.sign(&BASE64.encode(bytes));
+    assert!(sign(payload(&replica(&thread_public), &public)).is_ok());
+    assert_eq!(
+        sign(payload(&replica(&public), &public)),
+        refusal,
+        "same nonce, the identity key's root instead of the Thread key's"
+    );
+    assert_eq!(sign(payload(&rooted(&"B".repeat(43)), &public)), refusal);
+    let mut wrong_nonce = replica(&thread_public);
     wrong_nonce.replace_range(25..26, "B");
     assert_eq!(sign(payload(&wrong_nonce, &public)), refusal);
+}
+
+#[test]
+fn pending_legacy_thread_signs_only_its_identity_rooted_replica() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = PreviewStore::at_directory(dir.path(), Arc::new(Keys::default())).unwrap();
+    let nonce = "A".repeat(43);
+    let mut r = json!({"version":2,"product":"treehouse","revision":1,"publicKey":null,"profiles":[],"active":null,
+      "intent":{"kind":"space","name":"Canopy","nonce":nonce},"clearedDrafts":{},"relay":null});
+    assert!(store.commit(0, &r.to_string()).unwrap());
+    let public = store.initialize().unwrap();
+    let held = format!("replica:treehouse:space:{nonce}#root:{}", "B".repeat(43));
+    let id = "C".repeat(43);
+    r["publicKey"] = json!(public);
+    r["profiles"] = json!([{"product":"Treehouse.Space","replica":held,"frames":[{"v":1,"id":id,"replica":held,
+      "author":public,"deps":[],"kind":"authority","body":["nil"],"cap":["nil"],"sig":"retention-test-sentinel"}],"outbox":[id],"acked":[]}]);
+    r["active"] = json!(held);
+    r["intent"] = Value::Null;
+    r["revision"] = json!(2);
+    assert!(store.commit(1, &r.to_string()).unwrap());
+    r["revision"] = json!(3);
+    r["intent"] = json!({"kind":"thread","name":"General","nonce":nonce});
+    assert!(store.commit(2, &r.to_string()).unwrap());
+    let name = format!("replica:treehouse:thread:{}", "A".repeat(43));
+    let legacy = |root: &str| format!("{name}#root:{root}");
+    let own = URL_SAFE_NO_PAD.encode(Sha256::digest(BASE64.decode(&public).unwrap()));
+    let sign = |replica: &str| store.sign(&BASE64.encode(payload(replica, &public)));
+    let refusal = Err("unrecognized_signing_payload".to_string());
+    assert!(sign(&legacy(&own)).is_ok());
+    assert!(sign(&name).is_ok());
+    assert_eq!(sign(&legacy(&"B".repeat(43))), refusal, "same nonce, different root");
+    assert_eq!(sign(&replica(&public)), refusal, "bounded form is not the legacy flow");
 }
 
 #[test]

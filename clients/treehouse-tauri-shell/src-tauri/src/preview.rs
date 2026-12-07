@@ -808,6 +808,17 @@ impl PreviewStore {
         );
         Ok((alias, binding, record))
     }
+    // Hash of the bound per-Thread public key for a pending Thread intent with setup, if bound.
+    fn pending_thread_root(&self, record: &Record) -> Option<String> {
+        let intent = record.intent.as_ref()?;
+        if intent.kind != "thread" || intent.setup.is_none() {
+            return None;
+        }
+        let (_, binding, _) = self.thread_context(&intent.nonce).ok()?;
+        let public = self.db.kv_get(&binding).ok()??;
+        let bytes = BASE64.decode(public).ok()?;
+        Some(URL_SAFE_NO_PAD.encode(Sha256::digest(&bytes)))
+    }
     pub fn initialize_thread(&mut self, nonce: &str) -> Result<String, String> {
         self.identity_lock.lock_exclusive().map_err(storage_error)?;
         let result = (|| {
@@ -963,7 +974,7 @@ impl PreviewStore {
             return Err("signing_limit".into());
         }
         let (_, r) = self.captured()?;
-        if !recognized_identity_signing_payload(&bytes, &r) {
+        if !recognized_identity_signing_payload(&bytes, &r, self.pending_thread_root(&r).as_deref()) {
             return Err("unrecognized_signing_payload".into());
         }
         let key = self.loaded_key()?.ok_or("identity_unavailable")?;
@@ -1334,9 +1345,15 @@ fn cbor_binary_at<'a>(bytes: &'a [u8], at: &mut usize) -> Option<&'a [u8]> {
 
 /// The replicas this install may sign ops or delegations for: every held profile, plus the replica
 /// a pending creation intent is about to mint. A Space intent is the nonce replica or its bounded
-/// form under this identity key; a Thread intent is the nonce replica or any bounded form of it
-/// (the bounded root there can be a per-Thread key the identity key does not hold).
-fn identity_known_replica(replica: &str, record: &Record, key: &[u8]) -> bool {
+/// form under this identity key. A Thread intent with setup is the nonce replica or its bounded
+/// form rooted at the bound Thread key's hash (`thread_root`, from the store's binding); without
+/// setup it is the nonce replica or the legacy `#root:` form under this identity key.
+fn identity_known_replica(
+    replica: &str,
+    record: &Record,
+    key: &[u8],
+    thread_root: Option<&str>,
+) -> bool {
     if record.profiles.iter().any(|p| p.replica == replica) {
         return true;
     }
@@ -1348,25 +1365,25 @@ fn identity_known_replica(replica: &str, record: &Record, key: &[u8]) -> bool {
     if replica == name {
         return true;
     }
-    let Some(root) = replica
-        .strip_prefix(name.as_str())
-        .and_then(|rest| rest.strip_prefix(BOUNDED_MARK))
-    else {
-        return false;
+    let identity_root = URL_SAFE_NO_PAD.encode(Sha256::digest(key));
+    let expected = match (intent.kind.as_str(), intent.setup.is_some()) {
+        ("space", _) => format!("{name}{BOUNDED_MARK}{identity_root}"),
+        ("thread", true) => match thread_root {
+            Some(root) => format!("{name}{BOUNDED_MARK}{root}"),
+            None => return false,
+        },
+        _ => format!("{name}#root:{identity_root}"),
     };
-    if intent.kind == "space" {
-        root == URL_SAFE_NO_PAD.encode(Sha256::digest(key))
-    } else {
-        root.len() == 43
-            && root
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-    }
+    replica == expected
 }
 
 /// Allow only recognized Lattice payloads; ops and delegations must also name a replica this
 /// install holds and this identity key as signer. Fixed domain tags, not an Authority evaluator.
-fn recognized_identity_signing_payload(bytes: &[u8], record: &Record) -> bool {
+fn recognized_identity_signing_payload(
+    bytes: &[u8],
+    record: &Record,
+    thread_root: Option<&str>,
+) -> bool {
     let encoded_prefix = |array: u8, tag: &str| {
         let mut prefix = vec![array];
         cbor_binary(&mut prefix, tag.as_bytes());
@@ -1400,7 +1417,7 @@ fn recognized_identity_signing_payload(bytes: &[u8], record: &Record) -> bool {
         else {
             return false;
         };
-        if !identity_known_replica(replica, record, &key) {
+        if !identity_known_replica(replica, record, &key, thread_root) {
             return false;
         }
         cbor_binary(&mut prefix, replica.as_bytes());
