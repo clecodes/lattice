@@ -17,6 +17,18 @@
 - **Category**: security
 - **Planned at**: commit `88d406b6`, 2026-12-06; line cites refreshed against `f22b3a17` on 2026-12-07 (PR #289 added slot-limit checks to `rehearse.sh` and a section to `RUNBOOK.md`; nothing about `/readyz` changed)
 
+## Execution note (2026-12-07)
+
+Executed as PR #293 (head `789b0d98`). Review of that change added three things this plan's steps
+do not spell out; anyone re-executing must include them:
+
+- Rehearsal scenario C1 compares the old and new Caddy configs, so it must assert the `/readyz`
+  route change (old `reverse_proxy`, new static 404) and then exclude that route from its diff.
+- Every in-VM readiness probe and every destructive `fly ssh console` command in the runbook is
+  pinned with `--machine <id>`; without it `fly ssh` picks the first started machine.
+- Snapshot restore and both wipe procedures require an in-VM `/readyz` 204 on the target machine
+  before uncordoning, and again after.
+
 ## Why this matters
 
 The carrier's readiness endpoint was designed for a loopback-only listener: its own module doc says
