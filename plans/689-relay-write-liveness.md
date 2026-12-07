@@ -1,4 +1,4 @@
-# Plan 689: A relay that can no longer accept writes says so at boot or restarts, instead of refusing forever
+# Plan 689: A relay whose log no longer round-trips says so at boot, and a damaged dump is an error, not a crash
 
 > **Executor instructions**: Follow this plan step by step. Run every verification command and
 > confirm the expected result before moving on. If a STOP condition occurs, stop and report; do not
@@ -13,7 +13,7 @@
 
 - **Priority**: P1
 - **Effort**: S–M
-- **Risk**: MED (step 3 changes when the Holder process exits)
+- **Risk**: LOW–MED (step 2 can stop a boot that used to succeed)
 - **Depends on**: none
 - **Category**: bug
 - **Planned at**: commit `88d406b6`, 2026-12-06
@@ -26,7 +26,7 @@ so. (a) Every relay first checks that the file on disk equals `Log.dump_bytes/1`
 log; boot never makes that check, so if a code or OTP change ever makes dump-after-restore differ
 from the file, the instance boots, reports ready, and refuses every write. (b) One persistence step
 that exceeds the 4-second timeout sets `persistence_fenced: true`, which nothing ever clears; the
-public demo's Fly health check uses `/livez`, which stays 200, so the machine is never restarted. A
+public demo's Fly health check uses `/livez`, which stays 200, so the machine is never restarted. (Condition (b) is described here for context; its fix is ledger row 721, not this plan.) A
 third, smaller defect: `Log.restore/1` can raise on a damaged dump instead of returning an error.
 
 ## Current state
@@ -97,10 +97,9 @@ MIX=~/.asdf/shims/mix     # plain `mix` is a broken shim on the maintainer's mac
 
 ## Scope
 
-**In scope**: `holder.ex`; `runtime.ex` and `apps/lattice_carrier_server/lib/lattice_carrier_server.ex`
-(passing one start option, step 3 only);
+**In scope**: `holder.ex`;
 `apps/lattice_core/lib/lattice/log.ex` (`restore/1` only); the three server test files,
-`demo_slots_test.exs` (one assertion) and `log_restore_fresh_vm_test.exs`.
+`log_restore_fresh_vm_test.exs`.
 
 **Out of scope**: `ReleaseGate`, the operator modules, `demo_admission.ex`, `demo_slots.ex`,
 `health.ex` response codes, `fly.toml`, `deploy/` (plan 686 owns the Caddy side), and the dump
@@ -134,53 +133,27 @@ trailing byte; if it does not, assert the existing error instead and say so).
 
 **Verify**: the server tests pass.
 
-### Step 3: A fenced holder exits only where a restart is guaranteed to follow
+### Step 3: removed from this plan (2026-12-07)
 
-Holders are supervised in two ways, and only one of them restarts:
-
-- Manifest instances are started by `Runtime` through
-  `LatticeCarrierServer.Runtime.RouteOwner` with `restart: :permanent` (`runtime.ex:286-292`). A
-  holder that exits there is restarted and re-proves durability in `init/1`.
-- Demo slot instances are started with `restart: :temporary` (`demo_slots.ex:565`); the module doc
-  says "A crashed slot instance also stays down until the next boot". An exit there could turn a
-  write refusal into a slot that is down until the machine restarts. Slots must keep today's behaviour.
-
-`Runtime.start_route/2` passes options to `LatticeCarrierServer.start_link/1`, whose `init/1` builds
-the Holder child from an explicit option list (`lattice_carrier_server.ex:66-74`) and drops anything
-else. Forward the new option there with `Keyword.get(opts, :exit_on_fence, false)`.
-
-So add a holder start option `exit_on_fence` (default `false`). Trace how `Runtime` and
-`RouteOwner` pass options down to `Holder.start_link` and set `exit_on_fence: true` only on that
-path, and only when the instance has no release owner (`release_owner: nil`, `runtime.ex:241`).
-Do not set it in `demo_slots.ex`.
-
-Where `persistence_refusal/3` and the timeout branch set `persistence_fenced: true`: when
-`exit_on_fence` is true, reply to the caller as today and then stop the process with
-`{:stop, {:shutdown, :persistence_ambiguous}, reply, state}`. Otherwise keep today's behaviour
-exactly. Update the test at
-`durability_test.exs:209`: for a holder started with `exit_on_fence: true`, assert the caller gets
-the bounded refusal, the process exits with `{:shutdown, :persistence_ambiguous}`, and a holder
-restarted on the same path accepts a relay. Keep the existing case (no option) asserting the holder
-survives and stays fenced, and add an assertion in `demo_slots_test.exs` that a slot's holder is
-started without the option. Also test the forwarding through the `Runtime` startup path: in the existing server test that starts a manifest instance through `Runtime` (find it with `grep -rln 'Runtime' apps/lattice_carrier_server/test`; that test file is in scope, and `runtime_isolation_test.exs` is in scope if it is the one). The assertion that the restarted instance accepts a relay is required, not optional, assert the instance's holder was started with `exit_on_fence: true` (and, where practical, that a fenced manifest holder is restarted).
-
-**Verify**: the whole-app server tests pass and `$MIX format --check-formatted` exits 0.
+An earlier version made a fenced holder exit so its supervisor would restart it, gated on the
+instance having no release owner. That gate is wrong: any server started with a manifest, which
+includes the public demo (`pilot_node.exs`), creates a `ReleaseGate` and passes its owner to every
+route (`application.ex:43-45`, `:118-123`; `runtime.ex:205-214`), so the option would never be set
+where it is needed. Whether a restarted holder can accept writes again also depends on the gate's
+write latch, which this plan did not examine. Recovery from a fenced holder is ledger row 721, a
+design row. Do not implement `exit_on_fence` here.
 
 ## Done criteria
 
 - [ ] `grep -n 'disk_encoding_drift' apps/lattice_carrier_server/lib/lattice_carrier_server/holder.ex` has a match on the startup path
 - [ ] `grep -n ':shutdown, :persistence_ambiguous' apps/lattice_carrier_server/lib/lattice_carrier_server/holder.ex` has a match
-- [ ] `$MIX test apps/lattice_carrier_server/test` passes, with the three new or changed tests named above
+- [ ] `$MIX test apps/lattice_carrier_server/test` passes, with the new tests named above
 - [ ] `$MIX test apps/lattice_core/test/lattice2` passes
 - [ ] `$MIX format --check-formatted` exits 0
-- [ ] `grep -n 'exit_on_fence' apps/lattice_carrier_server/lib/lattice_carrier_server/demo_slots.ex` prints nothing
 - [ ] `git status --short` shows only in-scope files
 
 ## STOP conditions
 
-- You cannot trace a single path by which `Runtime`/`RouteOwner` passes start options to the Holder, or slots and manifest instances share that path so the option cannot be set for one and not the other.
-- Step 3 makes any existing test in `apps/lattice_carrier_server/test/operator/` or `release_test.exs` fail: revert step 3 and report.
-- A restart loop appears in tests (the supervisor's restart intensity is exceeded).
 - `Log.restore` already rejects a file with trailing bytes in a way that makes step 2's check unreachable; report what input does reach it.
 
 ## Maintenance notes

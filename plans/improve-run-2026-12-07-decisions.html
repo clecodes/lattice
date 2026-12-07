@@ -132,6 +132,18 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Not claimed</dt><dd>Identical behaviour to the old code for dependency lists that are not plain arrays.</dd>
 </dl></section>
 
+<h2 class="group">Plan corrections, 2026-12-07 (later rounds on PR #290)</h2>
+
+<section class="d" id="r7-19"><h2><span>R7-19</span> Fenced-holder recovery leaves plan 689 and becomes design row 721</h2><dl>
+<dt>Decision</dt><dd>Plan 689 keeps two steps: <code>Log.restore/1</code> returns an error on a damaged dump, and boot refuses a log that does not re-serialize to its own bytes. The step that made a fenced holder exit is removed. Row 721 (P1, design) owns recovery.</dd>
+<dt>Why</dt><dd>The step was gated on the instance having no release owner. The audit's reading was wrong: every server started with a manifest, including the public demo, has a release gate and an owner, so the option would never have been set where it matters. Whether a restarted holder could write again also depends on the gate's write latch, which the plan had not examined.</dd>
+</dl></section>
+
+<section class="d" id="r7-20"><h2><span>R7-20</span> Review rounds on the plans branch: fix what would make a plan fail, record the rest</h2><dl>
+<dt>Decision</dt><dd>After the third push to PR #290, a bot finding is fixed in the plan only if following the plan literally would fail or mislead. Other points are declined in one reply or recorded on an existing row. One decline was reversed (plan 693's blank Join screen after a failed reconnect) when a second reviewer showed the mechanism.</dd>
+<dt>Why</dt><dd>Each push draws a new round, and the rounds were finding narrower cases each time. The plans are checked again when each one is executed.</dd>
+</dl></section>
+
 </main>
 </body>
 </html>

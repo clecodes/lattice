@@ -137,8 +137,12 @@ can still run afterwards, so the Holder would record an outstanding notification
 uncaught keeps today's behaviour: the handler exits, the socket closes, the Holder drops the
 monitored subscriber, and the client reconnects with a clean subscription. Add a test that a stubbed
 Holder timing out on `subscribe` closes the socket (no `unavailable` frame). Add a test using a
-holder stub that sleeps past a short configured call timeout, asserting the client gets the error
-frame and the socket stays open.
+holder stub that sleeps past the call timeout, asserting the client gets the error frame and the
+socket stays open. The `Holder.*` functions call `GenServer.call` with its fixed 5-second default
+and `holder.ex` is out of scope, so there is no shorter timeout to configure: the test uses the
+real default (the stub sleeps 6 seconds) for one call, `read_page`, and is tagged
+`@tag timeout: 30_000`. Cover the other calls and the `:noproc` case with a stopped holder, which
+returns at once.
 
 **Verify**: the server tests pass.
 

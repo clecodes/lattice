@@ -141,7 +141,10 @@ arms and do not change any returned value.
 
 ### Step 3: Prove the cost changed
 
-In the new test, count calls instead of timing them. First confirm the trace sees a non-zero count on unmodified code (run the traced analysis once before step 2 and look at the count, which should be about D²/2; this is a one-off check, do not commit an assertion for it, because step 2 makes it false); a zero count means the pattern names the wrong module or the analysis runs in another process. Trace `Lattice.Authority.Delegation.valid_sig?/1` for
+In the new test, count calls instead of timing them. `:erlang.trace_pattern/3` is VM-wide, so the
+test module must be `async: false`, and the pattern must be reset with
+`:erlang.trace_pattern({Lattice.Authority.Delegation, :valid_sig?, 1}, false, [:local])` in an
+`on_exit` (or `after`) so a failed assertion cannot leave it installed. First confirm the trace sees a non-zero count on unmodified code (run the traced analysis once before step 2 and look at the count, which should be about D²/2; this is a one-off check, do not commit an assertion for it, because step 2 makes it false); a zero count means the pattern names the wrong module or the analysis runs in another process. Trace `Lattice.Authority.Delegation.valid_sig?/1` for
 the test process with `:erlang.trace_pattern({Lattice.Authority.Delegation, :valid_sig?, 1}, true, [:local])`
 and `:erlang.trace(self(), true, [:call])`, run the analysis of the 200-deep chain, turn tracing
 off, then call `ref = :erlang.trace_delivered(self())` and wait with
