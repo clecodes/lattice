@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Round 7 Execution Decisions</title>
+<style>
+:root{--bg:#fbfaf7;--fg:#1d1c1a;--muted:#6b6660;--line:#e3dfd7;--accent:#2d5f8a;--card:#ffffff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15161a;--fg:#ebe8e2;--muted:#9a958c;--line:#2d2f36;--accent:#7fb1dd;--card:#1d1f25}}
+:root[data-theme="dark"]{--bg:#15161a;--fg:#ebe8e2;--muted:#9a958c;--line:#2d2f36;--accent:#7fb1dd;--card:#1d1f25}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif}
+main{max-width:880px;margin:0 auto;padding:32px 16px}
+h1{font-size:28px;margin:0 0 4px}
+h2.group{font-size:20px;margin:32px 0 12px}
+p.lead{color:var(--muted);margin:0 0 24px}
+section.d{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 20px;margin:0 0 14px}
+section.d h2{font-size:17px;margin:0 0 6px}
+section.d h2 span{color:var(--accent);font-variant-numeric:tabular-nums;margin-right:8px}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0 0}
+dt{color:var(--muted)}dd{margin:0}
+a{color:var(--accent)}
+code{font-size:14px;background:var(--line);padding:1px 5px;border-radius:4px}
+.table-wrap{overflow-x:auto;margin:12px 0 24px}
+table{border-collapse:collapse;width:100%;min-width:560px}
+td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top;font-size:15px}
+</style>
+</head>
+<body>
+<main>
+<h1>Round 7 Execution Decisions</h1>
+<p class="lead">Decisions made under delegation while executing the Round 7 plans (rows 685 to 713 in <a href="README.md">plans/README.md</a>). The run started on 2026-12-07 from <code>origin/main</code> at <code>f22b3a17</code>. Numbers are R7-01 upward so they cannot collide with the D-numbers in <a href="decisions-2026-10-17-backlog-run.html">the backlog run ledger</a>. Newest entries are at the bottom.</p>
+
+<h2 class="group">Slice status</h2>
+<div class="table-wrap"><table>
+<tr><th>Row</th><th>Plan</th><th>State</th><th>Pull request</th></tr>
+<tr><td>690</td><td>Iterative <code>ancestors</code> in the TypeScript judge</td><td>Executing (workflow started 2026-12-07)</td><td>not open yet</td></tr>
+</table></div>
+
+<h2 class="group">Run setup, 2026-12-07</h2>
+
+<section class="d" id="r7-01"><h2><span>R7-01</span> Reviewers are Codex Sol 6.2 high and Antigravity Gemini 4 Neon medium</h2><dl>
+<dt>Decision</dt><dd>Each slice gets both reviews on its diff before the first push, and again after fixes, for at most two rounds. Codex runs as <code>codex exec -m gpt-6.2-sol -c model_reasoning_effort=high --sandbox read-only</code>.</dd>
+<dt>Why</dt><dd>The operator asked for Sol 6.2 high for this run. The older standing note says Sol 6.1; the newer instruction wins for this run only. A one-line smoke test of the 6.2 model passed.</dd>
+<dt>Where</dt><dd>Helper scripts and review outputs are in <code>~/.claude/improve-run-2026-12-07/</code>.</dd>
+</dl></section>
+
+<section class="d" id="r7-02"><h2><span>R7-02</span> One slice at a time, one workflow per slice</h2><dl>
+<dt>Decision</dt><dd>Each plan runs through one workflow: executor, independent check of the done criteria, two reviewers, fixes, final gates and push. The coordinator picks the next plan between workflows.</dd>
+<dt>Why</dt><dd>The machine's load average was about 477 at the start. Parallel builds would slow every slice and make timing-sensitive tests unreliable.</dd>
+</dl></section>
+
+<section class="d" id="r7-03"><h2><span>R7-03</span> Order: 690 first, then 687, then the drifted and CI plans</h2><dl>
+<dt>Decision</dt><dd>Start with plan 690 (TypeScript judge stack overflow, P1). Next is 687 (desktop signing allowlist, P1). Plans 686 and 689 are refreshed against the new main before they run. The CI chain 685, 688, 692 follows.</dd>
+<dt>Why</dt><dd>690 and 687 have an empty drift check, cheap local gates and no overlap with another live track. Main moved from <code>88d406b6</code> to <code>f22b3a17</code> and changed <code>holder.ex</code>, <code>demo_slots.ex</code>, <code>demo_admission.ex</code>, the runbook and <code>rehearse.sh</code>, which plans 686 and 689 cite.</dd>
+</dl></section>
+
+<section class="d" id="r7-04"><h2><span>R7-04</span> The coordinator creates each worktree from the latest main</h2><dl>
+<dt>Decision</dt><dd>Each slice works in <code>/Users/nicholas/develop/lattice-wt-&lt;row&gt;</code> on branch <code>claude/&lt;row&gt;-&lt;slug&gt;</code>, created from <code>origin/main</code>. The executor asserts the merge base before it starts.</dd>
+<dt>Why</dt><dd>The main checkout is on another track's branch and far behind main, so an automatic worktree from it would start from the wrong commit.</dd>
+</dl></section>
+
+<section class="d" id="r7-05"><h2><span>R7-05</span> This run opens pull requests and does not merge them</h2><dl>
+<dt>Decision</dt><dd>A slice's pull request opens after local gates and both reviews. The coordinator fixes CI failures and review comments. Merging stays with the operator.</dd>
+<dt>Why</dt><dd>The request covered commit, pull request, fixes and reviews, not merge. The scheduled merge monitor is disabled and this run does not re-enable it.</dd>
+<dt>Effect</dt><dd>Plans 688 and 692 depend on 685 being merged, so the CI chain waits on a merge.</dd>
+</dl></section>
+
+<section class="d" id="r7-06"><h2><span>R7-06</span> Models: Sonnet executes, Opus verifies and fixes review findings</h2><dl>
+<dt>Decision</dt><dd>The executor and close-out agents run on Sonnet. The independent verifier and the review-fix agent run on Opus. The verifier does not see the executor's report.</dd>
+<dt>Why</dt><dd>The plans were written for a weaker executor. Judgement about whether the result is right is where the stronger model matters.</dd>
+</dl></section>
+
+<section class="d" id="r7-07"><h2><span>R7-07</span> Ledger edits happen only on the plans branch</h2><dl>
+<dt>Decision</dt><dd>Slice agents never edit <code>plans/</code>. They return decisions and follow-up rows as data. A row becomes IN PROGRESS when its pull request opens and DONE only after merge.</dd>
+<dt>Why</dt><dd>It keeps slice branches free of ledger conflicts, and earlier runs showed the review bot flags a DONE status written before the merge.</dd>
+</dl></section>
+
+<section class="d" id="r7-08"><h2><span>R7-08</span> Rows 703 and 709 keep their scope after row 642 merged</h2><dl>
+<dt>Decision</dt><dd>Row 703 (abuse bounds on the demo relay) stays P1 and still blocks row 643. Its line citations were replaced with a pointer to the runbook. Row 709's citation moved to <code>holder.ex:570</code>.</dd>
+<dt>Why</dt><dd>Row 642 added per-slot ceilings and wrote down what one abuser can still do: hold all 16 slots within about three hours and cut off joiners on every slot in about a minute. That is the gap row 703 names, so the row is still needed.</dd>
+</dl></section>
+
+</main>
+</body>
+</html>
