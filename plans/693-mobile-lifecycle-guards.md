@@ -107,7 +107,7 @@ Without the first command the Core suite reports dozens of "missing BEAM test bu
 
 ## Scope
 
-**In scope**: the source files named above, `src/app/join.tsx` (one new branch in its `act` callback, which also navigates as step 3 says,
+**In scope**: the source files named above, `src/app/join.tsx` (step 3 only: one new branch in its `act` callback, the `discarded` flag and its navigating effect, the error view with its retry action, and a provider-retry path placed before the `!joiner` guard,
 step 3), `src/ui/strings.ts` (one new string for step 3), `src/ui/SessionProvider.tsx` (step 3 only: the
 stage recompute after the discard, nothing else in that file),
 tests under `test/core/`, and the `PROGRESS.md` log line.
@@ -170,7 +170,7 @@ set and the provider reports a finished connect with a stage other than `"joinin
 route with the entry route (`/`). If the reconnect fails, the provider records an error, clears the joiner and leaves the stage at
 `"joining"`, and the Join screen would render its empty default view. So while `discarded` is set
 and the provider reports an error, render that error text with one action that calls `retry()`
-again (reuse the screen's existing error and button components and an existing string if one
+again. That action must not go through the existing `retry` id: `act` returns early when `joiner` is null (`join.tsx:55`), which it is after a failed reconnect, and `retry` there calls `joiner.verify()` (`:69`). Handle the recovery action before the `!joiner` guard and call the provider's `retry()` directly; test that the action invokes it (reuse the screen's existing error and button components and an existing string if one
 fits; otherwise add one to `strings.ts`). Add a view test for that state: a discarded record plus
 a connect error yields a non-empty body and one enabled retry action. There is no render harness, so check by hand if
 a Simulator is available (discard leaves `/join`; "Join a group" from Choose still opens it) and

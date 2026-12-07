@@ -139,11 +139,14 @@ working founder-loss fixture in
 `apps/lattice_core/test/treehouse/continuation_product_integration_test.exs` puts both
 `__continuation__` and `__beacon__` in the root-signed pin. Read it and author the same combined
 pin. The fixture also transfers `admin` to a holder with a lease (`expires_epoch`) before it
-deletes the founder's state; the genesis `admin` grant is unleased, so without that leased transfer
-there is no lease for beacons to expire and the handoff can never become valid. Author the same
-transfer and sync it before stopping the admin. Without the beacon policy every post-loss beacon is refused as `unauthorized_beacon` and the
+deletes the founder's state, and it accepts the nominee's continuation at epoch 1 while that lease
+runs to epoch 6: the judge checks the continuation's own expiry bound and the current predecessor
+by op id, not whether the predecessor's lease has lapsed. Author the same leased transfer and sync
+it; whether an unleased transfer could hand off is untested, so do not state that it cannot. Record
+in the research document's threat analysis that witnesses can authorize a continuation before the
+predecessor's lease expires, so predecessor and successor authority can overlap. Without the beacon policy every post-loss beacon is refused as `unauthorized_beacon` and the
 lease never advances. If no TypeScript helper can author that combined pin, that is itself a
-finding for the research document: STOP the prototype step and record it. On that group, stop the admin, advance beacons past the lease, have the witnesses and the nominee
+finding for the research document: STOP the prototype step and record it. On that group, as a required step before any witnessed beacon advances, delete the founder's realm, log and capability state as the fixture does (`:64-69`); the verify condition below counts only after that deletion. Then advance witnessed beacons, have the witnesses and the nominee
 complete the handoff, and print each member's judged roster before and after.
 
 **Verify**: the probe exits 0 and every remaining member's view names the same new admin; or the
