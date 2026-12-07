@@ -145,6 +145,8 @@ before concluding; report what differs.
 
 ## Maintenance notes
 
-- Related gap found in the same audit and fixed by plan 691: an op delivered with a reordered
-  dependency list. After 691 lands, add a generator case that reorders `deps` and asserts refusal.
+- Related gap found in the same audit: an op delivered with a reordered or duplicated dependency
+  list is accepted on purpose (plan 691 was rejected for that reason). After row 717 makes the
+  judges compare normalized lists, add a generator case that reorders `deps` and asserts the same
+  verdicts and state.
 - When a new authority op kind is added, add it to the generator in the same PR.

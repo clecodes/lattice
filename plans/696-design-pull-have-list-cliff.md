@@ -132,6 +132,7 @@ Report the recommendation. Implementation is a separate plan written after the o
 - [ ] `npm run carrier:have-cliff` (in `clients/lattice-client`) prints the five-row table
 - [ ] `docs/research/pull_have_cliff.md` exists with the five sections and the measured numbers
 - [ ] `git status --short` shows only the document, the probe script, `package.json`, and rebuilt `dist/` for the probe
+- [ ] `npm run typecheck` (in `clients/lattice-client`; the package has no formatter script) exits 0
 - [ ] `rm -rf dist && npm run build && git diff --exit-code -- dist` exits 0 after committing
 
 ## STOP conditions

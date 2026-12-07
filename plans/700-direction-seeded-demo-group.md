@@ -14,7 +14,7 @@
 - **Priority**: P2
 - **Effort**: M
 - **Risk**: LOW (test-support code only)
-- **Depends on**: none (plan 699's guide gains a section when this lands)
+- **Depends on**: none (plan 699's guide gains a section when this lands; plan 701 does not need it)
 - **Category**: direction
 - **Planned at**: commit `88d406b6`, 2026-12-06
 
@@ -103,13 +103,17 @@ lists 12.
 ### Step 3: Play a short activity script and print a summary
 
 After seeding: every member posts once; three members post a second time; one member edits a post;
-one deletes a post; the admin removes one member; the removed member attempts a post (which the
-judge must refuse or quarantine). Sync all. Then print, from the admin's judged view: member count,
-thread count, posts visible, edits, deletions, quarantined ops with reasons, total ops in each
-replica, and wall time for the whole run and for the final full judge of the largest replica.
+one deletes a post; the admin removes one member; the removed member attempts a post. The mobile session may refuse to sign it (the Thread grant can
+still be live after the Space removal, so a post that is signed anyway could be honored by the
+judge: `test/core/m1_close.test.mts` covers that state). Accept either outcome and print which one
+happened; do not require a quarantined op. Sync all. Then print, from the admin's judged view: member count,
+thread count, posts visible, edits, deletions, quarantined ops with reasons (zero is allowed), total ops in each
+replica, and wall time for the whole run and for the final full judge of the largest replica. If that final
+judge takes more than 10 seconds in Node, this is not a STOP: keep the post counts above, print the
+number, and put it in the report and the `PROGRESS.md` line (it bears on ledger row 657).
 
 **Verify**: the summary shows 11 current members, 1 removed, at least 14 visible posts, 1 edit,
-1 deletion, and at least 1 refused or quarantined op from the removed member.
+1 deletion, and the removed member's post attempt shown as refused by the session or not honored by the judge (a session refusal is enough; no quarantined op is required).
 
 ### Step 4: A Core test that it converges
 
@@ -132,10 +136,9 @@ exceeds 60 seconds, reduce to the smallest count that still exercises removal an
 
 - Driving the sagas for N members needs a change under `src/` (for example the admin saga cannot hold more than one invitation in progress): report the limit you hit, with the line; that is a product finding.
 - The invitation offer size or the route limit stops the group before 9 members.
-- The final full judge of the largest replica takes more than 10 seconds in Node: report the number (it bears on ledger row 657) and continue with fewer posts.
 
 ## Maintenance notes
 
 - This is Core-tier evidence at group size. It says nothing about a phone's performance with 12 members; that needs a Simulator pass using `--keep`.
 - The summary's quarantine reasons are a cheap regression signal: if they change, a judge rule changed.
-- A founder-loss beat (plan 701) would build on this group, because witnesses must exist when the group is created.
+- This group is created with one admin and no witnesses. Plan 701's spike builds its own witnessed fixture (witnesses are a creation-time decision); it does not need this script, only reuses its relay and roster scaffolding if convenient. Adding witnesses here is deliberately out of scope: no builder under `test/support` creates them today.

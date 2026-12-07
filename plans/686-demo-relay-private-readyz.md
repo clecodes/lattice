@@ -103,12 +103,15 @@ In `rehearse.sh`, add a helper next to `code` that returns the in-container stat
 taking the container name as its first argument. There is no single container variable: `wait_boot`
 receives a local `name`, and each scenario has its own (`R1`, `R3`, `R7`, `R8` and so on), so pass
 the scenario's own variable at every call site and never guess the running container. Use the
-helper in `wait_boot` (with `"$name"`) and in the three `check "GET /readyz" ...` lines (expected
+helper in `wait_boot` (with `"$name"`), but keep a Caddy wait too: the entrypoint starts Caddy
+last, so the internal `/readyz` can answer 204 before the public listener is up. Make the loop
+return only when the internal `/readyz` is `204` **and** `"$(code GET /livez)" == "200"` through
+Caddy, and update the function's comment to say so. Use the helper also in the three `check "GET /readyz" ...` lines (expected
 value stays `204`). Add one new check that the public
 path is closed: `check "GET /readyz (public)" "$(code GET /readyz)" 404`.
 
 **Verify**: `bash -n deploy/fly-demo/rehearse.sh` exits 0, and
-`grep -n 'code GET /readyz' deploy/fly-demo/rehearse.sh` shows only the new 404 check.
+`grep -n 'code GET /readyz' deploy/fly-demo/rehearse.sh` shows only the new 404 check. `grep -n 'code GET /livez' deploy/fly-demo/rehearse.sh` shows the `wait_boot` line.
 
 ### Step 3: Update the runbook
 

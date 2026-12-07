@@ -107,7 +107,8 @@ Without the first command the Core suite reports dozens of "missing BEAM test bu
 
 ## Scope
 
-**In scope**: the six source files named above, `src/ui/strings.ts` (one new string for step 3),
+**In scope**: the source files named above, `src/app/join.tsx` (one new branch in its `act` callback,
+step 3), `src/ui/strings.ts` (one new string for step 3),
 tests under `test/core/`, and the `PROGRESS.md` log line.
 
 **Out of scope**: `src/ui/SessionProvider.tsx`, the admin saga, `send_held_copy.ts`, the relay-loss
@@ -132,9 +133,10 @@ ok and the link dialled nothing (use the same `reached` counter the neighbouring
 
 Give the joiner saga the same `chain` as the admin saga and run every `step(...)` body through it,
 so a second step starts only after the first settles. Keep `busy` semantics. Add a test in
-`test/core/joiner_guards.test.mts`: start two steps that both reach `openSaved` before either
-resolves (use a port whose `openGroup` resolves on a manual release), then assert `openGroup` was
-called once and closing the saga closes that one session.
+`test/core/joiner_guards.test.mts`: start both steps while the first `openGroup` is still pending
+(use a port whose `openGroup` resolves on a manual release), release it, let both steps settle,
+then assert `openGroup` was called once (the second step finds the session already open, so it
+cannot overlap the first) and closing the saga closes that one session.
 
 **Verify**: `npx tsx --preserve-symlinks --test test/core/joiner_guards.test.mts` passes.
 
@@ -151,7 +153,12 @@ joiner record (the one the Join screen's "start over" or "Cancel" action uses fo
 the saga) and check whether it is gated on a known step through `atOrAfter`. Use it if an unknown
 step passes its guards; if it is gated, add one saga method that deletes the record when, and only
 when, the record's step is not in `JOINER_STEPS`. Add the string to `src/ui/strings.ts` next to the other `joinFlow`
-strings. Add a view test: a record with `step: "future_step"` yields at least one enabled action. Add a saga
+strings. Then wire the action in `src/app/join.tsx`: its `act` callback dispatches fixed action ids
+(`cancel`, `retry`, `sync`, ...) and silently ignores an unknown one, so add a branch for the new
+action id that calls the saga method (or the existing deletion path) and then lets the screen
+refresh. The package has no render-level test harness, so assert the id the view emits equals the
+id the `act` branch handles by exporting the id as a constant from `join_view.ts` and importing it
+in `join.tsx`. Add a view test: a record with `step: "future_step"` yields at least one enabled action. Add a saga
 test: after that action runs, the local store holds no joiner ceremony record and the launch stage
 is no longer `"joining"`.
 

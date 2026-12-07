@@ -149,7 +149,7 @@ In `test/dag_depth.ts`, print the elapsed milliseconds and `process.memoryUsage(
 ## Done criteria
 
 - [ ] `npm run dag:depth` exits 0 on a 4,000-op chain (it failed with `RangeError` before step 2)
-- [ ] `grep -n 'ancestors(op.id, byId as Map<string, Op>)$' src/authority.ts` shows no call without a cache argument
+- [ ] `grep -c 'ancestors(op.id, byId as Map<string, Op>)' src/authority.ts` prints `0` (it prints `7` on unmodified code; each of those seven calls must now pass `ancCache` as a third argument)
 - [ ] `npm run conformance`, `npm run v01:guard`, `npm run treehouse`, `npm run member:continuity` exit 0
 - [ ] `rm -rf dist && npm run build && git diff --exit-code -- dist` exits 0 after committing
 - [ ] `git status --short` shows only in-scope files

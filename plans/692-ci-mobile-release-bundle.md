@@ -69,8 +69,8 @@ export PATH="$HOME/.nvm/versions/node/v22.15.1/bin:$PATH"   # Node 22
 
 | Purpose | Command | Expected |
 |---|---|---|
-| Install | `npm --prefix clients/lattice-client ci && npm --prefix clients/lattice-client run build && npm --prefix clients/lattice-shell-kit ci && npm --prefix clients/treehouse-mobile ci` | exit 0 |
-| Export | `cd clients/treehouse-mobile && env -u EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN npx expo export --platform ios --output-dir "$TMPDIR/treehouse-export"` | exit 0, a bundle under `_expo/static/js/ios/` |
+| Install | `npm --prefix clients/lattice-client ci && npm --prefix clients/lattice-client run build && npm --prefix clients/lattice-shell-kit ci && npm --prefix clients/treehouse-mobile ci && npm --prefix clients/treehouse-tauri-shell ci` | exit 0 (the last install is for the workflow contract test in step 4, which imports `yaml`) |
+| Export | `cd clients/treehouse-mobile && env -u EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN npx expo export --platform ios --output-dir "${TMPDIR:-/tmp}/treehouse-export"` | exit 0, a bundle under `_expo/static/js/ios/` |
 | Fence check (new) | `cd clients/treehouse-mobile && npm run export:fence` | exit 0 |
 | Existing gates | `cd clients/treehouse-mobile && npm run typecheck && npm run test:core` | exit 0 (needs `MIX_ENV=test ~/.asdf/shims/mix compile` and the built TS client first) |
 | Progress rule | `scripts/check_treehouse_mobile_progress.sh` (read its header for arguments) | exit 0 |
@@ -81,6 +81,7 @@ Check the current Expo CLI flags with `npx expo export --help` before relying on
 
 **In scope**: `clients/treehouse-mobile/package.json` (two scripts);
 `clients/treehouse-mobile/test/support/export_fence.mts` (create);
+`clients/treehouse-mobile/.gitignore` (one line);
 `.github/workflows/flagship.yml` (two steps in `treehouse_mobile`);
 `docs/treehouse-mobile/PROGRESS.md` (the required log line).
 
@@ -108,11 +109,15 @@ with `grep -c 'Treehouse' <bundle>` that a known app string is found (so the gre
 Create `test/support/export_fence.mts`: it takes the export directory as its argument, reads every
 file under `_expo/static/js/`, and fails (non-zero exit, listing file and literal) if any contains
 one of: `lattice-demo-wss`, `EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN`, `DEMO_KEYS_PUBLIC`,
-`Their keys are public`, `Run Self-check`, `demo-endpoints.json`. It also fails if no bundle file
+`Their keys are public`, `Run Self-check`, `demo-endpoints.json`, and the self-check module's
+developer strings `treehouse_selfcheck_throwaway_v1`, `treehouse_selfcheck_v1.db` and
+`9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60` (the RFC 8032 test seed in
+`src/native/selfcheck.ts`), so the module cannot enter the bundle without its UI label unnoticed. It also fails if no bundle file
 is found or if the known app string from step 1 is absent. Add scripts:
 `"export:release": "expo export --platform ios --output-dir .export-ci"` and
 `"export:fence": "npm run export:release && tsx test/support/export_fence.mts .export-ci"`.
-Add `.export-ci` to the package's ignore file if one exists (`git check-ignore` to confirm).
+Add `.export-ci/` to `clients/treehouse-mobile/.gitignore` (it exists and has no pattern for it;
+`git check-ignore -v clients/treehouse-mobile/.export-ci` confirms afterwards).
 
 **Verify**: `npm run export:fence` exits 0 with the demo variable unset.
 

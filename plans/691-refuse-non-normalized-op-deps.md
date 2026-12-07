@@ -1,5 +1,17 @@
 # Plan 691: An op whose dependency list is not sorted and unique is refused at admission on every platform
 
+> **REJECTED (2026-12-07, Round 7 review of PR #290). Do not execute this plan.** Accepting an op whose
+> `deps` are reordered or duplicated is a recorded, tested decision, not an oversight: commits
+> `05dcd883` and `c17eedaa` (2026-09-06) added the parity vector
+> `clients/lattice-client/test/vectors/township_beacon_witnessed_raw_duplicate_deps.json` and the test
+> "raw duplicate outer dependencies stay authenticated and effective after wire decoding"
+> (`witnessed_beacon_test.exs:163`), and `3f9ea77a` added "a valid re-encoding of a held op is an
+> idempotent duplicate" (`log_sync_test.exs:238`). Refusing at admission would break those pins, fail
+> restore of any persisted log that holds such an op, and make already-retained client profiles throw
+> `invalid_retained_history`. The real divergence this plan found (judges comparing the raw list) is
+> fixed at the judges instead, tracked by row 717. The text below is kept only as the record of the
+> rejected approach.
+
 > **Executor instructions**: Follow this plan step by step. Run every verification command and
 > confirm the expected result before moving on. If a STOP condition occurs, stop and report; do not
 > improvise. Report your final status to whoever dispatched you; edit the `plans/README.md` row only

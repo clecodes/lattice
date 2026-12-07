@@ -162,7 +162,7 @@ exactly. Update the test at
 the bounded refusal, the process exits with `{:shutdown, :persistence_ambiguous}`, and a holder
 restarted on the same path accepts a relay. Keep the existing case (no option) asserting the holder
 survives and stays fenced, and add an assertion in `demo_slots_test.exs` that a slot's holder is
-started without the option.
+started without the option. Also test the forwarding through the `Runtime` startup path: in the existing server test that starts a manifest instance through `Runtime` (find it with `grep -ln 'Runtime' apps/lattice_carrier_server/test`), assert the instance's holder was started with `exit_on_fence: true` (and, where practical, that a fenced manifest holder is restarted).
 
 **Verify**: the whole-app server tests pass and `$MIX format --check-formatted` exits 0.
 

@@ -113,13 +113,23 @@ In the `changes` job: add `starter=false` to the initialisation line; add `start
 `clients/lattice-shell-kit/*` arm; add `starter=true` to the `if [ "$core" = true ]` line; add
 `starter` to the `for k in ...` output loop and to the job's `outputs:` map (copy the `mobile` line).
 
+Also split `apps/township_web/*` out of the first (township) arm into its own arm placed directly
+above it: `apps/township_web/*) township=true; starter=true ;;`. The Dockerfile copies
+`apps/township_web` and runs its production asset build, so a Township-only change must run the
+image job. Leave the other paths in the township arm as they are.
+
 Do **not** add a case arm for `clients/lattice-browser-starter/*`, `deploy/*` or `fly.toml`. Those
 paths fall to `*) core=true` today, which runs every job, and they must keep doing so: this plan
 adds coverage and removes none. With the edits above, a core change turns `starter` on, and so does
-a shell-kit change (which is not core).
+a shell-kit change (which is not core) or a `apps/township_web` change.
 
-**Verify**: `grep -c 'starter' .github/workflows/flagship.yml` prints at least 6, and
-`git diff .github/workflows/flagship.yml | grep '^-' | grep -v '^---'` shows no removed case arm.
+**Verify**: `grep -c 'starter' .github/workflows/flagship.yml` prints at least 7. Then compare
+old and new arms: `git diff -U0 .github/workflows/flagship.yml | grep '^[-+] '`. Modified lines show
+as a `-` line followed by a `+` twin. Each `-` line (the initialiser, the `workflow_dispatch` branch,
+the shell-kit arm, the `if [ "$core" = true ]` line, the `for k in` line, the `echo` line) must have a
+`+` twin that is the same text plus `starter`. A `-` line with no twin is a removed arm: STOP.
+Also run `grep -n 'apps/township_web/\*) township=true; starter=true' .github/workflows/flagship.yml`
+(one match) and confirm `grep -n 'apps/township_web/\*|' .github/workflows/flagship.yml` prints nothing.
 
 ### Step 3: Add the `browser_starter` job
 

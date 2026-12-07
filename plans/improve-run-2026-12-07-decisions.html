@@ -30,11 +30,7 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <h1>Round 7 Execution Decisions</h1>
 <p class="lead">Decisions made under delegation while executing the Round 7 plans (rows 685 to 713 in <a href="README.md">plans/README.md</a>). The run started on 2026-12-07 from <code>origin/main</code> at <code>f22b3a17</code>. Numbers are R7-01 upward so they cannot collide with the D-numbers in <a href="decisions-2026-10-17-backlog-run.html">the backlog run ledger</a>. Newest entries are at the bottom.</p>
 
-<h2 class="group">Slice status</h2>
-<div class="table-wrap"><table>
-<tr><th>Row</th><th>Plan</th><th>State</th><th>Pull request</th></tr>
-<tr><td>690</td><td>Iterative <code>ancestors</code> in the TypeScript judge</td><td>Executing (workflow started 2026-12-07)</td><td>not open yet</td></tr>
-</table></div>
+<p>Execution status of each row (state, pull request) lives only in <a href="README.md">plans/README.md</a>, the canonical ledger. This file records decisions, not progress.</p>
 
 <h2 class="group">Run setup, 2026-12-07</h2>
 
@@ -90,6 +86,36 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <section class="d" id="r7-10"><h2><span>R7-10</span> Ten other plan corrections from the PR #290 review were accepted</h2><dl>
 <dt>Decision</dt><dd>All were checked against the code and fixed in the plan files: 686 (pass each scenario's container to the readiness helper), 688 (commit the classifier script executable), 689 (forward the new option through <code>lattice_carrier_server.ex</code>), 692 (the negative export sets <code>EXPO_PUBLIC_TREEHOUSE_DEMO=1</code>), 693 (validate <code>endpoints[].ws_url</code> by hostname), 694 (count signature calls, no timing ratio), 695 (answer <code>rate_limited</code>; client backoff is row 716), 696 (the probe's build output is in scope), 699 (use the browser starter's two roles when there is no Simulator), 702 (show only fields the timeline item carries; the rest is row 715).</dd>
 <dt>Why</dt><dd>Each finding described a step that would have failed or hit its own stop condition during execution.</dd>
+</dl></section>
+
+<section class="d" id="r7-11"><h2><span>R7-11</span> Plan 691 is rejected; the judges are fixed instead</h2><dl>
+<dt>Decision</dt><dd>Plan 691 (refuse reordered or duplicated <code>deps</code> at admission) is marked REJECTED in the ledger. Row 717 makes the Treehouse judges compare normalized dependency lists, in Elixir and TypeScript.</dd>
+<dt>Why</dt><dd>Accepting raw duplicate or reordered <code>deps</code> is a recorded decision: commits 05dcd883 and c17eedaa added a parity vector (<code>township_beacon_witnessed_raw_duplicate_deps.json</code>) and a test that such an op stays authenticated after wire decoding, and 3f9ea77a added a test that a re-encoded held op is an idempotent duplicate. Refusing at admission would break those pins, fail restore of a persisted log, and make retained client profiles throw. The real divergence is in the judges that compare the raw list, and that is where it is fixed.</dd>
+</dl></section>
+
+<section class="d" id="r7-12"><h2><span>R7-12</span> A subscribe that times out is not caught in plan 695</h2><dl>
+<dt>Decision</dt><dd>Plan 695 catches Holder timeouts for reads, session context and state reports, but not for <code>subscribe</code> or <code>unsubscribe</code>. Those keep today's behaviour: the socket handler exits and the client reconnects.</dd>
+<dt>Why</dt><dd>A timed-out subscribe can still run in the Holder. The Holder then records an outstanding notification for a socket whose <code>subscribed?</code> flag is false, and a retried subscribe keeps that entry, so no later hint is sent. Closing the socket drops the monitored subscriber and gives a clean retry. It matches the existing close handling and needs no new reconciliation code.</dd>
+</dl></section>
+
+<section class="d" id="r7-13"><h2><span>R7-13</span> Plan 700 stays unwitnessed; plan 701 builds its own witnessed fixture</h2><dl>
+<dt>Decision</dt><dd>Plan 700 keeps one admin and no witnesses. Plan 701 no longer depends on it. Its optional probe builds a witnessed group from the lattice-client authoring functions, and any commit under the mobile package adds a <code>PROGRESS.md</code> line and passes the progress check.</dd>
+<dt>Why</dt><dd>No builder under <code>clients/treehouse-mobile/test/support</code> creates witnesses or a continuation pin, so adding them to 700 would be new work in a P2 test-support plan. A session refusal for the removed member's post is accepted in 700, because the Thread grant can stay live and the judge may honor a signed post.</dd>
+</dl></section>
+
+<section class="d" id="r7-14"><h2><span>R7-14</span> Plan 702 shows only what the timeline item carries, and drops the Verify link</h2><dl>
+<dt>Decision</dt><dd>The details sheet says the projection's positional rule in plain words ("unread and sorted above a post this phone had already shown"), takes the merged <code>arrivedLate</code> flag from the thread list item, and has no arrival-based wording and no Verify action. Row 715 now also carries a per-message audit link.</dd>
+<dt>Why</dt><dd><code>arrivedLate</code> is computed from the read set, not arrival time, and the thread screen keeps the caption in <code>openMarks</code> after marking the thread read. <code>audit.tsx</code> is per replica, so a per-message Verify needs a new view.</dd>
+</dl></section>
+
+<section class="d" id="r7-15"><h2><span>R7-15</span> Generic "run everything" review comments were declined</h2><dl>
+<dt>Decision</dt><dd>Plans 690, 694, 696 and 697 keep their targeted gates. Formatting checks were added where the language has one: <code>mix format --check-formatted</code> for Elixir. TypeScript plans use typecheck, since the repo has no TypeScript formatter gate.</dd>
+<dt>Why</dt><dd>Repository-wide suites take very long on this machine, and CI runs the full suite on the pull request. Each plan already names the gates that cover its change.</dd>
+</dl></section>
+
+<section class="d" id="r7-16"><h2><span>R7-16</span> Plan 687 keeps its signer and replica binding and points the rest to row 714</h2><dl>
+<dt>Decision</dt><dd>The reviewer's call for per-grant authorization of delegation bodies is not added to plan 687. The plan already binds tag, replica and signer for op and delegation payloads, and states that a compromised webview can still sign a well-formed one inside the install's own Space.</dd>
+<dt>Why</dt><dd>Closing that needs native commands that build each payload from typed arguments. That is a design row (714), not a patch to an allowlist.</dd>
 </dl></section>
 
 </main>

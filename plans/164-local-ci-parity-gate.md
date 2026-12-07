@@ -488,3 +488,28 @@ Stop and report back (do not improvise) if:
   `TOWNSHIP_BUILD_MAP.md:14`'s grounding rule, which instructs agents to verify against branch
   `claude/beautiful-gould-6b25d2` (does not exist on `origin`) and lists 8 of 9 "paste target" files
   that are absent from the repo.
+
+## Round 7 addition (2026-12-07, from the Round 7 review of PR #290)
+
+The command this plan builds (`scripts/verify_all.sh`) must also cover four client packages that CI
+checks outside the `unit` job and that the original table above does not list. They belong in a
+second stage after the `unit` mirror, and the parity checker must fail when the workflow runs one of
+them and the script does not (match each by its `working-directory:` or `npm --prefix` text in the
+workflow). Plan 685 adds the `browser_starter` job; if it has not landed, cover that package from the
+commands below and note it.
+
+| Package | Local commands (each after its own `npm ci`) | Notes |
+|---|---|---|
+| `clients/lattice-shell-kit` | `npm run typecheck` | the package has no test script; typecheck is its whole gate |
+| `clients/lattice-mobile-core` | `npm run typecheck && npm test` | its `tsconfig.json` includes only `src`, so test files are not typechecked (row 706) |
+| `clients/treehouse-mobile` | `npm run typecheck && npm run test:core` | needs `MIX_ENV=test mix compile` and a fresh `clients/lattice-client` build first, or Core reports "missing BEAM test build" |
+| `clients/lattice-browser-starter` | `npm run build && npm test` | `build` already runs `vue-tsc`; the Docker image build stays CI-only |
+
+Done criteria for this addition:
+
+- [ ] `grep -c 'lattice-shell-kit' scripts/verify_all.sh` is at least 1 and a run shows its typecheck executing
+- [ ] `grep -c 'lattice-mobile-core' scripts/verify_all.sh` is at least 1 and a run shows its typecheck and tests executing
+- [ ] `grep -c 'treehouse-mobile' scripts/verify_all.sh` is at least 1 and the script compiles the BEAM test build and rebuilds `clients/lattice-client` before the Core suite
+- [ ] `grep -c 'lattice-browser-starter' scripts/verify_all.sh` is at least 1 and a run shows its build and test executing
+- [ ] Removing one package's stage from the script makes the parity checker exit non-zero (demonstrated and reverted), for at least `lattice-mobile-core`
+- [ ] The stale-`dist/` and vector-drift checks above are unchanged and still pass

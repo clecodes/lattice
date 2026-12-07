@@ -14,7 +14,7 @@
 - **Priority**: P3
 - **Effort**: S–M
 - **Risk**: LOW
-- **Depends on**: ledger row 656 (an arrival-based "Arrived later" rule) for step 4 only
+- **Depends on**: none (a later arrival-based rule, ledger row 656, may change one sentence; see maintenance notes)
 - **Category**: direction
 - **Planned at**: commit `88d406b6`, 2026-12-06
 
@@ -86,16 +86,16 @@ notes) and `PROGRESS.md`.
 
 ### Step 1: Decide what the sheet can truthfully show, from data already projected
 
-Read the timeline projection's item type. List the fields available per message without new judge
-work: author (petname and key fingerprint), the op id, whether it is honored or refused and the
-reason, whether it was edited or deleted and by whom, the ids of the posts it was written after
-(its dependencies, resolved to the nearest visible posts), and whether this device saw it after
-later posts. Write the list into your report.
+Read the timeline projection's item type (`MessageView`, `src/session/projections/thread_timeline.ts:39-58`).
+List the fields available per message without new judge work: author (petname and key fingerprint),
+the op id, honored or refused and the reason (`standing`, `notCountedReason`), edited, removed by
+the author or by a moderator, the device-local first-seen time (`firstSeenMs`, possibly null), and
+the "Arrived later" flag. Write the list into your report.
 
 Known before you start: the timeline item type (`MessageView`) carries no dependency ids, and it
 records a removal only as by the author or by a moderator, without the remover's identity. So the
 sheet shows only what the item carries today: author, op id, honored or refused with the reason,
-edited or deleted and by which role, and whether this device saw it after later posts. Do not add
+edited or deleted and by which role, and whether it carries the "Arrived later" caption. Do not add
 "written after" rows or name the person who removed a post; those need projection changes and are
 ledger row 715.
 
@@ -104,17 +104,25 @@ or a change to the projection.
 
 ### Step 2: The view function and its test
 
-Create `message_details_view.ts`: a pure function from (timeline item, roster, read-marker state)
-to a view model with a title, rows of label and value, and one sentence "why it is here". The
-sentence has three cases: written after the post directly above it; written without having seen
-the N posts above it (concurrent), so the group's shared ordering rule placed it here; arrived on
-this device after later posts. Test each case, plus a deleted post and a refused post.
+Create `message_details_view.ts`: a pure function from (a `MessageView`, the roster, and an
+`arrivedLate` boolean) to a view model with a title, rows of label and value, and one sentence "why
+it is here". Pass `arrivedLate` from the thread screen's list item (`thread_view.ts:66`, which is
+`m.arrivedLate || marks.arrivedLate.has(m.id)`): the projection's own flag is false after the screen
+marks the thread read, while the thread keeps the caption from `openMarks` (`thread_view.ts:110-141`),
+so the details must use the merged flag and take it as a route parameter. The sentence has two
+cases. Default: "Posts are ordered by the group's shared rule, not by time, so a post's place does
+not depend on when it reached this phone." When `arrivedLate` is true: "It was unread and sorted
+above a post this phone had already shown." That is the projection's positional rule
+(`thread_timeline.ts:20-21`, `:207-213`; it reads the read set, not arrival time), so never say it
+arrived after later posts, and never use `firstSeenMs` to word it. Test: an honored post, a late
+post (flag true), an edited post, a deleted post (by author, by moderator) and a refused own post.
 
 **Verify**: the new test passes under `npm run test:core`.
 
 ### Step 3: The screen and the sheet action
 
-Add the route and a thin screen that renders the view model, with a link to "Verify & audit". Add
+Add the route and a thin screen that renders the view model. There is no per-message audit view (`audit.tsx` is per
+replica), so this plan adds no Verify action; row 715 carries it. Add
 "Details" to the message sheet for every message, as `04-screens-and-flows.md:177` specifies.
 Follow the accessibility pattern of the existing sheet actions (labels, roles).
 
@@ -122,16 +130,9 @@ Follow the accessibility pattern of the existing sheet actions (labels, roles).
 in the Simulator, long-press a post, open Details, and record the screenshot per the package's
 evidence rules; otherwise state "Core tier only".
 
-### Step 4 (only if row 656 has landed): arrival wording
-
-If the arrival-based rule from row 656 exists, use its per-message arrival fact for the third case
-of the sentence. If it has not landed, keep the positional fact and say so in `PROGRESS.md`.
-
-**Verify**: the view test covers whichever source is used.
-
 ## Done criteria
 
-- [ ] `src/ui/message_details_view.ts` and its test exist; the test covers five cases and passes
+- [ ] `src/ui/message_details_view.ts` and its test exist; the test covers the five cases in step 2 and passes
 - [ ] The message sheet offers "Details" and the route renders
 - [ ] `grep -n 'no Message details screen' docs/treehouse-mobile/04-screens-and-flows.md` prints nothing
 - [ ] `npm run typecheck` and `npm run test:core` exit 0
@@ -141,10 +142,12 @@ of the sentence. If it has not landed, keep the positional fact and say so in `P
 ## STOP conditions
 
 - A field in step 1 needs a new judge pass or a prefix re-materialization of history.
-- The timeline item does not carry dependency ids and cannot without changing a projection used elsewhere: report the type and stop before changing it.
+- A design needs a field `MessageView` does not carry (dependency ids, the remover's identity, a per-message audit link): do not change the projection; report the field. Those are row 715.
 - A design doc and the code disagree on a word or flow: report both; the docs win until the maintainer says otherwise.
 
 ## Maintenance notes
+
+- If row 656 lands an arrival-based per-message fact, update the late-arrival sentence to use it and say "arrived after" only then.
 
 - A "group before the last sync" view was considered and left out: it needs a prefix re-judge, which row 657 shows is too slow today. Revisit after incremental judging exists.
 - The browser starter has a DAG inspector and a "Test Unauthorized Archive (Quarantine)" button that the phone lacks; the details sheet is the phone's first step toward showing the same facts.

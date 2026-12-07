@@ -85,7 +85,7 @@ MIX=~/.asdf/shims/mix     # plain `mix` is a broken shim locally; in CI plain mi
 | Client prerequisites for `mix test` | `npm --prefix clients/lattice-client ci && npm --prefix clients/lattice-client run build && npm --prefix clients/lattice-shell-kit ci && npm --prefix clients/treehouse-tauri-shell ci` | exit 0 |
 | Authority tests | `$MIX test apps/lattice_core/test/lattice2/authority_test.exs apps/lattice_core/test/lattice2/malformed_delegation_test.exs apps/lattice_core/test/lattice2/delegation_lease_test.exs apps/lattice_core/test/lattice2/formal_authority_corpus_test.exs` | all pass |
 | Engine suite | `$MIX test apps/lattice_core/test/lattice2 apps/lattice_core/test/treehouse` | all pass |
-| Vector drift | `$MIX lattice.export_vectors --help` then the check mode it documents | no vector changes |
+| Vector drift | `OUT=$(mktemp -d) && $MIX lattice.export_vectors --out "$OUT" && for f in "$OUT"/*.json; do cmp "$f" "clients/lattice-client/test/vectors/$(basename "$f")" || echo "DRIFT $f"; done` | no `DRIFT` lines. The task has no check mode; `--out` to a scratch directory leaves the tree (including `wire_vocabulary.ts`) untouched |
 | Format | `$MIX format --check-formatted` | exit 0 |
 
 ## Scope
@@ -119,7 +119,10 @@ mid-chain, build that one delegation directly with `Lattice.Delegation.new/4` (a
 malformed-delegation tests do. Record
 `Authority.analyze` output (the reasons map and the valid delegation set) for: the honest chain; the
 chain with delegation 100's signature corrupted (everything below must become invalid for the same
-reason as today); the chain with delegation 100 widening its parent's ops (attenuation failure).
+reason as today); the chain with delegation 100 widening its parent's ops (attenuation failure). `Delegation.new/4`
+includes `ops` in the id, so a widened delegation 100 has a new id: build it first, then rebuild
+delegations 101 to 200 on top of it (each with `parent_id` set to the previous new id) instead of
+swapping it into the honest chain, whose descendants would still point at the old id.
 Assert the exact results the current code produces, so the test passes before any change.
 
 **Verify**: the new test passes on unmodified `authority.ex`.
@@ -139,7 +142,10 @@ arms and do not change any returned value.
 In the new test, count calls instead of timing them. Trace `Lattice.Delegation.valid_sig?/1` for
 the test process with `:erlang.trace_pattern({Lattice.Delegation, :valid_sig?, 1}, true, [:local])`
 and `:erlang.trace(self(), true, [:call])`, run the analysis of the 200-deep chain, turn tracing
-off, and count the `{:trace, _, :call, _}` messages. Assert the count is at most 2 per delegation
+off, then call `ref = :erlang.trace_delivered(self())` and wait with
+`assert_receive {:trace_delivered, _, ^ref}` (trace messages are delivered asynchronously, so
+counting before this barrier can see only a prefix and let the old code pass), and only then count
+the `{:trace, _, :call, _}` messages in the mailbox. Assert the count is at most 2 per delegation
 in the log (the old code makes about 20,000 calls for this chain). If the analysis runs in another
 process so no calls are seen, STOP and report; do not fall back to a wall-clock ratio, which is
 flaky on a loaded machine and in CI.

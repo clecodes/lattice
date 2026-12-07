@@ -124,8 +124,15 @@ separate and stays as it is.
 ### Step 2: A busy Holder yields `unavailable`, not a crash
 
 In `read_page/4` and every other `Holder.*` call made from a websocket request path
-(`session_context`, `state_report`, `subscribe`), catch `:exit, {:timeout, _}` and
-`:exit, {:noproc, _}` and answer `%{type: "error", reason: "unavailable"}`. Add a test using a
+(`session_context`, `state_report`), catch `:exit, {:timeout, _}` and
+`:exit, {:noproc, _}` and answer `%{type: "error", reason: "unavailable"}`. Do **not** catch
+them for `subscribe` or `unsubscribe` (`web_socket.ex:310-325`): a timed-out `Holder.subscribe`
+can still run afterwards, so the Holder would record an outstanding notification for a socket whose
+`subscribed?` flag is false (the socket ignores the hint), and a retried subscribe keeps that entry
+(`holder.ex:246-251`, `:930-932`), so no later hint is ever sent. Leaving those two calls
+uncaught keeps today's behaviour: the handler exits, the socket closes, the Holder drops the
+monitored subscriber, and the client reconnects with a clean subscription. Add a test that a stubbed
+Holder timing out on `subscribe` closes the socket (no `unavailable` frame). Add a test using a
 holder stub that sleeps past a short configured call timeout, asserting the client gets the error
 frame and the socket stays open.
 

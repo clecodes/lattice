@@ -14,7 +14,7 @@
 - **Priority**: P2
 - **Effort**: M (spike only; a build would be L)
 - **Risk**: LOW for the spike. Any later build touches authority-adjacent code and needs two reviews.
-- **Depends on**: 700 (a seeded group with at least three members; witnesses must exist at creation)
+- **Depends on**: none. Plan 700's group has one admin and no witnesses, so this spike builds its own witnessed fixture in step 4; 700's relay and roster scaffolding may be reused if present
 - **Category**: direction
 - **Planned at**: commit `88d406b6`, 2026-12-06
 
@@ -76,12 +76,15 @@ MIX=~/.asdf/shims/mix
 | Engine tests on leases and beacons | `$MIX test apps/lattice_core/test/lattice2/delegation_lease_test.exs` | all pass |
 | Find the founder-loss tests | `grep -rln 'beacon' apps/lattice_core/test/lattice2 apps/lattice_core/test/treehouse` | a list to read |
 | TS continuation tests | `cd clients/lattice-client && npm run continuation:codec && npm run continuation:authoring` | exit 0 |
-| Seeded group (after plan 700) | `cd clients/treehouse-mobile && npm run demo:seed-group -- --members 5 --keep` | exits 0 |
+| Witnessed-group authoring examples | `cd clients/lattice-client && npx tsx test/treehouse_bounded.ts && npm run continuation:authoring` (read those two test files for how a group with nominee, witnesses and a continuation pin is built) | exit 0 |
+| Mobile progress rule (only if step 4 adds a file) | `scripts/check_treehouse_mobile_progress.sh` | exit 0 |
 
 ## Scope
 
 **In scope**: `docs/research/founder_loss_in_app.md` (create); optionally a prototype
-`clients/treehouse-mobile/test/support/founder_loss_probe.mts` that runs in Node against the local relay.
+`clients/treehouse-mobile/test/support/founder_loss_probe.mts` that runs in Node against the local relay,
+with `docs/treehouse-mobile/PROGRESS.md` (one log line, required by `clients/treehouse-mobile/AGENTS.md`
+for any commit under that package, checked by `scripts/check_treehouse_mobile_progress.sh`).
 
 **Out of scope**: everything under `clients/treehouse-mobile/src`, `apps/lattice_core/lib`,
 `clients/lattice-client/src`; the Safety card string; any roadmap or plan-177 edit.
@@ -124,8 +127,11 @@ card be allowed to say afterwards, at the Core tier and at the Simulator tier?
 
 ### Step 4 (optional): Prototype in Node
 
-If steps 1 to 3 found no blocker, write `founder_loss_probe.mts`: on a seeded five-member group
-with witnesses, stop the admin, advance beacons past the lease, have the witnesses and the nominee
+If the probe is committed, the same commit adds the `PROGRESS.md` line and passes
+`scripts/check_treehouse_mobile_progress.sh`. If steps 1 to 3 found no blocker, write `founder_loss_probe.mts`. No fixture builder under `test/support` creates witnesses or a
+continuation pin (`grep -rln witness clients/treehouse-mobile/test` finds nothing), so the probe builds
+its own witnessed five-member group from the lattice-client authoring functions the engine tests use
+(`prepareTreehouseBoundedThreadCreation` and its callers). On that group, stop the admin, advance beacons past the lease, have the witnesses and the nominee
 complete the handoff, and print each member's judged roster before and after.
 
 **Verify**: the probe exits 0 and every remaining member's view names the same new admin; or the
@@ -151,5 +157,5 @@ End the document with one of: "build it" (with a slice list and the reviews each
 
 ## Maintenance notes
 
-- If the answer is "keep the non-claim", record it in the ledger's rejected list with a date so the question is not re-audited.
+- If the answer is "keep the non-claim", this plan does not edit the ledger (roadmap and ledger edits are out of scope): put the proposed rejected-list line, with a date, in your report for the ledger maintainer so the question is not re-audited.
 - Related and separate: the relay-loss beat reseeds a relay at the same address; plan 177's AF-1 asks for a new relay on a different path, and no screen lets a group move to a new relay address. That is its own design question.

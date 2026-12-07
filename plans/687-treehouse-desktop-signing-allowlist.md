@@ -97,8 +97,8 @@ fn recognized_carrier_signing_payload(bytes: &[u8]) -> bool { ...any(|prefix| by
 |---|---|---|
 | Node 22 on PATH | `export PATH="$HOME/.nvm/versions/node/v22.15.1/bin:$PATH"` | `node --version` is v22 |
 | Install | `npm --prefix clients/lattice-client ci && npm --prefix clients/lattice-client run build && npm --prefix clients/lattice-shell-kit ci && npm --prefix clients/treehouse-tauri-shell ci` | exit 0 |
-| Native tests | `cd clients/treehouse-tauri-shell/src-tauri && cargo test --locked` | all pass |
-| Dev-trace variant | `cd clients/treehouse-tauri-shell/src-tauri && cargo test --locked --features treehouse-dev-trace` | all pass |
+| Native tests | `(cd clients/treehouse-tauri-shell/src-tauri && cargo test --locked)` | all pass |
+| Dev-trace variant | `(cd clients/treehouse-tauri-shell/src-tauri && cargo test --locked --features treehouse-dev-trace)` | all pass |
 | TS suite | `npm --prefix clients/treehouse-tauri-shell test` | exit 0 |
 
 Native builds are slow on this machine (tens of minutes cold). Run them once per step, not per edit.
@@ -106,7 +106,7 @@ Native builds are slow on this machine (tens of minutes cold). Run them once per
 ## Scope
 
 **In scope**: `clients/treehouse-tauri-shell/src-tauri/src/preview.rs`;
-`clients/treehouse-tauri-shell/src-tauri/tests/native_commands.rs` and `thread_custody.rs`;
+`clients/treehouse-tauri-shell/src-tauri/tests/native_commands.rs`, `thread_custody.rs` and `dev_trace_seam.rs`;
 `clients/treehouse-tauri-shell/test/workflow.ts` only if its in-memory fake needs the same rule (step 4).
 
 **Out of scope**: `clients/township-tauri-shell` (frozen product), `catalog_eval/` and
@@ -164,6 +164,13 @@ payload whose tag is one character off an allowed tag, an op payload naming anot
 delegation payload whose signer field is a different key. Add one positive case per allowed prefix.
 `real_typescript_authoring_uses_native_op_and_v2_v3_delegation_signatures` must pass unchanged.
 
+The guard runs before the key is loaded, so existing tests that sign untagged bytes now fail with
+`unrecognized_signing_payload` before reaching their intended error. Give each an allowed payload
+(an allowed non-op prefix followed by one extra byte, so no replica binding applies) and keep its
+assertion: `native_commands.rs:69` (`second.sign("YWJj")`), `dev_trace_seam.rs:111` (signs `treehouse`
+and verifies the signature over the same bytes, so verify over the new payload), `:160`
+(`identity_mismatch`), `:171` (`identity_unavailable`) and `:189` (`payload-text`).
+
 **Verify**: both cargo commands pass.
 
 ### Step 4: Run the TypeScript suite
@@ -189,5 +196,5 @@ it signs a tag missed in step 1, add that tag and repeat steps 2 and 3.
 
 - Any new signed payload type must add its prefix here in the same PR, or the flow fails closed with `unrecognized_signing_payload`.
 - A reviewer should check that no allowed tag is a prefix of an unintended tag.
-- Deferred: binding the signer field and replica inside op and delegation payloads, as `thread_signing_prefix` does for Thread keys.
+- Deferred (row 714): the signer and replica binding does not stop a webview signing a well-formed op or delegation inside the install's own Space; only per-flow native commands that build the payload natively do.
 - The `judge-spike` variant (plan 698) shares this command surface; removing it shrinks the exposure further.
