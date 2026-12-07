@@ -75,14 +75,15 @@ export function utf8Bytes(text: string): number {
  * unless `readUnannounced` is set. React Native's fetch (whatwg-fetch over XHR) resolves only after the whole body
  * has downloaded, so there this skips the copy into JS and the parse, not the download; the 10 s abort is the only
  * bound on the download itself. `readUnannounced` (the public-demo manifest and seed fetches, plan 693: a chunked
- * reply has no length) reads such a body and then bounds it. Text read without a stream is measured in UTF-8 bytes.
+ * reply has no length) reads such a body and then bounds it; text those fetches read without a stream is measured in
+ * UTF-8 bytes, while the admit reply keeps measuring it in UTF-16 code units, as before plan 693.
  */
 export async function boundedText(res: FetchReply, maxBytes: number = MAX_REPLY_BYTES, readUnannounced = false): Promise<string | null> {
   const length = res.headers.get("content-length");
   const announced = length !== null && /^\d+$/.test(length.trim()) ? Number(length.trim()) : null;
   if (announced !== null && announced > maxBytes) {
-    // Not read: release a stream rather than leave it open.
-    await res.body?.getReader?.().cancel().catch(() => undefined);
+    // Not read: release a stream rather than leave it open, without waiting on the release.
+    releaseBody(res);
     return null;
   }
   const reader = typeof TextDecoder === "undefined" ? null : (res.body?.getReader?.() ?? null);
@@ -95,7 +96,8 @@ export async function boundedText(res: FetchReply, maxBytes: number = MAX_REPLY_
       if (!value) continue;
       total += value.byteLength;
       if (total > maxBytes) {
-        await reader.cancel().catch(() => undefined);
+        // Not awaited: a cancel that never settles (a teed body) must not hold the verdict until the timeout.
+        void reader.cancel().catch(() => undefined);
         return null;
       }
       chunks.push(value);
@@ -110,7 +112,17 @@ export async function boundedText(res: FetchReply, maxBytes: number = MAX_REPLY_
   }
   if (announced === null && !readUnannounced) return null;
   const text = await res.text();
-  return utf8Bytes(text) > maxBytes ? null : text;
+  // The admit reply keeps its UTF-16 code-unit measure; the public-demo fetches (readUnannounced) count UTF-8 bytes.
+  return (readUnannounced ? utf8Bytes(text) : text.length) > maxBytes ? null : text;
+}
+
+/** Cancel a reply's body stream without waiting for it to settle (a body never read is released, not drained). */
+export function releaseBody(res: FetchReply): void {
+  try {
+    void res.body?.getReader?.().cancel().catch(() => undefined);
+  } catch {
+    // A locked or already-released stream: nothing to release.
+  }
 }
 
 const nonNegative = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;

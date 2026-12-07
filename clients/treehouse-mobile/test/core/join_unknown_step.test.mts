@@ -103,7 +103,13 @@ function screenPorts(joiner: DiscardActionPorts["joiner"]) {
 test("the same discard dispatched twice deletes the record once, reconnects once, and the second press cannot undo it", async () => {
   const { phone, stageOf } = await phoneAt("future_step");
   try {
-    const screen = screenPorts(phone.ceremony);
+    let calls = 0;
+    const screen = screenPorts({
+      discardUnrecognized: () => {
+        calls++;
+        return phone.ceremony.discardUnrecognized();
+      },
+    });
     assert.deepEqual(await Promise.all([runDiscardAction(JOIN_DISCARD_ACTION, screen.ports), runDiscardAction(JOIN_DISCARD_ACTION, screen.ports)]), [true, true]);
     assert.equal(screen.phase(), "reconnecting");
     assert.equal(screen.seen.retries, 1);
@@ -112,6 +118,7 @@ test("the same discard dispatched twice deletes the record once, reconnects once
     // A late third press after the record is gone is ignored too, not refused back to idle.
     assert.equal(await runDiscardAction(JOIN_DISCARD_ACTION, screen.ports), true);
     assert.equal(screen.phase(), "reconnecting");
+    assert.equal(calls, 1, "the saga's discard ran once for all three presses");
   } finally {
     await phone.close();
   }
@@ -198,6 +205,28 @@ test("discardUnrecognized never deletes a record with a step this build knows", 
     assert.deepEqual(await phone.ceremony.discardUnrecognized(), { ok: false, reason: "not_open" });
     assert.deepEqual(phone.local.ceremony(JOINER_CEREMONY_ID), before);
     assert.ok((await phone.ceremony.joinRequest()).ok, "a refused discard leaves the ceremony usable");
+  } finally {
+    await phone.close();
+  }
+});
+
+test("a subscriber that asks for a request on the discard's busy notice runs after the discard, and writes nothing", async () => {
+  const { phone, stageOf } = await phoneAt("future_step");
+  try {
+    let queued: Promise<unknown> | null = null;
+    let asked = false;
+    const unsubscribe = phone.ceremony.subscribe((v) => {
+      if (asked || !v.busy) return;
+      asked = true; // one-shot: the request's own busy notice reaches this listener too
+      queued = phone.ceremony.joinRequest();
+    });
+    const discarded = await phone.ceremony.discardUnrecognized();
+    unsubscribe();
+    assert.deepEqual(discarded, { ok: true, value: null }, "the discard was not overtaken");
+    assert.deepEqual(await queued, { ok: false, reason: "not_open" });
+    assert.equal(phone.local.ceremony(JOINER_CEREMONY_ID), null);
+    assert.equal(stageOf(), "onboarding");
+    assert.equal(phone.ceremony.state().busy, false);
   } finally {
     await phone.close();
   }

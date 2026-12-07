@@ -244,3 +244,54 @@ test("two joiner steps in flight open one session, and closing the saga closes i
   await ceremony.close();
   assert.equal(closes, 1, "closing the saga closed that one session");
 });
+
+/** A fresh ceremony at request_shown over memory disks, and a valid offer for it (no relay is dialled). */
+async function ceremonyWithOffer(nonce: string) {
+  const { createJoinerCeremony } = await import("../../src/session/ceremony/joiner_saga");
+  const { openMemoryLocalStore } = await import("../../src/local/local_store");
+  const { keychainCustody } = await import("../../src/native/keychain_custody");
+  const { encodeTreehouseOffer } = await import("@treetopdevs/lattice-client");
+  const local = await openMemoryLocalStore();
+  const custody = keychainCustody(new MemoryKeyStore(), { random: () => new Uint8Array(randomBytes(32)) });
+  const ceremony = createJoinerCeremony({ custody, local, now: () => 0, openGroup: async () => { throw new Error("no_relay_here"); } });
+  await ceremony.resume();
+  assert.ok((await ceremony.createKey()).ok);
+  assert.ok((await ceremony.joinRequest()).ok);
+  const space = `replica:treehouse:space:${nonce}0001`;
+  const thread = `replica:treehouse:thread:${nonce}0002`;
+  const route = (replica: string) => ({ replica, url: "ws://127.0.0.1:1/carrier", expectedPeerRealm: "relay", expectedPeerPubkey: Buffer.alloc(32, 7).toString("base64") });
+  const offer = encodeTreehouseOffer({ space, invitationId: "c".repeat(64), localRealm: "m-0123456789ab", routes: [route(space), route(thread)], threads: [{ replica: thread, archived: false }] });
+  return { ceremony, local, offer };
+}
+
+test("Cancel pressed after Confirm, in the same turn, takes its turn after Confirm: the offer is still saved", async () => {
+  const { ceremony, local, offer } = await ceremonyWithOffer("GuardCancel");
+  assert.ok((await ceremony.reviewOffer(offer)).ok);
+  const confirming = ceremony.confirmOffer();
+  ceremony.cancel();
+  const confirmed = await confirming;
+  assert.notDeepEqual(confirmed, { ok: false, reason: "not_open" }, "Confirm ran with the offer it was pressed for");
+  assert.equal(local.ceremony(JOINER_CEREMONY_ID)?.step, "routes_saved");
+  // Confirm failed here (no relay to open), and the Cancel taking its turn after it does not hide that refusal.
+  assert.equal(confirmed.ok, false);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(ceremony.state().refusal, (confirmed as { reason: string }).reason);
+  // With nothing queued, Cancel still applies at once.
+  assert.ok((await ceremony.reviewOffer(offer)).ok);
+  ceremony.cancel();
+  assert.equal(ceremony.state().review, null);
+  assert.deepEqual(await ceremony.confirmOffer(), { ok: false, reason: "not_open" });
+});
+
+test("a subscriber that throws on a step's busy notice rejects that step, as before serialisation, and later steps clear busy", async () => {
+  const { ceremony, local } = await ceremonyWithOffer("GuardThrow1");
+  const before = JSON.parse(JSON.stringify(local.ceremony(JOINER_CEREMONY_ID)));
+  const unsubscribe = ceremony.subscribe(() => {
+    throw new Error("listener_bug");
+  });
+  await assert.rejects(ceremony.joinRequest(), /listener_bug/);
+  unsubscribe();
+  assert.ok((await ceremony.joinRequest()).ok);
+  assert.equal(ceremony.state().busy, false, "no step is left counted as waiting");
+  assert.deepEqual(local.ceremony(JOINER_CEREMONY_ID), before);
+});

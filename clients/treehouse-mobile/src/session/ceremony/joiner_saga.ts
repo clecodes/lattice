@@ -163,12 +163,17 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   let chain: Promise<unknown> = Promise.resolve();
   let waiting = 0;
 
-  /** Runs one step with the busy flag set; a thrown error becomes its CeremonyRefusal. */
+  /**
+   * Runs one step with the busy flag set; a thrown error becomes its CeremonyRefusal. The step takes its place in the
+   * chain before the busy notice is published, so a step a listener starts from that notice runs after it. A listener
+   * that throws on the notice rejects this step, which then never runs (as before steps were serialised).
+   */
   function step<T>(run: () => Promise<Outcome<T, CeremonyRefusal>>): Promise<Outcome<T, CeremonyRefusal>> {
     waiting++;
     busy = true;
-    publish();
+    let dropped = false;
     const task = async (): Promise<Outcome<T, CeremonyRefusal>> => {
+      if (dropped) return refuse("not_open");
       try {
         const outcome = await run();
         refusal = outcome.ok ? null : outcome.reason;
@@ -184,6 +189,14 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     };
     const result = chain.then(task, task);
     chain = result.catch(() => undefined);
+    try {
+      publish();
+    } catch (error) {
+      dropped = true;
+      waiting--;
+      busy = waiting > 0;
+      return Promise.reject(error);
+    }
     return result;
   }
 
@@ -471,9 +484,19 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
         return ok(null);
       }),
     cancel() {
-      pending = null;
+      // The refusal clears at once, as before; a step still queued or running sets its own. The offer under review is
+      // dropped at once when no step is queued, otherwise in call order, after the steps pressed before it (a Confirm
+      // pressed just before Cancel still saves the offer it was pressed for).
       refusal = null;
-      publish();
+      const drop = () => {
+        pending = null;
+        publish();
+      };
+      if (waiting === 0) drop();
+      else {
+        publish();
+        chain = chain.then(drop, drop).catch(() => undefined);
+      }
     },
   };
 }

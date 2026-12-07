@@ -1,5 +1,5 @@
 import type { CarrierRoute } from "@treetopdevs/lattice-shell-kit";
-import { boundedText } from "./admission";
+import { boundedText, releaseBody } from "./admission";
 import type { FetchLike } from "./admission";
 import { routesOnOrigin } from "./own_key";
 import { sessionRouteValidators, SPACE_PREFIX, THREAD_PREFIX } from "../session/route_validators";
@@ -85,8 +85,8 @@ export async function fetchBoundedJson(
   const read = async (): Promise<{ status: number } | { value: unknown }> => {
     const res = await fetchImpl(url, { cache: "no-store", signal: abort.signal });
     if (res.status < 200 || res.status > 299) {
-      // The body is not read: release a stream (the abort in `finally` ends the request too).
-      await res.body?.getReader?.().cancel().catch(() => undefined);
+      // The body is not read: release a stream, without waiting on it (the abort in `finally` ends the request too).
+      releaseBody(res);
       return { status: res.status };
     }
     const text = await boundedText(res, maxBytes, true);
@@ -126,14 +126,24 @@ function portInRange(url: string): boolean {
   return /^:[1-9]\d{0,4}$/.test(port) && Number(port.slice(1)) <= 65_535;
 }
 
+/**
+ * No `@` or `\` in the authority (from `scheme://` to the first `/`, `?` or `#`): a parser that reads either as
+ * userinfo, or `\` as a path start, would see another host. Past the authority both are plain characters.
+ */
+function authorityPlain(url: string, scheme: string): boolean {
+  const rest = url.slice(scheme.length + 2);
+  const end = rest.search(/[/?#]/);
+  const authority = end < 0 ? rest : rest.slice(0, end);
+  return !/[@\\]/.test(authority);
+}
+
 /** The replica name prefix each dialled product's replica must carry (the held-history check's rule). */
 const PRODUCT_PREFIX: Record<"Treehouse.Space" | "Treehouse.Thread", string> = { "Treehouse.Space": SPACE_PREFIX, "Treehouse.Thread": THREAD_PREFIX };
 
 /**
  * The manifest's shape, as far as the app reads it: a string mode, and endpoints, each with string replica, product,
  * ws_url, peer_realm and peer_pubkey, and every ws_url on the demo origin's host (wss, or ws when the origin is http)
- * with a port, if written, in range, and no `@` or `\` (a parser that reads either as userinfo would see another
- * host). Ports are not compared, and `localhost` equals `127.0.0.1` (routesOnOrigin). The endpoints the app dials
+ * with a port, if written, in range, and no `@` or `\` in its authority (authorityPlain). Ports are not compared, and `localhost` equals `127.0.0.1` (routesOnOrigin). The endpoints the app dials
  * (a Treehouse Space or Thread) must be a route set the session accepts (the same validators: exactly one Space, no
  * duplicate replica, valid URLs and peer keys), each replica named for its product, so nothing an open would refuse,
  * or adopt under the wrong product, is accepted here. An empty list, or only other products, leaves no route.
@@ -145,7 +155,7 @@ function validManifest(value: unknown, origin: string): value is DemoEndpointsMa
     if (!isObject(ep)) return false;
     for (const key of ["replica", "product", "ws_url", "peer_realm", "peer_pubkey"]) if (typeof ep[key] !== "string") return false;
     const url = ep.ws_url as string;
-    return url.toLowerCase().startsWith(`${scheme}//`) && !/[@\\]/.test(url) && portInRange(url) && routesOnOrigin(origin, [{ url }]);
+    return url.toLowerCase().startsWith(`${scheme}//`) && authorityPlain(url, scheme) && portInRange(url) && routesOnOrigin(origin, [{ url }]);
   });
   if (!shaped) return false;
   const dialled = (value.endpoints as DemoEndpoint[]).filter((ep) => isTreehouseRouteProduct(ep.product));

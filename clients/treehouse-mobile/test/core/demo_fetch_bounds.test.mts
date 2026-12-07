@@ -105,8 +105,9 @@ test("non-2xx, non-JSON and wrong-shaped manifest replies reject with their reas
   await assert.rejects(fetchDemoEndpoints("https://demo.example", serving({}, 503)), /demo_endpoints_fetch_failed:503/);
   await assert.rejects(fetchDemoEndpoints("https://demo.example", serving("not json")), /demo_endpoints_fetch_failed:invalid_json/);
   await assert.rejects(fetchDemoEndpoints("https://demo.example", serving({ nothing: true })), /invalid_shape/);
-  await assert.rejects(fetchDemoEndpoints("https://demo.example", serving({ endpoints: [endpoint("wss://demo.example/c", { peer_pubkey: 7 })] })), /invalid_shape/);
-  await assert.rejects(fetchDemoEndpoints("https://demo.example", serving({ endpoints: ["x"] })), /invalid_shape/);
+  // Each otherwise valid (manifest()), so only the named field rejects it.
+  await assert.rejects(fetchDemoEndpoints("https://demo.example", serving({ ...manifest(), endpoints: [endpoint("wss://demo.example/c", { peer_pubkey: 7 })] })), /invalid_shape/);
+  await assert.rejects(fetchDemoEndpoints("https://demo.example", serving({ ...manifest(), endpoints: ["x"] })), /invalid_shape/);
   const failing: FetchLike = async () => {
     throw new TypeError("Network request failed");
   };
@@ -115,7 +116,8 @@ test("non-2xx, non-JSON and wrong-shaped manifest replies reject with their reas
 
 test("a manifest with no route the app dials rejects: no endpoints, or only other products", async () => {
   const { fetchDemoEndpoints } = await import("../../src/demo/manifest");
-  await assert.rejects(fetchDemoEndpoints("https://demo.example", serving({ endpoints: [] })), /demo_endpoints_fetch_failed:invalid_shape/);
+  // Otherwise valid (a string mode and every other field): only the empty endpoint list rejects it.
+  await assert.rejects(fetchDemoEndpoints("https://demo.example", serving(manifest())), /demo_endpoints_fetch_failed:invalid_shape/);
   const township = { ...manifest(), endpoints: [endpoint("wss://demo.example/carrier", { product: "Township.Matter" })] };
   await assert.rejects(fetchDemoEndpoints("https://demo.example", serving(township)), /demo_endpoints_fetch_failed:invalid_shape/);
   // One Treehouse endpoint among others is enough.
@@ -220,4 +222,99 @@ test("an early rejection releases the body stream and aborts the request", async
   const failed = streamed(503, null);
   await assert.rejects(fetchDemoSeed("https://demo.example", "founder", failed.fetchImpl), /demo_seed_fetch_failed:founder:503/);
   assert.deepEqual([failed.seen.reads, failed.seen.cancels, failed.seen.signal?.aborted], [0, 1, true]);
+});
+
+test("an @ after the authority (in the path or query) is accepted", async () => {
+  const { fetchDemoEndpoints } = await import("../../src/demo/manifest");
+  for (const url of ["wss://demo.example/carrier?label=ops@example", "wss://demo.example/a@b/carrier"]) {
+    const own = manifest(url);
+    assert.deepEqual(await fetchDemoEndpoints("https://demo.example", serving(own)), own, url);
+  }
+});
+
+test("a seed with surrounding whitespace is accepted, as the identity loader trims it", async () => {
+  const { fetchDemoSeed } = await import("../../src/demo/identities");
+  const hex = "ab".repeat(32);
+  assert.deepEqual(await fetchDemoSeed("https://demo.example", "founder", serving({ realm: "r", seedHex: ` ${hex}\n` })), { realm: "r", seedHex: hex });
+});
+
+test("a streamed seed reply with no length one byte over the seed bound rejects as too_large", async () => {
+  const { fetchDemoSeed } = await import("../../src/demo/identities");
+  const { MAX_SEED_BYTES } = await import("../../src/demo/manifest");
+  const hex = "ab".repeat(32);
+  const head = JSON.stringify({ realm: "r", seedHex: hex, pad: "" });
+  const body = JSON.stringify({ realm: "r", seedHex: hex, pad: "x".repeat(MAX_SEED_BYTES + 1 - Buffer.byteLength(head)) });
+  assert.equal(Buffer.byteLength(body), MAX_SEED_BYTES + 1);
+  const bytes = new Uint8Array(Buffer.from(body));
+  let sent = false;
+  const fetchImpl: FetchLike = async () => ({
+    status: 200,
+    headers: { get: () => null },
+    text: async () => body,
+    body: {
+      getReader: () => ({
+        read: async () => {
+          if (sent) return { done: true };
+          sent = true;
+          return { done: false, value: bytes };
+        },
+        cancel: async () => undefined,
+      }),
+    },
+  });
+  await assert.rejects(fetchDemoSeed("https://demo.example", "founder", fetchImpl), /demo_seed_fetch_failed:founder:too_large/);
+});
+
+test("the admit reply keeps its UTF-16 code-unit bound: a compressed reply within it is still admitted", async () => {
+  const { requestDemoAdmission, demoTransportRealm } = await import("../../src/demo/admission");
+  const MAX_REPLY_BYTES = 16_384; // admission.ts's admit reply bound
+  const key = Buffer.alloc(32, 0x21).toString("base64");
+  const text = JSON.stringify({ scaffolding: "demo", realm: demoTransportRealm(key), note: "\u00e9".repeat(10_000) });
+  assert.ok(text.length <= MAX_REPLY_BYTES && Buffer.byteLength(text) > MAX_REPLY_BYTES);
+  const fetchImpl: FetchLike = async () => ({ status: 200, headers: { get: (n) => (n.toLowerCase() === "content-length" ? "900" : null) }, text: async () => text, body: null });
+  const admitted = await requestDemoAdmission("https://demo.example", key, fetchImpl);
+  assert.equal(admitted.ok, true, JSON.stringify(admitted));
+});
+
+/** Whether `p` settles within a number of event-loop turns (no timer runs: the tests that use it mock setTimeout). */
+async function settles<T>(p: Promise<T>, turns = 50): Promise<{ value?: T; error?: unknown } | null> {
+  let out: { value?: T; error?: unknown } | null = null;
+  p.then(
+    (value) => (out = { value }),
+    (error) => (out = { error }),
+  );
+  for (let i = 0; i < turns && out === null; i++) await new Promise((r) => setImmediate(r));
+  return out;
+}
+
+/** A streamed reply whose cancel() never settles (a cloned body whose other branch is unread), of `chunk` bytes. */
+function stuckCancel(status: number, length: string | null, chunk = 0): FetchLike {
+  let sent = false;
+  return async () => ({
+    status,
+    headers: { get: (name) => (name.toLowerCase() === "content-length" ? length : null) },
+    text: async () => "",
+    body: {
+      getReader: () => ({
+        read: async () => {
+          if (sent || chunk === 0) return { done: true };
+          sent = true;
+          return { done: false, value: new Uint8Array(chunk).fill(0x20) };
+        },
+        cancel: () => new Promise<void>(() => undefined),
+      }),
+    },
+  });
+}
+
+test("a stream whose cancel never settles still reports its HTTP status or too_large at once, not a timeout", async (t) => {
+  const { fetchDemoEndpoints, MAX_SEED_BYTES } = await import("../../src/demo/manifest");
+  const { fetchDemoSeed } = await import("../../src/demo/identities");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const failed = await settles(fetchDemoEndpoints("https://demo.example", stuckCancel(503, null)));
+  assert.match(String((failed?.error as Error | undefined)?.message), /^demo_endpoints_fetch_failed:503$/);
+  const announced = await settles(fetchDemoSeed("https://demo.example", "founder", stuckCancel(200, String(MAX_SEED_BYTES + 1))));
+  assert.match(String((announced?.error as Error | undefined)?.message), /^demo_seed_fetch_failed:founder:too_large$/);
+  const streamedOver = await settles(fetchDemoSeed("https://demo.example", "founder", stuckCancel(200, null, MAX_SEED_BYTES + 1)));
+  assert.match(String((streamedOver?.error as Error | undefined)?.message), /^demo_seed_fetch_failed:founder:too_large$/);
 });

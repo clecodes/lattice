@@ -46,9 +46,11 @@ export async function fetchDemoSeed(
   }
   if ("status" in reply) throw new Error(`demo_seed_fetch_failed:${role}:${reply.status}`);
   const value = reply.value as { realm?: unknown; seedHex?: unknown } | null;
-  if (typeof value !== "object" || value === null || typeof value.realm !== "string" || typeof value.seedHex !== "string" || !/^[0-9a-fA-F]{64}$/.test(value.seedHex))
+  // Surrounding whitespace is allowed, as the identity loader trims it (hexToBytes).
+  const seedHex = typeof value === "object" && value !== null && typeof value.seedHex === "string" ? value.seedHex.trim() : null;
+  if (seedHex === null || typeof value!.realm !== "string" || !/^[0-9a-fA-F]{64}$/.test(seedHex))
     throw new Error(`demo_seed_fetch_failed:${role}:invalid_shape`);
-  return { realm: value.realm, seedHex: value.seedHex };
+  return { realm: value!.realm, seedHex };
 }
 
 /** Load one public demo identity. The seed goes straight into the signer and is never kept or logged. */
