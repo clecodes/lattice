@@ -92,9 +92,11 @@ iOS Simulator app cannot be joined into the starter's group; do not write or imp
 do not point this step at `ceremony_admin.mts` (it builds its own group and relay and waits for a
 phone's join request, `clients/treehouse-mobile/test/support/ceremony_admin.mts:43-52`).
 Separately, if Xcode is installed, walk the mobile app's own demo path as its own labelled section:
-`npm --prefix clients/treehouse-mobile run ceremony:relay` (the loopback demo relay, see the header of
-`test/support/loopback_demo_server.mts`), Metro started with `EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN=<origin>`,
-and `npm --prefix clients/treehouse-mobile run ceremony:admin` as the group's admin. That group is the
+`npm --prefix clients/treehouse-mobile run ceremony:admin` as the group's admin (it builds its own
+group and starts its own relay), and Metro started with `EXPO_PUBLIC_TREEHOUSE_DEMO=0`. A dev build
+is in demo mode unless that flag is `0` (`src/composition.tsx:26`), and in demo mode the app opens
+straight into the demo group and never produces a join request, so the ceremony cannot run. Do not
+start `ceremony:relay` or set `EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN` for this path. That group is the
 mobile demo's own, not the browser starter's. Record each command, how long it took, and every error you hit with its fix.
 
 **Verify**: a post made by one participant appears for the other. Save a screenshot or terminal
@@ -110,8 +112,8 @@ neighbor, so there is no ceremony to run); "Mobile app demo (separate path)" (in
 Xcode; without Xcode leave it out, the guide then has nine sections, and say so in your report.
 Simulator only, clearly labelled as a different group with its own relay: `ceremony:admin` builds
 its own group and starts its own relay, and its offer routes the phone there, so name that relay,
-not the browser starter's, when you describe stopping or wiping it. Commands: `ceremony:relay`, Metro with
-`EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN`, then the three ceremony hand-offs, join request, offer and
+not the browser starter's, when you describe stopping or wiping it. Commands: `ceremony:admin`, Metro with
+`EXPO_PUBLIC_TREEHOUSE_DEMO=0`, then the three ceremony hand-offs, join request, offer and
 acceptance, as `ceremony_admin.mts` describes them; say plainly that the phone does not join the
 browser starter's group); "Try the beats" (pause sync and post on both sides; relay
 loses its copy and a member reseeds it), each with the exact script or screen; "What this does not

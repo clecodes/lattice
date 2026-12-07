@@ -167,8 +167,12 @@ reaches `/join` from Choose ("Join a group"), so redirecting on that stage would
 unreachable. Instead, in the discard branch only, set a local `discarded` flag and call `retry()`. `retry()`
 returns before the reconnect finishes, so do not navigate there: in an effect, when `discarded` is
 set and the provider reports a finished connect with a stage other than `"joining"`, replace the
-route with the entry route (`/`). If the reconnect fails, the provider's existing failure state
-shows as it does for any failed connect; do not navigate. There is no render harness, so check by hand if
+route with the entry route (`/`). If the reconnect fails, the provider records an error, clears the joiner and leaves the stage at
+`"joining"`, and the Join screen would render its empty default view. So while `discarded` is set
+and the provider reports an error, render that error text with one action that calls `retry()`
+again (reuse the screen's existing error and button components and an existing string if one
+fits; otherwise add one to `strings.ts`). Add a view test for that state: a discarded record plus
+a connect error yields a non-empty body and one enabled retry action. There is no render harness, so check by hand if
 a Simulator is available (discard leaves `/join`; "Join a group" from Choose still opens it) and
 say in your report whether you did. The package has no render-level test harness, so assert the id the view emits equals the
 id the `act` branch handles by exporting the id as a constant from `join_view.ts` and importing it

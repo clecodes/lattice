@@ -133,7 +133,14 @@ continuation pin (`grep -rln witness clients/treehouse-mobile/test` finds nothin
 its own witnessed five-member group from the lattice-client authoring functions the engine tests use
 (`prepareTreehouseBoundedSpaceCreation` followed by `authorTreehouseContinuationPin`, both in
 `clients/lattice-client/src/treehouse_bounded.ts`; the question is the Space's `admin` role, so do
-not build it on `prepareTreehouseBoundedThreadCreation`, which covers a Thread's `moderator`). On that group, stop the admin, advance beacons past the lease, have the witnesses and the nominee
+not build it on `prepareTreehouseBoundedThreadCreation`, which covers a Thread's `moderator`). Those two helpers alone do not make witnessed beacons
+valid: the Space helper writes an empty policy map and the pin adds only `__continuation__`. The
+working founder-loss fixture in
+`apps/lattice_core/test/treehouse/continuation_product_integration_test.exs` puts both
+`__continuation__` and `__beacon__` in the root-signed pin. Read it and author the same combined
+pin; without the beacon policy every post-loss beacon is refused as `unauthorized_beacon` and the
+lease never advances. If no TypeScript helper can author that combined pin, that is itself a
+finding for the research document: STOP the prototype step and record it. On that group, stop the admin, advance beacons past the lease, have the witnesses and the nominee
 complete the handoff, and print each member's judged roster before and after.
 
 **Verify**: the probe exits 0 and every remaining member's view names the same new admin; or the
