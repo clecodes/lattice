@@ -161,14 +161,14 @@ keep it running for those paths too, or STOP.
 
 Add a `native` flag: true for `clients/treehouse-tauri-shell/*`, `clients/lattice-mobile-core/*`,
 `clients/lattice-shell-kit/*`, `tools/android-witness-validator/*`, `scripts/treehouse_*`, and
-whenever `core` is true. Add `if: needs.changes.outputs.native == 'true'` to
+whenever `core` is true. The flag is additive: a path keeps every flag it gets today. Do not add a new `case` arm for these paths, because the first matching arm wins and a new `clients/lattice-mobile-core/*` arm would shadow the default `core=true` route that the Township shell depends on (it consumes that package from `package.json` and `src-tauri/Cargo.toml`). Compute `native` in a separate `case` on the same path, or after the existing one. Add `if: needs.changes.outputs.native == 'true'` to
 `treehouse_native_variants`. In `treehouse_native`, make the fan-in succeed when the matrix was
 skipped (its `needs.treehouse_native_variants.result` is `skipped`) and fail when it failed or was
 cancelled. Keep `(.treehouse_native.result == "success")` in `required_job_results.sh` unchanged:
 the fan-in job itself still always runs.
 
 Add classifier table rows: `clients/treehouse-mobile/src/app/index.tsx` gives `mobile=true`,
-`native=false`; `clients/lattice-mobile-core/native/src/storage.rs` gives `native=true`;
+`native=false`; `clients/lattice-mobile-core/native/src/storage.rs` gives `native=true` and still `core=true` (and so `township=true`); every row asserts all flags, not only the new one;
 `apps/lattice_core/lib/lattice/op.ex` gives everything true.
 
 **Verify**: all three test commands pass.

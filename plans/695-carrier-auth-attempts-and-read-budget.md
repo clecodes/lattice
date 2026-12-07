@@ -128,7 +128,7 @@ separate and stays as it is.
 ### Step 2: A busy Holder yields `unavailable`, not a crash
 
 In `read_page/4` and every other `Holder.*` call made from a websocket request path
-(`session_context`, `state_report`), catch `:exit, {:timeout, _}` and
+(`session_context`, `state_report`, and `Holder.relay/4` at `web_socket.ex:390-394`, whose failures already answer `unavailable`; a relay that timed out may still be applied, which is safe because the client resubmits and a duplicate op is accepted as already held), catch `:exit, {:timeout, _}` and
 `:exit, {:noproc, _}` and answer `%{type: "error", reason: "unavailable"}`. One call site needs its own
 branch: `Holder.session_context/1` runs inside `authenticate/2`, whose catch-all `else` goes to
 `authentication_failure/3`, which after step 1 closes the socket as `unauthenticated`. A Holder

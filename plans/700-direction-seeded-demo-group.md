@@ -126,7 +126,8 @@ relay and asserts: every remaining member's judged view of the thread is identic
 post ids, same roster), and the removed member's post attempt is refused by the session (so no member's view contains it); the test makes no claim about what the Thread judge would do with a post signed outside the session.
 
 **Verify**: `npm run typecheck && npm run test:core` pass. Note the new test's run time; if it
-exceeds 60 seconds, reduce to the smallest count that still exercises removal and say so.
+exceeds 60 seconds, keep nine members (the 9 to 15 person target is the point of the test): trim the
+message count or split the test into two cases, and if it still exceeds 60 seconds STOP and report the time.
 
 ## Done criteria
 
