@@ -195,6 +195,11 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Why</dt><dd>The plan's scope excludes <code>runtime.ex</code>, and the holder already refuses the log, so the change fails closed. What is left is that the operator incarnation marker advances before the refusal. That is a separate, small change with its own test.</dd>
 <dt>Also recorded</dt><dd>Two fixes were made by inspection with no test: the non-UTF-8 path in the boot comparison (APFS rejects such names) and the unreadable-file case (reachable only by a race). Rows 728 and 729 cover the neighbouring code. The PR stays a draft until the confirming round reports.</dd>
 </dl></section>
+<section class="d" id="r7-29"><h2><span>R7-29</span> Row 689 review stops after four rounds; the fourth round's two findings are declined</h2><dl>
+<dt>Decision</dt><dd>PR #295 ends at <code>dc4e4b9a</code>. Round 3's three findings were fixed, each with a test that failed first: the rescue in <code>Log.restore/1</code> now wraps only the struct upgrade, the boot byte comparison is tagged apart from durability adapter errors, and an improper <code>quarantine</code> list is rejected. Round 4 raised two more and both are declined.</dd>
+<dt>Why</dt><dd>The round-4 P2 needs a durability adapter that returns the holder's own internal tag as its error. No adapter in the tree does, and the outcome is a refused boot with the wrong reason, not an accepted log. The P3 (a <code>MapSet</code> struct with damaged backing data) behaves the same on main.</dd>
+<dt>Also recorded</dt><dd>One carrier-server test (controlled quiesce, release/listener) failed once in the fix run and passed on rerun. The change does not touch it. Not filed as a row unless it recurs.</dd>
+</dl></section>
 
 </main>
 </body>
