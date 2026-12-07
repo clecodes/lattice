@@ -124,7 +124,7 @@ export type WitnessedSuccessionReviewResult = {
  * Decide which role-holder writes are honored from their causal position.
  * Multi-write histories without complete authority evidence remain fail-closed.
  */
-export declare function analyzeAuthority(schema: ReplicaSchema, ops: Op[], included: ReadonlySet<string>, order: readonly string[], byId: ReadonlyMap<string, Op>, expectedReplica?: string | undefined): AuthorityAnalysis;
+export declare function analyzeAuthority(schema: ReplicaSchema, ops: Op[], included: ReadonlySet<string>, order: readonly string[], byId: ReadonlyMap<string, Op>, expectedReplica?: string | undefined, ancCache?: Map<string, Set<string>>): AuthorityAnalysis;
 export type ContinuationFamily = "legacy" | "unsupported" | "space" | "thread";
 /** Reserved only within the exact Treehouse Space/Thread namespace. */
 export declare function continuationFamily(replica: string | undefined): ContinuationFamily;

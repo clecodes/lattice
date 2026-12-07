@@ -6,24 +6,44 @@ export function index(ops) {
         m.set(o.id, o);
     return m;
 }
-/** Transitive causal ancestors of `id` (exclusive of `id`). Memoized per call set. */
+/**
+ * Transitive causal ancestors of `id` (exclusive of `id`). Memoized in `cache`: every visited id
+ * ends up cached. Iterative post-order walk, so chain length is not bounded by the call stack.
+ */
 export function ancestors(id, byId, cache = new Map()) {
-    const hit = cache.get(id);
-    if (hit)
-        return hit;
-    const acc = new Set();
-    const op = byId.get(id);
-    if (op) {
-        for (const d of op.deps) {
-            if (!acc.has(d)) {
-                acc.add(d);
-                for (const a of ancestors(d, byId, cache))
-                    acc.add(a);
+    const root = cache.get(id);
+    if (root)
+        return root;
+    const stack = [{ id, next: 0 }];
+    const open = new Set([id]);
+    while (stack.length > 0) {
+        const frame = stack[stack.length - 1];
+        const deps = byId.get(frame.id)?.deps ?? [];
+        let descended = false;
+        while (frame.next < deps.length) {
+            const d = deps[frame.next++];
+            if (!cache.has(d) && !open.has(d)) {
+                open.add(d);
+                stack.push({ id: d, next: 0 });
+                descended = true;
+                break;
             }
         }
+        if (descended)
+            continue;
+        const acc = new Set();
+        for (const d of deps) {
+            acc.add(d);
+            const sub = cache.get(d);
+            if (sub)
+                for (const a of sub)
+                    acc.add(a);
+        }
+        cache.set(frame.id, acc);
+        open.delete(frame.id);
+        stack.pop();
     }
-    cache.set(id, acc);
-    return acc;
+    return cache.get(id);
 }
 /** Two ops are concurrent iff neither is an ancestor of the other. */
 export function concurrent(a, b, byId, cache = new Map()) {

@@ -128,9 +128,9 @@ export function materialize(
     [...inc].filter((id) => !structurallyQuarantined.has(id)),
   );
   const authorityOrder = order.filter((id) => authorityIncluded.has(id));
+  const ancCache = new Map<string, Set<string>>();
   const depthCache = new Map<string, number>();
   const depthOf = (id: string) => depth(id, byId, depthCache);
-  const ancCache = new Map<string, Set<string>>();
   let authority;
   try {
     authority = analyzeAuthority(
@@ -140,6 +140,7 @@ export function materialize(
       authorityOrder,
       byId,
       expectedReplica,
+      ancCache,
     );
   } catch (error) {
     const role = authorityFailureRole(schema, ops, authorityIncluded);

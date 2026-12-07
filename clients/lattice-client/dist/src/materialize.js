@@ -78,12 +78,12 @@ export function materialize(schema, ops, included, carrierAuthorityReport = null
         .map((op) => op.id));
     const authorityIncluded = new Set([...inc].filter((id) => !structurallyQuarantined.has(id)));
     const authorityOrder = order.filter((id) => authorityIncluded.has(id));
+    const ancCache = new Map();
     const depthCache = new Map();
     const depthOf = (id) => depth(id, byId, depthCache);
-    const ancCache = new Map();
     let authority;
     try {
-        authority = analyzeAuthority(schema, ops, authorityIncluded, authorityOrder, byId, expectedReplica);
+        authority = analyzeAuthority(schema, ops, authorityIncluded, authorityOrder, byId, expectedReplica, ancCache);
     }
     catch (error) {
         const role = authorityFailureRole(schema, ops, authorityIncluded);

@@ -1,7 +1,10 @@
 import type { Op } from "./op";
 /** Index ops by id for O(1) lookup. */
 export declare function index(ops: Op[]): Map<string, Op>;
-/** Transitive causal ancestors of `id` (exclusive of `id`). Memoized per call set. */
+/**
+ * Transitive causal ancestors of `id` (exclusive of `id`). Memoized in `cache`: every visited id
+ * ends up cached. Iterative post-order walk, so chain length is not bounded by the call stack.
+ */
 export declare function ancestors(id: string, byId: Map<string, Op>, cache?: Map<string, Set<string>>): Set<string>;
 /** Two ops are concurrent iff neither is an ancestor of the other. */
 export declare function concurrent(a: string, b: string, byId: Map<string, Op>, cache?: Map<string, Set<string>>): boolean;

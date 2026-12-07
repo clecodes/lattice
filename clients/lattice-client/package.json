@@ -21,6 +21,7 @@
     "continuation:authoring": "tsx test/continuation_authoring.ts && tsx test/continuation_dependency_alias.ts",
     "continuation:vectors": "tsx test/support/export_continuation_authoring.ts",
     "v01:guard": "tsx test/v01_authority_guard.ts",
+    "dag:depth": "tsx test/dag_depth.ts",
     "canonical": "tsx test/canonical.ts && npm run canonical:term",
     "canonical:term": "tsx test/canonical_term.ts",
     "succession:review": "tsx test/witnessed_succession_review.ts",
