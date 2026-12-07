@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ancestors, depth } from "../src/dag";
+import { ancestors, DagCycleError, depth } from "../src/dag";
 import { analyzeAuthority, canonicalOrder, carrierOpsToSemanticOps, decodeCarrierOpFrame, index, materialize, } from "../src/index";
 function mk(id, deps) {
     return { id, hash: id, deps };
@@ -77,13 +77,13 @@ function mk(id, deps) {
     for (const [members, edges] of cycles) {
         const byId = new Map(edges.map(([id, deps]) => [id, mk(id, deps)]));
         const cache = new Map();
-        assert.throws(() => ancestors("a", byId, cache), /cycle/);
+        assert.throws(() => ancestors("a", byId, cache), DagCycleError);
         for (const id of members)
             assert.ok(!cache.has(id), `cycle member ${id} was cached`);
         for (const id of members)
-            assert.throws(() => ancestors(id, byId, cache), /cycle/);
+            assert.throws(() => ancestors(id, byId, cache), DagCycleError);
         for (const id of members)
-            assert.throws(() => depth(id, byId), /cycle/);
+            assert.throws(() => depth(id, byId), DagCycleError);
     }
 }
 // Differential check against the original recursive definition on random acyclic DAGs, with

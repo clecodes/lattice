@@ -1,6 +1,11 @@
 import type { Op } from "./op";
 /** Index ops by id for O(1) lookup. */
 export declare function index(ops: Op[]): Map<string, Op>;
+/** A dependency cycle in `byId`: malformed input that `ancestors` and `depth` refuse. */
+export declare class DagCycleError extends Error {
+    readonly id: string;
+    constructor(id: string);
+}
 /**
  * Transitive causal ancestors of `id` (exclusive of `id`). Memoized in `cache`: every visited id
  * ends up cached with its complete set. Iterative post-order walk, so chain length is not bounded

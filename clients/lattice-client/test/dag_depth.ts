@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ancestors, depth } from "../src/dag";
+import { ancestors, DagCycleError, depth } from "../src/dag";
 import {
   analyzeAuthority,
   canonicalOrder,
@@ -87,10 +87,10 @@ function mk(id: string, deps: string[]): Op {
   for (const [members, edges] of cycles) {
     const byId = new Map(edges.map(([id, deps]) => [id, mk(id, deps)] as const));
     const cache = new Map<string, Set<string>>();
-    assert.throws(() => ancestors("a", byId, cache), /cycle/);
+    assert.throws(() => ancestors("a", byId, cache), DagCycleError);
     for (const id of members) assert.ok(!cache.has(id), `cycle member ${id} was cached`);
-    for (const id of members) assert.throws(() => ancestors(id, byId, cache), /cycle/);
-    for (const id of members) assert.throws(() => depth(id, byId), /cycle/);
+    for (const id of members) assert.throws(() => ancestors(id, byId, cache), DagCycleError);
+    for (const id of members) assert.throws(() => depth(id, byId), DagCycleError);
   }
 }
 

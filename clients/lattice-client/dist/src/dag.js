@@ -6,6 +6,15 @@ export function index(ops) {
         m.set(o.id, o);
     return m;
 }
+/** A dependency cycle in `byId`: malformed input that `ancestors` and `depth` refuse. */
+export class DagCycleError extends Error {
+    id;
+    constructor(id) {
+        super(`dependency cycle through ${id}`);
+        this.name = "DagCycleError";
+        this.id = id;
+    }
+}
 /**
  * Transitive causal ancestors of `id` (exclusive of `id`). Memoized in `cache`: every visited id
  * ends up cached with its complete set. Iterative post-order walk, so chain length is not bounded
@@ -26,7 +35,7 @@ export function ancestors(id, byId, cache = new Map()) {
         while (frame.next < deps.length) {
             const d = deps[frame.next++];
             if (open.has(d))
-                throw new Error(`ancestors: dependency cycle through ${d}`);
+                throw new DagCycleError(d);
             if (!cache.has(d)) {
                 open.add(d);
                 stack.push({ id: d, next: 0 });
@@ -78,7 +87,7 @@ export function depth(id, byId, cache = new Map()) {
             if (!byId.has(x))
                 continue;
             if (open.has(x))
-                throw new Error(`depth: dependency cycle through ${x}`);
+                throw new DagCycleError(x);
             if (!cache.has(x)) {
                 open.add(x);
                 stack.push({ id: x, next: 0 });
