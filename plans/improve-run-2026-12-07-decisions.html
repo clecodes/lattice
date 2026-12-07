@@ -126,6 +126,12 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Deferred</dt><dd>Rows 718 (OR-set reducer cache), 719 (bind the cache to its op set) and 720 (cycle refusal in <code>canonicalOrder</code>). The oldest-first cubic walk stays with row 657.</dd>
 </dl></section>
 
+<section class="d" id="r7-18"><h2><span>R7-18</span> Row 690 review stops after four rounds; the last two findings are declined</h2><dl>
+<dt>Decision</dt><dd>PR #291 is marked ready at <code>2db0fa76</code>. Round 3 (Codex: 4 P2, Neon: pass) was fixed with tests. Round 4 (Codex only) raised two more P2 items about dependency lists that are a typed array, an array with a replaced iterator, or an array whose <code>map</code> was deleted. Those are declined.</dd>
+<dt>Why</dt><dd>Ops reach the judge through the frame decoder, which requires <code>deps</code> to be a plain array (<code>carrier.ts:1987</code>), so those shapes cannot arrive from a relay or a stored frame. Matching the old recursive code bit for bit on objects only a caller inside the process can build is not worth more rounds. Each round so far found a narrower case than the last.</dd>
+<dt>Not claimed</dt><dd>Identical behaviour to the old code for dependency lists that are not plain arrays.</dd>
+</dl></section>
+
 </main>
 </body>
 </html>
