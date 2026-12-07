@@ -138,7 +138,10 @@ valid: the Space helper writes an empty policy map and the pin adds only `__cont
 working founder-loss fixture in
 `apps/lattice_core/test/treehouse/continuation_product_integration_test.exs` puts both
 `__continuation__` and `__beacon__` in the root-signed pin. Read it and author the same combined
-pin; without the beacon policy every post-loss beacon is refused as `unauthorized_beacon` and the
+pin. The fixture also transfers `admin` to a holder with a lease (`expires_epoch`) before it
+deletes the founder's state; the genesis `admin` grant is unleased, so without that leased transfer
+there is no lease for beacons to expire and the handoff can never become valid. Author the same
+transfer and sync it before stopping the admin. Without the beacon policy every post-loss beacon is refused as `unauthorized_beacon` and the
 lease never advances. If no TypeScript helper can author that combined pin, that is itself a
 finding for the research document: STOP the prototype step and record it. On that group, stop the admin, advance beacons past the lease, have the witnesses and the nominee
 complete the handoff, and print each member's judged roster before and after.

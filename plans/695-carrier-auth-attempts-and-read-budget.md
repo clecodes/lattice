@@ -129,7 +129,12 @@ separate and stays as it is.
 
 In `read_page/4` and every other `Holder.*` call made from a websocket request path
 (`session_context`, `state_report`), catch `:exit, {:timeout, _}` and
-`:exit, {:noproc, _}` and answer `%{type: "error", reason: "unavailable"}`. Do **not** catch
+`:exit, {:noproc, _}` and answer `%{type: "error", reason: "unavailable"}`. One call site needs its own
+branch: `Holder.session_context/1` runs inside `authenticate/2`, whose catch-all `else` goes to
+`authentication_failure/3`, which after step 1 closes the socket as `unauthenticated`. A Holder
+that is busy or down during a challenge is not an authentication failure, so give `authenticate/2`
+a distinct result for it that answers `unavailable` and leaves the socket open, and test a
+challenge against a stopped holder. Do **not** catch
 them for `subscribe` or `unsubscribe` (`web_socket.ex:310-325`): a timed-out `Holder.subscribe`
 can still run afterwards, so the Holder would record an outstanding notification for a socket whose
 `subscribed?` flag is false (the socket ignores the hint), and a retried subscribe keeps that entry

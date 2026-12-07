@@ -118,11 +118,17 @@ Create `.github/scripts/classify_changes.sh`: it reads changed paths from stdin,
 prints `key=value` lines for every flag, with exactly today's case arms and the `core` fan-out.
 Commit it executable (`chmod +x`, then `git ls-files -s .github/scripts/classify_changes.sh` must
 show mode `100755`, like the two existing scripts there).
-The workflow step keeps the event/base checks and the `git diff`, then runs
+The script takes one optional argument, `--all`: with it, it reads nothing and prints every flag
+as `true`. The workflow step keeps the event/base checks. On the branches where today's inline
+code turns everything on (`workflow_dispatch`, an empty or all-zero base, a base commit that
+cannot be resolved) it runs `.github/scripts/classify_changes.sh --all >> "$GITHUB_OUTPUT"`;
+otherwise it runs the `git diff` and then
 `.github/scripts/classify_changes.sh < "$RUNNER_TEMP/changed-paths.txt" >> "$GITHUB_OUTPUT"`.
+The fallback must stay fail-closed: a missing or empty path list must never mean "run nothing".
 Create `scripts/tests/changes_classifier.mjs` (model it on `scripts/tests/required_job_results.mjs`,
 which shells out to its script): a table of path to expected flags covering one path per existing
-arm, plus `mix.exs` (core, everything on). Add a `node --test scripts/tests/changes_classifier.mjs`
+arm, plus `mix.exs` (core, everything on), plus `--all` (every flag true) and empty stdin without
+`--all` (assert what today's inline code does for an empty diff, and say which it is in a comment). Add a `node --test scripts/tests/changes_classifier.mjs`
 step to `unit`, next to the existing two `node --test` steps.
 
 **Verify**: the classifier test passes with behaviour unchanged from today.
