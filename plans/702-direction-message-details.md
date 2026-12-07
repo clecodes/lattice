@@ -75,8 +75,8 @@ export PATH="$HOME/.asdf/installs/erlang/28.3.1/bin:$HOME/.asdf/installs/elixir/
 `test/core/refusal_states.test.mts` (see step 3);
 `src/app/thread/[replica].tsx` (it owns the sheet callback, the router and the merged late-arrival
 flag, so it opens the details route with the replica, the message id and that flag; timelines are keyed by replica and a sibling route does not inherit `[replica].tsx`'s parameter, so the details screen reads `timelines[replica]` from its own parameter and never scans other threads; cover that lookup in the view test);
-`src/ui/strings.ts`; `docs/treehouse-mobile/04-screens-and-flows.md` (remove the two "does not exist"
-notes) and `PROGRESS.md`.
+`src/ui/strings.ts`; `docs/treehouse-mobile/04-screens-and-flows.md` (replace the two "does not exist"
+notes with a statement that the screen is partial: it ships without the Verify action of lines 16 and 251-252, without delivery, and with an edited flag rather than an edit-history count, all deferred to row 715. Do not remove the notes outright, and do not describe the screen as complete. These three known gaps are not STOP conditions; any other disagreement with the design still is) and `PROGRESS.md`.
 
 **Out of scope**: the read marker and the "Arrived later" rule (row 656), judge performance (row
 657), a history scrubber, timestamps of any kind, `clients/lattice-client`.
@@ -149,6 +149,7 @@ evidence rules; otherwise state "Core tier only".
 - [ ] `src/ui/message_details_view.ts` and its test exist; the test covers the five cases in step 2 and passes
 - [ ] The message sheet offers "Details" and the route renders
 - [ ] `grep -n 'no Message details screen' docs/treehouse-mobile/04-screens-and-flows.md` prints nothing
+- [ ] `grep -n 'row 715' docs/treehouse-mobile/04-screens-and-flows.md` prints the partial-screen note naming Verify, delivery and the edit-history count as deferred
 - [ ] `npm run typecheck` and `npm run test:core` exit 0
 - [ ] `docs/treehouse-mobile/PROGRESS.md` has the log line with the tier that ran
 - [ ] `git status --short` shows only in-scope files

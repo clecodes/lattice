@@ -1,4 +1,6 @@
-# Plan 695: The carrier closes a socket after a failed challenge and bounds read work per connection
+# Plan 695: The carrier closes a socket after a failed challenge and answers `unavailable` when the Holder is busy
+
+> Scope note: this plan no longer ships a read budget. Step 3 is kept only as a record and must not be implemented; the budget belongs to ledger row 716. Marking this plan DONE does not close the read-starvation gap.
 
 > **Executor instructions**: Follow this plan step by step. Run every verification command and
 > confirm the expected result before moving on. If a STOP condition occurs, stop and report; do not
@@ -12,8 +14,8 @@
 ## Status
 
 - **Priority**: P2
-- **Effort**: S (steps 1 and 2), M (step 3)
-- **Risk**: MED (step 3 changes what a fast-polling client sees)
+- **Effort**: S (steps 1 and 2; step 3 is not executed)
+- **Risk**: LOW (step 3, the risky part, is deferred to row 716)
 - **Depends on**: none (plan 689 edits `holder.ex`; rebase if it landed)
 - **Category**: security
 - **Planned at**: commit `88d406b6`, 2026-12-06
