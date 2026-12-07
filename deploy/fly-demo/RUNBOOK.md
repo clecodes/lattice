@@ -334,8 +334,9 @@ onto machine `85762e9f022508`. Replace the machine instead.
    Then run the step 4 public health loop (expect 200, 200, 200) and the public
    `POST /demo/admit` check. Its answer must match the image table at the top: 200 or 404 on the
    new image, 405 on the pre-admission image. With the old machine cordoned, every public answer
-   comes from the new machine. Re-run the step 4 in-VM readiness command on the new machine: it
-   must still answer 204, or keep the old machine and volume and do not go on to step 6.
+   comes from the new machine. Re-run the in-VM readiness command from step 4 of this section,
+   with `--machine <new machine id>`: it must still answer 204, or keep the old machine and
+   volume and do not go on to step 6.
 
 6. Only then destroy the old machine and then the old volume:
 
