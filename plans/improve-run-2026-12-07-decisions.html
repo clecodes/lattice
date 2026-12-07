@@ -177,6 +177,14 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Not claimed</dt><dd>A fifth review round; the new second-intent test was not observed failing with the fix removed. Formatting was not checked locally (no rustfmt for the pinned toolchain).</dd>
 </dl></section>
 
+<h2 class="group">Parallel wave, 2026-12-07</h2>
+
+<section class="d" id="r7-26"><h2><span>R7-26</span> Slices run in parallel: six at once, chosen so their files do not overlap</h2><dl>
+<dt>Decision</dt><dd>This replaces R7-02 (one slice at a time). The operator asked for more subagents to move through the list in parallel. Running now, each in its own worktree from <code>f22b3a17</code>: 685 (CI browser starter and image), 689 (relay write liveness), 693 (mobile lifecycle guards), 694 (delegation validation), 695 (carrier challenge close and <code>unavailable</code>, steps 1 and 2 only), 699 (quickstart and launcher). Next wave, when these free up: 697, 700, 702, then 688 and 692 once 685 is merged.</dd>
+<dt>Why</dt><dd>Machine load fell from above 600 to about 55, which was the reason for R7-02. The six touch different files; the one near-overlap is 689 and 695 in the carrier server, so 695 is told to stay out of <code>holder.ex</code> and <code>holder_test.exs</code>.</dd>
+<dt>Held back</dt><dd>698 (edits the Treehouse shell that PR #292 is changing), 696 and 701 (design and spike rows that end in a document), 164 (runs last), and rows without a plan file.</dd>
+</dl></section>
+
 </main>
 </body>
 </html>
