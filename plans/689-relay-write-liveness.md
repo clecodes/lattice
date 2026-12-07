@@ -16,7 +16,7 @@
 - **Risk**: LOW–MED (step 2 can stop a boot that used to succeed)
 - **Depends on**: none
 - **Category**: bug
-- **Planned at**: commit `88d406b6`, 2026-12-06
+- **Planned at**: commit `88d406b6`, 2026-12-06; line cites refreshed against `f22b3a17` on 2026-12-07 (PR #289 shifted `holder.ex` below line 465 by 9)
 
 ## Why this matters
 
@@ -42,10 +42,10 @@ with {:ok, lease} <- startup_lease(owner, key),
      :ok <- startup_complete(owner, lease, key) do
 ```
 
-  `load_source({:path, path})` calls `restore_path/1` (`:673-680`): cleanup temps, `Log.restore(path)`,
-  `validate_log(log)`. `rehearse_durability/3` (`:893-905`) runs only for relay-enabled path holders
+  `load_source({:path, path})` calls `restore_path/1` (`:677-689`): cleanup temps, `Log.restore(path)`,
+  `validate_log(log)`. `rehearse_durability/3` (`:902-914`) runs only for relay-enabled path holders
   (a non-empty `relay_realms` list).
-- `holder.ex:745-760`, the check every relay makes and boot does not:
+- `holder.ex:754-769`, the check every relay makes and boot does not:
 
 ```elixir
 defp disk_matches(path, log) do
@@ -60,14 +60,13 @@ defp disk_matches(path, log) do
   `:erlang.term_to_binary({:lattice_log_dump_v1, downgrade_structs(log)}, [:deterministic])`.
   The comment below it says dump after restore is the identity on old dumps; that is the invariant
   boot should check.
-- Fencing: `holder.ex:716-723` (`persistence_refusal/3` sets `persistence_fenced: true` for any
-  non-`:unchanged` disposition) and `:783-800` (the timeout branch calls `fence_write(context)` and
+- Fencing: `holder.ex:725-732` (`persistence_refusal/3` sets `persistence_fenced: true` for any
+  non-`:unchanged` disposition) and `:792-809` (the timeout branch calls `fence_write(context)` and
   returns `{:error, :persistence_timeout, :ambiguous}`). No clause sets the flag back to `false`.
   `holder.ex:219-220`: `handle_call(:ready?, ...)` returns `{:error, :persistence_ambiguous}` when
   fenced, so only `/readyz` reports it. `holder.ex:450` refuses every later relay.
-- `holder.ex:807-808`: `fence_write(%{owner: nil})` is a no-op; with a release owner it calls
-  `ReleaseGate.fence_writes/2`. The public demo runs with no release owner; the packaged pilot
-  release has one.
+- `holder.ex:816-817`: `fence_write(%{owner: nil})` is a no-op; with a release owner it calls
+  `ReleaseGate.fence_writes/2`. Every server started with a manifest, the public demo included, has a release gate and an owner, so the fence is real there (recovery is design row 721, not this plan).
 - Supervision: `application.ex:59` uses `strategy: :rest_for_one`, so a Holder restart also restarts
   its listener. A restarted Holder runs `init/1` again: restore from disk, rehearse durability.
 - `apps/lattice_core/lib/lattice/log.ex:329-339`: `restore/1` has no `rescue`. After

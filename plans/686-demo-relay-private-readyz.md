@@ -15,7 +15,7 @@
 - **Risk**: LOW
 - **Depends on**: none
 - **Category**: security
-- **Planned at**: commit `88d406b6`, 2026-12-06
+- **Planned at**: commit `88d406b6`, 2026-12-06; line cites refreshed against `f22b3a17` on 2026-12-07 (PR #289 added slot-limit checks to `rehearse.sh` and a section to `RUNBOOK.md`; nothing about `/readyz` changed)
 
 ## Why this matters
 
@@ -50,10 +50,10 @@ and every script that needs readiness asks from inside the container.
 - `deploy/fly-demo/entrypoint.sh:118` already asks readiness the right way, from inside:
   `curl -s --max-time 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:4200/readyz`.
 - Callers that use the public or Caddy path today:
-  - `deploy/fly-demo/rehearse.sh:125-131` (`wait_boot`: "/readyz 204 through Caddy") and the checks
-    at lines 290, 392 and 471 (`check "GET /readyz" "$(code GET /readyz)" 204`).
-  - `deploy/fly-demo/RUNBOOK.md:153` (`for path in /livez /readyz /demo-endpoints.json /township`)
-    and `:437` ("After `/readyz` answers from inside").
+  - `deploy/fly-demo/rehearse.sh:126-135` (`wait_boot`: "/readyz 204 through Caddy") and the checks
+    at lines 291, 393 and 475 (`check "GET /readyz" "$(code GET /readyz)" 204`).
+  - `deploy/fly-demo/RUNBOOK.md:155` (`for path in /livez /readyz /demo-endpoints.json /township`)
+    and `:499` ("After `/readyz` answers from inside").
 - `rehearse.sh` starts with `set -euo pipefail`, uses fixed container names, and has a `code` helper
   that returns an HTTP status through Caddy. Read the helper before editing.
 
