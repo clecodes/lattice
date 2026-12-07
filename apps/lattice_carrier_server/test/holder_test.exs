@@ -378,6 +378,15 @@ defmodule LatticeCarrierServer.HolderTest do
                  relay_realms: [server_identity.realm_id]
                )
 
+      # A direct caller passing a set of realms gets the same startup proof.
+      assert {:error, {:source_error, :disk_encoding_drift}} =
+               Holder.start_link(
+                 name: {:global, {__MODULE__, make_ref()}},
+                 identity: server_identity,
+                 source: {:path, path},
+                 relay_realms: MapSet.new([server_identity.realm_id])
+               )
+
       # Read-only holders never persist, so the same file still boots.
       assert {:ok, pid} =
                Holder.start_link(
