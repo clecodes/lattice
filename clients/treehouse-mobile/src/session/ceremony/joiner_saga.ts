@@ -138,21 +138,32 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     for (const listener of [...listeners]) listener(view);
   }
 
+  /** Steps run one after another (as the admin saga's do): a second starts only after the first settles. */
+  let chain: Promise<unknown> = Promise.resolve();
+  let waiting = 0;
+
   /** Runs one step with the busy flag set; a thrown error becomes its CeremonyRefusal. */
-  async function step<T>(run: () => Promise<Outcome<T, CeremonyRefusal>>): Promise<Outcome<T, CeremonyRefusal>> {
+  function step<T>(run: () => Promise<Outcome<T, CeremonyRefusal>>): Promise<Outcome<T, CeremonyRefusal>> {
+    waiting++;
     busy = true;
     publish();
-    try {
-      const outcome = await run();
-      refusal = outcome.ok ? null : outcome.reason;
-      return outcome;
-    } catch (error) {
-      refusal = ceremonyRefusal(error);
-      return refuse(refusal);
-    } finally {
-      busy = false;
-      publish();
-    }
+    const task = async (): Promise<Outcome<T, CeremonyRefusal>> => {
+      try {
+        const outcome = await run();
+        refusal = outcome.ok ? null : outcome.reason;
+        return outcome;
+      } catch (error) {
+        refusal = ceremonyRefusal(error);
+        return refuse(refusal);
+      } finally {
+        waiting--;
+        busy = waiting > 0;
+        publish();
+      }
+    };
+    const result = chain.then(task, task);
+    chain = result.catch(() => undefined);
+    return result;
   }
 
   /** Saves the joiner record at `next` (with `extra`), durable before the caller returns anything. */

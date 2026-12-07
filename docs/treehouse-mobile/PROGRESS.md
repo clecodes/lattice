@@ -191,6 +191,10 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-07 · row 693 step 2: joiner steps run one at a time
+
+The joiner saga's `step()` now runs through a promise chain like the admin saga's, so two overlapping steps cannot both open a session on the same replica file; `busy` stays true until the last queued step settles. New Core test in `joiner_guards.test.mts` (resume's open pending, a verify tap arrives: fails without the chain with a second open, passes with one open and one close). Joiner and ceremony test files pass 60/60 and `tsc --noEmit` is clean. Tier: Core. Simulator not run.
+
 ### 2026-12-07 · row 693 step 1: Sync now respects a stopped link
 
 `syncNow` now returns the idle state, as `goOnline` does, when the session is in the background or closed, so it no longer restarts the relay link against the no-background-work rule. New Core test in `link_commands.test.mts` (fails without the guard, passes with it); that file passes 6/6. Tier: Core. Simulator not run.

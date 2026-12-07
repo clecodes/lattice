@@ -189,3 +189,58 @@ test("a ceremony closed while Confirm waits on its save opens no session (#267 r
   assert.equal(opens, 0);
   assert.equal(ceremony.session(), null);
 });
+
+test("two joiner steps in flight open one session, and closing the saga closes it", async () => {
+  const { createJoinerCeremony } = await import("../../src/session/ceremony/joiner_saga");
+  const { openMemoryLocalStore } = await import("../../src/local/local_store");
+  const { keychainCustody } = await import("../../src/native/keychain_custody");
+  const { encodeTreehouseOffer } = await import("@treetopdevs/lattice-client");
+  const local = await openMemoryLocalStore();
+  const custody = keychainCustody(new MemoryKeyStore(), { random: () => new Uint8Array(randomBytes(32)) });
+  // First launch: save the offer at routes_saved, with an openGroup that fails so no session is held.
+  const first = createJoinerCeremony({ custody, local, now: () => 0, openGroup: async () => { throw new Error("not_yet"); } });
+  await first.resume();
+  assert.ok((await first.createKey()).ok);
+  assert.ok((await first.joinRequest()).ok);
+  const space = "replica:treehouse:space:GuardChain0001";
+  const thread = "replica:treehouse:thread:GuardChain0002";
+  const route = (replica: string) => ({ replica, url: "ws://127.0.0.1:1/carrier", expectedPeerRealm: "relay", expectedPeerPubkey: Buffer.alloc(32, 7).toString("base64") });
+  const offer = encodeTreehouseOffer({ space, invitationId: "b".repeat(64), localRealm: "m-0123456789ab", routes: [route(space), route(thread)], threads: [{ replica: thread, archived: false }] });
+  assert.ok((await first.reviewOffer(offer)).ok);
+  await first.confirmOffer();
+  assert.equal(local.ceremony(JOINER_CEREMONY_ID)?.step, "routes_saved");
+  await first.close();
+
+  // Relaunch: resume() opens the saved Group and a Retry tap (verify) arrives while that open is pending.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let opens = 0;
+  let closes = 0;
+  const fakeSession = {
+    read: () => ({ linkStatus: { syncEnabled: true } }),
+    syncNow: async () => ({ ok: false, reason: "link_failed" }),
+    close: async () => void closes++,
+  } as unknown as import("../../src/session/session").TreehouseSession;
+  const ceremony = createJoinerCeremony({
+    custody,
+    local,
+    now: () => 0,
+    openGroup: async () => {
+      opens++;
+      await gate;
+      return fakeSession;
+    },
+  });
+  const resuming = ceremony.resume();
+  while (opens === 0) await new Promise((r) => setTimeout(r, 1));
+  const verifying = ceremony.verify();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(opens, 1, "the second step waits for the first open");
+  assert.equal(ceremony.state().busy, true);
+  release();
+  await Promise.all([resuming, verifying]);
+  assert.equal(opens, 1, "one session was opened");
+  assert.equal(ceremony.state().busy, false);
+  await ceremony.close();
+  assert.equal(closes, 1, "closing the saga closed that one session");
+});
