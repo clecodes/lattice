@@ -221,5 +221,6 @@ it signs a tag missed in step 1, add that tag and repeat steps 2 and 3.
 
 - Any new signed payload type must add its prefix here in the same PR, or the flow fails closed with `unrecognized_signing_payload`.
 - A reviewer should check that no allowed tag is a prefix of an unintended tag.
+- Not a defence against a webview that first calls `treehouse_commit`: the replica check trusts the persisted record, and native `parse/1` checks grammar, frame keys and dependency closure but not frame hashes or signatures, and `commit_inner/3` accepts a new profile outside a creation intent. A compromised webview can therefore add a well-formed profile and make its Thread replica known. This plan narrows what an uncompromised record allows; it does not authenticate the record (row 714). Do not describe the replica binding as holding against a compromised webview.
 - Deferred (row 714): the signer and replica binding does not stop a webview signing a well-formed op or delegation inside the install's own Space; only per-flow native commands that build the payload natively do.
 - The `judge-spike` variant (plan 698) shares this command surface; removing it shrinks the exposure further.

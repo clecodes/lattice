@@ -1,4 +1,4 @@
-# Plan 699 (direction): A clone-to-two-devices quickstart and one launcher for the Treehouse demo
+# Plan 699 (direction): A clone-to-two-participants quickstart and one launcher for the Treehouse demo
 
 > **Executor instructions**: Follow this plan step by step. Run every verification command and
 > confirm the expected result before moving on. If a STOP condition occurs, stop and report; do not
@@ -26,7 +26,8 @@ and the browser starter against a relay. A newcomer cannot get there from the re
 client directory has a README; the pieces are separate npm scripts that need an Elixir test build
 first; and the environment variable that turns the demo on appears only in source. The mobile
 design docs run to about 4,900 lines written for the maintainer. One page and one command would let
-an evaluator, or the maintainer recording a demo, reach "two devices chatting" without archaeology.
+an evaluator, or the maintainer recording a demo, reach "two participants chatting" without archaeology. The supported path is two browser profiles or
+private windows on one host over loopback; the guide must not call that two devices.
 
 ## Current state
 

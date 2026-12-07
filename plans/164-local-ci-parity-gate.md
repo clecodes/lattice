@@ -491,10 +491,13 @@ Stop and report back (do not improvise) if:
 
 ## Round 7 addition (2026-12-07, from the Round 7 review of PR #290)
 
-The command this plan builds (`scripts/verify_all.sh`) must also cover four client packages that CI
-checks outside the `unit` job and that the original table above does not list. They belong in a
-second stage after the `unit` mirror, and the parity checker must fail when the workflow runs one of
-them and the script does not (match each by its `working-directory:` or `npm --prefix` text in the
+The command this plan builds (`scripts/verify_all.sh`) must also cover four client packages that the
+original table above does not list. Two of them, `clients/lattice-shell-kit` and
+`clients/lattice-mobile-core`, are checked inside the `unit` job (`flagship.yml:287-298`), so add
+their commands to the `unit` mirror and do not run them a second time. The other two,
+`clients/treehouse-mobile` (job `treehouse_mobile`) and the browser starter, run outside `unit` and
+belong in a second stage after the mirror. The parity checker must fail when the workflow runs one of
+the four and the script does not (match each by its `working-directory:` or `npm --prefix` text in the
 workflow). Plan 685 adds the `browser_starter` job; if it has not landed, cover that package from the
 commands below and note it.
 
@@ -511,5 +514,5 @@ Done criteria for this addition:
 - [ ] `grep -c 'lattice-mobile-core' scripts/verify_all.sh` is at least 1 and a run shows its typecheck and tests executing
 - [ ] `grep -c 'treehouse-mobile' scripts/verify_all.sh` is at least 1 and the script compiles the BEAM test build and rebuilds `clients/lattice-client` before the Core suite
 - [ ] `grep -c 'lattice-browser-starter' scripts/verify_all.sh` is at least 1 and a run shows its build and test executing
-- [ ] Removing one package's stage from the script makes the parity checker exit non-zero (demonstrated and reverted), for at least `lattice-mobile-core`
+- [ ] Removing one package's stage from the script makes the parity checker exit non-zero (demonstrated and reverted), for at least `treehouse-mobile`; for `lattice-mobile-core` demonstrate it by removing its commands from the `unit` mirror
 - [ ] The stale-`dist/` and vector-drift checks above are unchanged and still pass
