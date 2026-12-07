@@ -809,8 +809,13 @@ impl PreviewStore {
         Ok((alias, binding, record))
     }
     // Hash of the bound per-Thread public key for a pending Thread intent with setup, if bound.
-    // Storage, key-store and identity failures are returned as themselves, not as a refusal.
-    fn pending_thread_root(&self, record: &Record) -> Result<Option<String>, String> {
+    // The binding is derived from the record's identity public key, so the key store is read once,
+    // by `sign`'s final check; storage failures are returned as themselves, not as a refusal.
+    fn pending_thread_root(
+        &self,
+        record: &Record,
+        identity: &[u8],
+    ) -> Result<Option<String>, String> {
         let Some(intent) = record
             .intent
             .as_ref()
@@ -818,7 +823,14 @@ impl PreviewStore {
         else {
             return Ok(None);
         };
-        let (_, binding, _) = self.thread_context(&intent.nonce)?;
+        if !canonical_token(&intent.nonce) {
+            return Err("invalid_thread_nonce".into());
+        }
+        let alias = thread_key_alias(&URL_SAFE_NO_PAD.encode(identity), &intent.nonce);
+        let binding = format!(
+            "treehouse:preview:child:{:x}",
+            Sha256::digest(alias.as_bytes())
+        );
         let Some(public) = self.db.kv_get(&binding).map_err(storage_error)? else {
             return Ok(None);
         };
@@ -980,7 +992,7 @@ impl PreviewStore {
             return Err("signing_limit".into());
         }
         let (_, r) = self.captured()?;
-        if !recognized_identity_signing_payload(&bytes, &r, &|| self.pending_thread_root(&r))? {
+        if !recognized_identity_signing_payload(&bytes, &r, &|key| self.pending_thread_root(&r, key))? {
             return Err("unrecognized_signing_payload".into());
         }
         let key = self.loaded_key()?.ok_or("identity_unavailable")?;
@@ -1350,11 +1362,11 @@ fn cbor_binary_at<'a>(bytes: &'a [u8], at: &mut usize) -> Option<&'a [u8]> {
 }
 
 /// The replicas this install may sign ops or delegations for: every held profile, plus the replica
-/// a pending creation intent is about to mint. A Space intent is the nonce replica or its bounded
-/// form under this identity key. A Thread intent with setup is the nonce replica or its bounded
-/// form rooted at the bound Thread key's hash (`thread_root`, read from the store's binding only
-/// when needed, so a key-store failure surfaces as itself); without setup it is the nonce replica
-/// or the legacy `#root:` form under this identity key.
+/// a pending creation intent is about to mint, always in its rooted form (every TypeScript builder
+/// binds the root before signing, so the bare nonce name is never signed). A Space intent is the
+/// bounded form under this identity key. A Thread intent with setup is the bounded form rooted at
+/// the bound Thread key's hash (`thread_root`, read from the store's binding only when needed);
+/// without setup it is the legacy `#root:` form under this identity key.
 ///
 /// Held profiles are whatever `commit` accepted; native code does not check that a held Space
 /// references a held Thread (ledger row 714 owns per-flow native signing).
@@ -1362,7 +1374,7 @@ fn identity_known_replica(
     replica: &str,
     record: &Record,
     key: &[u8],
-    thread_root: &dyn Fn() -> Result<Option<String>, String>,
+    thread_root: &dyn Fn(&[u8]) -> Result<Option<String>, String>,
 ) -> Result<bool, String> {
     if record.profiles.iter().any(|p| p.replica == replica) {
         return Ok(true);
@@ -1372,9 +1384,6 @@ fn identity_known_replica(
         "space" | "thread" => format!("replica:treehouse:{}:{}", intent.kind, intent.nonce),
         _ => return Ok(false),
     };
-    if replica == name {
-        return Ok(true);
-    }
     let identity_root = URL_SAFE_NO_PAD.encode(Sha256::digest(key));
     let expected = match (intent.kind.as_str(), intent.setup.is_some()) {
         ("space", _) => format!("{name}{BOUNDED_MARK}{identity_root}"),
@@ -1382,7 +1391,7 @@ fn identity_known_replica(
             if !replica.starts_with(&format!("{name}{BOUNDED_MARK}")) {
                 return Ok(false);
             }
-            match thread_root()? {
+            match thread_root(key)? {
                 Some(root) => format!("{name}{BOUNDED_MARK}{root}"),
                 None => return Ok(false),
             }
@@ -1397,7 +1406,7 @@ fn identity_known_replica(
 fn recognized_identity_signing_payload(
     bytes: &[u8],
     record: &Record,
-    thread_root: &dyn Fn() -> Result<Option<String>, String>,
+    thread_root: &dyn Fn(&[u8]) -> Result<Option<String>, String>,
 ) -> Result<bool, String> {
     let encoded_prefix = |array: u8, tag: &str| {
         let mut prefix = vec![array];

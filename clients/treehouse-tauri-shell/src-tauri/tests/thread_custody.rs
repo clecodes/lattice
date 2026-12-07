@@ -495,7 +495,7 @@ fn identity_key_refuses_unrecognized_payloads() {
     let nonce_replica = format!("replica:treehouse:thread:{}", "A".repeat(43));
     let rooted = |root: &str| format!("{nonce_replica}#authority:bounded-continuation-v1#root:{root}");
     assert_eq!(sign(payload(&replica(&public), &public)), refusal, "no bound Thread key yet");
-    assert!(sign(payload(&nonce_replica, &public)).is_ok());
+    assert_eq!(sign(payload(&nonce_replica, &public)), refusal, "the bare nonce name has no root");
     let thread_public = store.initialize_thread(&"A".repeat(43)).unwrap();
     let sign = |bytes: Vec<u8>| store.sign(&BASE64.encode(bytes));
     assert!(sign(payload(&replica(&thread_public), &public)).is_ok());
@@ -537,7 +537,7 @@ fn pending_legacy_thread_signs_only_its_identity_rooted_replica() {
     let sign = |replica: &str| store.sign(&BASE64.encode(payload(replica, &public)));
     let refusal = Err("unrecognized_signing_payload".to_string());
     assert!(sign(&legacy(&own)).is_ok());
-    assert!(sign(&name).is_ok());
+    assert_eq!(sign(&name), refusal, "the bare nonce name has no root");
     assert_eq!(sign(&legacy(&"B".repeat(43))), refusal, "same nonce, different root");
     assert_eq!(sign(&replica(&public)), refusal, "bounded form is not the legacy flow");
 }
@@ -564,9 +564,14 @@ fn pending_space_creation_signs_only_its_own_bounded_replica() {
         store.sign(&BASE64.encode(delegation(0x87, b"lattice-op-v2", replica, signer)))
     };
     assert!(sign(&bounded, &key).is_ok());
-    assert!(sign(&name, &key).is_ok());
-    let foreign = format!("{name}#authority:bounded-continuation-v1#root:{}", "B".repeat(43));
-    assert_eq!(sign(&foreign, &key), Err("unrecognized_signing_payload".into()));
+    let refusal = Err("unrecognized_signing_payload".to_string());
+    assert_eq!(sign(&name, &key), refusal, "the bare nonce name has no root");
+    // Same nonce, a different valid root: the root of another 32-byte key.
+    let foreign = format!(
+        "{name}#authority:bounded-continuation-v1#root:{}",
+        URL_SAFE_NO_PAD.encode(Sha256::digest([9u8; 32]))
+    );
+    assert_eq!(sign(&foreign, &key), refusal);
 }
 
 #[test]
@@ -609,7 +614,8 @@ fn real_typescript_participant_v3_delegation_signs_through_the_identity_key() {
 import assert from "node:assert/strict";
 import { createInterface } from "node:readline";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { authorTownshipDelegation, verifyCarrierOp } from "./src/index";
+import { authorTownshipDelegation, canonicalBytesForCarrierDelegation, carrierDelegationsFromFrames,
+  verifyCarrierOp } from "./src/index";
 const [issuer, replica] = process.argv.slice(1);
 const lines = createInterface({ input: process.stdin });
 const input = lines[Symbol.asyncIterator]();
@@ -626,6 +632,16 @@ const signer = { publicKey: Buffer.from(issuer, "base64"), sign: async (bytes) =
   const verified = await verifyCarrierOp(frame, { verify: async (pub, bytes, sig) =>
     ed25519.verify(sig, bytes, Buffer.from(pub, "base64"), { zip215: false }) });
   assert(verified.valid, "the native identity signature must verify through the client codec");
+  // verifyCarrierOp checks only the outer op signature; check the embedded v3 delegation's too.
+  const delegations = carrierDelegationsFromFrames([frame]);
+  assert.equal(delegations.length, 1, "the frame embeds exactly one delegation");
+  const [delegation] = delegations;
+  assert.equal(delegation.expires_epoch, 7, "a leased (v3) delegation");
+  assert.equal(delegation.issuer, issuer, "issued by the identity key");
+  const canonical = canonicalBytesForCarrierDelegation(delegation);
+  assert.equal(canonical[0], 0x89, "v3 canonical delegation bytes");
+  assert(ed25519.verify(Buffer.from(delegation.sig, "base64"), canonical, Buffer.from(issuer, "base64"),
+    { zip215: false }), "the embedded delegation signature must verify over its canonical bytes");
   process.stdout.write(JSON.stringify({ done: true }) + "\n", () => { lines.close(); process.stdin.destroy(); });
 })();
 "#;
