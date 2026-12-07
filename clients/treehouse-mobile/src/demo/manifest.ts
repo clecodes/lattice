@@ -1,4 +1,7 @@
 import type { CarrierRoute } from "@treetopdevs/lattice-shell-kit";
+import { boundedText } from "./admission";
+import type { FetchLike } from "./admission";
+import { routesOnOrigin } from "./own_key";
 
 // Demo only (M1a.6): the public demo relay's endpoint manifest. Reached only from the composition root
 // behind __DEV__ or EXPO_PUBLIC_TREEHOUSE_DEMO=1; session and ui never import this directory.
@@ -54,13 +57,81 @@ export interface DemoEndpointsManifest {
   treehouse_routes: CarrierRoute[];
 }
 
-export async function fetchDemoEndpoints(origin = DEFAULT_DEMO_WSS_ORIGIN): Promise<DemoEndpointsManifest> {
-  const base = origin.replace(/\/$/, "");
-  const res = await fetch(`${base}/demo-endpoints.json`, { cache: "no-store" });
-  if (!res.ok) {
-    throw new Error(`demo_endpoints_fetch_failed:${res.status}`);
+/** A demo fetch gives up after this long (the admit request's own bound). */
+export const DEMO_FETCH_TIMEOUT_MS = 10_000;
+/** The manifest lists every route of the demo group, so its bound is larger than the admit reply's. */
+export const MAX_MANIFEST_BYTES = 262_144;
+/** A seed reply is a realm and 64 hex characters. */
+export const MAX_SEED_BYTES = 4_096;
+
+/**
+ * GET `url` and parse its JSON, with a timeout, a size bound and no cache. Resolves to `{ status }` for a
+ * non-2xx reply; throws `Error(reason)` with reason `timeout`, `network`, `too_large` or `invalid_json`.
+ */
+export async function fetchBoundedJson(
+  url: string,
+  maxBytes: number,
+  fetchImpl: FetchLike = fetch as unknown as FetchLike,
+): Promise<{ status: number } | { value: unknown }> {
+  const abort = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    abort.abort();
+  }, DEMO_FETCH_TIMEOUT_MS);
+  // The race makes the timeout hold even for a fetch that ignores its abort signal.
+  const expired = new Promise<never>((_, reject) => abort.signal.addEventListener("abort", () => reject(new Error("timeout")), { once: true }));
+  const read = async (): Promise<{ status: number } | { value: unknown }> => {
+    const res = await fetchImpl(url, { cache: "no-store", signal: abort.signal });
+    if (res.status < 200 || res.status > 299) return { status: res.status };
+    const text = await boundedText(res, maxBytes);
+    if (text === null) throw new Error("too_large");
+    try {
+      return { value: JSON.parse(text) as unknown };
+    } catch {
+      throw new Error("invalid_json");
+    }
+  };
+  try {
+    return await Promise.race([read(), expired]);
+  } catch (error) {
+    if (timedOut) throw new Error("timeout");
+    if (error instanceof Error && (error.message === "too_large" || error.message === "invalid_json")) throw error;
+    throw new Error("network");
+  } finally {
+    clearTimeout(timer);
   }
-  return (await res.json()) as DemoEndpointsManifest;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The manifest's shape, as far as the app reads it: endpoints, each with string replica, product, ws_url, peer_realm
+ * and peer_pubkey, and every ws_url on the demo origin's host (wss, or ws when the origin is http). Ports are not
+ * compared, and `localhost` equals `127.0.0.1` (routesOnOrigin).
+ */
+function validManifest(value: unknown, origin: string): value is DemoEndpointsManifest {
+  if (!isObject(value) || !Array.isArray(value.endpoints)) return false;
+  const scheme = /^http:/i.test(origin) ? "ws:" : "wss:";
+  return value.endpoints.every((ep: unknown) => {
+    if (!isObject(ep)) return false;
+    for (const key of ["replica", "product", "ws_url", "peer_realm", "peer_pubkey"]) if (typeof ep[key] !== "string") return false;
+    const url = ep.ws_url as string;
+    return url.toLowerCase().startsWith(`${scheme}//`) && routesOnOrigin(origin, [{ url }]);
+  });
+}
+
+export async function fetchDemoEndpoints(origin = DEFAULT_DEMO_WSS_ORIGIN, fetchImpl?: FetchLike): Promise<DemoEndpointsManifest> {
+  const base = origin.replace(/\/$/, "");
+  let reply: Awaited<ReturnType<typeof fetchBoundedJson>>;
+  try {
+    reply = await fetchBoundedJson(`${base}/demo-endpoints.json`, MAX_MANIFEST_BYTES, fetchImpl);
+  } catch (error) {
+    throw new Error(`demo_endpoints_fetch_failed:${error instanceof Error ? error.message : "network"}`);
+  }
+  if ("status" in reply) throw new Error(`demo_endpoints_fetch_failed:${reply.status}`);
+  if (!validManifest(reply.value, base)) throw new Error("demo_endpoints_fetch_failed:invalid_shape");
+  return reply.value;
 }
 
 /** Realm labels for the manifest's public participants, keyed by public key. */

@@ -60,10 +60,10 @@ export type FetchLike = (input: string, init?: { method?: string; headers?: Reco
  * Native's fetch (whatwg-fetch over XHR) resolves only after the whole body has downloaded, so there this skips
  * the copy into JS and the parse, not the download; the 10 s abort is the only bound on the download itself.
  */
-export async function boundedText(res: FetchReply): Promise<string | null> {
+export async function boundedText(res: FetchReply, maxBytes: number = MAX_REPLY_BYTES): Promise<string | null> {
   const length = res.headers.get("content-length");
   const announced = length !== null && /^\d+$/.test(length.trim()) ? Number(length.trim()) : null;
-  if (announced !== null && announced > MAX_REPLY_BYTES) return null;
+  if (announced !== null && announced > maxBytes) return null;
   const reader = typeof TextDecoder === "undefined" ? null : (res.body?.getReader?.() ?? null);
   if (reader) {
     const chunks: Uint8Array[] = [];
@@ -73,7 +73,7 @@ export async function boundedText(res: FetchReply): Promise<string | null> {
       if (done) break;
       if (!value) continue;
       total += value.byteLength;
-      if (total > MAX_REPLY_BYTES) {
+      if (total > maxBytes) {
         await reader.cancel().catch(() => undefined);
         return null;
       }
@@ -89,7 +89,7 @@ export async function boundedText(res: FetchReply): Promise<string | null> {
   }
   if (announced === null) return null;
   const text = await res.text();
-  return text.length > MAX_REPLY_BYTES ? null : text;
+  return text.length > maxBytes ? null : text;
 }
 
 const nonNegative = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
