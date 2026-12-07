@@ -113,8 +113,12 @@ loopback behind a proxy and has no client address), and the TypeScript client.
 ### Step 1: One failed challenge closes the socket
 
 Make `authentication_failure/3` send the same `unauthenticated` error frame and then close: return
-the reply and stop the handler (Cowboy `{:reply, frame, state}` followed by a close frame, matching
-how the handler already closes on oversized frames; find that code with `grep -n ':close' web_socket.ex`).
+the reply and stop the handler. There is no close branch to copy: Cowboy enforces the frame size
+itself, and `websocket_handle/2` (`web_socket.ex:60-76`) destructures every handler result as
+`{reply, state}` and always returns one text reply. So add a third result shape, for example
+`{:close, reply, state}`, returned only by `authentication_failure/3`, and a branch in
+`websocket_handle/2` that returns `{:reply, [{:text, Jason.encode!(reply)}, {:close, 1008, "unauthenticated"}], state}`
+(Cowboy sends both frames in order and closes). Every other path keeps the two-element shape.
 Add a test beside the line-94 test: after one bad challenge the client receives the error and then
 the socket closes; a second challenge on that socket is impossible. The probe-refusal path is
 separate and stays as it is.

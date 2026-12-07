@@ -131,7 +131,9 @@ If the probe is committed, the same commit adds the `PROGRESS.md` line and passe
 `scripts/check_treehouse_mobile_progress.sh`. If steps 1 to 3 found no blocker, write `founder_loss_probe.mts`. No fixture builder under `test/support` creates witnesses or a
 continuation pin (`grep -rln witness clients/treehouse-mobile/test` finds nothing), so the probe builds
 its own witnessed five-member group from the lattice-client authoring functions the engine tests use
-(`prepareTreehouseBoundedThreadCreation` and its callers). On that group, stop the admin, advance beacons past the lease, have the witnesses and the nominee
+(`prepareTreehouseBoundedSpaceCreation` followed by `authorTreehouseContinuationPin`, both in
+`clients/lattice-client/src/treehouse_bounded.ts`; the question is the Space's `admin` role, so do
+not build it on `prepareTreehouseBoundedThreadCreation`, which covers a Thread's `moderator`). On that group, stop the admin, advance beacons past the lease, have the witnesses and the nominee
 complete the handoff, and print each member's judged roster before and after.
 
 **Verify**: the probe exits 0 and every remaining member's view names the same new admin; or the

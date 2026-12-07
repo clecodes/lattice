@@ -91,8 +91,9 @@ the public relay, the browser starter, simulator automation.
 
 Write `demo_seed_group_run.mts`. Arguments: `--members N` (default 12, allowed 3 to 15),
 `--seed <text>` (deterministic petnames and message text; keys still come from the platform's
-secure random source), `--keep` (leave the relay running and print how a simulator or browser can
-join it; without it the script stops its relay on exit). It starts the local relay as the existing
+secure random source), `--keep` (leave the relay and the admin's ceremony side running and print how the mobile app on a
+Simulator can join it through the ceremony; the browser starter has no join flow, so do not
+mention it; without it the script stops its relay on exit). It starts the local relay as the existing
 runs do, creates the group with one admin, then for each further member runs the joiner and admin
 sagas through all three hand-offs (join request, offer, acceptance), exactly as the app would.
 Petnames carry a visible "(scripted)" suffix.

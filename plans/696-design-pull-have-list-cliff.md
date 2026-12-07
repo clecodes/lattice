@@ -109,8 +109,11 @@ and what a hostile peer can do with it:
 1. **Frontier `have`**: the client sends only its frontier ids; the server answers with every op not
    an ancestor of (or equal to) those ids. Small request, needs an ancestor walk on the server, and
    needs a rule for a frontier id the server does not hold.
-2. **Client-side verified-id cache only**: keep the wire as it is, keep a persistent set of ids
-   already verified, and skip re-verification of returned frames whose bytes hash to a cached id.
+2. **Client-side verified-frame cache only**: keep the wire as it is, keep a persistent set of
+   digests of whole frames already verified, signature included, and skip re-verification of a
+   returned frame whose digest is cached. The key must not be the op id: the id does not cover
+   `sig`, so an id-keyed cache would accept the same payload with an altered signature. Plan 698
+   uses the same whole-frame digest.
    No protocol change; bandwidth cost remains.
 3. **Paged `have`**: send the id list across several request frames before the first page.
    Preserves exact set difference; adds protocol state on the server.
