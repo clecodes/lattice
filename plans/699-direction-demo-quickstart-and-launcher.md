@@ -100,8 +100,9 @@ otherwise keep it out of the tree and describe it in your report.
 
 Sections, in order: "What you will see" (three sentences); "Prerequisites" (versions and how to
 check each); "Start the relay"; "Open the first participant (browser)"; "Open the second participant
-(Simulator, or the starter's second role)"; "Invite and join" (the three hand-offs: join request, offer, acceptance, as
-`ceremony_admin.mts` describes them); "Try the beats" (pause sync and post on both sides; relay
+(Simulator, or the starter's second role)"; "Invite and join" (Simulator path only: the three hand-offs, join request, offer and acceptance, as
+`ceremony_admin.mts` describes them; on the browser-only path say that the fixture already admits
+the neighbor, so there is no ceremony to run); "Try the beats" (pause sync and post on both sides; relay
 loses its copy and a member reseeds it), each with the exact script or screen; "What this does not
 show" (no end-to-end encryption, relay can read everything, no physical-device evidence, founder
 loss not survivable today); "Troubleshooting" (the errors from step 1). State the evidence tier in

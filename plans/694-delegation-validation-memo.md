@@ -85,7 +85,7 @@ MIX=~/.asdf/shims/mix     # plain `mix` is a broken shim locally; in CI plain mi
 | Client prerequisites for `mix test` | `npm --prefix clients/lattice-client ci && npm --prefix clients/lattice-client run build && npm --prefix clients/lattice-shell-kit ci && npm --prefix clients/treehouse-tauri-shell ci` | exit 0 |
 | Authority tests | `$MIX test apps/lattice_core/test/lattice2/authority_test.exs apps/lattice_core/test/lattice2/malformed_delegation_test.exs apps/lattice_core/test/lattice2/delegation_lease_test.exs apps/lattice_core/test/lattice2/formal_authority_corpus_test.exs` | all pass |
 | Engine suite | `$MIX test apps/lattice_core/test/lattice2 apps/lattice_core/test/treehouse` | all pass |
-| Vector drift | `OUT=$(mktemp -d) && $MIX lattice.export_vectors --out "$OUT" && for f in "$OUT"/*.json; do cmp "$f" "clients/lattice-client/test/vectors/$(basename "$f")" || echo "DRIFT $f"; done` | no `DRIFT` lines. The task has no check mode; `--out` to a scratch directory leaves the tree (including `wire_vocabulary.ts`) untouched |
+| Vector drift | `OUT=$(mktemp -d) && $MIX lattice.export_vectors --out "$OUT" && for f in "$OUT"/*.json; do if ! cmp "$f" "clients/lattice-client/test/vectors/$(basename "$f")"; then echo "DRIFT $f"; fi; done` | no `DRIFT` lines. The task has no check mode; `--out` to a scratch directory leaves the tree (including `wire_vocabulary.ts`) untouched |
 | Format | `$MIX format --check-formatted` | exit 0 |
 
 ## Scope

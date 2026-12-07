@@ -142,13 +142,15 @@ frame and the socket stays open.
 
 Add a second token bucket in the socket state for `frontier`, `pull` and `state` requests, modelled
 on `take_relay_token/1`. Size it so a legitimate full pull is never refused: the client pages up to
-1,024 pages per pull, so allow a burst of at least 1,100 and a refill of about 50 per second.
+1,024 pages per read, and one sync runs `advertise()` and then `pull()` on the same connection
+(`carrier.ts:1236-1237`), so one sync can make 2,048 reads. Allow a burst of 4,096 (two full syncs
+back to back) and a refill of 200 per second.
 When empty, answer `%{type: "error", reason: "rate_limited"}`. The TypeScript client treats every
 error frame on a read as fatal today (`carrier.ts:1085` throws `CarrierPeerError`, and
 `syncCarrierOnce` at `:1236-1237` does not catch it; the `rate_limited` handling at `:1350-1361`
 covers relay submission only). That is acceptable here only because the budget is sized so that no
-client in the tree can reach it: the largest legitimate burst is one full pull of 1,024 pages.
-Client-side backoff for a refused read is ledger row 716. Add a test that 1,100 back-to-back reads succeed and a
+client in the tree can reach it: the largest legitimate burst is one sync of 2,048 reads, and the bucket holds two.
+Client-side backoff for a refused read is ledger row 716. Add a test that 4,096 back-to-back reads succeed and a
 sustained loop beyond the refill rate is refused, and that a relay on another connection still
 succeeds during the loop.
 
@@ -166,7 +168,7 @@ succeeds during the loop.
 
 - A legitimate client retries a challenge on the same socket (search `carrier_challenge` in `clients/lattice-client/src/carrier.ts` and `apps/lattice_web_socket/lib`): if any does, report instead of closing on first failure.
 - The read budget breaks `pagination_test.exs` or a packaged-app gate that pulls a large log; raise the burst and report the number needed.
-- The reason string chosen in step 3 is one the client treats as fatal.
+- Any TS relay gate, or any existing server test, is refused by the read budget: the sizing is wrong; report the sequence of reads that reached it.
 
 ## Maintenance notes
 

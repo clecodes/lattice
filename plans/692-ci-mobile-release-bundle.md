@@ -51,9 +51,10 @@ release JavaScript bundle on every mobile change and fails if a fenced literal i
 - `clients/treehouse-mobile/package.json` scripts: `start`, `ios`, `android`, `typecheck`, `test`,
   `test:core`, `test:smoke`, several `demo:*`. There is no export or lint script.
   The Expo SDK is `~58.0.26`.
-- The demo is enabled by the environment variable `EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN`
-  (read in `clients/treehouse-mobile/src/demo/manifest.ts`). With it unset, the release bundle must
-  not include the demo modules.
+- In a release build the demo is enabled only by `EXPO_PUBLIC_TREEHOUSE_DEMO=1`
+  (`clients/treehouse-mobile/src/composition.tsx:26`). `EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN` (read in
+  `src/demo/manifest.ts`) only selects the origin once the demo is on. With the flag unset, the
+  release bundle must not include the demo modules.
 - `clients/treehouse-mobile/test/core/demo_fence.test.mts` checks the import graph in Node. Keep it.
 - Repo rule: every mobile commit must add a line to `docs/treehouse-mobile/PROGRESS.md`
   (`scripts/check_treehouse_mobile_progress.sh` enforces it for paths under `clients/treehouse-mobile`
@@ -70,7 +71,7 @@ export PATH="$HOME/.nvm/versions/node/v22.15.1/bin:$PATH"   # Node 22
 | Purpose | Command | Expected |
 |---|---|---|
 | Install | `npm --prefix clients/lattice-client ci && npm --prefix clients/lattice-client run build && npm --prefix clients/lattice-shell-kit ci && npm --prefix clients/treehouse-mobile ci && npm --prefix clients/treehouse-tauri-shell ci` | exit 0 (the last install is for the workflow contract test in step 4, which imports `yaml`) |
-| Export | `cd clients/treehouse-mobile && env -u EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN npx expo export --platform ios --output-dir "${TMPDIR:-/tmp}/treehouse-export"` | exit 0, a bundle under `_expo/static/js/ios/` |
+| Export | `cd clients/treehouse-mobile && env -u EXPO_PUBLIC_TREEHOUSE_DEMO -u EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN npx expo export --platform ios --output-dir "${TMPDIR:-/tmp}/treehouse-export"` | exit 0, a bundle under `_expo/static/js/ios/` |
 | Fence check (new) | `cd clients/treehouse-mobile && npm run export:fence` | exit 0 |
 | Existing gates | `cd clients/treehouse-mobile && npm run typecheck && npm run test:core` | exit 0 (needs `MIX_ENV=test ~/.asdf/shims/mix compile` and the built TS client first) |
 | Progress rule | `scripts/check_treehouse_mobile_progress.sh` (read its header for arguments) | exit 0 |

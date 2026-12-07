@@ -112,7 +112,7 @@ marks the thread read, while the thread keeps the caption from `openMarks` (`thr
 so the details must use the merged flag and take it as a route parameter. The sentence has two
 cases. Default: "Posts are ordered by the group's shared rule, not by time, so a post's place does
 not depend on when it reached this phone." When `arrivedLate` is true: "It was unread and sorted
-above a post this phone had already shown." That is the projection's positional rule
+above a post marked as read on this phone." That is the projection's positional rule
 (`thread_timeline.ts:20-21`, `:207-213`; it reads the read set, not arrival time), so never say it
 arrived after later posts, and never use `firstSeenMs` to word it. Test: an honored post, a late
 post (flag true), an edited post, a deleted post (by author, by moderator) and a refused own post.
