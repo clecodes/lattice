@@ -225,6 +225,11 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Known overlap</dt><dd>Rows 700 and 702 both add a line to <code>docs/treehouse-mobile/PROGRESS.md</code>, as does open PR #296; row 702 also edits <code>strings.ts</code>. Each is written against main, so whichever merges second needs a small merge. Nothing is merged by this run.</dd>
 <dt>Risk accepted</dt><dd>Three more PRs add load to hosted CI, which hit download rate limits on five PRs today (row 730). Failed jobs are re-run when their cause is a download or runner fault.</dd>
 </dl></section>
+<section class="d" id="r7-35"><h2><span>R7-35</span> Row 700: the nine-member test runs on demand; the Core suite gets a four-member test</h2><dl>
+<dt>Decision</dt><dd>The executor stopped as the plan told it to: the nine-member convergence test took 136 seconds, over the 60-second budget, and trimming messages could not fix it because the time is in member joins. Plan 700 step 4 now asks for two tests: a four-member test inside <code>test:core</code>, and the nine-member test under <code>test/slow</code>, run by a new <code>test:seed-group</code> script and not by CI.</dd>
+<dt>Why</dt><dd>The Core suite already takes four to nine minutes and two hosted runs failed on test timeouts today (row 742). Adding two minutes and a likely timeout would cost more than it buys. The nine-member run still exists and still backs the group-size statement; it is just not a required check.</dd>
+<dt>Finding recorded</dt><dd>Join time grew from about 2 seconds for the first member to about 26 for the eighth. The machine's load average was about 70, so the absolute numbers are inflated, but the growth is the point. Row 749 asks for a measurement on an idle machine before anyone claims a 15-person group works well.</dd>
+</dl></section>
 
 </main>
 </body>

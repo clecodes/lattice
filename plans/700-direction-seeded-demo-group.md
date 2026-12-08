@@ -69,8 +69,9 @@ export PATH="$HOME/.asdf/installs/erlang/28.3.1/bin:$HOME/.asdf/installs/elixir/
 
 ## Scope
 
-**In scope**: `test/support/demo_seed_group_run.mts` (create); `package.json` (one script,
-`demo:seed-group`); one Core test `test/core/demo_seed_group.test.mts`;
+**In scope**: `test/support/demo_seed_group_run.mts` (create); `package.json` (two scripts,
+`demo:seed-group` and `test:seed-group`); one Core test `test/core/demo_seed_group.test.mts` and one
+on-demand test `test/slow/demo_seed_group_full.test.mts` (see step 4);
 `docs/treehouse-mobile/PROGRESS.md` (the log line).
 
 **Out of scope**: anything under `src/` (if the sagas need a change to be driven N times, STOP),
@@ -119,15 +120,26 @@ number, and put it in the report and the `PROGRESS.md` line (it bears on ledger 
 **Verify**: the summary shows 11 current members, 1 removed, at least 14 visible posts, 1 edit,
 1 deletion, and the removed member's post attempt shown as refused by the session (no quarantined op is required, and nothing is claimed about the Thread judge).
 
-### Step 4: A Core test that it converges
+### Step 4: Two tests that it converges (revised 2026-12-08 after the first run)
 
-`demo_seed_group.test.mts` runs the script's main function with `--members 9` against the local
-relay and asserts: every remaining member's judged view of the thread is identical (same ordered
-post ids, same roster), and the removed member's post attempt is refused by the session (so no member's view contains it); the test makes no claim about what the Thread judge would do with a post signed outside the session.
+The first run of this plan measured a nine-member test at 136 seconds on a busy machine, most of it
+member joins (the first join took about 2 seconds, the eighth about 26). That is too slow for the
+Core suite, so the convergence check is split in two. Both call the script's exported main function
+against the local relay and assert the same things: every remaining member's judged view of the
+thread is identical (same ordered post ids, same roster), and the removed member's post attempt is
+refused by the session (so no member's view contains it). Neither test makes a claim about what the
+Thread judge would do with a post signed outside the session.
 
-**Verify**: `npm run typecheck && npm run test:core` pass. Note the new test's run time; if it
-exceeds 60 seconds, keep nine members (the 9 to 15 person target is the point of the test): trim the
-message count or split the test into two cases, and if it still exceeds 60 seconds STOP and report the time.
+- `test/core/demo_seed_group.test.mts` runs with `--members 4` (the admin plus three, one of them
+  removed). It is part of `npm run test:core` and keeps the script from rotting.
+- `test/slow/demo_seed_group_full.test.mts` runs with `--members 9`. It is not matched by the
+  `test:core` glob. Add one `package.json` script, `test:seed-group`, that runs only this file, and
+  give the test an explicit timeout of 600 seconds. This is the test that backs the 9 to 15 person
+  statement; say in `PROGRESS.md` that it runs on demand and not in CI.
+
+**Verify**: `npm run typecheck && npm run test:core` pass and the four-member test takes under 60
+seconds (if it does not, STOP and report the time). `npm run test:seed-group` passes; report its run
+time and the machine's load average, and do not treat a slow run as a failure.
 
 ## Done criteria
 
