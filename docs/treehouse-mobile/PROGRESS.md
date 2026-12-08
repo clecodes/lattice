@@ -202,8 +202,9 @@ General's judged moderator (`T`; the starting key's `archive_thread` is `not_hol
 and an admission without `chainedThreadGrants` for a recipient that already holds a General grant (admitted, no
 new grant). The report narrows the one-witness, stale-frontier, lapse-after-loss, horizon, revocation, General
 moderator, V08 and enrollment-refusal claims to match. Ran: probe A to E each `PROBE_OK`; four mutations on a
-temporary copy each `PROBE_FAIL` at the named step; `tsc --noEmit` clean. No file under `src/` changed. Not run:
-the full Core suite, the BEAM tests (section 1's test citations are unchanged), any simulator, device or relay.
+temporary copy each `PROBE_FAIL` at the named step; `tsc --noEmit` clean; the section 1 BEAM command (78 tests,
+0 failures). No file under `src/` or `lib/` changed since `f22b3a17`. Not run: the full Core suite, any simulator,
+device or relay.
 Tier: Core. No app capability is claimed.
 
 ### 2026-12-08 · docs(research): row 701 review round 2 (probe scenario E, enrollment and leasing corrected; no product change)

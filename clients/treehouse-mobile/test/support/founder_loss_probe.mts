@@ -527,6 +527,10 @@ async function scenarioE(): Promise<void> {
   const archiveVerdict = threadVerdict([...demo.thread, archive], archive.id);
   console.log(`  General moderator = T; the starting key's archive_thread under its grant from T: ${archiveVerdict ?? "honored"}`);
   expect(archiveVerdict === "not_holder", `expected not_holder for the starting key's archive_thread, got ${archiveVerdict}`);
+  const firstGrant = liveGeneral(before.thread, second);
+  expect(firstGrant.length === 1 && firstGrant[0]!.parent_id === starterGeneral[0]!.id &&
+    JSON.stringify([...firstGrant[0]!.ops].sort()) === JSON.stringify(["author_edit", "author_tombstone", "post"]),
+    `the first admission's General grant is not the member grant chained from the starting key's grant: ${JSON.stringify(firstGrant)}`);
   const memberPost = await authorTreehouseCommand({ product: "Treehouse.Thread", replica: thread.replica, deps: heads(before.thread),
     signer: second.signer, capId: liveGeneral(before.thread, second)[0]!.id, command: { command: "post", text: "still here" } });
   const postVerdict = threadVerdict([...before.thread, memberPost], memberPost.id);

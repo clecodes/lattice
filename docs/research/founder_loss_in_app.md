@@ -27,8 +27,8 @@ effects and refusals across runtimes". Its order, with who signs what:
 2. **One root-signed pin**: a second genesis op by the root, with an empty non-live delegation and a policy map
    holding **both** `__continuation__` (profile: role `admin`, one `nominee`, `witnesses`, `threshold`,
    `max_lease_epochs`) and `__beacon__` (mode `witnessed`, the same witness list, `threshold`, `max_epoch_step`).
-   Without `__beacon__` every post-loss beacon is refused `:unauthorized_beacon` and the clock never moves
-   ("absent policy refuses witness beacons until a valid root ancestor adds it", `witnessed_beacon_test`).
+   Without `__beacon__` every witnessed beacon is refused `:unauthorized_beacon`, so after loss no new epoch can be
+   made (a root beacon signed before loss and delivered later still counts, probe C) ("absent policy refuses witness beacons until a valid root ancestor adds it", `witnessed_beacon_test`).
    Only the resolved root can introduce a beacon policy ("only the resolved legacy root can introduce a beacon
    policy"). `__beacon__` is needed for **post-loss clock advancement**, not for a **first handoff**: in the
    TypeScript judge (probe scenario C, section 4, not a BEAM test), a pin with `__continuation__` only plus the
@@ -214,7 +214,8 @@ authored on the Thread with no lease at all (`treehouse_enrollment.ts:438`). And
 member from the roster without touching any grant: the BEAM shows the same within one replica
 (`bounded_continuation_lifecycle_test` "V07 ... membership alone does not revoke": the removed observer's post is
 still honored until a revoke). So "removable after loss" for Thread posting needs either Thread-level beacons and
-leases with a Thread pin, or a revoke by the Thread grant's issuer, who is gone if it was the starting key.
+leases with a Thread pin, or a revoke by a surviving issuer of the Thread grant or of an ancestor on its chain
+(1.4); for grants issued directly by the starting key, that issuer is gone.
 
 **(b) Who authors beacons, and what if nobody does?** Any single witness authors a witnessed beacon, with
 `threshold` witnesses signing its claim (witnesses `w1` authors and `w1,w2` sign in every fixture). If nobody
@@ -245,8 +246,9 @@ and untrusted (ADR 0004; plan 177 AF-2). So the screens would be driven by human
    other (V06).
 The existing Thread is a separate matter. On ordinary Start a group frames, General's judged `moderator` holder is
 the one-shot root `T` itself, whose key is zeroed; the starting phone holds an all-ops moderator grant from `T`, but
-its `archive_thread` under that grant is refused `not_holder` (probe E). So nobody, before or after any loss, can
-act as General's moderator, and the app's Thread carries **no pin** to continue the role. What existing members
+its `archive_thread` under that grant is refused `not_holder` (probe E, one command by one key on fresh demo
+frames). From that we infer, not run, that no other key's holder-gated moderator command succeeds there either,
+since the holder's key is zeroed, and the app's Thread carries **no pin** to continue the role. What existing members
 retain is their own General grants: an admitted member's post under its live General member grant is honored
 (probe E, with the admin alive; those grants are unleased and the loss revokes nothing, so the same is inferred
 after loss). What a Space-admin handoff gives is Space authority (the judge honors the nominee's Space commands,
@@ -269,7 +271,8 @@ delegation there covering the member ops to chain from.
   then made admin by an **ordinary transfer**, admits a fresh member, one chained General grant, honored. For a
   continuation admin after loss this is inferred, not run, and it still stops earlier at blocker (iv): the mobile
   `memberCapability` check for `admit_member` finds no continuation grant. A nominee who was never admitted holds no
-  General grant and would be refused `thread_key_unavailable`; the probe's A to D identities were never admitted.
+  General grant to chain from, so for a recipient that needs a new General grant it would be refused
+  `thread_key_unavailable` (read from code, not run); the probe's A to D identities were never admitted.
 - **Without `chainedThreadGrants`** (the default, as in release): when the recipient needs a **new** General
   grant, the refusal applies to **every** admin, the starting key included, not to a promoted one in particular. A
   recipient that already holds a live General grant is admitted without the flag: probe scenario E's third case
@@ -323,7 +326,7 @@ it", and the mobile `AGENTS.md` rule to record only the evidence tier that ran.
   the tier that ran and no wider, and must still keep: no recovery for anyone's key, the relay operator can read
   and withhold, the existing Thread's moderator is not covered unless it was created with a pin, and a removed
   member's Thread grants stay usable unless they were leased under a Thread beacon policy or revoked by a surviving
-  issuer (3a).
+  issuer, directly or through an ancestor on the grant's chain (3a, 1.4).
 - Until then, **the current sentence stays**.
 
 ## 4. Prototype: `clients/treehouse-mobile/test/support/founder_loss_probe.mts`
@@ -395,8 +398,9 @@ Results of the five runs (each printed `PROBE_OK` in review round 3):
   basis 0 with a lease to 6 and its invitation is honored. The root beacon is not required.
 - **E (Thread enrollment by a second admin; no loss).** On the demo frames, General's judged moderator is the
   zeroed root `T`, and the starting key's `archive_thread` under its grant from `T` is `not_holder`. The starting
-  key admits a member with `chainedThreadGrants` (that member is then in the judged Space `members`, holds a live
-  General member grant whose post is honored, and the Space's full delegation set is unchanged by the admission),
+  key admits a member with `chainedThreadGrants` (that member is then in the judged Space `members`, holds one live
+  General member grant parented on the starting key's grant from `T`, with operations `post`, `author_edit`,
+  `author_tombstone`, and its post is honored, and the Space's full delegation set is unchanged by the admission),
   hands it admin by an ordinary `transfer_admin`, and that second admin admits a fresh member through the mobile
   session: with `chainedThreadGrants` the fresh key becomes a judged member and gets one General grant whose parent
   is the second admin's General grant and whose operations equal it (`post`, `author_edit`, `author_tombstone`);
@@ -408,8 +412,8 @@ Not exercised by the probe: concurrent holder and nominee attempts (BEAM V06), a
 unavailability below threshold (BEAM V09), the existing Thread's moderator after any loss (E checks it only on
 fresh demo frames), Thread enrollment by a **continuation**
 admin or after any loss (E uses an ordinary transfer with the starting key alive), an admission by the nominee (in
-the app it stops first at the grant lookup, section 2; whether it would then pass General depends on
-`chainedThreadGrants` and on the nominee having been admitted before, 3c), relay behavior, any UI, any real key
+the app it stops first at the grant lookup, section 2; whether it would then pass General for a recipient needing a
+new General grant depends on `chainedThreadGrants` and on the nominee having been admitted before, 3c), relay behavior, any UI, any real key
 custody (the mobile app holds one identity key in SecureStore, never run on a device).
 
 ## 5. Recommendation: build the creation-time half only
@@ -441,8 +445,8 @@ can be witnessed, so leases lapse only by beacons the root pre-signed (probe C);
 beacon cadence, the review screens in 3c, and blockers iv and v) can be designed and built later against groups
 that already carry a pin. Building it first would leave every existing group without the one thing it cannot add
 afterwards. Do not claim survival when the creation half ships: the card stays as it is (3e), and with blocker iv
-open a promoted admin could not yet act in the app at all; with iv fixed, its admissions would still pass General
-only under `chainedThreadGrants` and only if it was admitted before the loss (v).
+open a promoted admin could not yet act in the app at all; with iv fixed, its admissions of recipients needing a new
+General grant would still pass only under `chainedThreadGrants` and only if it was admitted before the loss (v).
 
 **Slices.**
 1. `lattice-client`: a Space helper that authors the combined `__continuation__` plus `__beacon__` pin (refuses the
