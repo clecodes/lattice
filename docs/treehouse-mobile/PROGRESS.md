@@ -191,6 +191,21 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-08 · docs(research): row 701 review round 3 (probe assertions tightened, report claims narrowed; no product change)
+
+`test/support/founder_loss_probe.mts`: loss is checked through the sign function captured before loss (no
+signature verifying under the lost key); the lapse step requires the honored epoch-8 beacon in the late command's
+causal past; B checks the honored continuation's exact scope and that a `create_thread` citing it is
+`operation_not_granted`; C delivers a root beacon signed before loss after the handoff and gets `lease_expired`;
+E checks judged Space membership, the full Space delegation set, the chained grant's parent and operations,
+General's judged moderator (`T`; the starting key's `archive_thread` is `not_holder`), an admitted member's post,
+and an admission without `chainedThreadGrants` for a recipient that already holds a General grant (admitted, no
+new grant). The report narrows the one-witness, stale-frontier, lapse-after-loss, horizon, revocation, General
+moderator, V08 and enrollment-refusal claims to match. Ran: probe A to E each `PROBE_OK`; four mutations on a
+temporary copy each `PROBE_FAIL` at the named step; `tsc --noEmit` clean. No file under `src/` changed. Not run:
+the full Core suite, the BEAM tests (section 1's test citations are unchanged), any simulator, device or relay.
+Tier: Core. No app capability is claimed.
+
 ### 2026-12-08 · docs(research): row 701 review round 2 (probe scenario E, enrollment and leasing corrected; no product change)
 
 `test/support/founder_loss_probe.mts`: identity seeds are fresh random bytes (a lost key can no longer be re-derived);

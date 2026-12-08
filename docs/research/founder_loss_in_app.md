@@ -33,7 +33,8 @@ effects and refusals across runtimes". Its order, with who signs what:
    policy"). `__beacon__` is needed for **post-loss clock advancement**, not for a **first handoff**: in the
    TypeScript judge (probe scenario C, section 4, not a BEAM test), a pin with `__continuation__` only plus the
    root's epoch-0 beacon lets the nominee continue on basis epoch 0 with a lease to 6, and the nominee's invitation
-   is honored; only the later witnessed beacons are refused, so no lease can ever lapse.
+   is honored; only the later witnessed beacons are refused, so after loss no new beacon can be made and a lease
+   can lapse only by a root beacon signed before the loss and delivered later (probe C).
 3. **Root beacon, epoch 0** (`Sim.beacon/3`): the basis for any later continuation epoch in the fixture. It is not
    the only way to get one: with the combined pin and no root beacon at all, the witnesses can author the initial
    epoch-0 beacon and the handoff completes on it (probe scenario D, TypeScript judge only).
@@ -101,7 +102,10 @@ holder-epoch op, and the author's current frontier (the claim binds it).
   10, old and intermediate member grants return `:lease_expired`, the current generation is honored.
 - **After loss, surviving authority still works.** "V08 surviving Space authority permits a new independent child,
   enrollment and moderator continuation" and "V07 surviving issuer can admit and revoke a new finite member;
-  membership alone does not revoke".
+  membership alone does not revoke". These are the generic bounded fixture, not Treehouse: V08 links a child with
+  a synthetic `:manage` command, the child has its own independent root, pin and moderator continuation, and members
+  are enrolled by `:inbox` ops and a direct `Sim.grant`. They do not show Treehouse `admit_member` or
+  `remove_member` after a handoff.
 
 ### 1.4 What a lease is for, and what it is not
 
@@ -112,6 +116,13 @@ surviving issuer revocation and witnessed lease lapse" proves the narrowed claus
 issuer) is deleted, `resident` signs two revokes; revoking `resident`'s own child grant is honored, while revoking
 the grant the lost clerk issued to `resident` is `:unauthorized_revoke`; and a leased grant lapses by a 2-of-N
 witnessed beacon.
+"Can never be revoked" means **directly**. A grant is also unusable once any delegation on its parent chain is
+revoked (`revokedAsOf` walks `delegationChainIds` through `parentId`, `capability.ts:107-135`, read from code, not
+run): for a chain `M -> N -> P` with `N` lost and `M` alive, `M` revoking `M -> N` makes `P`'s grant unusable. And
+a surviving issuer can still revoke what it issued itself (the `resident` revoke above), so for example a second
+admin's chained General grants remain revocable by that admin after the starting key is lost (inferred, not run).
+What is out of reach is a grant whose issuer is lost and whose every ancestor was issued by a lost key, such as
+the starting key's own direct grants.
 This is the legacy witnessed-recovery role fixture (`:succeed` with `witnesses`), not the bounded continuation, and
 it is **not** dormancy detection.
 
@@ -171,20 +182,23 @@ empty policy map (`start_group_frames.ts:18-22`). The smallest creation flow is 
 alive, once enough distinct keys exist, the founder authors the one combined pin and a root beacon at epoch 0. How
 many keys is a policy choice: `normalizeContinuationProfile` (`continuation.ts:221`) accepts one witness with
 threshold 1, and the helpers require the nominee and every witness to differ from the root and from each other, so the
-technical minimum is three keys (root, nominee, one witness), reachable when the third member joins. One witness is a
-single key that alone can install the nominee, so the fixtures' five (root, nominee, three witnesses, threshold 2) is
-the shape this document designs around, not a limit of the engine. This is allowed by plan 177's wording. Its "creation-time decision with
+technical minimum is three keys (root, nominee, one witness), reachable when the third member joins. With one
+witness, that witness's signature is the whole 1-of-1 certificate, so that one witness **together with the nominee**
+can install the nominee; the witness cannot author the continuation itself while someone else holds the role (3d).
+So the fixtures' five (root, nominee, three witnesses, threshold 2) is the shape this document designs around, not a
+limit of the engine. This is allowed by plan 177's wording. Its "creation-time decision with
 no later repair" sentence (line 170) is about leasing founder-issued grants at issue time, not about witnesses;
 plan 179 states the pin is root-authored and a live root may add one, and `authorTreehouseContinuationPin` is
 written to run on a ready Space. What is irreversible is only what happens **after loss**: while the root lives it may replace the pin (V02) and the
 beacon policy ("policy selection is causal ..."), so witnesses and nominee can be changed by the starting key; once it
 is gone neither can be (plan 177 AF-2 cites ADR 0004 for "no post-genesis witness rotation" outside the root, and no
-key rotation or recovery exists), and **every grant issued before leasing is a grant that can only be removed by lapse, which needs a lease**.
+key rotation or recovery exists), and **every unleased grant whose issuer and every ancestor issuer are lost can only be removed by lapse, which needs a lease**; a grant with a surviving issuer, or under an ancestor a survivor can revoke, stays revocable (1.4).
 
 Which grants those are matters. Admitting a member issues **no Space delegation at all**: `authorTreehouseAdmitAndGrant`
 (`treehouse_enrollment.ts:396`) writes an `admit_member` command on the Space and one member delegation per Thread in
-the invitation's scope, nothing else (read from code; probe scenario E asserts the admitted member holds a live
-General grant and zero Space delegations, while the admin key holds at least one). A member's lasting access is
+the invitation's scope, nothing else (read from code; probe scenario E asserts that each admission makes the
+recipient a judged Space member and leaves the Space's full delegation set unchanged, and that the admitted member
+holds a live General grant). A member's lasting access is
 therefore its **Thread** grants. A Space `remove_member` takes the member off the roster and leaves those grants
 usable, and a Space beacon cannot lapse them (below). The input of `authorTreehouseAdmitAndGrant` has no lease field
 today; making members removable after founder loss would mean leasing the Thread grants it authors **and** a beacon
@@ -204,14 +218,16 @@ leases with a Thread pin, or a revoke by the Thread grant's issuer, who is gone 
 
 **(b) Who authors beacons, and what if nobody does?** Any single witness authors a witnessed beacon, with
 `threshold` witnesses signing its claim (witnesses `w1` authors and `w1,w2` sign in every fixture). If nobody
-does: epochs stop, no lease ever lapses, and revocation-by-lapse is unavailable. Liveness of the current admin
+does: no new epochs are witnessed, and a lease lapses only if a beacon signed earlier (for example a root beacon
+signed before loss and held back) is delivered later (probe C); otherwise revocation-by-lapse is unavailable. Liveness of the current admin
 is unaffected; a continuation can still be made against the last epoch basis. Plan 177 names the cost of the
 other direction: a beacon emitter, here any threshold of witnesses, can lapse every expiring delegation on the
 Space whose `expires_epoch` is below the fixed witnessed-beacon horizon (`@witnessed_beacon_horizon`,
 9_007_199_254_740_991, `authority.ex:88`; a witnessed beacon above it is `:malformed_term`). A lease lapses only at a
 strictly higher epoch, so a grant leased to the horizon itself cannot be lapsed by witnesses (inferred from the
 strict-below rule and the horizon check, read from code, not run). The per-beacon step bound is not a rate limit (nothing stops a quorum from chaining beacons), so the witness set is
-a standing power over all leased grants. Epochs are logical, not time; there is no clock.
+a standing power over every leased grant whose `expires_epoch` is below the horizon; only a grant leased to exactly
+9_007_199_254_740_991 is out of a witnessed beacon's reach. Epochs are logical, not time; there is no clock.
 
 **(c) What would a member see between the admin's last action and the new admin's first?** The engine gives no
 signal that the admin is gone: epochs advance only when a witness acts, and continuation is allowed at any time
@@ -227,11 +243,17 @@ and untrusted (ADR 0004; plan 177 AF-2). So the screens would be driven by human
    concurrently with the continuation is **untested** (the fixture only checks the predecessor's command *after* the
    continuation: `:not_holder`). Two racing continuations resolve as one winner and `:stale_continuation` for the
    other (V06).
-The existing Thread is a separate matter: its moderator is the phone's grant from the zeroed key `T`, and the app's
-Thread carries **no pin**. A Space-admin handoff admits and removes members and may create **new** Threads (V08),
-but does not give anyone moderator authority over the existing Thread. Unless Threads are created with
-`prepareTreehouseBoundedThreadCreation` (nominee, witnesses and pin), "the group survives" can only mean "the
-membership roster and new Threads survive".
+The existing Thread is a separate matter. On ordinary Start a group frames, General's judged `moderator` holder is
+the one-shot root `T` itself, whose key is zeroed; the starting phone holds an all-ops moderator grant from `T`, but
+its `archive_thread` under that grant is refused `not_holder` (probe E). So nobody, before or after any loss, can
+act as General's moderator, and the app's Thread carries **no pin** to continue the role. What existing members
+retain is their own General grants: an admitted member's post under its live General member grant is honored
+(probe E, with the admin alive; those grants are unleased and the loss revokes nothing, so the same is inferred
+after loss). What a Space-admin handoff gives is Space authority (the judge honors the nominee's Space commands,
+section 4); Treehouse admission and removal after a handoff are not run (blocker iv stops the app first, and the
+BEAM V08 is the generic fixture, 1.3). Unless Threads are created with `prepareTreehouseBoundedThreadCreation`
+(nominee, witnesses and pin), "the group survives" can at most mean "the Space roster and existing members' posting
+survive".
 
 The existing Thread also bears on **enrollment**, and the answer depends on `chainedThreadGrants`. Every
 invitation's signed scope is every honored Thread, **archived Threads included** (`authorScopedInvitation` and the
@@ -248,8 +270,10 @@ delegation there covering the member ops to chain from.
   continuation admin after loss this is inferred, not run, and it still stops earlier at blocker (iv): the mobile
   `memberCapability` check for `admit_member` finds no continuation grant. A nominee who was never admitted holds no
   General grant and would be refused `thread_key_unavailable`; the probe's A to D identities were never admitted.
-- **Without `chainedThreadGrants`** (the default, as in release): the refusal applies to **every** admin, the
-  starting key included, not to a promoted one in particular. Probe scenario E shows it for the second admin, and
+- **Without `chainedThreadGrants`** (the default, as in release): when the recipient needs a **new** General
+  grant, the refusal applies to **every** admin, the starting key included, not to a promoted one in particular. A
+  recipient that already holds a live General grant is admitted without the flag: probe scenario E's third case
+  writes the missing Space admission and returns no new grant. Probe scenario E shows the refusal for the second admin, and
   the mobile Core test "bounded Thread: chained grant with chainedThreadGrants, thread_key_unavailable without it"
   (`test/core/enrollment_commands.test.mts`, run green in review round 2) shows it for the Space root. A new Thread created
   with its own pin does not lift it: General stays in every invitation's scope even once archived.
@@ -257,14 +281,19 @@ delegation there covering the member ops to chain from.
 **(d) What does a hostile relay or hostile witness gain?**
 - Hostile relay: can withhold or delay frames and signatures, so it can stall a handoff; it cannot forge a witness
   signature or an op (claims bind the exact author and frontier, "V05 freshly signed altered claim and bad surplus
-  witness cannot authorize"). A stale frontier means a fresh claim must be signed again. It can read everything
-  (plan 177 D1).
+  witness cannot authorize"). The client helper and the judge differ on staleness (read from code, not run): any
+  frame the nominee learns after review, even an unrelated invitation, changes the snapshot
+  `assembleContinuationFromFrames` re-derives at the current frontier and returns `stale_verified_state`
+  (`continuation_authoring.ts:60-69`), so a relay that releases withheld frames can force a re-review and re-signing
+  through the helper; the judge instead checks an already-signed continuation against its own declared deps and
+  ancestry (`continuationExpectedClaim` with `ancestors(op.id)`, `authority.ts:586`), so frames that arrive after it
+  was signed do not by themselves invalidate it. It can read everything (plan 177 D1).
 - A single hostile witness below threshold gains nothing: a one-witness certificate is
   `:invalid_continuation_certificate` ("V09 ...") and a one-witness beacon is `:unauthorized_beacon`.
 - A hostile quorum, **together with the pinned nominee**, can install the nominee as admin at any time, even while
   the admin is alive (1.3). The quorum alone cannot: at the judge, a continuation authored by anyone other than the
   holder or the pinned nominee is `:unauthorized_continuation` ("V09 ..."; table 1.2). The client helper refuses
-  earlier: `assembleContinuationFromFrames` with a witness as signer returns `wrong_signer` (probe, every scenario),
+  earlier: `assembleContinuationFromFrames` with a witness as signer returns `wrong_signer` (probe scenarios A to D),
   but a hostile witness could bypass a helper, so the judge is the evidence.
   A quorum alone can advance the epoch and lapse every leased Space grant whose `expires_epoch` is below the fixed
   witnessed-beacon horizon (3b); Thread grants are out of its reach (3a). Neither can add operations beyond the
@@ -273,7 +302,9 @@ delegation there covering the member ops to chain from.
 - A hostile nominee gains nothing alone (needs `threshold` witnesses). The profile carries no operation list: after
   succession the nominee holds whatever subset of the **predecessor's** ops its own leased delegation names. "V03
   ..." refuses `[:manage, :post]` over a predecessor holding `[:manage]`; probe scenario B takes `issue_invitation`
-  alone from a predecessor holding all five admin ops.
+  alone from a predecessor whose genesis grant holds nine operations (`create_space`, the five admin commands,
+  `attest_member_key_v1`, `catalog_bootstrap_v1`, `replace_catalog_v1`), and the nominee's `create_thread` citing
+  that grant is `operation_not_granted` on every living identity.
 - Quorum loss is a stall, not a takeover: below threshold remaining witnesses make no progress, and there is no
   repair (no key rotation or recovery exists, and none may be assumed).
 
@@ -313,7 +344,9 @@ enrollment by an admin who is not the starting key (3c).
 
 What the probe asserts, so it cannot pass vacuously: each identity's seed is fresh random bytes held only by its
 signer, so nothing the probe retains can re-derive a lost key; a lost identity's frame set is removed (not emptied),
-its seed is zeroed and its signer throws, and it is absent from every later roster and sync; every "honored" check
+its seed is zeroed and its signer replaced by one that throws, and it is absent from every later roster and sync.
+The zeroing is checked through the sign function captured **before** loss: after loss it must not produce a
+signature that verifies under the lost public key (a throwing replacement alone would not show this). Every "honored" check
 requires the op to be held by the viewer, placed in the judge's order and unquarantined, on every living identity;
 the new admin's invitation must also appear in each living identity's judged `invitations`. Witnesses are named
 `w1`..`w3` in public-key order, so the printed beacon author and signers are the keys that actually signed. The
@@ -324,13 +357,19 @@ invitation (the first-act step, `absent`), beacons run one epoch past the lease 
 boundary step, `lease_expired`), and the final beacon skipped (the lapse step, honored instead of `lease_expired`).
 In review round 2: the at-bound command authored after beacon 6 with beacon 7 delivered afterwards (the boundary
 step, "beacon 7 is not an ancestor of the at-bound command"; before this round that mutation still printed
-`PROBE_OK`).
+`PROBE_OK`). In review round 3 the lapse step also requires the honored epoch-8 beacon to be a causal ancestor of
+the late command (a concurrent command lapses too), and four new mutations each printed `PROBE_FAIL` at the named
+step: `seed.fill(0)` removed (A, loss step, "pre-loss signer still signs under the lost key"); B's continuation
+grant widened to the genesis grant's nine operations (B, "expected operation_not_granted, got null"); the late
+command authored on the frontier before beacon 8 (A, lapse step, "beacon 8 is not an ancestor of the late
+command"); and E's first admission keeping the General grant but dropping its Space writes (E, "the admission did
+not make the second key a judged Space member").
 
 The nominee's commands below are honored by the **judge** with the continuation grant id passed as `capId`
 directly. The app's own lookups (`memberCapability`, `abilityOf`, `grantRefusal`) find no grant for the nominee in
 every scenario; the probe asserts that and prints it (section 2).
 
-Results of the five runs (each printed `PROBE_OK` in review round 2):
+Results of the five runs (each printed `PROBE_OK` in review round 3):
 
 - **A (the plan's required shape).** Combined pin (`__continuation__` plus `__beacon__`), root beacon 0, leased
   transfer `starter -> holder` (`expires_epoch 6`), holder's command honored; then the starter's and the holder's
@@ -339,26 +378,35 @@ Results of the five runs (each printed `PROBE_OK` in review round 2):
   nominee reviews, two witnesses sign the claim, an assembly signed by `w1` is refused `wrong_signer`, the nominee
   assembles the continuation. Every living identity then names the nominee and honors the nominee's first
   invitation. With the nominee's lease to 7, a command after witnessed beacon 7 is honored and one after beacon 8
-  is `lease_expired`; after beacon 7 the lost holder's epoch-6 lease is reported `lease_expired` by the app's
+  (an honored beacon in its causal past) is `lease_expired`; after beacon 7 the lost holder's epoch-6 lease is reported `lease_expired` by the app's
   `grantRefusal`. No step failed; the handoff did not need the holder.
 - **B (the app's actual group shape: the starting key is the admin, no transfer).** Same result with the starter
-  destroyed, and the nominee's continuation grant names `issue_invitation` only. Confirms section 1.3: the lease
-  and the transfer are not needed to hand off.
+  destroyed, and the nominee's continuation grant names `issue_invitation` only (the honored continuation frame
+  carries exactly that scope, out of the genesis grant's nine operations); a `create_thread` citing it is
+  `operation_not_granted` everywhere. Confirms section 1.3: the lease and the transfer are not needed to hand off.
 - **C (helper pin, no beacon policy).** With the pin written by `authorTreehouseContinuationPin` (continuation
   only), the post-loss witnessed beacon is refused `unauthorized_beacon`, but the **first handoff still works**:
   the nominee continues on the root's epoch-0 beacon with a lease to 6 and its invitation is honored. What the
-  missing `__beacon__` costs is post-loss clock advancement, so no lease can lapse after the root is gone.
+  missing `__beacon__` costs is **new** clock advancement after the root is gone: no witness can move the epoch.
+  It does not stop a lease lapsing: a root beacon at epoch 7, signed before loss and held back, delivered after the
+  handoff is honored by every living identity, and the nominee's next invitation (with that beacon in its causal
+  past) is `lease_expired`.
 - **D (combined pin, no root beacon).** The witnesses author the initial epoch-0 beacon; the nominee continues on
   basis 0 with a lease to 6 and its invitation is honored. The root beacon is not required.
-- **E (Thread enrollment by a second admin; no loss).** The starting key admits a member with
-  `chainedThreadGrants` (that member then holds a live General member grant and zero Space delegations, while the
-  starting key holds at least one), hands it admin by an ordinary `transfer_admin`, and that second admin admits a
-  fresh member through the mobile session: with `chainedThreadGrants` the admission and one General grant chained
-  from the second admin's own member grant are honored; without it `admitAndGrant` returns `thread_key_unavailable`
-  having signed nothing after the invitation.
+- **E (Thread enrollment by a second admin; no loss).** On the demo frames, General's judged moderator is the
+  zeroed root `T`, and the starting key's `archive_thread` under its grant from `T` is `not_holder`. The starting
+  key admits a member with `chainedThreadGrants` (that member is then in the judged Space `members`, holds a live
+  General member grant whose post is honored, and the Space's full delegation set is unchanged by the admission),
+  hands it admin by an ordinary `transfer_admin`, and that second admin admits a fresh member through the mobile
+  session: with `chainedThreadGrants` the fresh key becomes a judged member and gets one General grant whose parent
+  is the second admin's General grant and whose operations equal it (`post`, `author_edit`, `author_tombstone`);
+  without it `admitAndGrant` returns `thread_key_unavailable` having signed nothing after the invitation, and the
+  fresh key is not a member; without it but with the fresh key already holding a live General grant, the admission
+  is written and no new grant is issued. No admission changed the Space delegation set.
 
 Not exercised by the probe: concurrent holder and nominee attempts (BEAM V06), a hostile quorum, witness
-unavailability below threshold (BEAM V09), the existing Thread's moderator, Thread enrollment by a **continuation**
+unavailability below threshold (BEAM V09), the existing Thread's moderator after any loss (E checks it only on
+fresh demo frames), Thread enrollment by a **continuation**
 admin or after any loss (E uses an ordinary transfer with the starting key alive), an admission by the nominee (in
 the app it stops first at the grant lookup, section 2; whether it would then pass General depends on
 `chainedThreadGrants` and on the nominee having been admitted before, 3c), relay behavior, any UI, any real key
@@ -368,8 +416,8 @@ custody (the mobile app holds one identity key in SecureStore, never run on a de
 
 **What the evidence says.** The engine handoff works with no leased transfer: a pin, an epoch-0 beacon (the
 root's, or the witnesses' own) and a nominee plus a witness quorum are enough (sections 1.3 and 4). A first handoff
-does not even need the beacon policy; post-loss clock advancement, and so every lease lapse after loss, does (probe
-C). The TypeScript judge already accepts the handoff and the nominee's commands, and the client can author it from
+does not even need the beacon policy; witnessed clock advancement after loss does, so without it a lease can lapse
+after loss only by a beacon the root signed before the loss (probe C). The TypeScript judge already accepts the handoff and the nominee's commands, and the client can author it from
 primitives. The gap to the app is not engine work, but it is wider than one helper:
 (i) the beacon policy has no Space helper, so the combined pin needs raw authoring;
 (ii) a creation-time flow that picks a nominee and witnesses;
@@ -377,18 +425,19 @@ primitives. The gap to the app is not engine work, but it is wider than one help
 (iv) the app's grant lookup (`honoredDelegations` in `lattice-client`, behind `memberCapability` and the mobile
 abilities) cannot select a continuation grant, so the promoted admin's app could author nothing even though the
 judge would honor it (section 2);
-(v) the app-created bounded General Thread is in every invitation's scope, archived or not (3c). Where
-`chainedThreadGrants` is unavailable (the default, as in release), mobile `admitAndGrant` refuses
-`thread_key_unavailable` for every admin, starting key included, so this is a general enrollment gap that a handoff
-inherits rather than one it causes. Where it is set (the demo's Start a group composition), a new admin can chain
-General grants only if it was admitted as a member before the loss (probe E, ordinary transfer; inferred for a
+(v) the app-created bounded General Thread is in every invitation's scope, archived or not (3c). When the recipient
+needs a **new** General grant and `chainedThreadGrants` is unavailable (the default, as in release), mobile
+`admitAndGrant` refuses `thread_key_unavailable` for every admin, starting key included, so this is a general
+enrollment gap that a handoff inherits rather than one it causes; a recipient that already holds a live General
+grant is admitted with no new grant (probe E). Where the flag is set (the demo's Start a group composition), a new
+admin can issue new General grants only if it was admitted as a member before the loss (probe E, ordinary transfer; inferred for a
 continuation admin, behind iv). And neither Space leases nor Space beacons reach Thread grants, which are the only
 grants a member holds (3a).
 
 **Why only the creation-time half.** The pin and the beacon policy are root-authored and the root is the thing that
 gets lost, so they are the one part that cannot be done after the loss (V02; "only the resolved legacy root can
-introduce a beacon policy"). Without the beacon policy a group can still hand off once, but no lease can lapse
-afterwards (probe C), so it belongs in the creation-time pin. The exercise half (collecting witness signatures, a
+introduce a beacon policy"). Without the beacon policy a group can still hand off once, but after loss no new beacon
+can be witnessed, so leases lapse only by beacons the root pre-signed (probe C); it belongs in the creation-time pin. The exercise half (collecting witness signatures, a
 beacon cadence, the review screens in 3c, and blockers iv and v) can be designed and built later against groups
 that already carry a pin. Building it first would leave every existing group without the one thing it cannot add
 afterwards. Do not claim survival when the creation half ships: the card stays as it is (3e), and with blocker iv
@@ -411,8 +460,10 @@ only under `chainedThreadGrants` and only if it was admitted before the loss (v)
    Thread grants, which live in each Thread's own history, which a Space `remove_member` does not revoke, and which
    a Space beacon cannot lapse (3a). Making them removable after loss needs leased Thread grants **and** a Thread
    beacon policy, which only a Thread's live root can author, so the app's existing General (root `T`
-   zeroed) can never have one; for General the only exit is a revoke by a surviving issuer. Leasing also needs a
-   renewal ceremony. Unleased grants are permanently irrevocable once their issuer is gone (plan 177 qualifier).
+   zeroed) can never have one; for General the only exit is a revoke by a surviving issuer, of the grant itself or of an
+   ancestor on its chain. Leasing also needs a renewal ceremony. An unleased grant cannot be revoked directly once
+   its issuer is gone (plan 177 qualifier); it is permanently out of reach only when no surviving key issued any
+   delegation on its chain (1.4).
 4. Later, separately (the exercise half): continuation-grant selection in `lattice-client`'s grant lookup (iv,
    authority-adjacent, two reviews); Thread enrollment after a handoff (v: General stays in every invitation's
    scope even when archived, so new pinned Threads do not lift it; the options are `chainedThreadGrants` with a
