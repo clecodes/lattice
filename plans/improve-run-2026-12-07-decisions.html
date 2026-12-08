@@ -262,6 +262,30 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Cost recorded</dt><dd>The round 4 doc fix had no review after it. Three of its six corrections rest on the reviewer's scratch reproductions and are labelled so in the report. Four rounds each found ten or more inaccuracies, so the report should be read as a map of the code paths, with each claim checked before it is built on.</dd>
 <dt>Open choice for the operator</dt><dd>Whether to build the creation-time half (row 759). Rows 757 and 758 are needed for any in-app handoff regardless.</dd>
 </dl></section>
+<h2 class="group">Status at hand-back, 2026-12-08</h2>
+
+<section class="d" id="r7-42"><h2><span>R7-42</span> Fourteen slices are ready and none is merged; the rest wait on merges</h2><dl>
+<dt>Status</dt><dd><div class="table-wrap"><table><tr><th>Row</th><th>PR</th><th>Head</th><th>State</th></tr>
+<tr><td>690</td><td>#291</td><td><code>2db0fa76</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>687</td><td>#292</td><td><code>b7b742c8</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>686</td><td>#293</td><td><code>acca120c</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>685</td><td>#294</td><td><code>1d91f9a1</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>689</td><td>#295</td><td><code>e342c140</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>693</td><td>#296</td><td><code>e5049a67</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>699</td><td>#297</td><td><code>4da28318</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>694</td><td>#298</td><td><code>40dc2234</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>695</td><td>#299</td><td><code>e3d568aa</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>697</td><td>#300</td><td><code>d89292d0</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>702</td><td>#301</td><td><code>c49429e7</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>700</td><td>#302</td><td><code>840e383b</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>696</td><td>#303</td><td><code>e0b7d47e</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>701</td><td>#304</td><td><code>5e9600bd</code></td><td>ready, CI green, not merged</td></tr>
+</table></div></dd>
+<dt>Merge order</dt><dd>All fourteen branch from <code>f22b3a17</code>. A pairwise merge check (91 pairs) found one conflict set: #296, #301, #302 and #304 each append to <code>docs/treehouse-mobile/PROGRESS.md</code>. After the first of those four merges, each of the others needs main merged in, keeping both entries. No other pair conflicts.</dd>
+<dt>Waiting on merges</dt><dd>Rows 688 and 692 need #294. Row 698 needs #292. Plans 164 and 744 go last. Rows 703 to 713 and the follow-up rows 727 to 759 have no plan files yet.</dd>
+<dt>Operator choices</dt><dd>The wire option for the pull selector (row 754, from PR #303). Whether to build the creation-time half of admin-loss survival (row 759, from PR #304). Shared display names (row 753).</dd>
+<dt>Weak spots</dt><dd>PR #304's last doc fix had no review. PR #301's screen has never been rendered. PR #302 is a demo aid and not proof of convergence. PR #295: a drifting log stops the whole manifest boot (row 727). PR #299: a late probe challenge spends a single-use grant (row 748).</dd>
+</dl></section>
 
 </main>
 </body>
