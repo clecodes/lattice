@@ -185,6 +185,8 @@ cleanup() {
   # A second Ctrl-C (or a TERM or HUP) must not stop the cleanup half way, and a closed terminal or
   # output pipe must not either: ignore them and let the messages fail quietly.
   trap '' INT TERM HUP PIPE
+  # No job-status notices for the children stopped below.
+  set +m
   { echo ""; echo "Shutting down the Treehouse demo..."; } 2>/dev/null || true
   if [[ -n "$WEB_PID" ]]; then
     # The starter runs in its own process group (set -m), so signalling the group reaches Vite and
@@ -333,15 +335,18 @@ if [[ "$READY" -ne 1 ]]; then
 fi
 
 # Drain relay logs in the background so its pipe never blocks.
-(while IFS= read -r line; do echo "[relay] $line"; done <&3) 4>&- &
+defer_signals
+(while IFS= read -r line; do [[ "$line" == "$RELAY_EXIT_MARK" ]] || echo "[relay] $line"; done <&3) 4>&- &
 DRAIN_PID=$!
+resume_signals
 
 # The starter's `dev` script, run as Vite itself rather than through npm, which would write a debug log
-# under ~/.npm and may check the registry for an update. --strictPort: the URL printed below must be
+# under ~/.npm and may check the registry for an update. NODE_DISABLE_COMPILE_CACHE stops Vite's Node
+# compile cache, which would otherwise be written under $TMPDIR outside this run's directory. --strictPort: the URL printed below must be
 # the one the starter listens on. stdin is /dev/null: the starter runs in a background process group,
 # and reading the terminal there would stop it (SIGTTIN).
 defer_signals
-(cd clients/lattice-browser-starter && exec node_modules/.bin/vite --host 127.0.0.1 --port "$WEB_PORT" --strictPort) \
+(cd clients/lattice-browser-starter && NODE_DISABLE_COMPILE_CACHE=1 exec node_modules/.bin/vite --host 127.0.0.1 --port "$WEB_PORT" --strictPort) \
   < /dev/null 3<&- 4>&- &
 WEB_PID=$!
 resume_signals
