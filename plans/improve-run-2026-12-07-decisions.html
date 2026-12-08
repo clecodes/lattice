@@ -205,6 +205,11 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Why</dt><dd>The <code>wss:</code> case was a behaviour change against main that would refuse a working setup, so it met the bar for a fix after the fourth round. The declined cases need a subscriber that re-enters the saga or throws during a notification (none in the app does), or end in a later refusal by the session, or are test-strength notes.</dd>
 <dt>Also recorded</dt><dd><code>composition.tsx</code> changed by nine lines although the plan did not list it; accepted. No Simulator or render-level check was run (rows 731, 732).</dd>
 </dl></section>
+<section class="d" id="r7-31"><h2><span>R7-31</span> Row 699 review stops after four rounds; the fourth round's eight findings are declined</h2><dl>
+<dt>Decision</dt><dd>PR #297 ends at <code>4da28318</code>. Round 3's findings were fixed, including a P1: <code>BASH_ENV</code> or <code>ERL_AFLAGS</code> could restore carrier deployment settings the launcher had cleared. Round 4 raised eight P2 findings and all are declined.</dd>
+<dt>Why</dt><dd>Four are races that need another process to reuse a process id or replace the temp directory within milliseconds. Two need an unusual local setup and end in a refusal or a timeout with a message. One is the relay dying just after it reported ready, and one is a port number in the guide that the launcher prints correctly. None loses data in an ordinary run.</dd>
+<dt>Cost recorded</dt><dd>The launcher is now 396 lines, where the plan asked for a small script, and it has no committed test (row 735). The launcher still does not build or install; the plan forbids it writing outside a temp directory. Two-way chat in a browser was not walked again after the last fix.</dd>
+</dl></section>
 
 </main>
 </body>
