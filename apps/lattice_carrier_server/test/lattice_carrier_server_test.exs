@@ -450,10 +450,114 @@ defmodule LatticeCarrierServerTest do
     {:messages, queued} = Process.info(holder, :messages)
     refute Enum.any?(queued, &match?({:"$gen_call", _from, :state_report}, &1))
 
-    assert {:reply, {:text, response}, _state} = Task.await(second, 10_000)
+    assert {:reply, {:text, response}, recovered} = Task.await(second, 10_000)
     assert %{"type" => "state_result", "report" => true} = Jason.decode!(response)
     assert_received {:holder_request, :session_context}
     assert_received {:holder_request, :state_report}
+
+    # Recovered: the next read goes straight to the Holder with no context call.
+    assert {:reply, {:text, response}, _state} =
+             ServerWebSocket.websocket_handle({:text, Jason.encode!(%{type: "state"})}, recovered)
+
+    assert %{"type" => "state_result"} = Jason.decode!(response)
+    assert_received {:holder_request, :state_report}
+    refute_received {:holder_request, :session_context}
+  end
+
+  @tag timeout: 30_000
+  test "while the holder is still busy the backlog probe times out without queueing a read" do
+    {:ok, holder} = SlowHolder.start_link(6_000)
+    state = %{authenticated?: true, holder: holder, holder_backlog?: true}
+
+    assert {:reply, {:text, response}, %{holder_backlog?: true}} =
+             ServerWebSocket.websocket_handle({:text, Jason.encode!(%{type: "state"})}, state)
+
+    assert %{"type" => "error", "reason" => "unavailable"} = Jason.decode!(response)
+    {:messages, queued} = Process.info(holder, :messages)
+    refute Enum.any?(queued, &match?({:"$gen_call", _from, :state_report}, &1))
+  end
+
+  test "a request answered without the holder keeps its reply while a backlog is pending" do
+    {:ok, holder} = BacklogHolder.start_link(self())
+    state = %{authenticated?: true, holder: holder, holder_backlog?: true}
+
+    for {message, reason} <- [
+          {%{type: "frontier", cursor: nil}, "malformed_cursor"},
+          {%{type: "pull", have: [], cursor: nil}, "malformed_cursor"},
+          {%{type: "pull", have: false}, "read_only"}
+        ] do
+      assert {:reply, {:text, response}, ^state} =
+               ServerWebSocket.websocket_handle({:text, Jason.encode!(message)}, state)
+
+      assert %{"type" => "error", "reason" => ^reason} = Jason.decode!(response)
+    end
+
+    refute_received {:holder_request, _request}
+  end
+
+  test "a failed challenge closes with policy-violation code 1008" do
+    trusted_identity = Identity.from_seed("instrument", "carrier-close-code-trusted")
+    wrong_identity = Identity.from_seed("instrument", "carrier-close-code-wrong")
+    server_nonce = Base.url_encode64(:binary.copy(<<47>>, 32), padding: false)
+    server_identity = Identity.from_seed("town-node", "carrier-close-code-server")
+    {:ok, holder} = ContextHolder.start_link({server_identity, @replica})
+
+    # Same realm name, wrong key: the signature check fails.
+    state = %{
+      authenticated?: false,
+      holder: holder,
+      trusted_peers: %{trusted_identity.realm_id => trusted_identity.pub},
+      server_nonce: server_nonce
+    }
+
+    challenge = signed_challenge(wrong_identity, server_nonce: server_nonce)
+
+    assert {:reply, [{:text, response}, {:close, 1008, "unauthenticated"}], _state} =
+             ServerWebSocket.websocket_handle({:text, Jason.encode!(challenge)}, state)
+
+    assert %{"type" => "error", "reason" => "unauthenticated"} = Jason.decode!(response)
+  end
+
+  # Answers the context at once; an unsubscribe takes delay_ms.
+  defmodule SlowSetupHolder do
+    @moduledoc false
+    use GenServer
+
+    def start_link(context, delay_ms), do: GenServer.start_link(__MODULE__, {context, delay_ms})
+
+    @impl GenServer
+    def init(state), do: {:ok, state}
+
+    @impl GenServer
+    def handle_call(:session_context, _from, {context, _delay_ms} = state),
+      do: {:reply, context, state}
+
+    def handle_call({:unsubscribe, _subscriber}, _from, {_context, delay_ms} = state) do
+      Process.sleep(delay_ms)
+      {:reply, :ok, state}
+    end
+  end
+
+  test "a valid challenge whose session setup runs past the deadline stops the socket" do
+    server_identity = Identity.from_seed("town-node", "carrier-slow-setup-server")
+    trusted_identity = Identity.from_seed("instrument", "carrier-slow-setup-trusted")
+    server_nonce = Base.url_encode64(:binary.copy(<<53>>, 32), padding: false)
+    {:ok, holder} = SlowSetupHolder.start_link({server_identity, @replica}, 600)
+    challenge = signed_challenge(trusted_identity, server_nonce: server_nonce)
+
+    # Every check before setup passes; the setup's unsubscribe then outlasts
+    # the window, so the socket must not come out authenticated.
+    state = %{
+      authenticated?: false,
+      subscribed?: true,
+      holder: holder,
+      trusted_peers: %{trusted_identity.realm_id => trusted_identity.pub},
+      server_nonce: server_nonce,
+      authentication_deadline_ms: System.monotonic_time(:millisecond) + 300
+    }
+
+    assert {:stop, %{authenticated?: false}} =
+             ServerWebSocket.websocket_handle({:text, Jason.encode!(challenge)}, state)
   end
 
   @tag timeout: 30_000

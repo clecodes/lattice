@@ -164,14 +164,25 @@ defmodule LatticeCarrierServer.WebSocket do
          :ok <- consume_grant(state, grant) do
       response = Session.respond(challenge, identity, identity.realm_id)
 
-      {response,
-       state
-       |> reset_subscription()
-       |> cancel_authentication_deadline()
-       |> start_probe_session(grant)
-       |> Map.put(:authenticated?, true)
-       |> Map.put(:peer_realm, peer_realm)
-       |> Map.put(:realm, identity.realm_id)}
+      authenticated =
+        state
+        |> reset_subscription()
+        |> cancel_authentication_deadline()
+        |> start_probe_session(grant)
+        |> Map.put(:authenticated?, true)
+        |> Map.put(:peer_realm, peer_realm)
+        |> Map.put(:realm, identity.realm_id)
+
+      # The last step before the socket counts as authenticated: signing and
+      # session setup (a synchronous telemetry handler, an unsubscribe) can
+      # run past the deadline. Checked against the pre-authentication state,
+      # whose deadline the pipeline above dropped. A pass also means the
+      # deadline timer was cancelled before it fired, since it is armed after
+      # the deadline is taken.
+      case authentication_window_open(state) do
+        :ok -> {response, authenticated}
+        :authentication_expired -> {:stop, state}
+      end
     else
       # A busy or absent Holder is not an authentication failure: answer
       # unavailable and leave the existing authentication deadline in force.
@@ -399,9 +410,13 @@ defmodule LatticeCarrierServer.WebSocket do
   end
 
   defp authenticated_request(type, message, state) when type in @read_types do
-    case await_holder_backlog(state) do
-      {:ok, state} -> read_request(type, message, state)
-      {:unavailable, state} -> {holder_unavailable_reply(), state}
+    if holder_read?(type, message) do
+      case await_holder_backlog(state) do
+        {:ok, state} -> read_request(type, message, state)
+        {:unavailable, state} -> {holder_unavailable_reply(), state}
+      end
+    else
+      {handle_message(type, message, state), state}
     end
   end
 
@@ -431,6 +446,13 @@ defmodule LatticeCarrierServer.WebSocket do
   end
 
   defp await_holder_backlog(state), do: {:ok, state}
+
+  # Mirrors handle_message/3: a null cursor or a non-list have is answered
+  # without the Holder, so it never waits on or reports the backlog.
+  defp holder_read?(type, %{"cursor" => nil}) when type in ["frontier", "pull"], do: false
+  defp holder_read?("pull", %{"have" => have}) when is_list(have), do: true
+  defp holder_read?("pull", _message), do: false
+  defp holder_read?(_type, _message), do: true
 
   defp holder_unavailable_reply, do: %{type: "error", reason: "unavailable"}
 
