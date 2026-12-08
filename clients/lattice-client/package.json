@@ -33,6 +33,7 @@
     "carrier:relay-sync": "tsx test/carrier_relay_sync.ts && tsx test/carrier_decoders.ts",
     "carrier:township:live": "tsx test/live_carrier.ts",
     "carrier:feed": "tsx test/carrier_feed.ts",
+    "carrier:have-cliff": "tsx test/pull_have_cliff_probe.ts",
     "catalog:bootstrap": "tsx test/treehouse_catalog_bootstrap.ts",
     "catalog:codec": "tsx test/treehouse_catalog_codec.ts && tsx test/treehouse_catalog_replacement_claim.ts && tsx test/treehouse_catalog_replacement_authoring.ts",
     "continuation:profile": "tsx test/continuation_profile_observation.ts",
