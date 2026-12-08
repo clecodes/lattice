@@ -66,12 +66,15 @@ defmodule Lattice2.CrdtPropertyTest do
   property "OrSet.merge is commutative, associative, idempotent" do
     check all(a <- or_set_gen(), b <- or_set_gen(), c <- or_set_gen()) do
       assert OrSet.value(OrSet.merge(a, b)) == OrSet.value(OrSet.merge(b, a))
+      assert OrSet.merge(a, b) == OrSet.merge(b, a)
 
       left = OrSet.merge(OrSet.merge(a, b), c)
       right = OrSet.merge(a, OrSet.merge(b, c))
       assert OrSet.value(left) == OrSet.value(right)
+      assert left == right
 
       assert OrSet.value(OrSet.merge(a, a)) == OrSet.value(a)
+      assert OrSet.merge(a, a) == a
     end
   end
 
@@ -92,16 +95,42 @@ defmodule Lattice2.CrdtPropertyTest do
 
   # Mirrors the real-system invariant: an element's id is a content hash, so the
   # same id always carries the same value (no conflicting-id merges can occur).
+  # Edit tags are `{height, value}`, so a tag determines its value as unique
+  # `{height, op_id}` tags do in the real system. Edits and deletes target ids
+  # already inserted into this list (a no-op when there are none).
   defp causal_list_gen do
-    gen all(
-          inserts <-
-            list_of({integer(0..30), string(:alphanumeric, max_length: 4)}, max_length: 10)
-        ) do
-      Enum.reduce(inserts, CausalList.new(), fn {height, value}, acc ->
-        id = content_id(height, value)
-        CausalList.insert(acc, id, value, {height, id})
-      end)
+    gen all(steps <- list_of(list_step(), max_length: 14)) do
+      {list, _ids} =
+        Enum.reduce(steps, {CausalList.new(), []}, fn
+          {:insert, height, value}, {acc, ids} ->
+            id = content_id(height, value)
+            {CausalList.insert(acc, id, value, {height, id}), ids ++ [id]}
+
+          {:edit, _k, _height, _value}, {acc, []} ->
+            {acc, []}
+
+          {:edit, k, height, value}, {acc, ids} ->
+            {CausalList.edit(acc, Enum.at(ids, rem(k, length(ids))), value, {height, value}), ids}
+
+          {:delete, _k}, {acc, []} ->
+            {acc, []}
+
+          {:delete, k}, {acc, ids} ->
+            {CausalList.delete(acc, Enum.at(ids, rem(k, length(ids)))), ids}
+        end)
+
+      list
     end
+  end
+
+  defp list_step do
+    value = string(:alphanumeric, max_length: 4)
+
+    one_of([
+      tuple({constant(:insert), integer(0..30), value}),
+      tuple({constant(:edit), integer(0..20), integer(0..30), value}),
+      tuple({constant(:delete), integer(0..20)})
+    ])
   end
 
   defp content_id(height, value),
@@ -110,12 +139,15 @@ defmodule Lattice2.CrdtPropertyTest do
   property "CausalList.merge is commutative, associative, idempotent" do
     check all(a <- causal_list_gen(), b <- causal_list_gen(), c <- causal_list_gen()) do
       assert CausalList.value(CausalList.merge(a, b)) == CausalList.value(CausalList.merge(b, a))
+      assert CausalList.merge(a, b) == CausalList.merge(b, a)
 
       left = CausalList.merge(CausalList.merge(a, b), c)
       right = CausalList.merge(a, CausalList.merge(b, c))
       assert CausalList.value(left) == CausalList.value(right)
+      assert left == right
 
       assert CausalList.value(CausalList.merge(a, a)) == CausalList.value(a)
+      assert CausalList.merge(a, a) == a
     end
   end
 

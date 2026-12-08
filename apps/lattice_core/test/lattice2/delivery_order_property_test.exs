@@ -134,7 +134,9 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
   defp pick([], _delivered, acc), do: Enum.reverse(acc)
 
   defp pick(remaining, delivered, acc) do
-    ready = Enum.filter(remaining, fn op -> Enum.all?(op.deps, &MapSet.member?(delivered, &1)) end)
+    ready =
+      Enum.filter(remaining, fn op -> Enum.all?(op.deps, &MapSet.member?(delivered, &1)) end)
+
     # A ready set is never empty for a fully synced log (it is a DAG).
     op = Enum.random(ready)
     pick(List.delete(remaining, op), MapSet.put(delivered, op.id), [op | acc])
