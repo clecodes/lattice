@@ -93,51 +93,68 @@ defmodule Lattice2.CrdtPropertyTest do
 
   # --- CausalList ----------------------------------------------------------
 
-  # Mirrors the real-system invariant: an element's id is a content hash, so the
-  # same id always carries the same value (no conflicting-id merges can occur).
-  # Edit tags are `{height, value}`, so a tag determines its value as unique
-  # `{height, op_id}` tags do in the real system. Edits and deletes target ids
-  # already inserted into this list (a no-op when there are none).
-  defp causal_list_gen do
-    gen all(steps <- list_of(list_step(), max_length: 14)) do
-      {list, _ids} =
-        Enum.reduce(steps, {CausalList.new(), []}, fn
-          {:insert, height, value}, {acc, ids} ->
-            id = content_id(height, value)
-            {CausalList.insert(acc, id, value, {height, id}), ids ++ [id]}
+  # Ids come from a small shared pool so independently generated lists insert,
+  # edit and tombstone the same elements (concurrent edits and deletes collide).
+  # Each pool id carries one fixed value and sort key, mirroring the real-system
+  # invariant that an id is a content hash of its insert. Edit tags are
+  # `{height, value}` with a tiny height range, so a tag determines its value as
+  # unique `{height, op_id}` tags do in the real system, and concurrent edits of
+  # one id often race. Edits and deletes may target any pool id, including one this
+  # list has not inserted (a delete or edit delivered before its insert).
+  @pool for k <- 0..3, do: {"e#{k}", "v#{k}", {rem(k * 3, 4), "e#{k}"}}
 
-          {:edit, _k, _height, _value}, {acc, []} ->
-            {acc, []}
+  defp pool_entry(k), do: Enum.at(@pool, k)
 
-          {:edit, k, height, value}, {acc, ids} ->
-            {CausalList.edit(acc, Enum.at(ids, rem(k, length(ids))), value, {height, value}), ids}
-
-          {:delete, _k}, {acc, []} ->
-            {acc, []}
-
-          {:delete, k}, {acc, ids} ->
-            {CausalList.delete(acc, Enum.at(ids, rem(k, length(ids)))), ids}
-        end)
-
-      list
-    end
-  end
+  defp list_steps_gen, do: list_of(list_step(), max_length: 14)
 
   defp list_step do
-    value = string(:alphanumeric, max_length: 4)
+    k = integer(0..3)
 
     one_of([
-      tuple({constant(:insert), integer(0..30), value}),
-      tuple({constant(:edit), integer(0..20), integer(0..30), value}),
-      tuple({constant(:delete), integer(0..20)})
+      tuple({constant(:insert), k}),
+      tuple({constant(:edit), k, integer(0..3), member_of(["a", "b", "c"])}),
+      tuple({constant(:delete), k})
     ])
   end
 
-  defp content_id(height, value),
-    do: Base.encode16(:erlang.term_to_binary({height, value}, [:deterministic]))
+  defp build_list(steps) do
+    Enum.reduce(steps, CausalList.new(), fn
+      {:insert, k}, acc ->
+        {id, value, sort_key} = pool_entry(k)
+        CausalList.insert(acc, id, value, sort_key)
 
-  property "CausalList.merge is commutative, associative, idempotent" do
-    check all(a <- causal_list_gen(), b <- causal_list_gen(), c <- causal_list_gen()) do
+      {:edit, k, height, value}, acc ->
+        {id, _value, _sort_key} = pool_entry(k)
+        CausalList.edit(acc, id, value, {height, value})
+
+      {:delete, k}, acc ->
+        {id, _value, _sort_key} = pool_entry(k)
+        CausalList.delete(acc, id)
+    end)
+  end
+
+  # Independent model of the list a set of steps denotes: inserted, never-deleted
+  # ids in `{sort_key, id}` order, each showing its greatest-tag edit or else its
+  # inserted value.
+  defp model_value(steps) do
+    deleted = for {:delete, k} <- steps, into: MapSet.new(), do: k
+    inserted = for {:insert, k} <- steps, not MapSet.member?(deleted, k), uniq: true, do: k
+
+    inserted
+    |> Enum.map(&{&1, pool_entry(&1)})
+    |> Enum.sort_by(fn {_k, {id, _value, sort_key}} -> {sort_key, id} end)
+    |> Enum.map(fn {k, {_id, value, _sort_key}} ->
+      case for({:edit, ^k, height, v} <- steps, do: {{height, v}, v}) do
+        [] -> value
+        edits -> edits |> Enum.max() |> elem(1)
+      end
+    end)
+  end
+
+  property "CausalList.merge is commutative, associative, idempotent (whole structure)" do
+    check all(sa <- list_steps_gen(), sb <- list_steps_gen(), sc <- list_steps_gen()) do
+      [a, b, c] = Enum.map([sa, sb, sc], &build_list/1)
+
       assert CausalList.value(CausalList.merge(a, b)) == CausalList.value(CausalList.merge(b, a))
       assert CausalList.merge(a, b) == CausalList.merge(b, a)
 
@@ -149,6 +166,31 @@ defmodule Lattice2.CrdtPropertyTest do
       assert CausalList.value(CausalList.merge(a, a)) == CausalList.value(a)
       assert CausalList.merge(a, a) == a
     end
+  end
+
+  property "CausalList value and merge match the model of the union of edits, deletes and inserts" do
+    check all(sa <- list_steps_gen(), sb <- list_steps_gen()) do
+      assert CausalList.value(build_list(sa)) == model_value(sa)
+
+      assert CausalList.value(CausalList.merge(build_list(sa), build_list(sb))) ==
+               model_value(sa ++ sb)
+    end
+  end
+
+  test "CausalList edit, delete and delete-before-insert take effect across a merge" do
+    base = CausalList.insert(CausalList.new(), "p", "original", {0, "p"})
+    edited = CausalList.edit(base, "p", "edited", {1, "edited"})
+    deleted = CausalList.delete(base, "p")
+
+    assert CausalList.value(CausalList.merge(base, edited)) == ["edited"]
+    assert CausalList.value(CausalList.merge(base, deleted)) == []
+    assert CausalList.value(CausalList.merge(edited, deleted)) == []
+
+    tombstone_first =
+      CausalList.new() |> CausalList.delete("p") |> CausalList.insert("p", "late", {0, "p"})
+
+    assert CausalList.value(tombstone_first) == []
+    assert CausalList.value(CausalList.merge(CausalList.new(), tombstone_first)) == []
   end
 
   property "CausalList orders by sort key (causal height) regardless of insert order" do
