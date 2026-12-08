@@ -215,6 +215,11 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Why</dt><dd>The round-4 case needs five grants that differ only in hand-built <code>MapSet</code> internals. They are then checked six times, not twice. That changes cost and no verdict, so it does not meet the bar for a fix after the fourth round.</dd>
 <dt>Lesson recorded</dt><dd>Two review rounds and the full suite had passed this branch with the crash in it. For authority code, the confirming round's brief should keep asking for inputs built with raw <code>Log.from_ops/2</code>, not only through <code>Sim</code>. The fix agent ran out of time before its gates; the coordinator ran format, the vector-drift check and the engine suite (1153 tests, 0 failures) before pushing.</dd>
 </dl></section>
+<section class="d" id="r7-33"><h2><span>R7-33</span> Row 695 review stops after four rounds; the fourth round's four findings are declined</h2><dl>
+<dt>Decision</dt><dd>PR #299 ends at <code>e3d568aa</code>. Round 3 found that a valid challenge could still authenticate after the five-second deadline, and that the new backlog probe changed two error replies that need no Holder. Both are fixed with tests that failed first. Round 4's four findings are declined and folded into row 748.</dd>
+<dt>Why</dt><dd>One round-4 finding needs a telemetry handler that blocks for more than five seconds, which nothing in the tree does. The other three are about how strong the new tests are, not about behaviour.</dd>
+<dt>Also recorded</dt><dd>The carrier-server suite passed on the final head (828 tests, 0 failures). Earlier runs on this branch had single failures under load in files the branch does not touch (row 746). This plan ships no read budget; that is row 716.</dd>
+</dl></section>
 
 </main>
 </body>
