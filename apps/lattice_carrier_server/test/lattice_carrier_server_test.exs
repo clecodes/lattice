@@ -240,13 +240,66 @@ defmodule LatticeCarrierServerTest do
     @moduledoc false
     use GenServer
 
-    def start_link(context), do: GenServer.start_link(__MODULE__, context)
+    def start_link(context, delay_ms \\ 0),
+      do: GenServer.start_link(__MODULE__, {context, delay_ms})
 
     @impl GenServer
-    def init(context), do: {:ok, context}
+    def init(state), do: {:ok, state}
 
     @impl GenServer
-    def handle_call(:session_context, _from, context), do: {:reply, context, context}
+    def handle_call(:session_context, _from, {context, delay_ms} = state) do
+      Process.sleep(delay_ms)
+      {:reply, context, state}
+    end
+  end
+
+  # Reports every request it receives to the owner; the first state_report or
+  # read_page outlasts the GenServer.call default, later ones return at once.
+  defmodule BacklogHolder do
+    @moduledoc false
+    use GenServer
+
+    def start_link(owner), do: GenServer.start_link(__MODULE__, owner)
+
+    @impl GenServer
+    def init(owner), do: {:ok, %{owner: owner, slow?: true}}
+
+    @impl GenServer
+    def handle_call(request, _from, state) do
+      send(state.owner, {:holder_request, request_kind(request)})
+
+      case request do
+        :session_context ->
+          {:reply, :context, state}
+
+        _expensive ->
+          if state.slow?, do: Process.sleep(6_000)
+          {:reply, expensive_reply(request), %{state | slow?: false}}
+      end
+    end
+
+    defp request_kind({:read_page, kind, _have, _cursor}), do: {:read_page, kind}
+    defp request_kind(request), do: request
+
+    defp expensive_reply(:state_report), do: {:ok, %{report: true}}
+    defp expensive_reply(_read_page), do: {:ok, %{type: "pull_result"}}
+  end
+
+  # Unsubscribes take delay_ms, as a busy Holder would.
+  defmodule SlowUnsubscribeHolder do
+    @moduledoc false
+    use GenServer
+
+    def start_link(delay_ms), do: GenServer.start_link(__MODULE__, delay_ms)
+
+    @impl GenServer
+    def init(delay_ms), do: {:ok, delay_ms}
+
+    @impl GenServer
+    def handle_call({:unsubscribe, _subscriber}, _from, delay_ms) do
+      Process.sleep(delay_ms)
+      {:reply, :ok, delay_ms}
+    end
   end
 
   test "a holder that stops during a read or a challenge answers unavailable" do
@@ -311,18 +364,96 @@ defmodule LatticeCarrierServerTest do
              ServerWebSocket.websocket_handle({:text, Jason.encode!(challenge)}, expired)
   end
 
+  test "a valid challenge whose holder context returns past the deadline stops the socket" do
+    server_identity = Identity.from_seed("town-node", "carrier-slow-context-server")
+    trusted_identity = Identity.from_seed("instrument", "carrier-slow-context-trusted")
+    server_nonce = Base.url_encode64(:binary.copy(<<43>>, 32), padding: false)
+    {:ok, holder} = ContextHolder.start_link({server_identity, @replica}, 1_000)
+    challenge = signed_challenge(trusted_identity, server_nonce: server_nonce)
+
+    # Open when the challenge arrives; closed by the time the Holder answers.
+    state = %{
+      authenticated?: false,
+      holder: holder,
+      trusted_peers: %{trusted_identity.realm_id => trusted_identity.pub},
+      server_nonce: server_nonce,
+      authentication_deadline_ms: System.monotonic_time(:millisecond) + 500
+    }
+
+    assert {:stop, %{authenticated?: false}} =
+             ServerWebSocket.websocket_handle({:text, Jason.encode!(challenge)}, state)
+  end
+
+  test "a lapsed demo session's new deadline counts from the lapse, not after cleanup" do
+    unsubscribe_ms = 500
+    {:ok, holder} = SlowUnsubscribeHolder.start_link(unsubscribe_ms)
+
+    # An unscoped instance has no live admission row, so the session has lapsed.
+    state = %{
+      authenticated?: true,
+      demo?: true,
+      probe?: false,
+      subscribed?: true,
+      holder: holder,
+      instance: {:test, System.unique_integer([:positive])},
+      peer_realm: "demo-key-lapsed",
+      demo_admission: make_ref()
+    }
+
+    started_ms = System.monotonic_time(:millisecond)
+
+    assert {:reply, {:text, response}, expired} =
+             ServerWebSocket.websocket_handle({:text, Jason.encode!(%{type: "frontier"})}, state)
+
+    assert %{"type" => "error", "reason" => "unauthenticated"} = Jason.decode!(response)
+    assert System.monotonic_time(:millisecond) - started_ms >= unsubscribe_ms
+    assert %{authenticated?: false, authentication_deadline_ms: deadline_ms} = expired
+    assert deadline_ms < started_ms + ServerWebSocket.authentication_timeout_ms() + unsubscribe_ms
+    Process.cancel_timer(expired.authentication_timer)
+  end
+
   @tag timeout: 30_000
   test "a read that outlasts the real holder call timeout answers unavailable" do
     {:ok, holder} = SlowHolder.start_link(6_000)
     state = %{authenticated?: true, holder: holder}
 
-    assert {:reply, {:text, response}, ^state} =
+    assert {:reply, {:text, response}, %{authenticated?: true}} =
              ServerWebSocket.websocket_handle(
                {:text, Jason.encode!(%{type: "pull", have: []})},
                state
              )
 
     assert %{"type" => "error", "reason" => "unavailable"} = Jason.decode!(response)
+  end
+
+  # A timed-out call still runs in the Holder later. The next read on that
+  # socket must not queue a second expensive request behind it; it waits on a
+  # cheap context call first, as a reconnecting socket did before.
+  @tag timeout: 30_000
+  test "after a timed-out read the next read waits for the holder before queueing more work" do
+    {:ok, holder} = BacklogHolder.start_link(self())
+    state = %{authenticated?: true, holder: holder}
+
+    assert {:reply, {:text, response}, state} =
+             ServerWebSocket.websocket_handle({:text, Jason.encode!(%{type: "state"})}, state)
+
+    assert %{"type" => "error", "reason" => "unavailable"} = Jason.decode!(response)
+    assert_received {:holder_request, :state_report}
+
+    second =
+      Task.async(fn ->
+        ServerWebSocket.websocket_handle({:text, Jason.encode!(%{type: "state"})}, state)
+      end)
+
+    # The first report is still running: nothing more expensive is queued.
+    Process.sleep(300)
+    {:messages, queued} = Process.info(holder, :messages)
+    refute Enum.any?(queued, &match?({:"$gen_call", _from, :state_report}, &1))
+
+    assert {:reply, {:text, response}, _state} = Task.await(second, 10_000)
+    assert %{"type" => "state_result", "report" => true} = Jason.decode!(response)
+    assert_received {:holder_request, :session_context}
+    assert_received {:holder_request, :state_report}
   end
 
   @tag timeout: 30_000

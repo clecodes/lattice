@@ -18,6 +18,7 @@ defmodule LatticeCarrierServer.WebSocket do
   @authenticated_idle_timeout_ms 120_000
   @probe_session_ms 30_000
   @probe_types ["frontier", "pull"]
+  @read_types ["frontier", "pull", "state"]
   @probe_refused_types ["carrier_challenge", "relay", "subscribe", "unsubscribe", "state"]
   # Match the existing 120-per-10-second server budget: one connection may drain a
   # 120-op outbox immediately, then is held to 12 relay frames/s. Reconnects receive
@@ -45,13 +46,12 @@ defmodule LatticeCarrierServer.WebSocket do
 
   @impl :cowboy_websocket
   def websocket_init(state) do
-    timer = Process.send_after(self(), :authentication_deadline, @authentication_timeout_ms)
+    deadline = start_authentication_deadline()
     nonce_frame = Session.nonce_frame(wire_version: Wire.version())
 
     {:reply, {:text, Jason.encode!(nonce_frame)},
      state
-     |> Map.put(:authentication_timer, timer)
-     |> Map.put(:authentication_deadline_ms, authentication_deadline_ms())
+     |> Map.merge(deadline)
      |> Map.put(:server_nonce, nonce_frame["nonce"])
      |> Map.put(:relay_token_units, @relay_capacity_units)
      |> Map.put(:relay_refilled_at_ms, System.monotonic_time(:millisecond))}
@@ -175,9 +175,14 @@ defmodule LatticeCarrierServer.WebSocket do
     else
       # A busy or absent Holder is not an authentication failure: answer
       # unavailable and leave the existing authentication deadline in force.
-      :holder_unavailable -> {%{type: "error", reason: "unavailable"}, state}
-      :authentication_expired -> {:stop, state}
-      reason -> authentication_failure(reason, challenge, state)
+      unavailable when unavailable in [:holder_timeout, :holder_unavailable] ->
+        {holder_unavailable_reply(), state}
+
+      :authentication_expired ->
+        {:stop, state}
+
+      reason ->
+        authentication_failure(reason, challenge, state)
     end
   end
 
@@ -197,8 +202,14 @@ defmodule LatticeCarrierServer.WebSocket do
     end
   end
 
-  defp authentication_deadline_ms,
-    do: System.monotonic_time(:millisecond) + @authentication_timeout_ms
+  # The monotonic deadline is taken first and the timer armed right after, so
+  # the deadline is never later than the timer message. Callers take it before
+  # any synchronous cleanup, so that cleanup cannot extend the window.
+  defp start_authentication_deadline do
+    deadline_ms = System.monotonic_time(:millisecond) + @authentication_timeout_ms
+    timer = Process.send_after(self(), :authentication_deadline, @authentication_timeout_ms)
+    %{authentication_timer: timer, authentication_deadline_ms: deadline_ms}
+  end
 
   defp session_context(holder), do: holder_available(fn -> Holder.session_context(holder) end)
 
@@ -285,19 +296,16 @@ defmodule LatticeCarrierServer.WebSocket do
   defp expire_demo_session(state) do
     DemoAdmission.telemetry(:session, :expired)
 
-    timer = Process.send_after(self(), :authentication_deadline, @authentication_timeout_ms)
+    # Taken before reset_subscription/1, whose Holder call can be slow.
+    deadline = start_authentication_deadline()
 
     {%{type: "error", reason: "unauthenticated"},
      state
      |> reset_subscription()
      |> cancel_demo_expiry()
      |> Map.delete(:demo_admission)
-     |> Map.merge(%{
-       authenticated?: false,
-       demo?: false,
-       authentication_timer: timer,
-       authentication_deadline_ms: authentication_deadline_ms()
-     })}
+     |> Map.merge(%{authenticated?: false, demo?: false})
+     |> Map.merge(deadline)}
   end
 
   # A probe session answers read_only before any Holder call or relay token.
@@ -390,9 +398,41 @@ defmodule LatticeCarrierServer.WebSocket do
     end
   end
 
+  defp authenticated_request(type, message, state) when type in @read_types do
+    case await_holder_backlog(state) do
+      {:ok, state} -> read_request(type, message, state)
+      {:unavailable, state} -> {holder_unavailable_reply(), state}
+    end
+  end
+
   defp authenticated_request(type, message, state) do
     {handle_message(type, message, state), state}
   end
+
+  # A timed-out call still runs in the Holder later. The socket remembers it
+  # and queues no further expensive read until it has seen the Holder answer.
+  defp read_request(type, message, state) do
+    case holder_available(fn -> handle_message(type, message, state) end) do
+      :holder_timeout -> {holder_unavailable_reply(), Map.put(state, :holder_backlog?, true)}
+      :holder_unavailable -> {holder_unavailable_reply(), state}
+      reply -> {reply, state}
+    end
+  end
+
+  # A cheap context call queues behind this socket's timed-out call, so its
+  # answer means that call has finished; until then the read answers
+  # unavailable without queueing more work. An absent Holder took the stale
+  # call with it, so the read proceeds (and answers unavailable itself).
+  defp await_holder_backlog(%{holder_backlog?: true} = state) do
+    case session_context(state.holder) do
+      :holder_timeout -> {:unavailable, state}
+      _answered_or_gone -> {:ok, Map.delete(state, :holder_backlog?)}
+    end
+  end
+
+  defp await_holder_backlog(state), do: {:ok, state}
+
+  defp holder_unavailable_reply, do: %{type: "error", reason: "unavailable"}
 
   defp take_relay_token(state) do
     now_ms = System.monotonic_time(:millisecond)
@@ -429,10 +469,9 @@ defmodule LatticeCarrierServer.WebSocket do
   end
 
   defp handle_message("state", _message, state) do
-    case holder_available(fn -> Holder.state_report(state.holder) end) do
+    case Holder.state_report(state.holder) do
       {:ok, report} -> Map.put(report, :type, "state_result")
       {:error, :read_only} -> %{type: "error", reason: "read_only"}
-      :holder_unavailable -> %{type: "error", reason: "unavailable"}
     end
   end
 
@@ -477,21 +516,24 @@ defmodule LatticeCarrierServer.WebSocket do
   end
 
   defp read_page(holder, kind, have, cursor) do
-    case holder_available(fn -> Holder.read_page(holder, kind, have, cursor) end) do
+    case Holder.read_page(holder, kind, have, cursor) do
       {:ok, reply} -> reply
       {:error, reason} -> %{type: "error", reason: Atom.to_string(reason)}
-      :holder_unavailable -> %{type: "error", reason: "unavailable"}
     end
   end
 
-  # Reads only: a Holder that times out, is absent, or stops while the call
-  # waits (for any reason) answers unavailable. Only the GenServer.call exit
-  # shape is caught. Relay, subscribe and unsubscribe stay uncaught on purpose
-  # (a timed-out subscribe can still run in the Holder, so the socket must
-  # close to resubscribe clean).
+  # Reads and the challenge's context call only: a Holder call that times out,
+  # finds no process, or sees the Holder stop while it waits answers
+  # unavailable. Only the GenServer.call exit shape is caught. Under the real
+  # supervisor a stopped Holder also restarts the listener (:rest_for_one),
+  # which closes this socket, possibly before the frame is sent; that close is
+  # accepted. Relay, subscribe and unsubscribe stay uncaught on purpose (a
+  # timed-out subscribe can still run in the Holder, so the socket must close
+  # to resubscribe clean).
   defp holder_available(call) do
     call.()
   catch
+    :exit, {:timeout, {GenServer, :call, _args}} -> :holder_timeout
     :exit, {_reason, {GenServer, :call, _args}} -> :holder_unavailable
   end
 
