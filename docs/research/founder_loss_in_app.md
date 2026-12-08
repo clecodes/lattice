@@ -240,7 +240,7 @@ app-created bounded General Thread. Mobile `admitAndGrant` (`src/session/command
 `thread_key_unavailable`, before signing the Space admission, for a bounded Thread in scope unless the recipient
 already holds a covering grant there, or `chainedThreadGrants` is set and the admin's own key holds a live
 delegation there covering the member ops to chain from.
-- **With `chainedThreadGrants`** (the demo's own-key composition, which the Start a group path uses): an admin who
+- **With `chainedThreadGrants`** (set only by the demo's own-key composition, `src/composition.tsx:224`): an admin who
   was **admitted as a member before** it became admin holds a live General member grant, and the fresh member's
   grant chains from it (a non-live member grant may parent a non-live child, `delegationAttenuates`,
   `authority.ts:1948-1961`). Probe scenario E runs this with the admin key alive: a member admitted by the admin,
@@ -286,7 +286,7 @@ it", and the mobile `AGENTS.md` rule to record only the evidence tier that ran.
 - A **Simulator** run of the handoff alone is not enough. Plan 177's stop condition (line 229) forbids any doc or
   copy claiming founder-loss safety before **AF-2 and AF-3 both pass**. AF-2 is the whole of "the founder's device is
   destroyed; the group can still admit a member, revoke a delegation and advance the beacon" (with its
-  narrowed-revoke qualifier), and AF-3 is member device loss, which has no path today. A run that shows the
+  narrowed-revoke qualifier), and AF-3 is member device loss, whose design contract is adopted but whose implementation (R19b) and packaged evidence (R20) remain open (plan 177, R19a section). A run that shows the
   nominee as admin after restart while a post-loss admission still refuses (blockers iv and v) meets neither, so
   no survival sentence is proposed here at any tier. Once both gates pass, the card may say what was exercised, at
   the tier that ran and no wider, and must still keep: no recovery for anyone's key, the relay operator can read
@@ -410,7 +410,7 @@ only under `chainedThreadGrants` and only if it was admitted before the loss (v)
    Admission issues no Space grant (probe E), so there is no member Space grant to lease; a member's access is its
    Thread grants, which live in each Thread's own history, which a Space `remove_member` does not revoke, and which
    a Space beacon cannot lapse (3a). Making them removable after loss needs leased Thread grants **and** a Thread
-   beacon policy, which only a Thread's root can author at creation, so the app's existing General (root `T`
+   beacon policy, which only a Thread's live root can author, so the app's existing General (root `T`
    zeroed) can never have one; for General the only exit is a revoke by a surviving issuer. Leasing also needs a
    renewal ceremony. Unleased grants are permanently irrevocable once their issuer is gone (plan 177 qualifier).
 4. Later, separately (the exercise half): continuation-grant selection in `lattice-client`'s grant lookup (iv,
