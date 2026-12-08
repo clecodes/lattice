@@ -39,7 +39,7 @@ honest non-claim.
 ```
 
 - `clients/treehouse-mobile/src/session/projections/abilities.ts:74`: the app judges abilities with
-  `{ visibleOps, verdicts, validBeacons: [] }`. With no beacons, a lease can never be seen to lapse.
+  `{ visibleOps, verdicts, validBeacons: [] }`. (Corrected 2026-12-08 by the spike: lapse is still applied in `view.live` through `treehouseDelegationStates`; the empty `validBeacons` feeds only the archived-thread policy probe.)
 - `clients/treehouse-mobile/src/demo/start_group_frames.ts:18-22`: a group started in the app is
   one person; the comment says "a one-person group has no nominee or witnesses for
   prepareTreehouseBoundedThreadCreation", so its Thread is rooted by a fresh one-shot key "with no
