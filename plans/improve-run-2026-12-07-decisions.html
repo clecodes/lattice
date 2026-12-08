@@ -210,6 +210,11 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Why</dt><dd>Four are races that need another process to reuse a process id or replace the temp directory within milliseconds. Two need an unusual local setup and end in a refusal or a timeout with a message. One is the relay dying just after it reported ready, and one is a port number in the guide that the launcher prints correctly. None loses data in an ordinary run.</dd>
 <dt>Cost recorded</dt><dd>The launcher is now 396 lines, where the plan asked for a small script, and it has no committed test (row 735). The launcher still does not build or install; the plan forbids it writing outside a temp directory. Two-way chat in a browser was not walked again after the last fix.</dd>
 </dl></section>
+<section class="d" id="r7-32"><h2><span>R7-32</span> Row 694 review stops after four rounds; round 3 caught a verdict regression, round 4's finding is declined</h2><dl>
+<dt>Decision</dt><dd>PR #298 ends at <code>40dc2234</code>. The confirming round found that the branch raised <code>FunctionClauseError</code> for a tombstone op carrying a genesis-shaped body with an incomplete delegation, where main returns <code>:unauthorized_tombstone</code>. That is fixed with a test that passes on main and on the branch. Round 4's one finding is declined.</dd>
+<dt>Why</dt><dd>The round-4 case needs five grants that differ only in hand-built <code>MapSet</code> internals. They are then checked six times, not twice. That changes cost and no verdict, so it does not meet the bar for a fix after the fourth round.</dd>
+<dt>Lesson recorded</dt><dd>Two review rounds and the full suite had passed this branch with the crash in it. For authority code, the confirming round's brief should keep asking for inputs built with raw <code>Log.from_ops/2</code>, not only through <code>Sim</code>. The fix agent ran out of time before its gates; the coordinator ran format, the vector-drift check and the engine suite (1153 tests, 0 failures) before pushing.</dd>
+</dl></section>
 
 </main>
 </body>
