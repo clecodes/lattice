@@ -89,6 +89,29 @@ const ADJECTIVES = ["Quiet", "Brisk", "Amber", "Mossy", "Lucky", "Gentle", "Rapi
 const ANIMALS = ["Heron", "Otter", "Finch", "Badger", "Marten", "Wren", "Lynx", "Newt", "Swift", "Vole", "Stoat", "Crane", "Hare", "Tern", "Mole", "Robin"];
 const LINES = ["Morning all", "Anyone seen the notes", "Count me in", "Thanks for setting this up", "Back after lunch", "Saturday works for me", "Agreed", "I can bring chairs"];
 
+/** A command-line or option value the script refuses (thrown before any relay starts). */
+export class SeedArgumentError extends Error {}
+
+/** A session or ceremony step that returned a refusal. */
+export class SeedRefusal extends Error {
+  constructor(
+    readonly step: string,
+    readonly reason: string,
+  ) {
+    super(`${step} refused: ${reason}`);
+  }
+}
+
+/** A wait that ran out of attempts. */
+export class SeedTimeout extends Error {}
+
+/** An input line over the reader's limit. */
+export class InputLineTooLong extends Error {
+  constructor(readonly max: number) {
+    super(`an input line longer than ${max} characters`);
+  }
+}
+
 const VALUE_FLAGS = new Set(["--members", "--seed", "--join-request"]);
 
 /** Strict: an unknown or repeated flag, a flag without its value, or --join-request without --keep is refused. */
@@ -98,29 +121,29 @@ export function parseSeedArgs(argv: string[]): SeedOptions {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === "--keep") {
-      if (keep) throw new Error("--keep given twice");
+      if (keep) throw new SeedArgumentError("--keep given twice");
       keep = true;
     } else if (VALUE_FLAGS.has(arg)) {
       const value = argv[i + 1];
-      if (value === undefined || value.startsWith("--")) throw new Error(`${arg} needs a value`);
-      if (values.has(arg)) throw new Error(`${arg} given twice`);
+      if (value === undefined || value.startsWith("--")) throw new SeedArgumentError(`${arg} needs a value`);
+      if (values.has(arg)) throw new SeedArgumentError(`${arg} given twice`);
       values.set(arg, value);
       i++;
-    } else throw new Error(`unknown argument ${JSON.stringify(arg.slice(0, 40))} (flags: --members N, --seed <text>, --keep, --join-request <text>)`);
+    } else throw new SeedArgumentError(`unknown argument ${JSON.stringify(arg.slice(0, 40))} (flags: --members N, --seed <text>, --keep, --join-request <text>)`);
   }
   const rawMembers = values.get("--members") ?? "12";
-  if (!/^[0-9]{1,2}$/.test(rawMembers)) throw new Error("--members must be a whole number from 3 to 15");
+  if (!/^[0-9]{1,2}$/.test(rawMembers)) throw new SeedArgumentError("--members must be a whole number from 3 to 15");
   const joinRequest = values.get("--join-request") ?? null;
-  if (joinRequest !== null && !keep) throw new Error("--join-request needs --keep (the admin side must stay up for the acceptance)");
+  if (joinRequest !== null && !keep) throw new SeedArgumentError("--join-request needs --keep (the admin side must stay up for the acceptance)");
   return validateSeedOptions({ members: Number(rawMembers), seed: values.get("--seed") ?? "treehouse", keep, joinRequest });
 }
 
 /** The same limits for a direct seedGroup call as for the command line. */
 export function validateSeedOptions(options: SeedOptions): SeedOptions {
   const { members } = options;
-  if (!Number.isInteger(members) || members < 3 || members > 15) throw new Error("--members must be a whole number from 3 to 15");
-  if (members > POOL_SIZE) throw new Error("the joiner pool is smaller than --members");
-  if (options.joinRequest !== null && !options.keep) throw new Error("--join-request needs --keep (the admin side must stay up for the acceptance)");
+  if (!Number.isInteger(members) || members < 3 || members > 15) throw new SeedArgumentError("--members must be a whole number from 3 to 15");
+  if (members > POOL_SIZE) throw new SeedArgumentError("the joiner pool is smaller than --members");
+  if (options.joinRequest !== null && !options.keep) throw new SeedArgumentError("--join-request needs --keep (the admin side must stay up for the acceptance)");
   return options;
 }
 
@@ -136,7 +159,7 @@ export function scriptedNames(seed: string, count: number): string[] {
 const line = (seed: string, who: number, round: number) => `${LINES[digest(seed, `line:${who}:${round}`) % LINES.length]} (scripted ${who}.${round})`;
 
 function must<T>(outcome: { ok: true; value: T } | { ok: false; reason: string }, what: string): T {
-  if (!outcome.ok) throw new Error(`${what} refused: ${outcome.reason}`);
+  if (!outcome.ok) throw new SeedRefusal(what, outcome.reason);
   return outcome.value;
 }
 
@@ -193,19 +216,21 @@ export function sharedMessages(messages: readonly MessageView[]): SharedMessage[
   return messages.map((m) => ({ root: m.ref.root, latest: m.ref.latest, text: m.text, edited: m.edited, removed: m.removed, standing: m.standing }));
 }
 
+export type Disagreement = { kind: "member_differs"; member: string } | { kind: "observer_differs" };
+
 /**
  * Null when every view renders the same thread (same messages in the same order, with the same text, edit,
  * removal and standing, and the same roster) and its live messages match the observer's independent judgment
- * (`judgedPosts`, from lattice-client over a fresh relay pull); otherwise why not.
+ * (`judgedPosts`, from lattice-client over a fresh relay pull); otherwise which check failed.
  */
-export function viewsDisagree(views: readonly MemberView[], judgedPosts: readonly { id: string; text: unknown }[]): string | null {
+export function viewsDisagree(views: readonly MemberView[], judgedPosts: readonly { id: string; text: unknown }[]): Disagreement | null {
   const first = views[0];
-  if (!first) return "no views";
+  if (!first) return { kind: "observer_differs" };
   const key = (v: MemberView) => JSON.stringify([v.messages, v.roster]);
-  for (const view of views) if (key(view) !== key(first)) return `${view.name}'s view differs from ${first.name}'s`;
+  for (const view of views) if (key(view) !== key(first)) return { kind: "member_differs", member: view.name };
   const live = first.messages.filter((m) => m.removed === null && m.standing === "honored").map((m) => [m.root, m.text]);
   const judged = judgedPosts.map((p) => [p.id, String(p.text)]);
-  if (JSON.stringify(live) !== JSON.stringify(judged)) return "the members' live posts differ from the observer's judged relay log";
+  if (JSON.stringify(live) !== JSON.stringify(judged)) return { kind: "observer_differs" };
   return null;
 }
 
@@ -220,7 +245,7 @@ export async function awaitAdmissionOnRelay(
     if (must(await ceremony.waitAdmissionOnRelay(recipient), "admission on relay")) return;
     await pause(opts.pauseMs ?? 200);
   }
-  throw new Error("the admission never reached the relay");
+  throw new SeedTimeout("the admission never reached the relay");
 }
 
 /**
@@ -236,10 +261,10 @@ export function boundedLineReader(input: AsyncIterable<Buffer | string>, max: nu
       if (newline >= 0) {
         const text = buffer.slice(0, newline);
         buffer = buffer.slice(newline + 1);
-        if (text.length > max) throw new Error(`an input line longer than ${max} characters`);
+        if (text.length > max) throw new InputLineTooLong(max);
         return text.replace(/\r$/, "");
       }
-      if (buffer.length > max) throw new Error(`an input line longer than ${max} characters`);
+      if (buffer.length > max) throw new InputLineTooLong(max);
       const chunk = await source.next();
       if (chunk.done) {
         if (!buffer) throw new Error("stdin closed");
@@ -406,7 +431,7 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
       views = current.map((who) => viewOf(who, thread));
       const disagreement = viewsDisagree(views, judged("Treehouse.Thread", observed.threadFrames).view.posts);
       if (disagreement === null) break;
-      if (Date.now() > convergeBy) throw new Error(`the remaining members never converged: ${disagreement}`);
+      if (Date.now() > convergeBy) throw new Error(`the remaining members never converged: ${disagreement.kind === "member_differs" ? `${disagreement.member}'s view differs from the first member's` : "the members' live posts differ from the observer's judged relay log"}`);
       await pause(200);
     }
 

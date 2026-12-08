@@ -204,17 +204,21 @@ Newest first.
   on the relay before printing "admitted"; the acceptance prompt refuses a line over 8,192 characters before
   buffering more. Edits and deletions re-sync the authoring session while waiting for the relay log.
 - Arguments: unknown, repeated or valueless flags, `--members=9`, non-integer counts and `--join-request` without
-  `--keep` are refused; a direct `seedGroup` call gets the same limits before any relay starts. Ctrl-C or SIGTERM
-  during seeding (not only in `--keep`) closes the phones and stops the relay, which removes its scratch files.
+  `--keep` are refused (a typed `SeedArgumentError`); a direct `seedGroup` call gets the same limits before any
+  relay starts. The script's SIGINT and SIGTERM handlers are installed before seeding (not only in `--keep`); they
+  close the phones and stop the relay, which removes its scratch files.
 - The summary times the Space and Thread judges apart and names the largest replica's own time.
 - Ran, Core tier, loopback only: `npm run typecheck` passed; `npm run test:core` 435 of 435 passed, the four-member
-  test 47.6 s inside the full suite (load average about 13 to 17). `npm run test:seed-group` (nine members) passed in
-  83 s at load average about 17 to 30. `npm run demo:seed-group -- --members 12` printed the summary (12 seeded, 11
-  current and 1 removed, 14 posts visible, 1 edit, 1 deletion, refused for no_capability, 0 quarantined, space 26 and
-  thread 30 ops, 193 s wall, judge of the thread alone 22 ms, space 23 ms in Node); its exit code was not captured.
-  Ctrl-C (a process-group SIGINT) during the 15-member seeding and during `--keep` (3 members) removed the relay
-  directory both times. A SIGINT sent to the tsx parent process alone did not reach the script's handler and left
-  the directory behind. `--join-request` with a real Simulator acceptance: NOT run. Not run: Simulator, device. Tier: Core.
+  test 47.6 s inside the full suite (load average about 13 to 17) and 14.4 s alone (load average about 44 to 60).
+  `npm run test:seed-group` (nine members) passed in 83 s at load average about 17 to 30. `npm run demo:seed-group --
+  --members 12` exited 0: 12 seeded, 11 current and 1 removed, 14 posts visible, 1 edit, 1 deletion, refused for
+  no_capability, 0 quarantined, space 26 and thread 30 ops, 177.4 s wall (load average about 21 to 46), judge of the
+  thread alone 25 ms, space 19 ms in Node.
+- Signals, measured: Ctrl-C as a terminal sends it (SIGINT to the process group) during the 15-member seeding and
+  during `--keep` (3 members) removed the relay directory both times; SIGTERM to the script's own node process during
+  seeding removed it too. Left the directory behind: SIGINT to the tsx parent alone, and SIGTERM to the whole process
+  group (cause not established; the tsx wrapper and the BEAM relay receive it too). `--join-request` with a real Simulator
+  acceptance: NOT run (its admission wait is tested with a stand-in ceremony only). Not run: Simulator, device. Tier: Core.
 
 ### 2026-12-07 · test(treehouse-mobile): row 700 seeded demo group script
 

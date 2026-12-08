@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
-import { awaitAdmissionOnRelay, boundedLineReader, parseSeedArgs, seedGroup, viewsDisagree } from "../support/demo_seed_group_run.mjs";
+import { awaitAdmissionOnRelay, boundedLineReader, InputLineTooLong, parseSeedArgs, SeedArgumentError, SeedRefusal, seedGroup, SeedTimeout, viewsDisagree } from "../support/demo_seed_group_run.mjs";
 import type { MemberView, SeedReport, SharedMessage } from "../support/demo_seed_group_run.mjs";
 
 // Row 700 (demo scaffolding; Core evidence): the seed script's own main function, run with four members (the admin plus three, one of them removed) against a
@@ -55,13 +55,13 @@ test("the seed arguments refuse what they cannot honour instead of falling back"
     ["--keep", "--keep"],
     ["--verbose"],
   ])
-    assert.throws(() => parseSeedArgs(argv), Error, JSON.stringify(argv));
+    assert.throws(() => parseSeedArgs(argv), SeedArgumentError, JSON.stringify(argv));
 });
 
 test("a direct seedGroup call gets the same member limits before any relay starts", async () => {
   for (const members of [100_000_000, 2, 3.5])
-    await assert.rejects(seedGroup({ members, seed: "x", keep: false, joinRequest: null }, () => undefined), /3 to 15/);
-  await assert.rejects(seedGroup({ members: 4, seed: "x", keep: false, joinRequest: "r" }, () => undefined), /needs --keep/);
+    await assert.rejects(seedGroup({ members, seed: "x", keep: false, joinRequest: null }, () => undefined), SeedArgumentError, String(members));
+  await assert.rejects(seedGroup({ members: 4, seed: "x", keep: false, joinRequest: "r" }, () => undefined), SeedArgumentError);
 });
 
 const message = (root: string, over: Partial<SharedMessage> = {}): SharedMessage => ({ root, latest: root, text: `t${root}`, edited: false, removed: null, standing: "honored", ...over });
@@ -83,10 +83,10 @@ test("views with the same post ids but a stale edit or deletion do not count as 
   // Before the fix only root ids were compared: each of these views has the same roots as `settled`.
   const staleEdit = [message("1"), settled[1]!, settled[2]!];
   const staleDelete = [settled[0]!, message("2"), settled[2]!];
-  assert.match(viewsDisagree([view("a", settled), view("b", staleEdit)], judgedPosts) ?? "", /differs/);
-  assert.match(viewsDisagree([view("a", settled), view("b", staleDelete)], judgedPosts) ?? "", /differs/);
+  assert.deepEqual(viewsDisagree([view("a", settled), view("b", staleEdit)], judgedPosts), { kind: "member_differs", member: "b" });
+  assert.deepEqual(viewsDisagree([view("a", settled), view("b", staleDelete)], judgedPosts), { kind: "member_differs", member: "b" });
   // Every member agreeing on a stale thread is still refused: the observer's judgment of the relay log disagrees.
-  assert.match(viewsDisagree([view("a", staleEdit), view("b", staleEdit)], judgedPosts) ?? "", /observer/);
+  assert.deepEqual(viewsDisagree([view("a", staleEdit), view("b", staleEdit)], judgedPosts), { kind: "observer_differs" });
 });
 
 test("--keep waits for the admit and grants on the relay before saying admitted", async () => {
@@ -95,9 +95,9 @@ test("--keep waits for the admit and grants on the relay before saying admitted"
   await awaitAdmissionOnRelay(later, "k", { pauseMs: 1 });
   assert.equal(calls, 3, "it kept syncing until the relay held the admission");
   const never = { waitAdmissionOnRelay: async () => ({ ok: true as const, value: false }) };
-  await assert.rejects(awaitAdmissionOnRelay(never, "k", { tries: 3, pauseMs: 1 }), /never reached the relay/);
+  await assert.rejects(awaitAdmissionOnRelay(never, "k", { tries: 3, pauseMs: 1 }), SeedTimeout);
   const refused = { waitAdmissionOnRelay: async () => ({ ok: false as const, reason: "quarantined" as const }) };
-  await assert.rejects(awaitAdmissionOnRelay(refused, "k", { pauseMs: 1 }), /quarantined/);
+  await assert.rejects(awaitAdmissionOnRelay(refused, "k", { pauseMs: 1 }), (error: unknown) => error instanceof SeedRefusal && error.reason === "quarantined");
 });
 
 test("the acceptance prompt refuses an over-long line before buffering all of it", async () => {
@@ -109,6 +109,6 @@ test("the acceptance prompt refuses an over-long line before buffering all of it
   const pending = next();
   input.write("A".repeat(10));
   input.write("A".repeat(10));
-  await assert.rejects(pending, /longer than 16/);
+  await assert.rejects(pending, (error: unknown) => error instanceof InputLineTooLong && error.max === 16);
   input.destroy();
 });
