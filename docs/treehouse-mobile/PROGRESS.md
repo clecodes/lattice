@@ -191,6 +191,22 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-08 · docs(research): row 701 review round 2 (probe scenario E, enrollment and leasing corrected; no product change)
+
+`test/support/founder_loss_probe.mts`: identity seeds are fresh random bytes (a lost key can no longer be re-derived);
+the lease-boundary step asserts the epoch-7 beacon is honored and is a causal ancestor of the at-bound command; new
+scenario E runs the mobile session's `issueInvitation`/`admitAndGrant` over the demo Start a group frames: a member
+admitted by the starting key holds a live General grant and zero Space delegations, takes admin by an ordinary
+transfer (no loss, no continuation), and admits a fresh member with `chainedThreadGrants` (one chained General grant)
+but gets `thread_key_unavailable` without it. The report now separates those two cases, says admission issues no
+Space grant (so leasing is about Thread grants), bounds the witness lapse power by the protocol horizon, and ties
+Safety copy to plan 177's AF-2 and AF-3 stop condition. Ran: probe A, B, C, D, E each `PROBE_OK`; the reviewer's
+boundary mutation (command after beacon 6, beacon 7 delivered later) on a temporary copy failed at the ancestor
+assertion; `tsc --noEmit` clean; the Core test "bounded Thread: chained grant with chainedThreadGrants,
+thread_key_unavailable without it" green. No file under `src/` changed. Not run: lint (no ESLint config), the full
+Core suite, the BEAM tests (the report's section 1 is unchanged), any simulator, device or relay. Tier: Core. No app
+capability is claimed.
+
 ### 2026-12-08 · docs(research): row 701 review round 1 (probe hardened, report corrected; no product change)
 
 `test/support/founder_loss_probe.mts` now destroys a lost identity's frames and signing key and asserts it is gone;

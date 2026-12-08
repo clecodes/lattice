@@ -9,14 +9,18 @@
 // Lattice.Sim; the BEAM side of each fact is cited in docs/research/founder_loss_in_app.md section 1. Disposable
 // keys, never printed.
 //
-//   cd clients/treehouse-mobile && tsx --preserve-symlinks test/support/founder_loss_probe.mts [A|B|C|D]
+//   cd clients/treehouse-mobile && ./node_modules/.bin/tsx --preserve-symlinks test/support/founder_loss_probe.mts [A|B|C|D|E]
 //   A (default): combined pin, root beacon 0, leased transfer to a holder, then delete the starter AND the holder.
 //   B: combined pin, root beacon 0, the starter holds admin (no transfer); delete the starter. The nominee's
 //      continuation grant carries issue_invitation only (a subset of the predecessor's ops).
 //   C: the helper-authored pin (continuation only, no beacon policy): witnessed beacons refuse, but a first handoff
 //      on the root's epoch-0 beacon still works.
 //   D: combined pin and NO root beacon: the witnesses author the initial epoch-0 beacon, then the handoff.
-import { createHash, randomBytes } from "node:crypto";
+//   E: no loss, no continuation. In the demo's Start a group shape, the admin key admits a member, then hands it
+//      admin by an ordinary transfer; that member, as admin, admits a fresh member through the mobile session:
+//      honored with chainedThreadGrants (chained from its own General member grant), thread_key_unavailable without.
+//      Admission writes admit_member to the Space and a grant on General only, never a Space delegation.
+import { randomBytes } from "node:crypto";
 import {
   assembleContinuationFromFrames,
   authorCarrierDelegation,
@@ -45,10 +49,9 @@ import { abilityOf, grantRefusal } from "../../src/session/projections/abilities
 import { viewReplica } from "../../src/session/projections/replica_view";
 
 const scenario = (process.argv[2] ?? "A").toUpperCase();
-if (!["A", "B", "C", "D"].includes(scenario)) throw new Error("scenario must be A, B, C or D");
+if (!["A", "B", "C", "D", "E"].includes(scenario)) throw new Error("scenario must be A, B, C, D or E");
 
 const ADMIN_OPS = ["create_thread", "issue_invitation", "revoke_invitation", "admit_member", "remove_member"];
-const NAMESPACE = randomBytes(16).toString("hex");
 const b64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64");
 const atom = (name: string): CarrierTerm => ["atom", name];
 const tuple = (...values: CarrierTerm[]): CarrierTerm => ["tuple", values];
@@ -62,7 +65,8 @@ interface Who {
   destroy: () => void;
 }
 function who(seedLabel: string): Who {
-  const seed = createHash("sha256").update(`founder-loss-probe:${NAMESPACE}:${seedLabel}`).digest();
+  // A fresh random seed per identity, held only here: nothing retained can re-derive it after destroy().
+  const seed = randomBytes(32);
   const signer: CarrierOpSigner = {
     publicKey: ed25519.getPublicKey(seed),
     sign: (bytes: Uint8Array) => ed25519.sign(bytes, seed),
@@ -130,6 +134,20 @@ function expectHonoredByAll(id: string, what: string): void {
     const verdict = verdictOn(byName(name), id);
     expect(verdict === null, `${name} does not honor ${what}: ${verdict}`);
   }
+}
+/** True when `ancestor` is reachable from `id` through deps in `w`'s frames. */
+function isAncestor(w: Who, ancestor: string, id: string): boolean {
+  const byId = new Map(framesOf(w).map((frame) => [frame.id, frame]));
+  const seen = new Set<string>();
+  const stack = [...(byId.get(id)?.deps ?? [])];
+  while (stack.length > 0) {
+    const next = stack.pop()!;
+    if (next === ancestor) return true;
+    if (seen.has(next)) continue;
+    seen.add(next);
+    stack.push(...(byId.get(next)?.deps ?? []));
+  }
+  return false;
 }
 function invitedRecipients(w: Who): string[] {
   const list = judge(w).state.invitations;
@@ -359,8 +377,14 @@ async function main(): Promise<void> {
   }
 
   await step(`lease boundary: a beacon AT epoch ${leaseTo} leaves the nominee's lease usable`, async () => {
-    for (let epoch = 2; epoch <= leaseTo; epoch += 1) await witnessedBeacon(epoch);
+    let boundary: CarrierOpFrame | null = null;
+    for (let epoch = 2; epoch <= leaseTo; epoch += 1) boundary = await witnessedBeacon(epoch);
+    expectHonoredByAll(boundary!.id, `witnessed beacon ${leaseTo}`);
     const atBound = await nomineeInvite(w2, `command after beacon ${leaseTo}`);
+    // The boundary is only tested if the honored epoch-leaseTo beacon is in the command's causal past.
+    for (const name of alive) {
+      expect(isAncestor(byName(name), boundary!.id, atBound.id), `${name}: beacon ${leaseTo} is not an ancestor of the at-bound command`);
+    }
     expectHonoredByAll(atBound.id, `a command after beacon ${leaseTo} under a lease to ${leaseTo}`);
   });
   if (holderGrant !== null) {
@@ -386,7 +410,79 @@ async function main(): Promise<void> {
   console.log(`PROBE_OK ${scenario}: every living identity names ${nominee.name} as admin; ${lost.map((w) => w.name).join(" and ")} held no state and could not sign`);
 }
 
-main().catch((error: unknown) => {
+/** Scenario E: Thread enrollment by a second admin who was admitted as a member first (no loss, no continuation). */
+async function scenarioE(): Promise<void> {
+  const { authorTreehouseRoleTransfer, encodeTreehouseAcceptance, liveTreehouseDelegations, signTreehouseAcceptance } =
+    await import("@treetopdevs/lattice-client");
+  const { authorDemoGroupFrames } = await import("../../src/demo/start_group_frames");
+  const { openPhone } = await import("./command_session");
+  const { heads, testIdentity } = await import("./group_fixture");
+  type Phone = Awaited<ReturnType<typeof openPhone>>;
+  type Ident = ReturnType<typeof testIdentity>;
+  const admin = testIdentity("starter"), second = testIdentity("second"), fresh = testIdentity("fresh");
+  const nonce = () => randomBytes(32).toString("base64url");
+  const demo = await step("demo Start a group frames (bounded Space, bounded General rooted by a zeroed key)", () =>
+    authorDemoGroupFrames({ founder: admin.signer, name: "Probe", spaceNonce: nonce(), threadNonce: nonce() }));
+  const space = { replica: demo.spaceReplica, frames: demo.space }, thread = { replica: demo.threadReplica, frames: demo.thread };
+  const routes = [space.replica, thread.replica];
+  const spaceGrants = (frames: CarrierOpFrame[], key: Ident) => carrierDelegationsFromFrames(frames).filter((d) => d.audience === key.pubkey).length;
+  const generalGrant = (frames: CarrierOpFrame[], key: Ident) =>
+    liveTreehouseDelegations("Treehouse.Thread", frames, thread.replica).some((d) => d.audience === key.pubkey);
+  async function admit(phone: Phone, joiner: Ident) {
+    const issued = await phone.session.issueInvitation(joiner.pubkey, routes);
+    if (!issued.ok) throw new Error(`invitation refused: ${issued.reason}`);
+    const frames = phone.store.profile(space.replica)!.frames;
+    const text = encodeTreehouseAcceptance(await signTreehouseAcceptance({ replica: space.replica, frames, invitationId: issued.value.invitationId, signer: joiner.signer }));
+    return phone.session.admitAndGrant(text);
+  }
+
+  const before = await step("the admin admits a second member (chainedThreadGrants, as the demo composition sets)", async () => {
+    const phone = await openPhone({ group: { admin, members: [], space, thread }, chainedThreadGrants: true });
+    try {
+      const admitted = await admit(phone, second);
+      expect(admitted.ok, `admission refused: ${JSON.stringify(admitted)}`);
+      return { space: phone.store.profile(space.replica)!.frames, thread: phone.threadProfile().frames };
+    } finally {
+      await phone.close();
+    }
+  });
+  expect(generalGrant(before.thread, second), "the admitted member holds no live General grant");
+  expect(spaceGrants(before.space, admin) >= 1, "the Space delegation count sees no delegation for the admin key (vacuous)");
+  expect(spaceGrants(before.space, second) === 0, "admission issued a Space delegation to the member");
+  console.log("  admitted member: live General member grant, 0 Space delegations");
+
+  const transfer = await step("ordinary transfer of admin to the admitted member, signed by the living admin", async () => {
+    const parent = carrierDelegationsFromFrames([before.space[0]!])[0]!;
+    return (await authorTreehouseRoleTransfer({ replica: space.replica, deps: heads(before.space), signer: admin.signer, parent,
+      recipient: second.pubkey, action: "transfer_admin" })).frame;
+  });
+  const after = { space: [...before.space, transfer], thread: before.thread };
+  expect(spaceGrants(after.space, second) === 1, "the transfer did not give the second member a Space delegation");
+
+  for (const chained of [true, false]) {
+    await step(`the second admin admits a fresh member, chainedThreadGrants ${chained}`, async () => {
+      const phone = await openPhone({ group: { admin: second, members: [], space: { ...space, frames: after.space },
+        thread: { ...thread, frames: after.thread } }, ...(chained ? { chainedThreadGrants: true } : {}) });
+      try {
+        const signsBefore = phone.signs.count;
+        const admitted = await admit(phone, fresh);
+        console.log(`  chainedThreadGrants ${chained}: ${admitted.ok ? `admitted, ${admitted.value.grants.length} General grant` : admitted.reason}`);
+        if (chained) {
+          expect(admitted.ok && admitted.value.grants.length === 1, `expected an admission with one chained grant: ${JSON.stringify(admitted)}`);
+          expect(generalGrant(phone.threadProfile().frames, fresh), "the fresh member's General grant is not live");
+        } else {
+          expect(!admitted.ok && admitted.reason === "thread_key_unavailable", `expected thread_key_unavailable: ${JSON.stringify(admitted)}`);
+          expect(phone.signs.count === signsBefore + 1, "only the invitation may be signed before the refusal");
+        }
+      } finally {
+        await phone.close();
+      }
+    });
+  }
+  console.log("PROBE_OK E: an admitted member made admin admits through General only with chainedThreadGrants");
+}
+
+(scenario === "E" ? scenarioE() : main()).catch((error: unknown) => {
   console.error(`PROBE_FAIL ${scenario} at step "${current}": ${error instanceof Error ? error.message : String(error)}`);
   process.exit(1);
 });
