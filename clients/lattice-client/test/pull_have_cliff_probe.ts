@@ -108,6 +108,8 @@ class ModelRelaySocket {
   };
   // The `have` list of the first page of each pull, exactly as the socket received it.
   readonly firstPullHaves: string[][] = [];
+  // Pull requests without a `have` list, answered with read_only as the relay does.
+  malformedPulls = 0;
   private readonly listeners: Record<string, ((event?: unknown) => void)[]> = {};
 
   constructor(private readonly log: CarrierOpFrame[]) {}
@@ -118,8 +120,17 @@ class ModelRelaySocket {
     const request = JSON.parse(data) as { type: string; have?: string[]; cursor?: { offset: number } };
     if (request.type !== "frontier" && request.type !== "pull") throw new Error(`model relay: unexpected ${request.type}`);
     const kind = request.type;
-    if (kind === "pull" && !request.cursor) this.firstPullHaves.push(request.have ?? []);
-    const reply = this.readPage(kind, request.have ?? [], request.cursor?.offset ?? 0);
+    // web_socket.ex only routes a pull whose `have` is a list; any other pull falls to the
+    // catch-all clause and gets a read_only error. Mirror that instead of defaulting to [].
+    const haveIsList = Array.isArray(request.have) && request.have.every((id) => typeof id === "string");
+    if (kind === "pull" && !haveIsList) {
+      const text = JSON.stringify({ type: "error", reason: "read_only" });
+      this.malformedPulls++;
+      queueMicrotask(() => this.emit("message", { data: text }));
+      return;
+    }
+    if (kind === "pull" && !request.cursor) this.firstPullHaves.push(request.have!);
+    const reply = this.readPage(kind, kind === "pull" ? request.have! : [], request.cursor?.offset ?? 0);
     const text = JSON.stringify(reply);
     this.stats[kind].requests++;
     this.stats[kind].requestBytes += size;
@@ -177,6 +188,21 @@ class ModelRelaySocket {
 
 const loadAverage = () => loadavg().map((n) => n.toFixed(2)).join(" ");
 
+// Self-check: the model must refuse a pull without a `have` list as the relay does, so a client
+// that dropped the field could not pass as the empty-have fallback.
+{
+  const socket = new ModelRelaySocket([]);
+  const replies: string[] = [];
+  socket.addEventListener("message", (event: unknown) => replies.push((event as { data: string }).data));
+  for (const malformed of [{ type: "pull" }, { type: "pull", have: null }, { type: "pull", have: "x" }]) {
+    socket.send(JSON.stringify(malformed));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  if (replies.length !== 3 || replies.some((reply) => JSON.parse(reply).reason !== "read_only")) {
+    throw new Error(`model relay served a malformed pull: ${replies.join(" ")}`);
+  }
+}
+
 console.log("\n> Plan 696: pull have-list cliff probe (model relay, real TS client)");
 console.log(`  node ${process.version}, load average at start ${loadAverage()}`);
 console.log("  one syncCarrierOnce (advertise + pull), client already holds the whole log, nothing new\n");
@@ -216,6 +242,7 @@ for (const size of sizes) {
   client.close();
 
   const sentHave = socket.firstPullHaves[0];
+  if (socket.malformedPulls !== 0) throw new Error(`${size} ops: client sent a pull without a have list`);
   if (socket.firstPullHaves.length !== 1 || !sentHave) throw new Error("expected exactly one pull");
   // The cliff, checked on the wire: the last size that fits sends its whole have list and gets
   // nothing back; the first size over the threshold sends have: [] and gets the whole log.
@@ -268,6 +295,7 @@ async function compareAgainstOldRelay(label: string, log: CarrierOpFrame[]) {
     "have list bytes": bytesOf({ type: "pull", have: [...ids].sort() }),
     "today: exact have": await outcome(ids),
     "frontier-only: have []": await outcome([]),
+    "exact have, tip id only": await outcome(ids.slice(-1)),
   });
 }
 await compareAgainstOldRelay("500 small ops", all.slice(0, 500));
