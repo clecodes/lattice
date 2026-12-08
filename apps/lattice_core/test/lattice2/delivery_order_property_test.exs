@@ -12,7 +12,7 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
 
   @moduletag timeout: 300_000
 
-  alias Lattice.{Authority, Log, Sim, Sync}
+  alias Lattice.{Authority, Dag, Log, Sim, Sync}
   alias Lattice.Demo.Thread
 
   @replica "replica:thread:order"
@@ -34,7 +34,7 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
       tuple({constant(:heal), idx(), idx()}),
       tuple({constant(:sync), idx(), idx()}),
       tuple({constant(:revoke), idx()}),
-      tuple({constant(:succeed)}),
+      tuple({constant(:succeed), StreamData.integer(0..3)}),
       tuple({constant(:beacon), StreamData.integer(1..4)}),
       tuple({constant(:lease), idx(), StreamData.integer(1..4)}),
       tuple({constant(:heartbeat), idx()})
@@ -49,17 +49,31 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
 
     {sim, _} = Sim.grant(sim, "r0", "r1", ops: [:post, :set_title, :join, :leave])
     {sim, _} = Sim.grant(sim, "r0", "r2", ops: [:post, :set_title, :join, :leave])
+    authored = all_ops(sim)
     sim = Sim.sync_all(sim)
 
-    {sim, _tick} = Enum.reduce(actions, {sim, 1}, &apply_action/2)
+    # Every op any realm authors, recorded before sync can move (or lose) it, so the
+    # reference set does not depend on the delivery path under test.
+    {sim, _tick, authored} =
+      Enum.reduce(actions, {sim, 1, authored}, fn action, {sim, t, authored} ->
+        {sim, t} = apply_action(action, {sim, t})
+        {sim, t, if(authoring?(action), do: Map.merge(authored, all_ops(sim)), else: authored)}
+      end)
 
     sim =
       Enum.reduce(@realms, sim, fn a, acc ->
         Enum.reduce(@realms, acc, fn b, acc2 -> if a < b, do: Sim.heal(acc2, a, b), else: acc2 end)
       end)
 
-    Sim.sync_all(sim)
+    {Sim.sync_all(sim), authored}
   end
+
+  defp authoring?({kind, _i, _j}) when kind in [:partition, :heal, :sync], do: false
+  defp authoring?(_action), do: true
+
+  # Author-side union: a realm's own appends are in its log before any sync.
+  defp all_ops(sim),
+    do: Enum.reduce(@realms, %{}, &Map.merge(&2, Log.ops(Sim.log(sim, &1))))
 
   defp apply_action({:post, i, text}, {sim, t}),
     do: {elem(Sim.command(sim, realm(i), :post, [text]), 0), t}
@@ -103,10 +117,12 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
     end
   end
 
-  # The configured successor (r1) claims the moderator role; legitimacy of the
-  # claim is the engine's call (dormancy), so an early claim is quarantined.
-  defp apply_action({:succeed}, {sim, t}),
-    do: {elem(Sim.succeed(sim, "r1", :moderator), 0), t}
+  # The configured successor (r1) claims the moderator role at an asserted tick
+  # `t + delta`; the engine honors it only once the holder's last activity is at
+  # least `dormant_ticks` (2) behind, so both an honored succession and a
+  # :premature_succession refusal are reachable.
+  defp apply_action({:succeed, delta}, {sim, t}),
+    do: {elem(Sim.succeed(sim, "r1", :moderator, at_tick: t + delta), 0), t + delta + 1}
 
   # Root beacon at a small epoch; a non-monotonic one is quarantined by the engine.
   defp apply_action({:beacon, epoch}, {sim, t}),
@@ -147,17 +163,25 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
     Enum.shuffle(ops)
   end
 
-  defp assert_same(sim, ops_in_order) do
+  defp assert_same(sim, authored, ops_in_order) do
     original = Sim.log(sim, "r0")
     {fresh, report} = Sync.deliver(Log.new(original.replica), ops_in_order)
 
     assert report.pending == []
-    assert Log.op_ids(fresh) == Log.op_ids(original)
+    assert Log.op_ids(fresh) == authored_ids(authored)
 
     assert Authority.analyze(Thread, fresh).reasons ==
              Authority.analyze(Thread, original).reasons
 
     assert Lattice.state(Thread, fresh) == Sim.state(sim, "r0")
+  end
+
+  defp authored_ids(authored), do: authored |> Map.keys() |> MapSet.new()
+
+  # Every realm's synced log holds exactly the ops that were authored.
+  defp assert_synced_logs_complete(sim, authored) do
+    for r <- @realms,
+        do: assert(Log.op_ids(Sim.log(sim, r)) == authored_ids(authored), "realm #{r}")
   end
 
   property "dependency-respecting delivery orders give the same ops, verdicts and state" do
@@ -167,10 +191,11 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
             order_seeds <- list_of(integer(1..1_000_000), length: 3),
             max_runs: 150
           ) do
-      sim = run(actions, seed)
-      ops = Log.topo_ops(Sim.log(sim, "r0"))
+      {sim, authored} = run(actions, seed)
+      assert_synced_logs_complete(sim, authored)
+      ops = Dag.topo_sort(authored)
 
-      for s <- order_seeds, do: assert_same(sim, random_causal_order(ops, s))
+      for s <- order_seeds, do: assert_same(sim, authored, random_causal_order(ops, s))
     end
   end
 
@@ -181,10 +206,28 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
             order_seeds <- list_of(integer(1..1_000_000), length: 3),
             max_runs: 150
           ) do
-      sim = run(actions, seed)
-      ops = Log.topo_ops(Sim.log(sim, "r0"))
+      {sim, authored} = run(actions, seed)
+      assert_synced_logs_complete(sim, authored)
+      ops = Dag.topo_sort(authored)
 
-      for s <- order_seeds, do: assert_same(sim, random_shuffle(ops, s))
+      for s <- order_seeds, do: assert_same(sim, authored, random_shuffle(ops, s))
+    end
+  end
+
+  test "a lapsed-lease post keeps its :lease_expired verdict through shuffled delivery" do
+    actions = [{:lease, 1, 1}, {:beacon, 2}, {:sync, 0, 1}, {:post, 1, "late"}]
+    {sim, authored} = run(actions, "lease")
+
+    {:ok, body} = Thread.command_body(:post, ["late"])
+    post = Enum.find(Map.values(authored), &(&1.kind == :command and &1.body == body))
+
+    assert post, "the generated post was not authored"
+    assert Sim.quarantined(sim, "r0", post.id) == {true, :lease_expired}
+
+    for s <- [1, 2, 3] do
+      shuffled = random_shuffle(Dag.topo_sort(authored), s)
+      {fresh, _report} = Sync.deliver(Log.new(Sim.log(sim, "r0").replica), shuffled)
+      assert Map.get(Authority.analyze(Thread, fresh).reasons, post.id) == :lease_expired
     end
   end
 end
