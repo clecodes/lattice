@@ -216,3 +216,19 @@ test("an abort stops the seed run at once, with its relay, and leaves no signal 
   assert.deepEqual([process.listenerCount("SIGINT"), process.listenerCount("SIGTERM")], handlers);
   await assert.rejects(seedGroup(parseSeedArgs(["--members", "4"]), () => undefined, AbortSignal.abort()), SeedAborted);
 });
+
+test("an abort while a member is joining stops the ceremony in flight instead of waiting out its deadline", { timeout: 120_000 }, async () => {
+  const handlers = [process.listenerCount("SIGINT"), process.listenerCount("SIGTERM")];
+  for (const delayMs of [0, 200]) {
+    const controller = new AbortController();
+    let abortedAt = 0;
+    // After the second member's join line the third member's ceremony is running; abort inside it.
+    const say = (text: string) => {
+      if (text.includes("member 2/4 joined")) setTimeout(() => ((abortedAt = Date.now()), controller.abort()), delayMs);
+    };
+    await assert.rejects(seedGroup(parseSeedArgs(["--members", "4", "--seed", "abort"]), say, controller.signal), SeedAborted);
+    assert.ok(abortedAt > 0, `${delayMs}: the abort fired during a join`);
+    assert.ok(Date.now() - abortedAt < 30_000, `${delayMs}: rejected well inside one join's 240 s deadline`);
+  }
+  assert.deepEqual([process.listenerCount("SIGINT"), process.listenerCount("SIGTERM")], handlers);
+});

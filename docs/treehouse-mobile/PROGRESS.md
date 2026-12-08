@@ -191,6 +191,22 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-08 · test(treehouse-mobile): row 700 seed script, an abort during a join stops the ceremony in flight
+
+- The previous entry's "stops at once" held only for an abort before any join. A scratch probe that aborted 0 or
+  100 ms after the second member's join line rejected 239.8 s after the abort: closing the phones under a running
+  ceremony made the harness's `drive` loop spin on immediate refusals until its 240 s deadline, so the relay's exit
+  was not processed until then. Every phone now shares one harness fault plan that an abort trips, so `drive` sees a
+  crash at its next step. The same probe then rejected 5 to 9 ms after the abort at delays 0 to 1,000 ms, with the
+  signal handlers back to baseline and no relay scratch directory left.
+- New Core test: an abort 0 and 200 ms after the second member's join line rejects within 30 s. With the fault trip
+  removed it failed (the run took 244 s); restored before the runs below.
+- Ran, Core tier, loopback only: `npm run typecheck` passed; `npm run test:core` 443 of 443 passed in 163 s, the
+  four-member test 17.8 s and the mid-join abort test 14.9 s inside the suite (load average about 18 to 25). `npm run
+  test:seed-group` passed in 73.3 s (load average about 24 to 28). `npm run demo:seed-group -- --members 12` exited
+  0 with the same summary as the previous entry, 163.7 s wall, thread judge 17 ms. `--members 3` exited 0: 6 posts
+  sent, 5 visible. Not run: Simulator, device.
+
 ### 2026-12-08 · test(treehouse-mobile): row 700 seed script, round 3 review fixes
 
 - Convergence also requires every honored message, a deleted post's placeholder included, to carry the author the

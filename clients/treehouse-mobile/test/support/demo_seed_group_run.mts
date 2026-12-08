@@ -9,7 +9,7 @@ import { defaultJoinerRealm } from "../../src/session/ceremony/offer_routes";
 import { pubkeyFingerprint } from "../../src/session/key_check";
 import type { TreehouseSession } from "../../src/session/session";
 import { authorAs, rootCap } from "./authoring";
-import { drive, launchAdmin, launchJoiner, observeRelay, pause, PhoneDisks, POOL_SIZE, poolIdentity, slotSeed } from "./ceremony_harness";
+import { drive, FaultPlan, launchAdmin, launchJoiner, observeRelay, pause, PhoneDisks, POOL_SIZE, poolIdentity, slotSeed } from "./ceremony_harness";
 import type { AdminPhone, CeremonyEnv, JoinerPhone } from "./ceremony_harness";
 import { buildGroup, testIdentity } from "./group_fixture";
 import type { TestIdentity } from "./group_fixture";
@@ -464,7 +464,11 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
   let rejectAborted: (error: SeedAborted) => void = () => undefined;
   const aborted = new Promise<never>((_, reject) => (rejectAborted = reject));
   aborted.catch(() => undefined);
+  // Every phone shares one fault plan. An abort kills them all, so a ceremony in flight ends at its next step (drive
+  // sees a crash) instead of spinning on refusals from closed phones until its 240 s deadline.
+  const fault = new FaultPlan();
   const onAbort = () => {
+    fault.dead = fault.tripped = true;
     rejectAborted(new SeedAborted("the seed run was aborted"));
     if (!starting) void cleanup();
   };
@@ -487,7 +491,7 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
     if (signal?.aborted) throw new SeedAborted("the seed run was aborted");
     const ready = env;
     say(`[seed] local relay up (loopback); routes ${ready.relay.routes.length}`);
-    const launched = await launchAdmin(ready, new PhoneDisks());
+    const launched = await launchAdmin(ready, new PhoneDisks(), fault);
     await closeIfAborted(launched);
     admin = launched;
     const thread = ready.group.thread.replica;
@@ -497,7 +501,7 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
 
     for (let i = 1; i < size; i++) {
       const slot = ready.takeSlot();
-      const joiner = await launchJoiner(new PhoneDisks(), slotSeed(slot));
+      const joiner = await launchJoiner(new PhoneDisks(), slotSeed(slot), fault);
       await closeIfAborted(joiner);
       joiners.push(joiner);
       const outcome = await drive({ joiner, admin: thisAdmin, slot, artifacts: {} }, { deadlineMs: 240_000 });
