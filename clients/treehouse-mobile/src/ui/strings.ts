@@ -171,6 +171,31 @@ export const actions = {
   editLabel: "Edited message text",
 } as const;
 
+/**
+ * Message details (04, row 702): where a post sits and why. Partial by design: no Verify action, no delivery
+ * and no edit-history count yet (row 715). There are no timestamps; posts are ordered by the group's rule.
+ */
+export const messageDetails = {
+  screenTitle: "Message details",
+  author: "Author",
+  keyCheck: "Key check",
+  messageId: "Message ID",
+  standing: "Standing",
+  counted: "Counted",
+  notCounted: "Not counted",
+  notCountedWhy: (reason: string | number) => `Not counted: ${reason}`,
+  edited: "Edited",
+  yes: "Yes",
+  no: "No",
+  removed: "Removed",
+  removedByAuthor: "Deleted by the author",
+  removedByModerator: "Removed by a moderator",
+  whyTitle: "Why it is here",
+  whyDefault: "Posts are ordered by the group's shared rule, not by time, so a post's place does not depend on when it reached this phone.",
+  whyArrivedLate: "It was unread and sorted above a post this phone had already shown.",
+  gone: "This message is no longer in the thread.",
+} as const;
+
 /** Relay section of the Group tab (04). */
 export const relay = {
   title: "Relay",

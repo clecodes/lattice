@@ -126,7 +126,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Re-sync reopens a leftover fresh store | since the closing round the re-sync pointer is saved only after the fresh store opens with verified history; a fresh `_r{n}` file left by a failed attempt is reopened, not replaced (nothing is deleted), so a damaged leftover keeps re-sync failing | 04 |
 | Removed phase refuses with the no-capability line | a key the group removed signs nothing and every control is hidden (closing round); a command that still reaches the session is refused `no_capability` ("This phone can't do this in this group. Ask the admin."), not a removal-specific line | M2 |
 | Removed versus re-invited uses the judge's order (ceremony state now routes the launch) | since M2.1 the saved joiner ceremony step decides the launch stage and the join screen, but `SessionStatus` still infers `joining` from the Space; `session_status.ts` calls a key joining when an honored, unrevoked invitation sorts after its last honored removal in the judge's canonical order (an app display rule over the judge's order, not a protocol fact); a saved ceremony state replaces it in M2 | M2 |
-| Details not in the message sheet | there is no Message details screen | M2 |
+| Message details is partial | Details is in the sheet (row 702) and opens a screen without the Verify action, delivery, an edit-history count, dependency ids or the remover's identity; the route file is not render-tested | row 715 |
 | Copy has no visible acknowledgement | only the screen reader hears "Copied" | M3 |
 | Demo role not persisted across launches | the app comes back as the first demo role (labelled "Started this group" since the closing round, "Founder" before) after a relaunch (dev only) | M1b |
 | Expo patch versions behind SDK 58.1 | `npx expo install --check` (2026-11-30, after the ERESOLVE fix) asks for expo ~58.1.0, expo-file-system ~58.0.15 and expo-router ~58.0.33; react and react-dom are not flagged. Not changed in the CI fix, because moving expo needs a dev-build rebuild and a simulator rerun | M1b |
@@ -190,6 +190,18 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 ## Log
 
 Newest first.
+
+### 2026-12-07 · feat(treehouse-mobile): a partial Message details sheet explains where a post sits and why (row 702)
+
+Details is now in the long-press sheet for every message (removed and not counted included) and opens
+`thread/details`, which takes the replica, the message id and the thread's merged late-arrival flag as
+parameters and reads only that replica's timeline. Pure logic in `src/ui/message_details_view.ts`: author name
+and key check, message id, counted or not counted with the judge's reason, edited flag, removal by role, and one
+sentence on why the post is there. No timestamps. The late-arrival sentence avoids the word "read" (the strings
+test forbids it): "It was unread and sorted above a post this phone had already shown." Partial by design:
+no Verify action, delivery, edit-history count, dependency ids or remover identity (row 715). Ran: `tsc
+--noEmit` and `npm run test:core` (exit 0; 435 of 435 pass). The route file and the sheet's render are
+not render-tested (no harness); no Simulator run. Tier: Core.
 
 ### 2026-12-05 · merge row 641 (#276) into the simulator pass (row 644)
 
