@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
-import { awaitAdmissionOnRelay, boundedLineReader, InputLineTooLong, parseSeedArgs, SeedArgumentError, SeedRefusal, seedGroup, SeedTimeout, viewsDisagree } from "../support/demo_seed_group_run.mjs";
-import type { MemberView, SeedReport, SharedMessage } from "../support/demo_seed_group_run.mjs";
+import { activityRoles, awaitAdmissionOnRelay, boundedLineReader, InputLineTooLong, parseSeedArgs, SeedArgumentError, SeedRefusal, seedGroup, SeedTimeout, viewsDisagree } from "../support/demo_seed_group_run.mjs";
+import type { ConvergenceOracle, MemberView, SeedReport, SharedMessage } from "../support/demo_seed_group_run.mjs";
+import { pubkeyFingerprint } from "../../src/session/key_check";
 
 // Row 700 (demo scaffolding; Core evidence): the seed script's own main function, run with four members (the admin plus three, one of them removed) against a
 // real local BEAM relay. The reference is each remaining member's own session view, compared with the others' and with
@@ -27,7 +28,10 @@ function assertConverged(report: SeedReport, size: number): void {
     assert.equal(view.edits, 1, `${view.name} sees one edit`);
     assert.equal(view.deletions, 1, `${view.name} sees one deletion`);
   }
-  assert.equal(first!.roster.length, size - 1);
+  assert.deepEqual(first!.roster, report.views.map((v) => v.pubkey).sort(), "the roster is exactly the remaining members");
+  assert.equal(report.legend.length, size);
+  for (const entry of report.legend) assert.equal(entry.keyCheck, pubkeyFingerprint(entry.pubkey));
+  assert.deepEqual(report.legend.filter((e) => e.removed).map((e) => e.pubkey), report.legend.map((e) => e.pubkey).filter((k) => !first!.roster.includes(k)), "the legend marks exactly the removed member");
   assert.deepEqual(report.removedAttempt, { ok: false, reason: "no_capability" }, "the session refuses to sign the removed member's post");
   assert.equal(report.removedHeld.after, report.removedHeld.before, "the removed phone holds no new thread op");
   assert.equal(report.removedOnRelay.after, report.removedOnRelay.before, "no new op by the removed member reached the relay");
@@ -53,6 +57,8 @@ test("the seed arguments refuse what they cannot honour instead of falling back"
     ["--seed"],
     ["--join-request", "r"],
     ["--keep", "--keep"],
+    ["--keep", "--join-request", ""],
+    ["--keep", "--join-request", " "],
     ["--verbose"],
   ])
     assert.throws(() => parseSeedArgs(argv), SeedArgumentError, JSON.stringify(argv));
@@ -62,15 +68,17 @@ test("a direct seedGroup call gets the same member limits before any relay start
   for (const members of [100_000_000, 2, 3.5])
     await assert.rejects(seedGroup({ members, seed: "x", keep: false, joinRequest: null }, () => undefined), SeedArgumentError, String(members));
   await assert.rejects(seedGroup({ members: 4, seed: "x", keep: false, joinRequest: "r" }, () => undefined), SeedArgumentError);
+  for (const joinRequest of ["", "  "])
+    await assert.rejects(seedGroup({ members: 4, seed: "x", keep: true, joinRequest }, () => undefined), SeedArgumentError, JSON.stringify(joinRequest));
 });
 
-const message = (root: string, over: Partial<SharedMessage> = {}): SharedMessage => ({ root, latest: root, text: `t${root}`, edited: false, removed: null, standing: "honored", ...over });
-const view = (name: string, messages: SharedMessage[]): MemberView => ({
+const message = (root: string, over: Partial<SharedMessage> = {}): SharedMessage => ({ root, latest: root, author: "a", text: `t${root}`, edited: false, removed: null, standing: "honored", ...over });
+const view = (name: string, messages: SharedMessage[], roster = ["a", "b"]): MemberView => ({
   name,
   pubkey: name,
   order: messages.map((m) => m.root),
   messages,
-  roster: ["a", "b"],
+  roster,
   edits: 0,
   deletions: 0,
   unread: 0,
@@ -78,15 +86,49 @@ const view = (name: string, messages: SharedMessage[]): MemberView => ({
 
 test("views with the same post ids but a stale edit or deletion do not count as converged", () => {
   const settled = [message("1", { latest: "1e", text: "new", edited: true }), message("2", { text: "", removed: "by_author" }), message("3")];
-  const judgedPosts = [{ id: "1", text: "new" }, { id: "3", text: "t3" }];
-  assert.equal(viewsDisagree([view("a", settled), view("b", settled)], judgedPosts), null);
+  const judgedPosts = [{ id: "1", author: "a", text: "new" }, { id: "3", author: "a", text: "t3" }];
+  const oracle: ConvergenceOracle = { expectedRoster: ["a", "b"], judgedRoster: ["b", "a"], judgedPosts };
+  assert.equal(viewsDisagree([view("a", settled), view("b", settled)], oracle), null);
   // Before the fix only root ids were compared: each of these views has the same roots as `settled`.
   const staleEdit = [message("1"), settled[1]!, settled[2]!];
   const staleDelete = [settled[0]!, message("2"), settled[2]!];
-  assert.deepEqual(viewsDisagree([view("a", settled), view("b", staleEdit)], judgedPosts), { kind: "member_differs", member: "b" });
-  assert.deepEqual(viewsDisagree([view("a", settled), view("b", staleDelete)], judgedPosts), { kind: "member_differs", member: "b" });
+  assert.deepEqual(viewsDisagree([view("a", settled), view("b", staleEdit)], oracle), { kind: "member_differs", member: "b" });
+  assert.deepEqual(viewsDisagree([view("a", settled), view("b", staleDelete)], oracle), { kind: "member_differs", member: "b" });
   // Every member agreeing on a stale thread is still refused: the observer's judgment of the relay log disagrees.
-  assert.deepEqual(viewsDisagree([view("a", staleEdit), view("b", staleEdit)], judgedPosts), { kind: "observer_differs" });
+  assert.deepEqual(viewsDisagree([view("a", staleEdit), view("b", staleEdit)], oracle), { kind: "observer_differs" });
+});
+
+test("members agreeing on a stale roster do not count as converged", () => {
+  const settled = [message("1")];
+  const oracle: ConvergenceOracle = { expectedRoster: ["a", "b"], judgedRoster: ["a", "b"], judgedPosts: [{ id: "1", author: "a", text: "t1" }] };
+  // Same length, wrong member: the removed key is still listed and a remaining one is missing.
+  const swapped = ["a", "removed"];
+  assert.deepEqual(viewsDisagree([view("a", settled, swapped), view("b", settled, swapped)], oracle), { kind: "roster_differs" });
+  // The removal not yet pulled: every member still lists the removed key.
+  const stale = ["a", "b", "removed"];
+  assert.deepEqual(viewsDisagree([view("a", settled, stale), view("b", settled, stale)], oracle), { kind: "roster_differs" });
+  // The members are right but the observer's judgment of the Space still holds the removed key.
+  assert.deepEqual(viewsDisagree([view("a", settled), view("b", settled)], { ...oracle, judgedRoster: stale }), { kind: "observer_differs" });
+});
+
+test("members disagreeing about who wrote a post, or all wrong about it, do not count as converged", () => {
+  const right = [message("1", { author: "b" })];
+  const wrong = [message("1", { author: "a" })];
+  const oracle: ConvergenceOracle = { expectedRoster: ["a", "b"], judgedRoster: ["a", "b"], judgedPosts: [{ id: "1", author: "b", text: "t1" }] };
+  assert.equal(viewsDisagree([view("a", right), view("b", right)], oracle), null);
+  assert.deepEqual(viewsDisagree([view("a", right), view("b", wrong)], oracle), { kind: "member_differs", member: "b" });
+  assert.deepEqual(viewsDisagree([view("a", wrong), view("b", wrong)], oracle), { kind: "observer_differs" });
+});
+
+test("every allowed group size gets three second posts, an edit and a deletion by distinct members", () => {
+  for (let size = 3; size <= 15; size++) {
+    const roles = activityRoles(size);
+    assert.equal(roles.removed, size - 1, String(size));
+    assert.equal(new Set(roles.seconders).size, 3, String(size));
+    for (const i of [roles.editor, roles.deleter, ...roles.seconders]) assert.ok(i >= 0 && i < size, String(size));
+    assert.notEqual(roles.editor, roles.deleter, String(size));
+    assert.ok(roles.editor !== roles.removed && roles.deleter !== roles.removed, String(size));
+  }
 });
 
 test("--keep waits for the admit and grants on the relay before saying admitted", async () => {

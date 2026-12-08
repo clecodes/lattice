@@ -191,6 +191,35 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-08 · test(treehouse-mobile): row 700 seed script, round 2 review fixes
+
+- Convergence now also requires the roster to be exactly the seeded members minus the removed one, and the
+  observer's own lattice-client judgment of the Space (genesis author, admin, moderator, members) to equal it; before,
+  members that all agreed on a stale roster passed. Each message's author is compared between members and with the
+  observer's judged posts. Unit tests cover a same-length wrong roster, a roster still holding the removed key, an
+  observer that still holds it, and a wrong author. Reproduced with a scratch script against the previous commit: it
+  returned "converged" for a shared roster still holding the removed key and for a shared wrong author, and accepted
+  an empty join request; the committed tests were not run red.
+- `--join-request` with an empty or blank value is refused instead of running a plain `--keep`.
+- Three second posts at every size: the first three members post again (the member removed later may be one, as the
+  removal comes after every post), so `--members 3` sends 6 posts (5 visible after the deletion). Sizes 4 and up are
+  unchanged.
+- The signal handlers stay installed until cleanup has finished. Not re-measured with a live signal; the earlier
+  leftovers (SIGINT to the tsx parent alone, SIGTERM to the whole process group) are not addressed.
+- `--keep` prints a legend of each seeded member's key check and scripted name, and the report carries it: petnames are
+  device-local, so the app on a Simulator shows "Key check" letters for scripted members until it names them itself.
+  The offer, join request and Space schema carry no member name; scripted labels on the Simulator need a product
+  change (follow-up). `--keep --members 3` printed the legend (three rows, the removed one marked); SIGINT to the
+  child of `npm exec` then stopped it and the relay scratch directory under `_build/test/tmp` was gone.
+- Still open: the joiner signer is not observed (no sign counter on the harness's joiner custody; follow-up).
+- Ran, Core tier, loopback only: `npm run typecheck` passed; `npm run test:core` 438 of 438 passed, the four-member
+  test 41.5 s inside the full suite (load average about 36 to 82). `npm run test:seed-group` (nine members) passed in
+  85.4 s (load average about 26 to 58). `npm run demo:seed-group -- --members 12` exited 0: 12 seeded, 11 current and
+  1 removed, 15 posts sent, 14 visible, 1 edit, 1 deletion, refused for no_capability, 0 quarantined, space 26 and
+  thread 30 ops, 177.9 s wall (load average about 31 to 44), judge of the thread 18 ms, space 19 ms in Node.
+  `--members 3` exited 0: 6 posts sent, 5 visible, 2 current and 1 removed. Not run: `--join-request` with a real
+  Simulator, Simulator, device.
+
 ### 2026-12-07 · test(treehouse-mobile): row 700 seed script, round 1 review fixes
 
 - Convergence: each remaining member's view now carries every message's root and winning ids, text, edit,

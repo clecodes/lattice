@@ -5,6 +5,7 @@ import type { CarrierOpFrame } from "@treetopdevs/lattice-client";
 import type { AdminCeremony } from "../../src/session/ceremony/admin_saga";
 import type { MessageView } from "../../src/session/projections/thread_timeline";
 import { defaultJoinerRealm } from "../../src/session/ceremony/offer_routes";
+import { pubkeyFingerprint } from "../../src/session/key_check";
 import type { TreehouseSession } from "../../src/session/session";
 import { authorAs, rootCap } from "./authoring";
 import { drive, launchAdmin, launchJoiner, observeRelay, pause, PhoneDisks, POOL_SIZE, poolIdentity, slotSeed } from "./ceremony_harness";
@@ -35,10 +36,11 @@ export interface SeedOptions {
   joinRequest: string | null;
 }
 
-/** What every member must agree on about one message: lineage, winning text, edit and removal state, standing. */
+/** What every member must agree on about one message: lineage, author, winning text, edit and removal state, standing. */
 export interface SharedMessage {
   root: string;
   latest: string;
+  author: string;
   text: string;
   edited: boolean;
   removed: string | null;
@@ -56,6 +58,14 @@ export interface MemberView {
   edits: number;
   deletions: number;
   unread: number;
+}
+
+/** Petnames are device-local: a phone that joins later sees "Key check <fingerprint>" until it names the key itself. */
+export interface LegendEntry {
+  pubkey: string;
+  keyCheck: string;
+  name: string;
+  removed: boolean;
 }
 
 export interface SeedReport {
@@ -82,6 +92,8 @@ export interface SeedReport {
   judgeThreadMs: number;
   /** One view per current (not removed) member, after the final sync. */
   views: MemberView[];
+  /** Every seeded member's scripted name and the key check the app shows for a key it has no name for. */
+  legend: LegendEntry[];
   adminUnread: number;
 }
 
@@ -144,6 +156,7 @@ export function validateSeedOptions(options: SeedOptions): SeedOptions {
   if (!Number.isInteger(members) || members < 3 || members > 15) throw new SeedArgumentError("--members must be a whole number from 3 to 15");
   if (members > POOL_SIZE) throw new SeedArgumentError("the joiner pool is smaller than --members");
   if (options.joinRequest !== null && !options.keep) throw new SeedArgumentError("--join-request needs --keep (the admin side must stay up for the acceptance)");
+  if (options.joinRequest !== null && options.joinRequest.trim() === "") throw new SeedArgumentError("--join-request needs a non-empty join request");
   return options;
 }
 
@@ -213,25 +226,45 @@ async function onRelay(env: CeremonyEnv, author: TreehouseSession, id: string, m
 
 /** The fields every member must agree on, from one session's timeline. */
 export function sharedMessages(messages: readonly MessageView[]): SharedMessage[] {
-  return messages.map((m) => ({ root: m.ref.root, latest: m.ref.latest, text: m.text, edited: m.edited, removed: m.removed, standing: m.standing }));
+  return messages.map((m) => ({ root: m.ref.root, latest: m.ref.latest, author: m.author, text: m.text, edited: m.edited, removed: m.removed, standing: m.standing }));
 }
 
-export type Disagreement = { kind: "member_differs"; member: string } | { kind: "observer_differs" };
+export type Disagreement = { kind: "member_differs"; member: string } | { kind: "roster_differs" } | { kind: "observer_differs" };
+
+/** What the remaining members are checked against. */
+export interface ConvergenceOracle {
+  /** The keys the script knows must be current: every seeded member but the removed one. */
+  expectedRoster: readonly string[];
+  /** The observer's own judgment of the Space (lattice-client over a fresh relay pull): its current member keys. */
+  judgedRoster: readonly string[];
+  /** The observer's own judgment of the Thread: its live posts in order. */
+  judgedPosts: readonly { id: string; author: string; text: unknown }[];
+}
+
+const sorted = (keys: readonly string[]) => JSON.stringify([...keys].sort());
 
 /**
- * Null when every view renders the same thread (same messages in the same order, with the same text, edit,
- * removal and standing, and the same roster) and its live messages match the observer's independent judgment
- * (`judgedPosts`, from lattice-client over a fresh relay pull); otherwise which check failed.
+ * Null when every view renders the same thread (same messages in the same order, with the same author, text,
+ * edit, removal and standing, and the same roster), that roster is exactly the expected one, and both the roster
+ * and the live messages match the observer's independent judgment; otherwise which check failed.
  */
-export function viewsDisagree(views: readonly MemberView[], judgedPosts: readonly { id: string; text: unknown }[]): Disagreement | null {
+export function viewsDisagree(views: readonly MemberView[], oracle: ConvergenceOracle): Disagreement | null {
   const first = views[0];
   if (!first) return { kind: "observer_differs" };
   const key = (v: MemberView) => JSON.stringify([v.messages, v.roster]);
   for (const view of views) if (key(view) !== key(first)) return { kind: "member_differs", member: view.name };
-  const live = first.messages.filter((m) => m.removed === null && m.standing === "honored").map((m) => [m.root, m.text]);
-  const judged = judgedPosts.map((p) => [p.id, String(p.text)]);
+  if (sorted(first.roster) !== sorted(oracle.expectedRoster)) return { kind: "roster_differs" };
+  if (sorted(oracle.judgedRoster) !== sorted(oracle.expectedRoster)) return { kind: "observer_differs" };
+  const live = first.messages.filter((m) => m.removed === null && m.standing === "honored").map((m) => [m.root, m.author, m.text]);
+  const judged = oracle.judgedPosts.map((p) => [p.id, p.author, String(p.text)]);
   if (JSON.stringify(live) !== JSON.stringify(judged)) return { kind: "observer_differs" };
   return null;
+}
+
+/** Which members play which part in the activity script. Index 0 is the admin; the removed member is the last. */
+export function activityRoles(size: number): { editor: number; deleter: number; removed: number; seconders: number[] } {
+  // The removal comes after every post, so the member removed later may still be one of the three second posters.
+  return { editor: 1, deleter: size >= 4 ? 2 : 0, removed: size - 1, seconders: [0, 1, 2] };
 }
 
 /** After admit: wait until the admit and every grant are on the relay (waitAdmissionOnRelay syncs each time). */
@@ -282,6 +315,16 @@ function judged(product: "Treehouse.Space" | "Treehouse.Thread", frames: Carrier
   return { ops, view: observeTreehouse(product, ops) };
 }
 
+/** The Space's current member keys as the observer judges them: the genesis author, admin, moderator and members. */
+function judgedRoster(frames: CarrierOpFrame[]): string[] {
+  const { ops, view } = judged("Treehouse.Space", frames);
+  const genesis = ops.find((op) => op.kind === "authority" && op.authority?.type === "genesis" && !view.quarantineReasons.has(op.id));
+  const state = view.state as Record<string, unknown>;
+  const members = Array.isArray(state.members) ? state.members : [];
+  const keys = [genesis ? (genesis.authorPubkey ?? genesis.author) : null, state.admin, state.moderator, ...members];
+  return [...new Set(keys.filter((k): k is string => typeof k === "string" && k !== ""))];
+}
+
 /** Thread ops on the relay whose author is `pubkey`, judged by lattice-client from an observer pull. */
 const authoredBy = (frames: CarrierOpFrame[], pubkey: string) =>
   judged("Treehouse.Thread", frames).ops.filter((op) => (op.authorPubkey ?? op.author) === pubkey).length;
@@ -309,7 +352,7 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
   const { members: size, seed } = options;
   const names = scriptedNames(seed, size);
   const extra: TestIdentity[] = [];
-  if (options.joinRequest) {
+  if (options.joinRequest !== null) {
     const recipient = decodeTreehouseJoinRequest(options.joinRequest).publicKey;
     extra.push({ realm: defaultJoinerRealm(recipient), pubkey: recipient } as TestIdentity);
   }
@@ -372,12 +415,9 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
     say(`[seed] seeded ${seeded} members; the admin's roster lists ${seeded}`);
 
     // Activity. Index 0 is the admin; the removed member is the last joiner (index size - 1 >= 2).
-    const removedIndex = size - 1;
-    const editor = 1;
-    const deleter = size >= 4 ? 2 : 0;
+    const { editor, deleter, removed: removedIndex, seconders } = activityRoles(size);
     const firsts: string[] = [];
     for (const [i, who] of people.entries()) firsts.push(await postAwait(who.session, thread, line(seed, i, 1)));
-    const seconders = people.map((_, i) => i).filter((i) => i !== removedIndex).slice(0, 3);
     for (const i of seconders) await postAwait(people[i]!.session, thread, line(seed, i, 2));
     say(`[seed] ${people.length + seconders.length} posts sent`);
 
@@ -422,6 +462,7 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
     // Sync all until every remaining member renders the same thread and roster, and the live posts match the
     // observer's own judgment of a fresh relay pull. A sync that returns before pulling an op is retried.
     const current = people.filter((_, i) => i !== removedIndex);
+    const expectedRoster = current.map((who) => who.pubkey);
     const convergeBy = Date.now() + 60_000;
     let views: MemberView[];
     let observed: Awaited<ReturnType<typeof observeRelay>>;
@@ -429,9 +470,13 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
       for (const who of current) must(await who.session.syncNow(), "final sync");
       observed = await observeRelay(ready, ready.group.admin.pubkey);
       views = current.map((who) => viewOf(who, thread));
-      const disagreement = viewsDisagree(views, judged("Treehouse.Thread", observed.threadFrames).view.posts);
+      const disagreement = viewsDisagree(views, {
+        expectedRoster,
+        judgedRoster: judgedRoster(observed.spaceFrames),
+        judgedPosts: judged("Treehouse.Thread", observed.threadFrames).view.posts,
+      });
       if (disagreement === null) break;
-      if (Date.now() > convergeBy) throw new Error(`the remaining members never converged: ${disagreement.kind === "member_differs" ? `${disagreement.member}'s view differs from the first member's` : "the members' live posts differ from the observer's judged relay log"}`);
+      if (Date.now() > convergeBy) throw new Error(`the remaining members never converged: ${convergenceFailure(disagreement)}`);
       await pause(200);
     }
 
@@ -450,6 +495,7 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
 
     const adminModels = thisAdmin.session.read();
     const adminView = views[0]!;
+    const legend = people.map((who, i) => ({ pubkey: who.pubkey, keyCheck: pubkeyFingerprint(who.pubkey), name: who.name, removed: i === removedIndex }));
     const report: SeedReport = {
       seeded,
       members: adminModels.roster.members.length,
@@ -470,13 +516,14 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
       judgeSpaceMs,
       judgeThreadMs,
       views,
+      legend,
       adminUnread: adminView.unread,
     };
     printSummary(report, say);
 
     if (options.keep) {
       keepRunning = true;
-      await keepOpen(ready, thisAdmin, options, say).catch((error: unknown) => {
+      await keepOpen(ready, thisAdmin, options, legend, say).catch((error: unknown) => {
         keepRunning = false;
         throw error;
       });
@@ -484,11 +531,19 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
     return report;
   } finally {
     if (!keepRunning) {
+      // The handlers stay installed until the relay and its scratch files are gone: a signal during cleanup waits for
+      // the same cleanup before it exits.
+      await cleanup();
       process.off("SIGINT", onSigint);
       process.off("SIGTERM", onSigterm);
-      await cleanup();
     }
   }
+}
+
+function convergenceFailure(d: Disagreement): string {
+  if (d.kind === "member_differs") return `${d.member}'s view differs from the first member's`;
+  if (d.kind === "roster_differs") return "the members' roster is not the seeded members minus the removed one";
+  return "the members' roster or live posts differ from the observer's judged relay log";
 }
 
 function printSummary(r: SeedReport, say: (text: string) => void): void {
@@ -512,9 +567,12 @@ function printSummary(r: SeedReport, say: (text: string) => void): void {
 const MAX_INPUT_LINE = 8192;
 
 /** --keep: leave the relay and the admin up (seedGroup's signal handlers stop them); with --join-request, run the admin side of one more ceremony. */
-async function keepOpen(env: CeremonyEnv, admin: AdminPhone, options: SeedOptions, say: (text: string) => void): Promise<void> {
+async function keepOpen(env: CeremonyEnv, admin: AdminPhone, options: SeedOptions, legend: readonly LegendEntry[], say: (text: string) => void): Promise<void> {
   for (const route of env.relay.routes) say(`[keep] route ${route.replica.startsWith("replica:treehouse:space:") ? "space " : "thread"} ${route.url}`);
-  if (!options.joinRequest) {
+  // Names are device-local: the app on the Simulator shows each scripted member as its key check until it names it.
+  say("[keep] the scripted names live only on the script's phones; the app shows \"Key check <letters>\" for each. To see them, open a member in the app and save its name:");
+  for (const entry of legend) say(`[keep]   Key check ${entry.keyCheck}  ${entry.name}${entry.removed ? "  (removed)" : ""}`);
+  if (options.joinRequest === null) {
     say("[keep] the relay and the admin are up. To join from the mobile app on an iOS Simulator through the ceremony:");
     say("[keep]   1. in the app, create a key and copy its join request;");
     say("[keep]   2. stop this run and start again with --keep --join-request <text> (the relay admits only keys in its manifest, so the key must be known at start);");

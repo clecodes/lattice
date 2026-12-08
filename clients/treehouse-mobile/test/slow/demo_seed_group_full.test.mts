@@ -26,7 +26,8 @@ test("nine seeded members converge on one view, and the removed member's post is
     assert.equal(view.edits, 1, `${view.name} sees one edit`);
     assert.equal(view.deletions, 1, `${view.name} sees one deletion`);
   }
-  assert.equal(first!.roster.length, size - 1);
+  assert.deepEqual(first!.roster, report.views.map((v) => v.pubkey).sort(), "the roster is exactly the remaining members");
+  assert.equal(report.legend.length, size);
   assert.deepEqual(report.removedAttempt, { ok: false, reason: "no_capability" }, "the session refuses to sign the removed member's post");
   assert.equal(report.removedHeld.after, report.removedHeld.before, "the removed phone holds no new thread op");
   assert.equal(report.removedOnRelay.after, report.removedOnRelay.before, "no new op by the removed member reached the relay");
