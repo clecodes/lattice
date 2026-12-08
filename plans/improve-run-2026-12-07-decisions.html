@@ -256,6 +256,12 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Open choice for the operator</dt><dd>Which wire option to build. The note recommends keeping today's request below 48,000 bytes and sending a frontier claim past it. Row 754 stays TODO until that choice is made.</dd>
 <dt>Cost recorded</dt><dd>Every round found a new way the frontier claim could suppress a repair that today's full pull performs by accident. The implementation needs two independent reviews and should treat "full pull heals it" cases as a test list.</dd>
 </dl></section>
+<section class="d" id="r7-41"><h2><span>R7-41</span> Row 701: six round 4 report errors fixed without a further review; five probe findings declined</h2><dl>
+<dt>Decision</dt><dd>PR #304 ends at <code>5e9600bd</code>. Round 4 found eleven P2 items. Six were statements in the report that were wrong or too broad; a Sonnet executor narrowed them in one doc-only commit and I read the diff. Five were probe assertions that could be tighter; they are declined and listed in row 759.</dd>
+<dt>Why fix after the stop rule</dt><dd>The report exists to support a direction decision (row 759). A wrong statement in it misleads that decision, which is the stop rule's exception. Examples: it said key loss freezes authority state, when withheld operations signed before the loss can still arrive; it said Thread lapse needs a continuation pin, when the beacon policy alone is enough; it gave AF-3 an outdated status.</dd>
+<dt>Cost recorded</dt><dd>The round 4 doc fix had no review after it. Three of its six corrections rest on the reviewer's scratch reproductions and are labelled so in the report. Four rounds each found ten or more inaccuracies, so the report should be read as a map of the code paths, with each claim checked before it is built on.</dd>
+<dt>Open choice for the operator</dt><dd>Whether to build the creation-time half (row 759). Rows 757 and 758 are needed for any in-app handoff regardless.</dd>
+</dl></section>
 
 </main>
 </body>
