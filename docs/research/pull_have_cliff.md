@@ -19,30 +19,40 @@ model, not the Elixir server, so server-side cost is not measured. Every op is a
 
 Each row is one `syncCarrierOnce` (one `advertise` then one `pull`) where the client already holds
 the whole log and nothing is new. "pull have ids sent" is read from the first pull request the
-model socket received. One run on a heavily loaded laptop (load average 16.94 at start; Node
-22.15.1, one run per size, so treat wall times as orders of magnitude):
+model socket received. One run on a loaded laptop (load average 5.61 at start; Node 22.15.1, one
+run per size, so treat wall times as orders of magnitude):
 
 | ops | have list bytes | pull have ids sent | adv pages | adv resp bytes | pull pages | pull req bytes | pull resp bytes | frames verified | wall ms |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 500 | 23,024 | 500 | 1 | 23,034 | 1 | 23,024 | 23 | 0 | 2 |
 | 1,000 | 46,024 | 1,000 | 1 | 46,034 | 1 | 46,024 | 23 | 0 | 3 |
-| 1,100 | 50,624 | 0 | 1 | 50,634 | 10 | 2,429 | 580,959 | 1,100 | 220 |
-| 2,000 | 92,024 | 0 | 2 | 92,242 | 17 | 4,305 | 1,056,249 | 2,000 | 398 |
-| 4,000 | 184,024 | 0 | 3 | 184,450 | 34 | 8,861 | 2,112,839 | 4,000 | 828 |
+| 1,042 | 47,956 | 1,042 | 1 | 47,966 | 1 | 47,956 | 23 | 0 | 3 |
+| 1,043 | 48,002 | 0 | 1 | 48,012 | 9 | 2,161 | 550,707 | 1,043 | 197 |
+| 1,100 | 50,624 | 0 | 1 | 50,634 | 10 | 2,429 | 580,959 | 1,100 | 210 |
+| 2,000 | 92,024 | 0 | 2 | 92,242 | 17 | 4,305 | 1,056,249 | 2,000 | 399 |
+| 4,000 | 184,024 | 0 | 3 | 184,450 | 34 | 8,861 | 2,112,839 | 4,000 | 790 |
 
-The jump is between 1,000 and 1,100 ops, as the plan expected. The request is
-`24 + 46 * n` bytes, so the 48,000-byte cap is crossed at 1,043 ops (1,042 ops is 47,956 bytes,
-1,043 is 48,002). Past it the client sends `have: []`, the server returns the whole log, and the
-client downloads and re-verifies all of it on every sync, including push-triggered ones. At 4,000
-ops (the Treehouse rollover size) the pull is 2.1 MB and 4,000 verifications to learn nothing.
+The jump is between 1,042 and 1,043 ops. The request is `24 + 46 * n` bytes, so the 48,000-byte
+cap is crossed at 1,043 ops (1,042 ops is 47,956 bytes, 1,043 is 48,002). The probe checks this on
+the wire: at 1,042 ops it requires the exact list and an empty reply, and at 1,043 it requires
+`have: []` and the whole log back, and it fails otherwise. Past the cap the client sends
+`have: []`, the server returns the whole log, and the client downloads and re-verifies all of it
+on every sync, including push-triggered ones. At 4,000 ops (the op count Treehouse Mobile shows as
+its rollover threshold) the pull is 2.1 MB and 4,000 verifications to learn nothing.
 
 The advertise is a second, separate O(log) cost that the cliff does not cause and no option below
 removes. `syncCarrierOnce` calls `advertise()` before every pull, and the relay answers it with
 every op id, not the DAG tips: about 46 bytes per op, 184,450 bytes in 3 pages at 4,000 ops, also
-below the cliff (23 KB at 500 ops). A caught-up sync at 4,000 ops therefore downloads about
-2.30 MB today (184,450 advertise + 2,112,839 pull) and would still download about 184 KB with
-any pull-only fix. `syncCarrierOnce` uses the advertised set to decide which local frames to push,
-so shrinking it is its own design question (see open questions).
+below the cliff (23 KB at 500 ops). One caught-up `syncCarrierOnce` at 4,000 ops therefore
+downloads about 2.30 MB today (184,450 advertise + 2,112,839 pull) and would still download about
+184 KB with any pull-only fix. A whole Treehouse route sync costs more: `syncRoute`
+(`clients/lattice-shell-kit/src/sync/sync.ts`) advertises once before its loop and once after it,
+around a `syncCarrierOnce` that advertises again, so a caught-up route with an empty outbox makes
+three advertises and one pull. At the measured sizes that is about 2.67 MB today
+(3 x 184,450 + 2,112,839) and about 553 KB with any pull-only fix (3 x 184,450 plus a pull of a
+few hundred bytes). `syncCarrierOnce` and `syncRoute` use the advertised set to decide which local
+frames to push and which to acknowledge, so shrinking it is its own design question (see open
+questions).
 
 Two further facts from reading the code:
 
@@ -115,9 +125,10 @@ Every id is held by both sides, so the relay knows it and the claim is true.
 
 ### 2. Client-side verified-frame cache only
 
-Wire unchanged. The client keeps a persistent set of digests of whole frames it has already
-verified (signature included) and skips `verifyCarrierOp` for a returned frame whose digest is in
-the set. The key must be a digest of the whole frame, not the op id: the id does not cover `sig`,
+Wire unchanged. The client keeps a set of digests of whole frames it has already verified
+(signature included) and skips `verifyCarrierOp` for a returned frame whose digest is in the set.
+The recommended form is in memory only, owned by one verifier instance, and dropped with it
+(see the persistence rule below). The key must be a digest of the whole frame, not the op id: the id does not cover `sig`,
 so an id-keyed cache would accept the same payload with an altered signature. Plan 698 uses the
 same whole-frame digest, so this option and plan 698 should share one cache.
 
@@ -129,16 +140,39 @@ cached success must therefore be keyed by (verifier identity and policy version,
 digest), or the cache must belong to one verifier instance and be dropped when its policy changes.
 Cache only successes; a failure is always re-verified.
 
+A verdict is also only valid while its inputs stay the same. A verifier whose answer depends on
+anything outside the frame bytes (a key accepted until a given time, a revocation list, an epoch)
+can accept a frame at 11:59 and reject it at 12:01, while a cached success would keep returning
+success. Rule: cache only the part of verification whose result depends on the frame bytes alone,
+which is the canonical hash and the Ed25519 signature check over a fixed author key. Any
+time-, epoch- or state-dependent policy runs on every call, outside the cache. If such a policy is
+ever folded into the cached verdict, the cache key must include its full validity context (for
+example the policy version and the validity window), and an entry must expire when that window
+ends. The `Verifier` interface today has no way to declare which kind it is, so until it does, a
+cache may wrap only a verifier the caller knows to be a pure signature check.
+
+Persistence rule. A cache stored on disk is not a verified fact: anyone who can write the store
+can add a record for a frame with one altered signature byte, and a lookup by that frame's digest
+would then pass it. That is exactly the check the Tauri shell's `verifyProfile`
+(`clients/treehouse-tauri-shell/src/treehouse_workflow.ts`) relies on to reject a tampered
+retained frame with `invalid_retained_history`; a cache kept next to the frames would be writable
+by whoever can rewrite the frames. So the cache stays in memory for the life of one verifier instance, and it is
+never consulted by retained-history verification such as `verifyProfile`. Reusing persisted
+verdicts there needs independently authenticated cache records (for example a MAC under a key that
+the frame store cannot read or write), which is a separate design and out of scope here.
+
 - Request size: unchanged (still falls back to an empty list past the cliff).
 - Server cost: unchanged.
 - Old and new peers: nothing changes on the wire, so no compatibility question.
-- Hostile peer: a returned frame is trusted only if its full digest is already in the local
-  cache, which only ever contained frames the client verified; a tampered frame has a different
-  digest and is verified from scratch. The cache itself is local state and must be treated like
-  other local persistence.
+- Hostile peer: a returned frame is trusted only if its full digest is already in the in-memory
+  cache, which only ever contained frames this verifier instance verified; a tampered frame has a
+  different digest and is verified from scratch. Local storage cannot inject entries, because the
+  cache is never loaded from storage.
 - What it does not fix: bandwidth (2.1 MB per sync at 4,000 ops), the server's whole-log work, and
   JSON parsing and `integrate` over every frame. It removes the verification part of the wall time
-  only. It also helps ledger row 657 (the mobile judge) and the Tauri shell's `verifyProfile`.
+  only, and only within one process lifetime: a cold start re-verifies everything. It may help
+  ledger row 657 (the mobile judge) within a session; it does not help the Tauri shell's
+  `verifyProfile` until authenticated persisted records exist.
 
 ### 3. Paged `have`
 
@@ -168,8 +202,9 @@ protocol-free improvement that is worth landing regardless.
   (nothing or little new): the pull drops to about 83 bytes up and 23 bytes down instead of 2.1 MB
   down at 4,000 ops, with no verification at all because nothing is returned. The whole sync is
   still not constant: the advertise before it downloads every op id, about 184 KB at 4,000 ops, so
-  a caught-up sync goes from about 2.30 MB to about 184 KB, not to a few hundred bytes. Making the
-  advertise incremental is a separate follow-up.
+  one caught-up `syncCarrierOnce` goes from about 2.30 MB to about 184 KB, and a caught-up
+  Treehouse `syncRoute` (three advertises) from about 2.67 MB to about 553 KB, not to a few hundred
+  bytes. Making the advertise incremental is a separate follow-up.
 - It degrades safely: against an old server the reply is a superset, which is today's behavior.
 - Option 3 keeps the upload O(log) on every sync and adds server state. Option 2 does not touch
   bandwidth or server work.
@@ -188,7 +223,9 @@ Tests and shared vectors option 1 needs:
 - Client-side claim tests: a remembered peer tip the client does not hold (after a snapshot
   restore) is never sent; the frontier sent is over (held closed set intersected with advertised
   ids); below the threshold the request bytes are identical to today's exact `have` request; a
-  log wider than the frontier cap falls back to today's request.
+  log wider than the frontier cap falls back to today's request; a pull-only caller (the Township
+  feed) that passes held ops with no advertised set sends the frontier of its held closed set past
+  the threshold, and a caller that passes plain ids never sends a frontier.
 - Old-relay tests, as the probe's compatibility table: small logs keep their 0-frame reply, and a
   large-frame log that fits the exact `have` still syncs.
 - Pagination: the cursor binds the selector digest, a cursor replayed with a different frontier is
@@ -211,6 +248,24 @@ Order, so that neither side is ever broken:
    client to send `frontier` only when the exact `have` request is over the threshold, keeping the
    exact request byte for byte below it, and today's empty-`have` request when the frontier is
    over the cap or empty. Then the BEAM client.
+
+   The selector must live in, or be reachable from, `client.pull` itself, not only in
+   `syncCarrierOnce`, because some callers pull without advertising. The Township Tauri feed
+   (`refreshTownshipFromCarrier` in `clients/township-tauri-shell/src/township_feed.ts`) calls
+   `client.pull(localOps.map((op) => op.id))` with held ids only and never advertises; wired only
+   through `syncCarrierOnce`, a caught-up 2,000-op Township feed would keep sending `have: []`
+   and downloading the whole log. So the client API gains a pull form that takes the caller's
+   held, causally closed, verified ops (ids plus `deps`, which the feed already has from its local
+   log) and an optional advertised id set. With an advertised set the frontier is computed over
+   (held closed set intersected with advertised ids), as above. Without one, as in the feed, it is
+   the frontier of the held closed set alone. That claim is still sound, because every id is held
+   with all its ancestors; it is only less efficient when a head is local-only, because the relay
+   ignores the unknown head and answers with everything below it. A pull-only feed holds only
+   relay-served ops, so its heads are normally known to the relay. Any caller that passes plain
+   ids (today's `pull(have)` signature) keeps today's behavior exactly, including the empty-`have`
+   fallback; it never sends a frontier, because a bare id list cannot prove causal closure. The
+   rollout migrates each pull caller explicitly: `syncCarrierOnce`, the Township feed, and any
+   other direct `pull` caller found by search at implementation time.
 4. Do not remove the empty-`have` fallback, even after every relay is on step 2. It remains the
    only answer for a log whose frontier is wider than the cap: for example a 2,000-op DAG with 65
    heads exceeds a 64-head cap and its exact `have` request is 92,024 bytes, over the 64,000-byte
@@ -242,5 +297,9 @@ nonce or status frame is the smaller change than a version bump.
 - Whether to add a capability bit so clients can tell if the relay honors `frontier`.
 - Whether the server should keep a precomputed ancestor structure across requests or recompute per
   request (plan 695 owns the server-side cost question; this design is no worse than today).
-- Treehouse rollover at 4,000 ops bounds the log for that app, but Township and other replicas have
-  no such bound, so the cliff matters there at any size.
+- Treehouse rollover at 4,000 ops is not an enforced bound. Treehouse Mobile displays it as a
+  policy threshold in Thread health (`ROLLOVER_OPS` in
+  `clients/treehouse-mobile/src/session/projections/thread_timeline.ts`), and "Continue in a new
+  thread" is still pending, so a valid Thread can hold 4,001 or more frames. Township and other
+  replicas have no threshold at all. The cliff therefore matters for every replica past 1,042 ops,
+  and the 4,000-op rows above are a reference size, not a ceiling.

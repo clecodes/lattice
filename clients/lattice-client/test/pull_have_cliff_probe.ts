@@ -181,7 +181,10 @@ console.log("\n> Plan 696: pull have-list cliff probe (model relay, real TS clie
 console.log(`  node ${process.version}, load average at start ${loadAverage()}`);
 console.log("  one syncCarrierOnce (advertise + pull), client already holds the whole log, nothing new\n");
 
-const sizes = [500, 1000, 1100, 2000, 4000];
+// 1,042 and 1,043 bracket the client's 48,000-byte exact-have threshold (24 + 46 * n bytes).
+const lastExact = 1042;
+const firstFallback = 1043;
+const sizes = [500, 1000, lastExact, firstFallback, 1100, 2000, 4000];
 const rows: Record<string, string | number>[] = [];
 const all = await buildChain(Math.max(...sizes));
 
@@ -214,6 +217,14 @@ for (const size of sizes) {
 
   const sentHave = socket.firstPullHaves[0];
   if (socket.firstPullHaves.length !== 1 || !sentHave) throw new Error("expected exactly one pull");
+  // The cliff, checked on the wire: the last size that fits sends its whole have list and gets
+  // nothing back; the first size over the threshold sends have: [] and gets the whole log.
+  if (size === lastExact && (sentHave.length !== size || result.pulledFrames.length !== 0)) {
+    throw new Error(`${size} ops: expected the exact have list (${sentHave.length} ids sent, ${result.pulledFrames.length} frames returned)`);
+  }
+  if (size === firstFallback && (sentHave.length !== 0 || result.pulledFrames.length !== size)) {
+    throw new Error(`${size} ops: expected the empty-have fallback (${sentHave.length} ids sent, ${result.pulledFrames.length} frames returned)`);
+  }
   const { frontier: adv, pull } = socket.stats;
   rows.push({
     ops: size,
