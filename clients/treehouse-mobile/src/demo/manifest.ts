@@ -142,7 +142,7 @@ const PRODUCT_PREFIX: Record<"Treehouse.Space" | "Treehouse.Thread", string> = {
 
 /**
  * The manifest's shape, as far as the app reads it: a string mode, and endpoints, each with string replica, product,
- * ws_url, peer_realm and peer_pubkey, and every ws_url on the demo origin's host (wss, or ws when the origin is http)
+ * ws_url, peer_realm and peer_pubkey, and every ws_url on the demo origin's host (wss, or ws or wss when the origin is http)
  * with a port, if written, in range, and no `@` or `\` in its authority (authorityPlain). Ports are not compared, and `localhost` equals `127.0.0.1` (routesOnOrigin). The endpoints the app dials
  * (a Treehouse Space or Thread) must be a route set the session accepts (the same validators: exactly one Space, no
  * duplicate replica, valid URLs and peer keys), each replica named for its product, so nothing an open would refuse,
@@ -150,12 +150,13 @@ const PRODUCT_PREFIX: Record<"Treehouse.Space" | "Treehouse.Thread", string> = {
  */
 function validManifest(value: unknown, origin: string): value is DemoEndpointsManifest {
   if (!isObject(value) || typeof value.mode !== "string" || !Array.isArray(value.endpoints)) return false;
-  const scheme = /^http:/i.test(origin) ? "ws:" : "wss:";
+  const schemes = /^http:/i.test(origin) ? ["ws:", "wss:"] : ["wss:"];
   const shaped = value.endpoints.every((ep: unknown) => {
     if (!isObject(ep)) return false;
     for (const key of ["replica", "product", "ws_url", "peer_realm", "peer_pubkey"]) if (typeof ep[key] !== "string") return false;
     const url = ep.ws_url as string;
-    return url.toLowerCase().startsWith(`${scheme}//`) && authorityPlain(url, scheme) && portInRange(url) && routesOnOrigin(origin, [{ url }]);
+    const scheme = schemes.find((candidate) => url.toLowerCase().startsWith(`${candidate}//`));
+    return scheme !== undefined && authorityPlain(url, scheme) && portInRange(url) && routesOnOrigin(origin, [{ url }]);
   });
   if (!shaped) return false;
   const dialled = (value.endpoints as DemoEndpoint[]).filter((ep) => isTreehouseRouteProduct(ep.product));

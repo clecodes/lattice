@@ -149,6 +149,15 @@ test("a valid manifest is accepted when its relay port differs, and on the loopb
   assert.deepEqual(await fetchDemoEndpoints("http://localhost:4177", serving(loopback)), loopback);
 });
 
+test("an HTTP-served manifest accepts ws and wss routes, an HTTPS one still needs wss", async () => {
+  const { fetchDemoEndpoints } = await import("../../src/demo/manifest");
+  const secure = manifest("wss://localhost:8443/carrier");
+  assert.deepEqual(await fetchDemoEndpoints("http://localhost:4177", serving(secure)), secure);
+  const plain = manifest("ws://localhost:8443/carrier");
+  assert.deepEqual(await fetchDemoEndpoints("http://localhost:4177", serving(plain)), plain);
+  await assert.rejects(fetchDemoEndpoints("https://localhost:4177", serving(plain)), /demo_endpoints_fetch_failed:invalid_shape/);
+});
+
 test("a seed reply needs a string realm and a 64-character hex seed", async () => {
   const { fetchDemoSeed } = await import("../../src/demo/identities");
   const hex = "ab".repeat(32);
