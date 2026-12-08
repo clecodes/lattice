@@ -220,6 +220,11 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Why</dt><dd>One round-4 finding needs a telemetry handler that blocks for more than five seconds, which nothing in the tree does. The other three are about how strong the new tests are, not about behaviour.</dd>
 <dt>Also recorded</dt><dd>The carrier-server suite passed on the final head (828 tests, 0 failures). Earlier runs on this branch had single failures under load in files the branch does not touch (row 746). This plan ships no read budget; that is row 716.</dd>
 </dl></section>
+<section class="d" id="r7-34"><h2><span>R7-34</span> Second wave starts: rows 697, 700 and 702 run in parallel from <code>f22b3a17</code></h2><dl>
+<dt>Decision</dt><dd>All nine first-wave slices have PRs (#291 to #299). The second wave named in R7-26 starts now, each in its own worktree from the unchanged main tip. Rows 688 and 692 still wait for #294 to merge, row 698 for #292, and plans 164 and 744 run last.</dd>
+<dt>Known overlap</dt><dd>Rows 700 and 702 both add a line to <code>docs/treehouse-mobile/PROGRESS.md</code>, as does open PR #296; row 702 also edits <code>strings.ts</code>. Each is written against main, so whichever merges second needs a small merge. Nothing is merged by this run.</dd>
+<dt>Risk accepted</dt><dd>Three more PRs add load to hosted CI, which hit download rate limits on five PRs today (row 730). Failed jobs are re-run when their cause is a download or runner fault.</dd>
+</dl></section>
 
 </main>
 </body>
