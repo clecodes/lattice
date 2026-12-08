@@ -100,8 +100,9 @@ defmodule Lattice2.CrdtPropertyTest do
   # `{height, edit_op_id}` with a tiny height range, so concurrent edits of one id
   # often race on height. The edit body is a fixed function of the edit op id (an
   # op id determines its body in the real system) whose order disagrees with the op
-  # id order, so a merge that broke height ties by body rather than op id fails. Edits and deletes may target any pool id, including one this
-  # list has not inserted (a delete or edit delivered before its insert).
+  # id order, so a merge that broke height ties by body rather than op id fails.
+  # Edits and deletes may target any pool id, including one this list has not
+  # inserted (a delete or edit delivered before its insert).
   @pool for k <- 0..3, do: {"e#{k}", "v#{k}", {rem(k * 3, 4), "e#{k}"}}
   # Edit op id -> body; body order ("x" < "y" < "z") disagrees with op id order.
   @edit_bodies %{"op-a" => "y", "op-b" => "z", "op-c" => "x"}

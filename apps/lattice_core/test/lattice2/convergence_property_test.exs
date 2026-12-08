@@ -214,8 +214,13 @@ defmodule Lattice2.ConvergencePropertyTest do
   # that is wrong on every realm alike would pass them. These scenarios pin the
   # verdict the documented rules require, checked on every realm after full sync.
 
+  # Sim.quarantined/3 returns false both for an accepted op and for one the realm
+  # does not hold, so check presence first.
   defp assert_verdict(sim, op_id, expected) do
-    for r <- @realms, do: assert(Sim.quarantined(sim, r, op_id) == expected, "realm #{r}")
+    for r <- @realms do
+      assert MapSet.member?(Log.op_ids(Sim.log(sim, r)), op_id), "realm #{r} lacks #{op_id}"
+      assert Sim.quarantined(sim, r, op_id) == expected, "realm #{r}"
+    end
   end
 
   defp leased_post(seed, lease_epoch, beacon_epoch, order) do
@@ -304,10 +309,12 @@ defmodule Lattice2.ConvergencePropertyTest do
   property "e3: a succession claim is honored iff its tick is dormant_ticks past the holder's last activity" do
     check all(
             seed <- string(:alphanumeric, min_length: 1, max_length: 6),
-            heartbeat <- one_of([constant(nil), integer(0..3)]),
+            # Weighted toward a heartbeat so the concurrent-heartbeat case (unseen
+            # heartbeat, claim inside its dormancy window) is drawn often.
+            heartbeat <- frequency([{1, constant(nil)}, {4, integer(0..3)}]),
             seen? <- boolean(),
             claim_tick <- integer(0..6),
-            max_runs: 60
+            max_runs: 200
           ) do
       sim = base_sim(seed)
 
@@ -331,6 +338,7 @@ defmodule Lattice2.ConvergencePropertyTest do
         for r <- @realms, do: assert(Sim.holder(sim, r, :moderator) == r1)
       else
         assert_verdict(sim, claim.id, {true, :premature_succession})
+        assert MapSet.member?(Log.op_ids(Sim.log(sim, "r0")), lock.id)
         assert {true, _reason} = Sim.quarantined(sim, "r0", lock.id)
       end
     end

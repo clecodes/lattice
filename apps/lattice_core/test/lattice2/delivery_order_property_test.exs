@@ -4,8 +4,9 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
   into a fresh log in random orders; the op set, the authority verdicts and the
   materialized state must not depend on the order the ops arrived in.
 
-  Order 1 respects dependencies; order 2 is an arbitrary shuffle that goes through
-  the sync delivery path, which buffers ops whose dependencies are missing.
+  Order 1 respects dependencies; order 2 is an arbitrary shuffle, with some ops
+  repeated, that goes through the sync delivery path, which buffers ops whose
+  dependencies are missing. Each batch is then delivered a second time.
   """
   use ExUnit.Case, async: true
   use ExUnitProperties
@@ -163,20 +164,50 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
     Enum.shuffle(ops)
   end
 
+  # A shuffle that also repeats a random non-empty subset of the ops, so one batch
+  # carries in-batch duplicates (for example child, child, genesis) that arrive both
+  # before and after their dependencies.
+  defp random_shuffle_with_duplicates(ops, rand_seed) do
+    :rand.seed(:exsss, {rand_seed, 11, 13})
+    Enum.shuffle(ops ++ Enum.take_random(ops, :rand.uniform(length(ops))))
+  end
+
   defp assert_same(sim, authored, ops_in_order) do
     original = Sim.log(sim, "r0")
     {fresh, report} = Sync.deliver(Log.new(original.replica), ops_in_order)
 
     assert report.pending == []
+    assert report.rejected == []
+    assert report.quarantined == []
+    # Each authored op is stored exactly once; every further copy is a duplicate.
+    assert Enum.sort(report.accepted) == Enum.sort(Map.keys(authored))
+    assert length(report.duplicate) == length(ops_in_order) - map_size(authored)
+    assert report.frontier_after == expected_frontier(authored)
+    assert_log_matches(sim, authored, original, fresh)
+
+    # Delivering the whole batch again changes nothing: every op is a duplicate.
+    {again, report2} = Sync.deliver(fresh, ops_in_order)
+    assert report2.accepted == [] and report2.pending == [] and report2.rejected == []
+    assert length(report2.duplicate) == length(ops_in_order)
+    assert_log_matches(sim, authored, original, again)
+  end
+
+  defp assert_log_matches(sim, authored, original, fresh) do
     assert Log.op_ids(fresh) == authored_ids(authored)
-    # The causal frontier (the deps the next authored op signs) must match the one
-    # recomputed from the author-side op set, whatever order the ops arrived in.
-    assert Log.frontier(fresh) == Log.frontier(Log.from_ops(original.replica, authored))
+    # The causal frontier (the deps the next authored op signs) is the set of
+    # authored ops no authored op depends on, whatever order the ops arrived in.
+    assert Log.frontier(fresh) == expected_frontier(authored)
 
     assert Authority.analyze(Thread, fresh).reasons ==
              Authority.analyze(Thread, original).reasons
 
     assert Lattice.state(Thread, fresh) == Sim.state(sim, "r0")
+  end
+
+  # Computed from the authored ops directly, not through Log.frontier/1.
+  defp expected_frontier(authored) do
+    referenced = authored |> Map.values() |> Enum.flat_map(& &1.deps) |> MapSet.new()
+    authored |> Map.keys() |> Enum.reject(&MapSet.member?(referenced, &1)) |> Enum.sort()
   end
 
   defp authored_ids(authored), do: authored |> Map.keys() |> MapSet.new()
@@ -202,7 +233,7 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
     end
   end
 
-  property "arbitrary shuffled delivery (buffering missing deps) gives the same ops, verdicts and state" do
+  property "arbitrary shuffled delivery with duplicates (buffering missing deps) gives the same ops, verdicts and state" do
     check all(
             actions <- list_of(action_gen(), max_length: 14),
             seed <- string(:alphanumeric, min_length: 1, max_length: 6),
@@ -213,7 +244,8 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
       assert_synced_logs_complete(sim, authored)
       ops = Dag.topo_sort(authored)
 
-      for s <- order_seeds, do: assert_same(sim, authored, random_shuffle(ops, s))
+      for s <- order_seeds,
+          do: assert_same(sim, authored, random_shuffle_with_duplicates(ops, s))
     end
   end
 
