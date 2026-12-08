@@ -240,6 +240,11 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Why</dt><dd><code>test/core/strings.test.mts</code> forbids the word "read" outside one approved hosting sentence, and changing that rule is outside the plan. The substitute keeps the meaning (a position relative to the read marker), makes no arrival-time claim and uses no timestamp.</dd>
 <dt>Also recorded</dt><dd>PR #301 is Core tier only. The screen has never been rendered: no Simulator run, and the package has no render harness (rows 731 and 751). Ledger pushes to PR #290 are now batched, because each push ran the full CI matrix and added to the download rate limiting recorded in row 730.</dd>
 </dl></section>
+<section class="d" id="r7-38"><h2><span>R7-38</span> Row 702 review stops after four rounds; the fourth round's three findings go to row 751</h2><dl>
+<dt>Decision</dt><dd>PR #301 ends at <code>c49429e7</code>. Round 3 found that the late caption could carry over to another identity, be hidden by a route flag, or be published under the wrong thread. All are fixed. Round 4 found three more and they are declined.</dd>
+<dt>Why</dt><dd>Each remaining case shows the wrong one of two explanatory sentences on the details screen in a rare navigation (two screens of one thread open, or a thread still loading). No post, order or standing changes. The mechanism that causes them, a store of late marks shared between the thread screen and Details, exists only because the projection has no per-message arrival fact yet. Row 656 adds that fact, and row 751 now says to remove the store then.</dd>
+<dt>Cost recorded</dt><dd>The late caption took three review rounds and is the least solid part of this screen. The screen has still never been rendered on a Simulator or device.</dd>
+</dl></section>
 
 </main>
 </body>
