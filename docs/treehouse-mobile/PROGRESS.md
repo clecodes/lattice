@@ -203,10 +203,13 @@ Newest first.
   thread 30 ops, 229 s wall (machine load average about 70), final full judge of the thread 46 ms in Node.
   `--members 9`: 107 s wall, judge 40 ms. Join time per member grows with group size (2 s for the
   first joiner, 26 s for the eighth, at that load): bears on ledger row 657.
-- Not committed: `test/core/demo_seed_group.test.mts` (passes, but takes 136 s, over the plan's 60 s
-  budget, so the plan's STOP applies). `--keep` and `--join-request` typecheck but were not run.
-  `npm run test:core` with that test present: 430 of 430 pass, 271 s. Not run: Simulator, device. The script says nothing about the Thread judge
-  for a post signed outside the session. Tier: Core.
+- Tests: `test/core/demo_seed_group.test.mts` (four members, in `npm run test:core`) passed in 12.7 s at
+  load average about 40. `test/slow/demo_seed_group_full.test.mts` (nine members, 600 s timeout, `npm run test:seed-group`)
+  passed in 99 s at load average about 35; it runs on demand and not in CI, and is the test behind the 9 to 15 person
+  statement. Both compare every remaining member's ordered posts and roster, and that the removed member's post is
+  refused by its session. `--keep` without `--join-request` ran once (3 members, printed routes and stayed up, Ctrl-C
+  stopped relay and admin, ports closed). `--join-request` typechecks but was NOT run: untested. Not run: Simulator,
+  device. The script says nothing about the Thread judge for a post signed outside the session. Tier: Core.
 
 ### 2026-12-05 · merge row 641 (#276) into the simulator pass (row 644)
 
