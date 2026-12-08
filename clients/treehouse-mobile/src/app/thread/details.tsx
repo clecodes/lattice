@@ -1,11 +1,11 @@
 import React, { useMemo } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { messageDetailsView, messageIn, readDetailsParams } from "../../ui/message_details_view";
+import { messageDetailsFor, readDetailsParams, threadIn } from "../../ui/message_details_view";
 import { SessionBanner } from "../../ui/SessionBanner";
 import { useSession } from "../../ui/SessionProvider";
-import { messageDetails as copy } from "../../ui/strings";
+import { messageDetails as copy, thread as threadCopy } from "../../ui/strings";
 import { usePalette } from "../../ui/theme";
 import { useReadModel } from "../../ui/useReadModel";
 
@@ -19,16 +19,17 @@ export default function MessageDetailsScreen(): React.JSX.Element {
   const bottom = useSafeAreaInsets().bottom;
   const { replica, id, arrivedLate } = readDetailsParams(useLocalSearchParams<{ replica: string; id: string; late: string }>());
   const { displayName } = useSession();
-  const message = useReadModel((m) => messageIn(m.timelines, replica, id), [replica, id]);
+  // Selects the session's own timeline object (a stable reference); the details are derived from it below.
+  const timeline = useReadModel((m) => threadIn(m.timelines, replica), [replica]);
   const members = useReadModel((m) => m.roster.members, []);
   const details = useMemo(
-    () => (message ? messageDetailsView(message, members ?? [], arrivedLate, displayName) : null),
-    [message, members, arrivedLate, displayName],
+    () => messageDetailsFor(timeline, id, arrivedLate, members ?? [], displayName),
+    [timeline, id, arrivedLate, members, displayName],
   );
 
   return (
     <View style={[styles.root, { backgroundColor: c.bg }]}>
-      <Stack.Screen options={{ title: copy.screenTitle }} />
+      <Stack.Screen options={{ title: copy.screenTitle, headerBackTitle: threadCopy.screenTitle }} />
       <SessionBanner />
       <ScrollView testID="message-details" contentContainerStyle={[styles.content, { paddingBottom: 24 + bottom }]}>
         {details ? (
@@ -60,6 +61,6 @@ const styles = StyleSheet.create({
   fact: { gap: 2 },
   label: { fontSize: 13, fontWeight: "600" },
   value: { fontSize: 16 },
-  mono: { fontFamily: "Courier" },
+  mono: { fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace" },
   title: { fontSize: 17, fontWeight: "600", marginTop: 12 },
 });

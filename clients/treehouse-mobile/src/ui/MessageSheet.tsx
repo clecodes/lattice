@@ -3,7 +3,7 @@ import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { MessageView } from "../session/projections/thread_timeline";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { confirmationFor, confirmationLeft, pickKind, sheetItemLabel } from "./message_sheet";
+import { confirmationFor, confirmationLeft, pickKind, runPick, sheetItemLabel } from "./message_sheet";
 import type { ConfirmedItem, SheetItem } from "./message_sheet";
 import { actions, removedPlaceholder } from "./strings";
 import type { Palette } from "./theme";
@@ -49,23 +49,8 @@ export function MessageSheet({ open: live, colors: c, onClose, onEdit, onCopy, o
 
   const pick = (item: SheetItem) => {
     if (!open) return;
-    const kind = pickKind(item);
-    if (kind === "copy") {
-      onCopy(open.message);
-      onClose();
-      return;
-    }
-    if (kind === "edit") {
-      onEdit(open.message);
-      onClose();
-      return;
-    }
-    if (kind === "details") {
-      onDetails(open.message);
-      onClose();
-      return;
-    }
-    if (item === "delete" || item === "remove") setConfirming(item);
+    const confirmItem = runPick(item, open.message, { onCopy, onEdit, onDetails, onClose });
+    if (confirmItem) setConfirming(confirmItem);
   };
   const confirm = async () => {
     if (!open || !confirming || busy) return;

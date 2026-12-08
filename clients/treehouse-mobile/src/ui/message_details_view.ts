@@ -48,7 +48,8 @@ export function messageDetailsView(
       value: m.standing === "honored" ? copy.counted : copy.notCountedWhy(refusalCopy[m.notCountedReason ?? "quarantined"]),
       mono: false,
     },
-    { key: "edited", label: copy.edited, value: m.edited ? copy.yes : copy.no, mono: false },
+    // The bubble drops its edited badge once a post is removed, but the lineage still names the honored edit.
+    { key: "edited", label: copy.edited, value: m.edited || m.ref.latest !== m.ref.root ? copy.yes : copy.no, mono: false },
   ];
   if (m.removed !== null) {
     rows.push({
@@ -85,7 +86,38 @@ export function readDetailsParams(raw: { replica?: Raw; id?: Raw; late?: Raw }):
   return { replica: one(raw.replica), id: one(raw.id), arrivedLate: one(raw.late) === "1" };
 }
 
+/** The route's thread: its own replica's timeline only (own keys, so "constructor" is not a thread), or null. */
+export function threadIn(timelines: Readonly<Record<string, ThreadTimeline | undefined>>, replica: string): ThreadTimeline | null {
+  return Object.prototype.hasOwnProperty.call(timelines, replica) ? (timelines[replica] ?? null) : null;
+}
+
 /** The message for the route, from its own replica's timeline only; null when the thread or message is gone. */
 export function messageIn(timelines: Readonly<Record<string, ThreadTimeline | undefined>>, replica: string, id: string): MessageView | null {
-  return timelines[replica]?.messages.find((x) => x.id === id) ?? null;
+  return threadIn(timelines, replica)?.messages.find((x) => x.id === id) ?? null;
+}
+
+/**
+ * The route's late-arrival flag, kept only when it can hold: the post is someone else's and counted (the only
+ * posts the thread captions) and a counted post (or a placeholder, which keeps its place) sorts below it in the
+ * same thread. A structural check that refuses an impossible claim from the route; it does not prove which post
+ * the read marker held.
+ */
+export function lateClaimHolds(timeline: ThreadTimeline | null | undefined, id: string, arrivedLate: boolean): boolean {
+  if (!arrivedLate || !timeline) return false;
+  const messages = timeline.messages;
+  const at = messages.findIndex((x) => x.id === id);
+  if (at < 0 || messages[at]!.mine || messages[at]!.standing !== "honored") return false;
+  return messages.slice(at + 1).some((x) => x.standing === "honored");
+}
+
+/** The screen's one entry point: the view model for the route's message in its own thread, or null when gone. */
+export function messageDetailsFor(
+  timeline: ThreadTimeline | null,
+  id: string,
+  routeLate: boolean,
+  roster: readonly RosterEntry[],
+  displayName: (pubkey: string, petname: string | null) => string,
+): MessageDetails | null {
+  const m = timeline?.messages.find((x) => x.id === id);
+  return m ? messageDetailsView(m, roster, lateClaimHolds(timeline, id, routeLate), displayName) : null;
 }

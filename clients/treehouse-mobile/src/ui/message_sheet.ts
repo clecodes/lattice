@@ -24,6 +24,26 @@ export function pickKind(item: SheetItem): "copy" | "edit" | "details" | "confir
   return item === "delete" || item === "remove" ? "confirm" : item;
 }
 
+export interface PickHandlers {
+  onCopy(message: MessageView): void;
+  onEdit(message: MessageView): void;
+  onDetails(message: MessageView): void;
+  onClose(): void;
+}
+
+/**
+ * The sheet's pick: Copy, Edit and Details run their callback and close the sheet; Delete and Remove only ask to
+ * confirm (the returned item). The sheet component calls this, so Core tests exercise its real dispatch.
+ */
+export function runPick(item: SheetItem, message: MessageView, h: PickHandlers): ConfirmedItem | null {
+  if (item === "delete" || item === "remove") return item;
+  if (item === "copy") h.onCopy(message);
+  else if (item === "edit") h.onEdit(message);
+  else h.onDetails(message);
+  h.onClose();
+  return null;
+}
+
 export const sheetItemLabel: Record<SheetItem, string> = {
   copy: actions.copy,
   edit: actions.edit,
