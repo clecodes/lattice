@@ -43,7 +43,7 @@ defmodule Lattice2.ConvergencePropertyTest do
       tuple({constant(:sync), idx(), idx()}),
       # Authority operations (plan 697): each is a no-op when its precondition is absent.
       tuple({constant(:revoke), idx()}),
-      tuple({constant(:succeed)}),
+      tuple({constant(:succeed), StreamData.integer(0..3)}),
       tuple({constant(:beacon), StreamData.integer(1..4)}),
       tuple({constant(:lease), idx(), StreamData.integer(1..4)}),
       tuple({constant(:heartbeat), idx()})
@@ -54,7 +54,7 @@ defmodule Lattice2.ConvergencePropertyTest do
 
   # --- interpreter ---------------------------------------------------------
 
-  defp run(actions, seed) do
+  defp base_sim(seed) do
     sim = Sim.new(Thread, @replica, @realms, seed: seed)
 
     {sim, _g} =
@@ -62,7 +62,11 @@ defmodule Lattice2.ConvergencePropertyTest do
 
     {sim, _} = Sim.grant(sim, "r0", "r1", ops: [:post, :set_title, :join, :leave])
     {sim, _} = Sim.grant(sim, "r0", "r2", ops: [:post, :set_title, :join, :leave])
-    sim = Sim.sync_all(sim)
+    Sim.sync_all(sim)
+  end
+
+  defp run(actions, seed) do
+    sim = base_sim(seed)
 
     {sim, _tick} = Enum.reduce(actions, {sim, 1}, &apply_action/2)
 
@@ -119,10 +123,12 @@ defmodule Lattice2.ConvergencePropertyTest do
     end
   end
 
-  # The configured successor (r1) claims the moderator role; legitimacy of the
-  # claim is the engine's call (dormancy), so an early claim is quarantined.
-  defp apply_action({:succeed}, {sim, t}),
-    do: {elem(Sim.succeed(sim, "r1", :moderator), 0), t}
+  # The configured successor (r1) claims the moderator role at an asserted tick
+  # `t + delta`; the engine honors it only once the holder's last activity is at
+  # least `dormant_ticks` (2) behind, so both an honored succession and a
+  # :premature_succession refusal are reachable.
+  defp apply_action({:succeed, delta}, {sim, t}),
+    do: {elem(Sim.succeed(sim, "r1", :moderator, at_tick: t + delta), 0), t + delta + 1}
 
   # Root beacon at a small epoch; a non-monotonic one is quarantined by the engine.
   defp apply_action({:beacon, epoch}, {sim, t}),
@@ -200,6 +206,144 @@ defmodule Lattice2.ConvergencePropertyTest do
       assert :erlang.term_to_binary(a, [:deterministic]) ==
                :erlang.term_to_binary(b, [:deterministic])
     end
+  end
+
+  # --- known verdicts --------------------------------------------------------
+  #
+  # Properties a+d and c compare realms (and reruns) with each other, so a verdict
+  # that is wrong on every realm alike would pass them. These scenarios pin the
+  # verdict the documented rules require, checked on every realm after full sync.
+
+  defp assert_verdict(sim, op_id, expected) do
+    for r <- @realms, do: assert(Sim.quarantined(sim, r, op_id) == expected, "realm #{r}")
+  end
+
+  defp leased_post(seed, lease_epoch, beacon_epoch, order) do
+    sim = base_sim(seed)
+
+    {sim, lease} =
+      Sim.grant(sim, "r0", "r1", ops: [:post], expires_epoch: lease_epoch)
+
+    sim = Sim.sync_all(sim)
+
+    {sim, post} =
+      case order do
+        :beacon_seen ->
+          {sim, _} = Sim.beacon(sim, "r0", beacon_epoch)
+          sim = Sim.sync(sim, "r0", "r1")
+          Sim.command(sim, "r1", :post, ["late"], cap: lease.id)
+
+        :concurrent ->
+          {sim, post} = Sim.command(sim, "r1", :post, ["late"], cap: lease.id)
+          {sim, _} = Sim.beacon(sim, "r0", beacon_epoch)
+          {sim, post}
+
+        :post_seen ->
+          {sim, post} = Sim.command(sim, "r1", :post, ["late"], cap: lease.id)
+          sim = Sim.sync(sim, "r0", "r1")
+          {sim, _} = Sim.beacon(sim, "r0", beacon_epoch)
+          {sim, post}
+      end
+
+    {Sim.sync_all(sim), post}
+  end
+
+  property "e1: a post under a lease is :lease_expired iff a greater beacon did not see it" do
+    check all(
+            seed <- string(:alphanumeric, min_length: 1, max_length: 6),
+            lease_epoch <- integer(1..3),
+            beacon_epoch <- integer(1..4),
+            order <- member_of([:beacon_seen, :concurrent, :post_seen]),
+            max_runs: 60
+          ) do
+      {sim, post} = leased_post(seed, lease_epoch, beacon_epoch, order)
+
+      expected =
+        if beacon_epoch > lease_epoch and order != :post_seen,
+          do: {true, :lease_expired},
+          else: false
+
+      assert_verdict(sim, post.id, expected)
+    end
+  end
+
+  property "e2: a post citing a revoked delegation is :revoked_capability unless the revoke saw it" do
+    check all(
+            seed <- string(:alphanumeric, min_length: 1, max_length: 6),
+            order <- member_of([:revoke_seen, :concurrent, :post_seen]),
+            max_runs: 30
+          ) do
+      sim = base_sim(seed)
+      [deleg] = Map.fetch!(sim.caps, "r2")
+
+      {sim, post} =
+        case order do
+          :revoke_seen ->
+            {sim, _} = Sim.revoke(sim, "r0", deleg.id)
+            sim = Sim.sync(sim, "r0", "r2")
+            Sim.command(sim, "r2", :post, ["x"], cap: deleg.id)
+
+          :concurrent ->
+            {sim, post} = Sim.command(sim, "r2", :post, ["x"], cap: deleg.id)
+            {sim, _} = Sim.revoke(sim, "r0", deleg.id)
+            {sim, post}
+
+          :post_seen ->
+            {sim, post} = Sim.command(sim, "r2", :post, ["x"], cap: deleg.id)
+            sim = Sim.sync(sim, "r0", "r2")
+            {sim, _} = Sim.revoke(sim, "r0", deleg.id)
+            {sim, post}
+        end
+
+      sim = Sim.sync_all(sim)
+      expected = if order == :post_seen, do: false, else: {true, :revoked_capability}
+      assert_verdict(sim, post.id, expected)
+    end
+  end
+
+  property "e3: a succession claim is honored iff its tick is dormant_ticks past the holder's last activity" do
+    check all(
+            seed <- string(:alphanumeric, min_length: 1, max_length: 6),
+            heartbeat <- one_of([constant(nil), integer(0..3)]),
+            claim_tick <- integer(0..6),
+            max_runs: 60
+          ) do
+      sim = base_sim(seed)
+
+      {sim, last_active} =
+        case heartbeat do
+          nil -> {sim, 0}
+          h -> {elem(Sim.heartbeat(sim, "r0", :moderator, h), 0), h}
+        end
+
+      sim = Sim.sync(sim, "r0", "r1")
+      {sim, claim} = Sim.succeed(sim, "r1", :moderator, at_tick: claim_tick)
+      {sim, lock} = Sim.command(sim, "r1", :lock, [])
+      sim = Sim.sync_all(sim)
+
+      if claim_tick >= last_active + 2 do
+        assert_verdict(sim, claim.id, false)
+        assert_verdict(sim, lock.id, false)
+        r1 = Sim.identity(sim, "r1").pub
+        for r <- @realms, do: assert(Sim.holder(sim, r, :moderator) == r1)
+      else
+        assert_verdict(sim, claim.id, {true, :premature_succession})
+        assert {true, _reason} = Sim.quarantined(sim, "r0", lock.id)
+      end
+    end
+  end
+
+  test "the generated succession action reaches both an honored and a refused claim" do
+    r1_holds? = fn sim ->
+      Enum.all?(@realms, &(Sim.holder(sim, &1, :moderator) == Sim.identity(sim, "r1").pub))
+    end
+
+    # No heartbeat: last activity is the genesis at tick 0; the first claim is at 1 + delta.
+    assert r1_holds?.(run([{:succeed, 1}], "s"))
+    # A heartbeat at tick 1 that r1 has seen moves last activity to 1, so a claim at
+    # tick 2 is premature and one at tick 4 is honored.
+    refute r1_holds?.(run([{:heartbeat, 0}, {:sync, 0, 1}, {:succeed, 0}], "s"))
+    assert r1_holds?.(run([{:heartbeat, 0}, {:sync, 0, 1}, {:succeed, 2}], "s"))
   end
 
   defp elem_first(tuple) when is_tuple(tuple), do: elem(tuple, 0)
