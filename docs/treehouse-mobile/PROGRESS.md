@@ -191,6 +191,31 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-07 · test(treehouse-mobile): row 700 seed script, round 1 review fixes
+
+- Convergence: each remaining member's view now carries every message's root and winning ids, text, edit,
+  removal and standing (not root ids only), plus its own edit and deletion counts; the final sync repeats (up to
+  60 s) until all views agree and their live posts equal an observer's lattice-client judgment of a fresh relay
+  pull, else the run fails. Both tests assert no quarantined op, one edit and one deletion in every view.
+- Removed member: the refusal must be `no_capability`, the removed phone's held thread ops must not grow, and the
+  relay must hold no new thread op by that key. Not observed: the joiner's signer itself (the harness's joiner custody
+  has no sign counter); a sign-then-discard regression that still returns `no_capability` would pass.
+- `--keep --join-request` now waits (waitAdmissionOnRelay, which syncs each time) until the admit and grants are
+  on the relay before printing "admitted"; the acceptance prompt refuses a line over 8,192 characters before
+  buffering more. Edits and deletions re-sync the authoring session while waiting for the relay log.
+- Arguments: unknown, repeated or valueless flags, `--members=9`, non-integer counts and `--join-request` without
+  `--keep` are refused; a direct `seedGroup` call gets the same limits before any relay starts. Ctrl-C or SIGTERM
+  during seeding (not only in `--keep`) closes the phones and stops the relay, which removes its scratch files.
+- The summary times the Space and Thread judges apart and names the largest replica's own time.
+- Ran, Core tier, loopback only: `npm run typecheck` passed; `npm run test:core` 435 of 435 passed, the four-member
+  test 47.6 s inside the full suite (load average about 13 to 17). `npm run test:seed-group` (nine members) passed in
+  83 s at load average about 17 to 30. `npm run demo:seed-group -- --members 12` printed the summary (12 seeded, 11
+  current and 1 removed, 14 posts visible, 1 edit, 1 deletion, refused for no_capability, 0 quarantined, space 26 and
+  thread 30 ops, 193 s wall, judge of the thread alone 22 ms, space 23 ms in Node); its exit code was not captured.
+  Ctrl-C (a process-group SIGINT) during the 15-member seeding and during `--keep` (3 members) removed the relay
+  directory both times. A SIGINT sent to the tsx parent process alone did not reach the script's handler and left
+  the directory behind. `--join-request` with a real Simulator acceptance: NOT run. Not run: Simulator, device. Tier: Core.
+
 ### 2026-12-07 · test(treehouse-mobile): row 700 seeded demo group script
 
 - Added `test/support/demo_seed_group_run.mts` and `npm run demo:seed-group`: seeds a 3 to 15 person
@@ -200,7 +225,8 @@ Newest first.
   post attempt refused by its session (after its status reached `removed`). Nothing under `src/` changed.
 - Ran, Core tier, loopback only: `npm run demo:seed-group -- --members 12` exited 0: 12 seeded,
   11 current and 1 removed, 14 posts visible, 1 edit, 1 deletion, 0 quarantined ops, space 26 and
-  thread 30 ops, 229 s wall (machine load average about 70), final full judge of the thread 46 ms in Node.
+  thread 30 ops, 229 s wall (machine load average about 70), final full judge of both replicas together 46 ms
+  in Node (the summary labelled this the thread's alone; corrected in the round 1 review entry above).
   `--members 9`: 107 s wall, judge 40 ms. Join time per member grows with group size (2 s for the
   first joiner, 26 s for the eighth, at that load): bears on ledger row 657.
 - Tests: `test/core/demo_seed_group.test.mts` (four members, in `npm run test:core`) passed in 12.7 s at

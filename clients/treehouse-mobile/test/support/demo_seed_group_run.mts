@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { carrierOpsToSemanticOps, decodeTreehouseJoinRequest, observeTreehouse, treehouseCommandDecoders } from "@treetopdevs/lattice-client";
 import type { CarrierOpFrame } from "@treetopdevs/lattice-client";
+import type { AdminCeremony } from "../../src/session/ceremony/admin_saga";
 import type { MessageView } from "../../src/session/projections/thread_timeline";
 import { defaultJoinerRealm } from "../../src/session/ceremony/offer_routes";
 import type { TreehouseSession } from "../../src/session/session";
@@ -23,7 +23,7 @@ import { connectAs, startLocalRelay } from "./local_relay";
 //   --members N        group size including the admin, 3 to 15 (default 12)
 //   --seed <text>      deterministic petnames and message text; keys still come from secure randomness
 //   --keep             leave the relay and the admin side running (Ctrl-C stops them), see below
-//   --join-request <t> with --keep: a join request copied from the app on a Simulator; its key is admitted to the
+//   --join-request <t> needs --keep: a join request copied from the app on a Simulator; its key is admitted to the
 //                      relay manifest and the admin side then offers it an invitation (paste the acceptance back)
 //
 // From the repo root, once: `MIX_ENV=test ~/.asdf/shims/mix compile`. Without --keep the relay stops on exit.
@@ -35,12 +35,26 @@ export interface SeedOptions {
   joinRequest: string | null;
 }
 
+/** What every member must agree on about one message: lineage, winning text, edit and removal state, standing. */
+export interface SharedMessage {
+  root: string;
+  latest: string;
+  text: string;
+  edited: boolean;
+  removed: string | null;
+  standing: string;
+}
+
 export interface MemberView {
   name: string;
   pubkey: string;
   /** Root ids of the thread's messages in timeline order (placeholders included). */
   order: string[];
+  /** The thread's messages in timeline order, as this member's session renders them (placeholders included). */
+  messages: SharedMessage[];
   roster: string[];
+  edits: number;
+  deletions: number;
   unread: number;
 }
 
@@ -56,8 +70,16 @@ export interface SeedReport {
   opsSpace: number;
   opsThread: number;
   removedAttempt: { ok: boolean; reason: string | null };
+  /** Thread ops on the relay authored by the removed key: just before its post attempt, and after the final sync. */
+  removedOnRelay: { before: number; after: number };
+  /** Ops the removed member's own session held for the thread: just before its post attempt, and just after. */
+  removedHeld: { before: number; after: number };
   wallMs: number;
+  /** The final full judge of the largest replica alone (named by `judgedReplica`). */
   judgeMs: number;
+  judgedReplica: "space" | "thread";
+  judgeSpaceMs: number;
+  judgeThreadMs: number;
   /** One view per current (not removed) member, after the final sync. */
   views: MemberView[];
   adminUnread: number;
@@ -67,15 +89,39 @@ const ADJECTIVES = ["Quiet", "Brisk", "Amber", "Mossy", "Lucky", "Gentle", "Rapi
 const ANIMALS = ["Heron", "Otter", "Finch", "Badger", "Marten", "Wren", "Lynx", "Newt", "Swift", "Vole", "Stoat", "Crane", "Hare", "Tern", "Mole", "Robin"];
 const LINES = ["Morning all", "Anyone seen the notes", "Count me in", "Thanks for setting this up", "Back after lunch", "Saturday works for me", "Agreed", "I can bring chairs"];
 
+const VALUE_FLAGS = new Set(["--members", "--seed", "--join-request"]);
+
+/** Strict: an unknown or repeated flag, a flag without its value, or --join-request without --keep is refused. */
 export function parseSeedArgs(argv: string[]): SeedOptions {
-  const flag = (name: string) => {
-    const i = argv.indexOf(`--${name}`);
-    return i >= 0 ? argv[i + 1] : undefined;
-  };
-  const members = Number(flag("members") ?? 12);
+  const values = new Map<string, string>();
+  let keep = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === "--keep") {
+      if (keep) throw new Error("--keep given twice");
+      keep = true;
+    } else if (VALUE_FLAGS.has(arg)) {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith("--")) throw new Error(`${arg} needs a value`);
+      if (values.has(arg)) throw new Error(`${arg} given twice`);
+      values.set(arg, value);
+      i++;
+    } else throw new Error(`unknown argument ${JSON.stringify(arg.slice(0, 40))} (flags: --members N, --seed <text>, --keep, --join-request <text>)`);
+  }
+  const rawMembers = values.get("--members") ?? "12";
+  if (!/^[0-9]{1,2}$/.test(rawMembers)) throw new Error("--members must be a whole number from 3 to 15");
+  const joinRequest = values.get("--join-request") ?? null;
+  if (joinRequest !== null && !keep) throw new Error("--join-request needs --keep (the admin side must stay up for the acceptance)");
+  return validateSeedOptions({ members: Number(rawMembers), seed: values.get("--seed") ?? "treehouse", keep, joinRequest });
+}
+
+/** The same limits for a direct seedGroup call as for the command line. */
+export function validateSeedOptions(options: SeedOptions): SeedOptions {
+  const { members } = options;
   if (!Number.isInteger(members) || members < 3 || members > 15) throw new Error("--members must be a whole number from 3 to 15");
   if (members > POOL_SIZE) throw new Error("the joiner pool is smaller than --members");
-  return { members, seed: flag("seed") ?? "treehouse", keep: argv.includes("--keep"), joinRequest: flag("join-request") ?? null };
+  if (options.joinRequest !== null && !options.keep) throw new Error("--join-request needs --keep (the admin side must stay up for the acceptance)");
+  return options;
 }
 
 const digest = (seed: string, tag: string) => createHash("sha256").update(`${seed}:${tag}`).digest().readUInt32BE(0);
@@ -131,13 +177,79 @@ async function postAwait(session: TreehouseSession, thread: string, text: string
   return posted.id;
 }
 
-async function onRelay(env: CeremonyEnv, who: TestIdentity, id: string, ms = 60_000): Promise<void> {
+/** Syncs the authoring session until an observer pull of the relay log holds `id` (a dropped feed or nudge is retried). */
+async function onRelay(env: CeremonyEnv, author: TreehouseSession, id: string, ms = 60_000): Promise<void> {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    if ((await observeRelay(env, who.pubkey)).threadFrames.some((f) => f.id === id)) return;
+    await author.syncNow();
+    if ((await observeRelay(env, env.group.admin.pubkey)).threadFrames.some((f) => f.id === id)) return;
     await pause(150);
   }
   throw new Error("an operation never reached the relay log");
+}
+
+/** The fields every member must agree on, from one session's timeline. */
+export function sharedMessages(messages: readonly MessageView[]): SharedMessage[] {
+  return messages.map((m) => ({ root: m.ref.root, latest: m.ref.latest, text: m.text, edited: m.edited, removed: m.removed, standing: m.standing }));
+}
+
+/**
+ * Null when every view renders the same thread (same messages in the same order, with the same text, edit,
+ * removal and standing, and the same roster) and its live messages match the observer's independent judgment
+ * (`judgedPosts`, from lattice-client over a fresh relay pull); otherwise why not.
+ */
+export function viewsDisagree(views: readonly MemberView[], judgedPosts: readonly { id: string; text: unknown }[]): string | null {
+  const first = views[0];
+  if (!first) return "no views";
+  const key = (v: MemberView) => JSON.stringify([v.messages, v.roster]);
+  for (const view of views) if (key(view) !== key(first)) return `${view.name}'s view differs from ${first.name}'s`;
+  const live = first.messages.filter((m) => m.removed === null && m.standing === "honored").map((m) => [m.root, m.text]);
+  const judged = judgedPosts.map((p) => [p.id, String(p.text)]);
+  if (JSON.stringify(live) !== JSON.stringify(judged)) return "the members' live posts differ from the observer's judged relay log";
+  return null;
+}
+
+/** After admit: wait until the admit and every grant are on the relay (waitAdmissionOnRelay syncs each time). */
+export async function awaitAdmissionOnRelay(
+  ceremony: Pick<AdminCeremony, "waitAdmissionOnRelay">,
+  recipient: string,
+  opts: { tries?: number; pauseMs?: number } = {},
+): Promise<void> {
+  const tries = opts.tries ?? 300;
+  for (let i = 0; i < tries; i++) {
+    if (must(await ceremony.waitAdmissionOnRelay(recipient), "admission on relay")) return;
+    await pause(opts.pauseMs ?? 200);
+  }
+  throw new Error("the admission never reached the relay");
+}
+
+/**
+ * One line at a time from a stream, refusing a line longer than `max` characters before it is buffered further
+ * (the acceptance decoder's own limit applies only once a whole line exists).
+ */
+export function boundedLineReader(input: AsyncIterable<Buffer | string>, max: number): () => Promise<string> {
+  const source = input[Symbol.asyncIterator]();
+  let buffer = "";
+  return async () => {
+    for (;;) {
+      const newline = buffer.indexOf("\n");
+      if (newline >= 0) {
+        const text = buffer.slice(0, newline);
+        buffer = buffer.slice(newline + 1);
+        if (text.length > max) throw new Error(`an input line longer than ${max} characters`);
+        return text.replace(/\r$/, "");
+      }
+      if (buffer.length > max) throw new Error(`an input line longer than ${max} characters`);
+      const chunk = await source.next();
+      if (chunk.done) {
+        if (!buffer) throw new Error("stdin closed");
+        const rest = buffer;
+        buffer = "";
+        return rest;
+      }
+      buffer += String(chunk.value);
+    }
+  };
 }
 
 function judged(product: "Treehouse.Space" | "Treehouse.Thread", frames: CarrierOpFrame[]) {
@@ -145,7 +257,29 @@ function judged(product: "Treehouse.Space" | "Treehouse.Thread", frames: Carrier
   return { ops, view: observeTreehouse(product, ops) };
 }
 
+/** Thread ops on the relay whose author is `pubkey`, judged by lattice-client from an observer pull. */
+const authoredBy = (frames: CarrierOpFrame[], pubkey: string) =>
+  judged("Treehouse.Thread", frames).ops.filter((op) => (op.authorPubkey ?? op.author) === pubkey).length;
+
+function viewOf(who: { name: string; pubkey: string; session: TreehouseSession }, thread: string): MemberView {
+  const models = who.session.read();
+  const timeline = models.timelines[thread]!;
+  const messages = sharedMessages(timeline.messages);
+  const live = messages.filter((m) => m.removed === null && m.standing === "honored");
+  return {
+    name: who.name,
+    pubkey: who.pubkey,
+    order: messages.map((m) => m.root),
+    messages,
+    roster: models.roster.members.map((m) => m.pubkey).sort(),
+    edits: live.filter((m) => m.edited).length,
+    deletions: messages.filter((m) => m.removed === "by_author").length,
+    unread: timeline.unreadCount,
+  };
+}
+
 export async function seedGroup(options: SeedOptions, say: (text: string) => void = (t) => console.log(t)): Promise<SeedReport> {
+  validateSeedOptions(options);
   const started = Date.now();
   const { members: size, seed } = options;
   const names = scriptedNames(seed, size);
@@ -154,20 +288,49 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
     const recipient = decodeTreehouseJoinRequest(options.joinRequest).publicKey;
     extra.push({ realm: defaultJoinerRealm(recipient), pubkey: recipient } as TestIdentity);
   }
-  const env = await startEnv(extra);
   const joiners: JoinerPhone[] = [];
   let admin: AdminPhone | null = null;
+  let env: CeremonyEnv | null = null;
+  let cleaned: Promise<void> | null = null;
+  // Stops every phone and the relay (which removes its scratch logs, manifest and identity files); runs once.
+  const cleanup = () =>
+    (cleaned ??= (async () => {
+      for (const joiner of joiners) await joiner.close().catch(() => undefined);
+      await admin?.close().catch(() => undefined);
+      await env?.stop().catch(() => undefined);
+    })());
+  // Ctrl-C or SIGTERM at any point (seeding included) cleans up before exiting. A signal while the relay is still
+  // starting is held until the start settles, so the relay it started is stopped too.
+  let signalled: number | null = null;
+  let starting = true;
+  const exitAfterCleanup = (code: number) => void cleanup().finally(() => process.exit(code));
+  const onSignal = (code: number) => () => {
+    if (signalled !== null) return;
+    signalled = code;
+    if (!starting) exitAfterCleanup(code);
+  };
+  const onSigint = onSignal(130);
+  const onSigterm = onSignal(143);
+  process.on("SIGINT", onSigint);
+  process.on("SIGTERM", onSigterm);
   let keepRunning = false;
   try {
-    say(`[seed] local relay up (loopback); routes ${env.relay.routes.length}`);
-    admin = await launchAdmin(env, new PhoneDisks());
-    const thread = env.group.thread.replica;
+    try {
+      env = await startEnv(extra);
+    } finally {
+      starting = false;
+      if (signalled !== null) exitAfterCleanup(signalled);
+    }
+    const ready = env;
+    say(`[seed] local relay up (loopback); routes ${ready.relay.routes.length}`);
+    admin = await launchAdmin(ready, new PhoneDisks());
+    const thread = ready.group.thread.replica;
     const thisAdmin = admin;
-    const people: { name: string; pubkey: string; session: TreehouseSession }[] = [{ name: names[0]!, pubkey: env.group.admin.pubkey, session: admin.session }];
-    must(await admin.session.setPetname(env.group.admin.pubkey, names[0]!), "admin petname");
+    const people: { name: string; pubkey: string; session: TreehouseSession }[] = [{ name: names[0]!, pubkey: ready.group.admin.pubkey, session: admin.session }];
+    must(await admin.session.setPetname(ready.group.admin.pubkey, names[0]!), "admin petname");
 
     for (let i = 1; i < size; i++) {
-      const slot = env.takeSlot();
+      const slot = ready.takeSlot();
       const joiner = await launchJoiner(new PhoneDisks(), slotSeed(slot));
       joiners.push(joiner);
       const outcome = await drive({ joiner, admin: thisAdmin, slot, artifacts: {} }, { deadlineMs: 240_000 });
@@ -195,16 +358,16 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
 
     const editRef = { root: firsts[editor]!, latest: firsts[editor]! };
     const edited = must(await people[editor]!.session.editMessage(thread, editRef, `${line(seed, editor, 1)} (edited)`), "edit");
-    await onRelay(env, env.group.admin, edited.id);
+    await onRelay(ready, people[editor]!.session, edited.id);
     const deleted = must(await people[deleter]!.session.deleteMessage(thread, { root: firsts[deleter]!, latest: firsts[deleter]! }), "delete");
-    await onRelay(env, env.group.admin, deleted.id);
+    await onRelay(ready, people[deleter]!.session, deleted.id);
 
     // The admin removes one member: a root-signed remove_member in the Space, relayed over the admin's own socket.
     const removed = people[removedIndex]!;
-    const space = (await observeRelay(env, env.group.admin.pubkey)).spaceFrames;
-    const removal = await authorAs(env.group.admin, "Treehouse.Space", space, { command: "remove_member", recipient: removed.pubkey }, rootCap(space));
-    const spaceRoute = env.relay.routes.find((r) => r.replica === env.group.space.replica)!;
-    const client = await connectAs(env.group.admin, spaceRoute);
+    const space = (await observeRelay(ready, ready.group.admin.pubkey)).spaceFrames;
+    const removal = await authorAs(ready.group.admin, "Treehouse.Space", space, { command: "remove_member", recipient: removed.pubkey }, rootCap(space));
+    const spaceRoute = ready.relay.routes.find((r) => r.replica === ready.group.space.replica)!;
+    const client = await connectAs(ready.group.admin, spaceRoute);
     try {
       const report = await client.relay(removal);
       if (report.accepted.length !== 1 || report.accepted[0] !== removal.id) throw new Error(`removal not accepted: ${JSON.stringify(report)}`);
@@ -220,63 +383,75 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
       await removed.session.syncNow();
       await pause(100);
     }
+    const heldOps = () => removed.session.read().timelines[thread]!.health.ops;
+    const removedOnRelayBefore = authoredBy((await observeRelay(ready, ready.group.admin.pubkey)).threadFrames, removed.pubkey);
+    const removedHeldBefore = heldOps();
     const attempt = await removed.session.postMessage(thread, "this post must not be signed (scripted)");
+    const removedHeld = { before: removedHeldBefore, after: heldOps() };
     const removedAttempt = { ok: attempt.ok, reason: attempt.ok ? null : String(attempt.reason) };
     if (attempt.ok) throw new Error("the removed member's session signed a post");
+    if (removedAttempt.reason !== "no_capability") throw new Error(`the removed member's post was refused for ${removedAttempt.reason}, not no_capability`);
+    if (removedHeld.after !== removedHeld.before) throw new Error("the removed member's session holds a new thread op after its refused post");
     say(`[seed] ${removed.name} tried to post: refused by the session (${removedAttempt.reason}); non-claim: nothing is said about how the Thread judge would treat a post signed outside the session`);
 
-    // Sync all, twice so every member holds every op the others sent.
+    // Sync all until every remaining member renders the same thread and roster, and the live posts match the
+    // observer's own judgment of a fresh relay pull. A sync that returns before pulling an op is retried.
     const current = people.filter((_, i) => i !== removedIndex);
-    for (let round = 0; round < 2; round++) for (const who of current) must(await who.session.syncNow(), "final sync");
+    const convergeBy = Date.now() + 60_000;
+    let views: MemberView[];
+    let observed: Awaited<ReturnType<typeof observeRelay>>;
+    for (;;) {
+      for (const who of current) must(await who.session.syncNow(), "final sync");
+      observed = await observeRelay(ready, ready.group.admin.pubkey);
+      views = current.map((who) => viewOf(who, thread));
+      const disagreement = viewsDisagree(views, judged("Treehouse.Thread", observed.threadFrames).view.posts);
+      if (disagreement === null) break;
+      if (Date.now() > convergeBy) throw new Error(`the remaining members never converged: ${disagreement}`);
+      await pause(200);
+    }
 
-    // The admin's judged view, and an independent observer pull judged with lattice-client.
-    const adminModels = thisAdmin.session.read();
-    const timeline = adminModels.timelines[thread]!;
-    const live = timeline.messages.filter((m: MessageView) => m.removed === null && m.standing === "honored");
-    const observed = await observeRelay(env, env.group.admin.pubkey);
-    const judgeStart = Date.now();
+    // The final full judge of each replica, timed apart, over the same observer pull.
+    const spaceStart = Date.now();
     const space2 = judged("Treehouse.Space", observed.spaceFrames);
+    const judgeSpaceMs = Date.now() - spaceStart;
+    const threadStart = Date.now();
     const thread2 = judged("Treehouse.Thread", observed.threadFrames);
-    const judgeMs = Date.now() - judgeStart;
+    const judgeThreadMs = Date.now() - threadStart;
+    const judgedReplica = observed.threadFrames.length >= observed.spaceFrames.length ? ("thread" as const) : ("space" as const);
     const quarantined = [...space2.view.quarantineReasons, ...thread2.view.quarantineReasons].map(([id, reason]) => ({ id, reason }));
     const removals = space2.ops.filter((op) => op.command === "remove_member" && !space2.view.quarantineReasons.has(op.id)).length;
+    const removedOnRelay = { before: removedOnRelayBefore, after: thread2.ops.filter((op) => (op.authorPubkey ?? op.author) === removed.pubkey).length };
+    if (removedOnRelay.after !== removedOnRelay.before) throw new Error("a thread op by the removed member reached the relay after its refused post");
 
-    const views: MemberView[] = current.map((who) => {
-      const models = who.session.read();
-      return {
-        name: who.name,
-        pubkey: who.pubkey,
-        order: models.timelines[thread]!.messages.map((m: MessageView) => m.ref.root),
-        roster: models.roster.members.map((m) => m.pubkey).sort(),
-        unread: models.timelines[thread]!.unreadCount,
-      };
-    });
-    const first = views[0]!;
-    for (const view of views)
-      if (view.order.join() !== first.order.join() || view.roster.join() !== first.roster.join()) throw new Error(`${view.name}'s view differs from ${first.name}'s`);
-
+    const adminModels = thisAdmin.session.read();
+    const adminView = views[0]!;
     const report: SeedReport = {
       seeded,
       members: adminModels.roster.members.length,
       removed: removals,
       threads: adminModels.threads.threads.length,
-      postsVisible: live.length,
-      edits: live.filter((m: MessageView) => m.edited).length,
-      deletions: timeline.messages.filter((m: MessageView) => m.removed === "by_author").length,
+      postsVisible: adminView.messages.filter((m) => m.removed === null && m.standing === "honored").length,
+      edits: adminView.edits,
+      deletions: adminView.deletions,
       quarantined,
       opsSpace: observed.spaceFrames.length,
       opsThread: observed.threadFrames.length,
       removedAttempt,
+      removedOnRelay,
+      removedHeld,
       wallMs: Date.now() - started,
-      judgeMs,
+      judgeMs: judgedReplica === "thread" ? judgeThreadMs : judgeSpaceMs,
+      judgedReplica,
+      judgeSpaceMs,
+      judgeThreadMs,
       views,
-      adminUnread: timeline.unreadCount,
+      adminUnread: adminView.unread,
     };
     printSummary(report, say);
 
     if (options.keep) {
       keepRunning = true;
-      await keepOpen(env, thisAdmin, options, say).catch((error: unknown) => {
+      await keepOpen(ready, thisAdmin, options, say).catch((error: unknown) => {
         keepRunning = false;
         throw error;
       });
@@ -284,9 +459,9 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
     return report;
   } finally {
     if (!keepRunning) {
-      for (const joiner of joiners) await joiner.close().catch(() => undefined);
-      await admin?.close().catch(() => undefined);
-      await env.stop().catch(() => undefined);
+      process.off("SIGINT", onSigint);
+      process.off("SIGTERM", onSigterm);
+      await cleanup();
     }
   }
 }
@@ -303,22 +478,16 @@ function printSummary(r: SeedReport, say: (text: string) => void): void {
   say(`  quarantined ops      ${r.quarantined.length}${r.quarantined.length ? ` (${r.quarantined.map((q) => q.reason).join(", ")})` : ""}`);
   say(`  ops per replica      space ${r.opsSpace}, thread ${r.opsThread}`);
   say(`  admin unread         ${r.adminUnread}`);
-  say(`  wall time            ${(r.wallMs / 1000).toFixed(1)} s total; final full judge of the largest replica (${r.opsThread >= r.opsSpace ? "thread" : "space"}) ${r.judgeMs} ms in Node`);
+  say(`  wall time            ${(r.wallMs / 1000).toFixed(1)} s total`);
+  say(`  final full judge     ${r.judgedReplica} (largest replica) ${r.judgeMs} ms in Node; space ${r.judgeSpaceMs} ms, thread ${r.judgeThreadMs} ms`);
   say("  tier                 Core (Node, loopback relay); says nothing about a phone's performance");
 }
 
-/** --keep: leave the relay and the admin up; with --join-request, run the admin side of one more ceremony. */
+/** The acceptance artifact decoder refuses anything over 4,096 characters; a pasted line may carry a little padding. */
+const MAX_INPUT_LINE = 8192;
+
+/** --keep: leave the relay and the admin up (seedGroup's signal handlers stop them); with --join-request, run the admin side of one more ceremony. */
 async function keepOpen(env: CeremonyEnv, admin: AdminPhone, options: SeedOptions, say: (text: string) => void): Promise<void> {
-  let stopping = false;
-  const stop = async (code: number) => {
-    if (stopping) return;
-    stopping = true;
-    await admin.close().catch(() => undefined);
-    await env.stop().catch(() => undefined);
-    process.exit(code);
-  };
-  process.on("SIGINT", () => void stop(130));
-  process.on("SIGTERM", () => void stop(143));
   for (const route of env.relay.routes) say(`[keep] route ${route.replica.startsWith("replica:treehouse:space:") ? "space " : "thread"} ${route.url}`);
   if (!options.joinRequest) {
     say("[keep] the relay and the admin are up. To join from the mobile app on an iOS Simulator through the ceremony:");
@@ -330,13 +499,11 @@ async function keepOpen(env: CeremonyEnv, admin: AdminPhone, options: SeedOption
   }
   const recipient = decodeTreehouseJoinRequest(options.joinRequest!).publicKey;
   const realm = defaultJoinerRealm(recipient);
-  const lines = createInterface({ input: process.stdin, terminal: false })[Symbol.asyncIterator]();
+  const nextLine = boundedLineReader(process.stdin, MAX_INPUT_LINE);
   const readLine = async (prompt: string): Promise<string> => {
     process.stderr.write(`${prompt}\n> `);
     for (;;) {
-      const next = await lines.next();
-      if (next.done) throw new Error("stdin closed");
-      const text = String(next.value).trim();
+      const text = (await nextLine()).trim();
       if (text) return text;
     }
   };
@@ -351,16 +518,20 @@ async function keepOpen(env: CeremonyEnv, admin: AdminPhone, options: SeedOption
   console.log(offer);
   must(await admin.ceremony.scanAcceptance(await readLine("Paste the acceptance from the app:")), "scan acceptance");
   const admitted = must(await admin.ceremony.admit(recipient), "admit");
-  say(`[keep] admitted: admit and ${admitted.grantIds.length} grant(s) signed. Ctrl-C stops the relay.`);
+  say(`[keep] admit and ${admitted.grantIds.length} grant(s) signed; waiting for them on the relay`);
+  await awaitAdmissionOnRelay(admin.ceremony, recipient);
+  say("[keep] admitted: the admit and grants are on the relay, so the app can finish. Ctrl-C stops the relay.");
   await new Promise<never>(() => undefined);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  seedGroup(parseSeedArgs(process.argv.slice(2))).then(
-    () => process.exit(0),
-    (error: unknown) => {
-      console.log(`SEED_GROUP FAILED: ${error instanceof Error ? error.message : String(error)}`);
-      process.exit(1);
-    },
-  );
+  Promise.resolve()
+    .then(() => seedGroup(parseSeedArgs(process.argv.slice(2))))
+    .then(
+      () => process.exit(0),
+      (error: unknown) => {
+        console.log(`SEED_GROUP FAILED: ${error instanceof Error ? error.message : String(error)}`);
+        process.exit(1);
+      },
+    );
 }

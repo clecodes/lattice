@@ -1,26 +1,114 @@
 import assert from "node:assert/strict";
+import { PassThrough } from "node:stream";
 import { test } from "node:test";
-import { parseSeedArgs, seedGroup } from "../support/demo_seed_group_run.mjs";
+import { awaitAdmissionOnRelay, boundedLineReader, parseSeedArgs, seedGroup, viewsDisagree } from "../support/demo_seed_group_run.mjs";
+import type { MemberView, SeedReport, SharedMessage } from "../support/demo_seed_group_run.mjs";
 
 // Row 700 (demo scaffolding; Core evidence): the seed script's own main function, run with four members (the admin plus three, one of them removed) against a
-// real local BEAM relay. The reference is each remaining member's own session view, compared with the others':
-// the same ordered messages and the same roster. The removed member's post attempt is refused by its session, so
-// no view holds it. Nothing is claimed about what the Thread judge would do with a post signed outside the session.
+// real local BEAM relay. The reference is each remaining member's own session view, compared with the others' and with
+// an observer's own judgment of the relay log: the same ordered messages with the same text, edit, removal and standing,
+// and the same roster. The removed member's post attempt is refused by its session for no_capability, holds no new op on
+// its phone and puts none on the relay, so no view holds it. Nothing is claimed about what the Thread judge would do
+// with a post signed outside the session.
 
-test("four seeded members converge on one view, and the removed member's post is refused by its session", { timeout: 120_000 }, async () => {
-  const report = await seedGroup(parseSeedArgs(["--members", "4", "--seed", "core-test"]), () => undefined);
-  assert.equal(report.seeded, 4);
-  assert.equal(report.members, 3, "one member was removed");
+/** The same assertions as the on-demand nine-member test (test/slow/demo_seed_group_full.test.mts). */
+function assertConverged(report: SeedReport, size: number): void {
+  assert.equal(report.seeded, size);
+  assert.equal(report.members, size - 1, "one member was removed");
   assert.equal(report.removed, 1);
-  assert.equal(report.views.length, 3, "every remaining member is compared");
+  assert.equal(report.views.length, size - 1, "every remaining member is compared");
+  assert.deepEqual(report.quarantined, [], "the judge quarantined nothing");
   const [first, ...rest] = report.views;
   for (const view of rest) {
-    assert.deepEqual(view.order, first!.order, `${view.name} sees the same ordered messages`);
+    assert.deepEqual(view.messages, first!.messages, `${view.name} renders the same messages, text, edits and removals`);
     assert.deepEqual(view.roster, first!.roster, `${view.name} sees the same roster`);
   }
-  assert.equal(first!.roster.length, 3);
-  assert.equal(report.removedAttempt.ok, false, "the session refuses to sign the removed member's post");
-  assert.equal(first!.order.length, 4 + 3, "four first posts and three second posts, and no post by the removed member afterwards");
-  assert.equal(report.edits, 1);
-  assert.equal(report.deletions, 1);
+  for (const view of report.views) {
+    assert.equal(view.edits, 1, `${view.name} sees one edit`);
+    assert.equal(view.deletions, 1, `${view.name} sees one deletion`);
+  }
+  assert.equal(first!.roster.length, size - 1);
+  assert.deepEqual(report.removedAttempt, { ok: false, reason: "no_capability" }, "the session refuses to sign the removed member's post");
+  assert.equal(report.removedHeld.after, report.removedHeld.before, "the removed phone holds no new thread op");
+  assert.equal(report.removedOnRelay.after, report.removedOnRelay.before, "no new op by the removed member reached the relay");
+  assert.equal(first!.order.length, size + 3, "a first post each and three second posts, and no post by the removed member afterwards");
+}
+
+test("four seeded members converge on one view, and the removed member's post is refused by its session", { timeout: 120_000 }, async () => {
+  assertConverged(await seedGroup(parseSeedArgs(["--members", "4", "--seed", "core-test"]), () => undefined), 4);
+});
+
+test("the seed arguments refuse what they cannot honour instead of falling back", () => {
+  assert.deepEqual(parseSeedArgs([]), { members: 12, seed: "treehouse", keep: false, joinRequest: null });
+  assert.deepEqual(parseSeedArgs(["--members", "9", "--keep", "--join-request", "r", "--seed", "s"]), { members: 9, seed: "s", keep: true, joinRequest: "r" });
+  for (const argv of [
+    ["--members"],
+    ["--members", "--keep"],
+    ["--members=9"],
+    ["--members", "2"],
+    ["--members", "16"],
+    ["--members", "9.5"],
+    ["--members", "1e1"],
+    ["--members", "4", "--members", "5"],
+    ["--seed"],
+    ["--join-request", "r"],
+    ["--keep", "--keep"],
+    ["--verbose"],
+  ])
+    assert.throws(() => parseSeedArgs(argv), Error, JSON.stringify(argv));
+});
+
+test("a direct seedGroup call gets the same member limits before any relay starts", async () => {
+  for (const members of [100_000_000, 2, 3.5])
+    await assert.rejects(seedGroup({ members, seed: "x", keep: false, joinRequest: null }, () => undefined), /3 to 15/);
+  await assert.rejects(seedGroup({ members: 4, seed: "x", keep: false, joinRequest: "r" }, () => undefined), /needs --keep/);
+});
+
+const message = (root: string, over: Partial<SharedMessage> = {}): SharedMessage => ({ root, latest: root, text: `t${root}`, edited: false, removed: null, standing: "honored", ...over });
+const view = (name: string, messages: SharedMessage[]): MemberView => ({
+  name,
+  pubkey: name,
+  order: messages.map((m) => m.root),
+  messages,
+  roster: ["a", "b"],
+  edits: 0,
+  deletions: 0,
+  unread: 0,
+});
+
+test("views with the same post ids but a stale edit or deletion do not count as converged", () => {
+  const settled = [message("1", { latest: "1e", text: "new", edited: true }), message("2", { text: "", removed: "by_author" }), message("3")];
+  const judgedPosts = [{ id: "1", text: "new" }, { id: "3", text: "t3" }];
+  assert.equal(viewsDisagree([view("a", settled), view("b", settled)], judgedPosts), null);
+  // Before the fix only root ids were compared: each of these views has the same roots as `settled`.
+  const staleEdit = [message("1"), settled[1]!, settled[2]!];
+  const staleDelete = [settled[0]!, message("2"), settled[2]!];
+  assert.match(viewsDisagree([view("a", settled), view("b", staleEdit)], judgedPosts) ?? "", /differs/);
+  assert.match(viewsDisagree([view("a", settled), view("b", staleDelete)], judgedPosts) ?? "", /differs/);
+  // Every member agreeing on a stale thread is still refused: the observer's judgment of the relay log disagrees.
+  assert.match(viewsDisagree([view("a", staleEdit), view("b", staleEdit)], judgedPosts) ?? "", /observer/);
+});
+
+test("--keep waits for the admit and grants on the relay before saying admitted", async () => {
+  let calls = 0;
+  const later = { waitAdmissionOnRelay: async () => ({ ok: true as const, value: ++calls >= 3 }) };
+  await awaitAdmissionOnRelay(later, "k", { pauseMs: 1 });
+  assert.equal(calls, 3, "it kept syncing until the relay held the admission");
+  const never = { waitAdmissionOnRelay: async () => ({ ok: true as const, value: false }) };
+  await assert.rejects(awaitAdmissionOnRelay(never, "k", { tries: 3, pauseMs: 1 }), /never reached the relay/);
+  const refused = { waitAdmissionOnRelay: async () => ({ ok: false as const, reason: "quarantined" as const }) };
+  await assert.rejects(awaitAdmissionOnRelay(refused, "k", { pauseMs: 1 }), /quarantined/);
+});
+
+test("the acceptance prompt refuses an over-long line before buffering all of it", async () => {
+  const input = new PassThrough();
+  const next = boundedLineReader(input, 16);
+  input.write("short\r\nsecond line\n");
+  assert.equal(await next(), "short");
+  assert.equal(await next(), "second line");
+  const pending = next();
+  input.write("A".repeat(10));
+  input.write("A".repeat(10));
+  await assert.rejects(pending, /longer than 16/);
+  input.destroy();
 });
