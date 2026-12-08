@@ -235,6 +235,11 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Why</dt><dd>This is a tests-only change with no engine code in it, so a remaining weak assertion cannot break anything. It can only miss a future bug, and row 750 already tracks strengthening these properties.</dd>
 <dt>Also recorded</dt><dd>Nothing under <code>apps/lattice_core/lib</code> differs from main on the branch. One mutant (a judge that counts a concurrent heartbeat) was reasoned about but never run.</dd>
 </dl></section>
+<section class="d" id="r7-37"><h2><span>R7-37</span> Row 702: the late-arrival sentence differs from the plan's, and that is accepted</h2><dl>
+<dt>Decision</dt><dd>Plan 702 fixed the sentence as "…above a post marked as read on this phone." The screen ships "It was unread and sorted above a post this phone had already marked." The substitute stands.</dd>
+<dt>Why</dt><dd><code>test/core/strings.test.mts</code> forbids the word "read" outside one approved hosting sentence, and changing that rule is outside the plan. The substitute keeps the meaning (a position relative to the read marker), makes no arrival-time claim and uses no timestamp.</dd>
+<dt>Also recorded</dt><dd>PR #301 is Core tier only. The screen has never been rendered: no Simulator run, and the package has no render harness (rows 731 and 751). Ledger pushes to PR #290 are now batched, because each push ran the full CI matrix and added to the download rate limiting recorded in row 730.</dd>
+</dl></section>
 
 </main>
 </body>
