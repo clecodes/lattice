@@ -97,11 +97,14 @@ defmodule Lattice2.CrdtPropertyTest do
   # edit and tombstone the same elements (concurrent edits and deletes collide).
   # Each pool id carries one fixed value and sort key, mirroring the real-system
   # invariant that an id is a content hash of its insert. Edit tags are
-  # `{height, value}` with a tiny height range, so a tag determines its value as
-  # unique `{height, op_id}` tags do in the real system, and concurrent edits of
-  # one id often race. Edits and deletes may target any pool id, including one this
+  # `{height, edit_op_id}` with a tiny height range, so concurrent edits of one id
+  # often race on height. The edit body is a fixed function of the edit op id (an
+  # op id determines its body in the real system) whose order disagrees with the op
+  # id order, so a merge that broke height ties by body rather than op id fails. Edits and deletes may target any pool id, including one this
   # list has not inserted (a delete or edit delivered before its insert).
   @pool for k <- 0..3, do: {"e#{k}", "v#{k}", {rem(k * 3, 4), "e#{k}"}}
+  # Edit op id -> body; body order ("x" < "y" < "z") disagrees with op id order.
+  @edit_bodies %{"op-a" => "y", "op-b" => "z", "op-c" => "x"}
 
   defp pool_entry(k), do: Enum.at(@pool, k)
 
@@ -112,7 +115,7 @@ defmodule Lattice2.CrdtPropertyTest do
 
     one_of([
       tuple({constant(:insert), k}),
-      tuple({constant(:edit), k, integer(0..3), member_of(["a", "b", "c"])}),
+      tuple({constant(:edit), k, integer(0..3), member_of(Map.keys(@edit_bodies))}),
       tuple({constant(:delete), k})
     ])
   end
@@ -123,9 +126,9 @@ defmodule Lattice2.CrdtPropertyTest do
         {id, value, sort_key} = pool_entry(k)
         CausalList.insert(acc, id, value, sort_key)
 
-      {:edit, k, height, value}, acc ->
+      {:edit, k, height, edit_id}, acc ->
         {id, _value, _sort_key} = pool_entry(k)
-        CausalList.edit(acc, id, value, {height, value})
+        CausalList.edit(acc, id, Map.fetch!(@edit_bodies, edit_id), {height, edit_id})
 
       {:delete, k}, acc ->
         {id, _value, _sort_key} = pool_entry(k)
@@ -134,8 +137,8 @@ defmodule Lattice2.CrdtPropertyTest do
   end
 
   # Independent model of the list a set of steps denotes: inserted, never-deleted
-  # ids in `{sort_key, id}` order, each showing its greatest-tag edit or else its
-  # inserted value.
+  # ids in `{sort_key, id}` order, each showing the body of its greatest
+  # `{height, edit_op_id}` edit or else its inserted value.
   defp model_value(steps) do
     deleted = for {:delete, k} <- steps, into: MapSet.new(), do: k
     inserted = for {:insert, k} <- steps, not MapSet.member?(deleted, k), uniq: true, do: k
@@ -144,9 +147,9 @@ defmodule Lattice2.CrdtPropertyTest do
     |> Enum.map(&{&1, pool_entry(&1)})
     |> Enum.sort_by(fn {_k, {id, _value, sort_key}} -> {sort_key, id} end)
     |> Enum.map(fn {k, {_id, value, _sort_key}} ->
-      case for({:edit, ^k, height, v} <- steps, do: {{height, v}, v}) do
+      case for({:edit, ^k, height, edit_id} <- steps, do: {height, edit_id}) do
         [] -> value
-        edits -> edits |> Enum.max() |> elem(1)
+        tags -> Map.fetch!(@edit_bodies, tags |> Enum.max() |> elem(1))
       end
     end)
   end
@@ -175,6 +178,15 @@ defmodule Lattice2.CrdtPropertyTest do
       assert CausalList.value(CausalList.merge(build_list(sa), build_list(sb))) ==
                model_value(sa ++ sb)
     end
+  end
+
+  test "CausalList breaks an equal-height edit race by edit op id, not by body" do
+    base = CausalList.insert(CausalList.new(), "p", "original", {0, "p"})
+    left = CausalList.edit(base, "p", "z", {1, "op-a"})
+    right = CausalList.edit(base, "p", "a", {1, "op-z"})
+
+    assert CausalList.value(CausalList.merge(left, right)) == ["a"]
+    assert CausalList.value(CausalList.merge(right, left)) == ["a"]
   end
 
   test "CausalList edit, delete and delete-before-insert take effect across a merge" do

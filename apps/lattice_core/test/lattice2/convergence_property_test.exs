@@ -305,18 +305,21 @@ defmodule Lattice2.ConvergencePropertyTest do
     check all(
             seed <- string(:alphanumeric, min_length: 1, max_length: 6),
             heartbeat <- one_of([constant(nil), integer(0..3)]),
+            seen? <- boolean(),
             claim_tick <- integer(0..6),
             max_runs: 60
           ) do
       sim = base_sim(seed)
 
+      # Only a heartbeat the claim saw counts: a concurrent one (not synced to r1
+      # before the claim) leaves the holder's last activity at the genesis tick 0.
       {sim, last_active} =
         case heartbeat do
           nil -> {sim, 0}
-          h -> {elem(Sim.heartbeat(sim, "r0", :moderator, h), 0), h}
+          h -> {elem(Sim.heartbeat(sim, "r0", :moderator, h), 0), if(seen?, do: h, else: 0)}
         end
 
-      sim = Sim.sync(sim, "r0", "r1")
+      sim = if seen?, do: Sim.sync(sim, "r0", "r1"), else: sim
       {sim, claim} = Sim.succeed(sim, "r1", :moderator, at_tick: claim_tick)
       {sim, lock} = Sim.command(sim, "r1", :lock, [])
       sim = Sim.sync_all(sim)
@@ -344,6 +347,20 @@ defmodule Lattice2.ConvergencePropertyTest do
     # tick 2 is premature and one at tick 4 is honored.
     refute r1_holds?.(run([{:heartbeat, 0}, {:sync, 0, 1}, {:succeed, 0}], "s"))
     assert r1_holds?.(run([{:heartbeat, 0}, {:sync, 0, 1}, {:succeed, 2}], "s"))
+    # The same heartbeat left unsynced is concurrent with the claim at tick 2, so the
+    # claim saw last activity at genesis (tick 0) and is honored.
+    assert r1_holds?.(run([{:heartbeat, 0}, {:succeed, 0}], "s"))
+  end
+
+  test "the generated revoke action quarantines a later post as :revoked_capability" do
+    sim = run([{:revoke, 2}, {:sync, 0, 2}, {:post, 2, "after"}], "s")
+    {:ok, body} = Thread.command_body(:post, ["after"])
+
+    post =
+      sim |> Sim.log("r0") |> Log.ops() |> Map.values() |> Enum.find(&(&1.body == body))
+
+    assert post, "the generated post was not authored"
+    assert_verdict(sim, post.id, {true, :revoked_capability})
   end
 
   defp elem_first(tuple) when is_tuple(tuple), do: elem(tuple, 0)

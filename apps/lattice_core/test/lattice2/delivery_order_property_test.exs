@@ -169,6 +169,9 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
 
     assert report.pending == []
     assert Log.op_ids(fresh) == authored_ids(authored)
+    # The causal frontier (the deps the next authored op signs) must match the one
+    # recomputed from the author-side op set, whatever order the ops arrived in.
+    assert Log.frontier(fresh) == Log.frontier(Log.from_ops(original.replica, authored))
 
     assert Authority.analyze(Thread, fresh).reasons ==
              Authority.analyze(Thread, original).reasons
@@ -211,6 +214,22 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
       ops = Dag.topo_sort(authored)
 
       for s <- order_seeds, do: assert_same(sim, authored, random_shuffle(ops, s))
+    end
+  end
+
+  test "a post after the generated revoke keeps its :revoked_capability verdict through shuffled delivery" do
+    {sim, authored} = run([{:revoke, 2}, {:sync, 0, 2}, {:post, 2, "after"}], "revoke")
+
+    {:ok, body} = Thread.command_body(:post, ["after"])
+    post = Enum.find(Map.values(authored), &(&1.kind == :command and &1.body == body))
+
+    assert post, "the generated post was not authored"
+    assert Sim.quarantined(sim, "r0", post.id) == {true, :revoked_capability}
+
+    for s <- [1, 2, 3] do
+      shuffled = random_shuffle(Dag.topo_sort(authored), s)
+      {fresh, _report} = Sync.deliver(Log.new(Sim.log(sim, "r0").replica), shuffled)
+      assert Map.get(Authority.analyze(Thread, fresh).reasons, post.id) == :revoked_capability
     end
   end
 
