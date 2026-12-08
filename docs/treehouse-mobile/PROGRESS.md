@@ -198,8 +198,10 @@ Added `docs/research/founder_loss_in_app.md` and the throwaway `test/support/fou
 relay, no network, disposable keys) and judges it with lattice-client only. Ran: scenario A (leased transfer, then the
 starting key and the holder deleted), B (the starting key is the admin, deleted) and C (negative control: the
 helper-authored pin has no beacon policy, so the witnessed beacon is refused `unauthorized_beacon`); A and B end with
-every living identity naming the nominee as admin, and a lapsed lease refused `lease_expired`; `tsc --noEmit` clean.
-Not run: any simulator or device, any relay, `Lattice.Sim` against this probe, the Core suite. Tier: Core. No app
+every living identity naming the nominee as admin, and a lapsed lease refused `lease_expired`; `tsc --noEmit` clean (the tsconfig includes `test/**/*.mts`). The probe prints the judged `admin` field, not the Roster
+projection (no `admit_member` was run).
+Not run: lint (`expo lint` has no ESLint config in this package and its auto-setup failed on `"type": "module"`; the setup
+changes were reverted), any simulator or device, any relay, `Lattice.Sim` against this probe, the Core suite. Tier: Core. No app
 capability is claimed.
 
 ### 2026-12-05 · merge row 641 (#276) into the simulator pass (row 644)

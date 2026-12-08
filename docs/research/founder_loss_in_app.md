@@ -38,7 +38,9 @@ effects and refusals across runtimes". Its order, with who signs what:
 6. **Witnessed beacon, epoch 1** (`Sim.beacon(sim, "w1", 1, witnesses: ["w1","w2"])`): authored by a witness, signed
    by `threshold` witnesses over the claim `{replica, epoch, author, deps}`; `deps` is the author's frontier.
 7. **Continuation**: the nominee authors `{:succeed, :admin, delegation, {:continuation_v1, certificate}}` with a
-   non-live, leased delegation whose `expires_epoch <= basis epoch + max_lease_epochs`. The certificate holds
+   non-live, leased delegation within the profile's lease window (tested points: with `max_lease_epochs: 7`, basis epoch 0
+honors a lease to epoch 6 and refuses 7, "V04 lease window is inclusive and basis must be exact"; basis epoch 1 honors a
+lease to 7, as in the product fixture; the exact formula is not derived here). The certificate holds
    `threshold` witness signatures over a claim that binds profile id, predecessor holder and holder-epoch op id,
    successor, delegation id, author, deps, epoch and epoch basis.
 8. **Effect**: `Authority.holder_epoch(Space, log, :admin).op_id == acquisition id`; the predecessor's later command
@@ -57,9 +59,10 @@ holder-epoch op, and the author's current frontier (the claim binds it).
 |---|---|---|
 | `:unauthorized_beacon` | a witness subset below threshold; a beacon by a non-root without policy; a step above `max_epoch_step` | `witnessed_beacon_test`: "founder loss permits predelegated admission, surviving issuer revocation and witnessed lease lapse" (subset of 1 witness); "initial and descendant step bounds, monotonicity, and the fixed safe horizon" (epoch 10 and 20 refused). Above the fixed horizon the same test shows `:malformed_term` |
 | `:stale_beacon` | an epoch not strictly above the causal ancestry's maximum | `lease_lapse_test`: "V3 - a non-monotonic root beacon quarantines :stale_beacon" |
-| `:invalid_continuation_certificate` | wrong witness set size, replayed consent for a different frontier | `continuation_product_integration_test`; `bounded_continuation_test` "V09 threshold loss stalls, hostile quorum cannot add operations" |
-| `:unauthorized_continuation` | a continuation by someone who is not the holder or the pinned nominee | "V09 threshold loss stalls, hostile quorum cannot add operations" |
-| `:continuation_scope_exceeded` | wider ops, or a lease past `basis + max_lease_epochs` | "V04 lease window is inclusive and basis must be exact"; "V03 wider ops, extra roles, live, parent and unleased delegation refuse" |
+| `:invalid_continuation_certificate` | a freshly signed but altered claim (other pin id, empty deps), one witness only, a surplus unpinned witness, a duplicated signature; consent replayed for another frontier | "V05 freshly signed altered claim and bad surplus witness cannot authorize"; "V09 ..."; `continuation_product_integration_test` |
+| `:unauthorized_continuation` | a continuation by someone who is neither the holder nor the pinned nominee; the old nominee after a root-authored replacement pin | "V09 ..."; "V02 absent, concurrent and invalid replacement pins never retroactively authorize" |
+| `:continuation_not_configured` | a continuation attempted before any pin exists (stays refused after a pin arrives later) | "V02 ..." |
+| `:continuation_scope_exceeded` | wider ops, extra roles, a live or parented delegation, an unleased delegation (all from the holder), or a lease past the window | "V03 wider ops, extra roles, live, parent and unleased delegation refuse"; "V04 lease window is inclusive and basis must be exact" |
 | `:invalid_continuation_epoch` | empty or mismatched epoch basis | "V04 lease window is inclusive and basis must be exact" |
 | `:stale_continuation` | a second attempt on a predecessor already consumed (holder and nominee racing) | "V06 independent holder and nominee attempts consume exactly one predecessor" |
 | `:not_holder` | the old holder's command after a continuation | `continuation_product_integration_test` |
@@ -68,18 +71,26 @@ holder-epoch op, and the author's current frontier (the claim binds it).
 ### 1.3 Facts that change the design
 
 - **The handoff does not need a leased transfer.** "V04 lease window is inclusive and basis must be exact" has the
-  nominee continue the founder's own, unleased admin; "V09 threshold loss stalls, hostile quorum cannot add
-  operations" and "V06 independent holder and nominee attempts consume exactly one predecessor" continue an
-  **unleased** `Sim.transfer`. The plan left "could an unleased transfer hand off" untested; these tests say yes.
-  The lease matters for something else: lapsing grants (1.4).
+  nominee continue the root's own genesis admin, which is unleased (and probe scenario B, section 4, does the same
+  through lattice-client). "V09 ..." and "V06 independent holder and nominee attempts consume exactly one
+  predecessor" run over an **unleased** `Sim.transfer`: there the holder's continuation is honored and, in V06, one
+  of the holder's and the nominee's racing attempts wins. So an unleased predecessor can be continued; a nominee
+  succeeding over an unleased **transfer** (as opposed to the genesis grant) is shown only as one possible winner in
+  V06, not by a dedicated test. The lease matters for something else: lapsing grants (1.4).
 - **Witnesses can install the nominee while the predecessor is alive.** "V09 ..." honors a continuation by the
   living holder with witnesses `w1,w3`, and the product fixture accepts the nominee at epoch 1 while the
   predecessor's lease runs to epoch 6. The judge checks the continuation's own expiry bound and the predecessor
   by op id, not whether the predecessor's lease has lapsed. The holder changes at once: the fixture refuses the
   predecessor's later command as `:not_holder`. (It does not test a concurrent command; do not claim both admins
   keep authority.)
-- **A pin added late never helps a lost founder.** "V02 absent, concurrent and invalid replacement pins never
-  retroactively authorize". The pin is root-authored, so it must exist before the root is gone.
+- **Pin and policy are changeable only by a live root.** "V02 ..." shows a continuation attempted before a pin exists
+  is `:continuation_not_configured` and stays refused after a pin arrives, and that a **root-authored replacement pin**
+  (new nominee, `max_lease_epochs: 3`) is honored while the old nominee becomes `:unauthorized_continuation`.
+  "policy selection is causal and invalid later values do not erase a valid policy" shows the same for the beacon
+  policy (a root-authored replacement witness set takes over; a malformed or non-root replacement does not).
+  Both are root-authored, so once the root is gone neither can change: that last step is an inference from who may
+  author them (`witnessed_beacon_test` "only the resolved legacy root can introduce a beacon policy"), not a test of
+  a dead root.
 - **Two renewals without the founder.** `bounded_continuation_lifecycle_test` "V07 replica #{index} survives two
   renewals without any founder record": witness beacons advance epochs 1 to 14, the holder renews at epochs 5 and
   10, old and intermediate member grants return `:lease_expired`, the current generation is honored.
@@ -131,13 +142,18 @@ and its own comment says it does not create the bounded profile. It is not used 
 **(a) Can a group be created with witnesses and a pin, given "Start a group" makes a one-person group?** Not at
 creation: a one-person group has no nominee and no witnesses, and `prepareTreehouseBoundedSpaceCreation` writes an
 empty policy map (`start_group_frames.ts:18-22`). The smallest creation flow is **promotion**: while the founder is
-alive, once at least five distinct keys exist (founder, nominee, three witnesses), the founder authors the one
-combined pin and a root beacon at epoch 0. This is allowed by plan 177's wording. Its "creation-time decision with
+alive, once enough distinct keys exist, the founder authors the one combined pin and a root beacon at epoch 0. How
+many keys is a policy choice: `normalizeContinuationProfile` (`continuation.ts:221`) accepts one witness with
+threshold 1, and the helpers require the nominee and every witness to differ from the root and from each other, so the
+technical minimum is three keys (root, nominee, one witness), reachable when the third member joins. One witness is a
+single key that alone can install the nominee, so the fixtures' five (root, nominee, three witnesses, threshold 2) is
+the shape this document designs around, not a limit of the engine. This is allowed by plan 177's wording. Its "creation-time decision with
 no later repair" sentence (line 170) is about leasing founder-issued grants at issue time, not about witnesses;
 plan 179 states the pin is root-authored and a live root may add one, and `authorTreehouseContinuationPin` is
-written to run on a ready Space. What is irreversible: a pin after the founder is gone cannot authorize anything
-(V02), the witness set cannot be rotated afterwards (ADR 0004, plan 177 AF-2: "no post-genesis witness rotation"),
-and **every grant issued before leasing is a grant that can only be removed by lapse, which needs a lease**. A
+written to run on a ready Space. What is irreversible is only what happens **after loss**: while the root lives it may replace the pin (V02) and the
+beacon policy ("policy selection is causal ..."), so witnesses and nominee can be changed by the starting key; once it
+is gone neither can be (plan 177 AF-2 cites ADR 0004 for "no post-genesis witness rotation" outside the root, and no
+key rotation or recovery exists), and **every grant issued before leasing is a grant that can only be removed by lapse, which needs a lease**. A
 group that wants removable members after founder loss must lease member grants from the first admission. The
 input of `authorTreehouseAdmitAndGrant` (`treehouse_enrollment.ts:396`) has no lease field today; whether leasing
 is added there or elsewhere is a build question, not answered here.
@@ -152,15 +168,18 @@ a standing power over all leased grants. Epochs are logical, not time; there is 
 
 **(c) What would a member see between the admin's last action and the new admin's first?** The engine gives no
 signal that the admin is gone: epochs advance only when a witness acts, and continuation is allowed at any time
-(1.3). So the screens would be driven by human events, not detection. Proposed, screen by screen, none built:
+(1.3), and the older design records give no absence signal to build on: the legacy succession tick is author-asserted
+and untrusted (ADR 0004; plan 177 AF-2). So the screens would be driven by human events, not detection. Proposed, screen by screen, none built:
 1. Group home: unchanged until a member opens a "Request a new admin" card (a Safety-card sibling) showing the
    pinned nominee's petname and "2 of 3 witnesses must agree".
 2. Witness view (on three phones): the exact claim in words (who, replacing whom, valid until epoch N), with
    Approve; the signature is over the real claim bytes.
 3. Nominee view: "Waiting for approvals" then "You are the admin" once the continuation op is honored.
 4. Everyone else: Roster shows the new admin only after their own judge honors the continuation; until then they
-   see the old admin, and the old admin's pending commands still apply (a concurrent attempt resolves as one
-   winner, `:stale_continuation` for the other, V06).
+   see the old admin (the probe prints exactly that, section 4). What happens to a command the old admin authors
+   concurrently with the continuation is **untested** (the fixture only checks the predecessor's command *after* the
+   continuation: `:not_holder`). Two racing continuations resolve as one winner and `:stale_continuation` for the
+   other (V06).
 The existing Thread is a separate matter: its moderator is the phone's grant from the zeroed key `T`, and the app's
 Thread carries **no pin**. A Space-admin handoff admits and removes members and may create **new** Threads (V08),
 but does not give anyone moderator authority over the existing Thread. Unless Threads are created with
@@ -182,7 +201,8 @@ membership roster and new Threads survive".
 - Quorum loss is a stall, not a takeover: below threshold remaining witnesses make no progress, and there is no
   repair (no key rotation or recovery exists, and none may be assumed).
 
-**(e) What may the Safety card say afterwards?**
+**(e) What may the Safety card say afterwards?** Constraint: plan 177 line 66, "Copy must follow evidence, not precede
+it", and the mobile `AGENTS.md` rule to record only the evidence tier that ran.
 - At **Core** (what has run): nothing about the app. The only claim the evidence supports is a judge-level one:
   "In tests, a group set up with witnesses and a successor in advance can name a new admin without the original
   admin's key." That is engine evidence; it must not appear as an app promise, and it must not say "if your phone
@@ -204,7 +224,8 @@ non-starting keys). Each identity holds its own frame set; "sync" is the union o
 is all a delivery-only relay could do. Judging is `observeTreehouse`, `reviewContinuationFromFrames` and
 `assembleContinuationFromFrames`, the lattice-client judge the app uses. It is **not** `Lattice.Sim`; the BEAM
 side is the section 1 tests. It proves the TypeScript client can author and judge the handoff from primitives,
-not that the app can.
+not that the app can. No identity was admitted with `admit_member`, so what it prints is the judged `admin` field
+of the Space state, not the app's Roster projection (`projectRoster` reads that same field plus the member keys).
 
 Results of the three runs (each printed `PROBE_OK`):
 
@@ -257,4 +278,4 @@ when the creation half ships: the card stays as it is (3e).
 **Open risks to carry, not decide here.** A witness quorum is a standing power over the admin even when nobody is
 lost; a group of 9 to 15 people choosing 3 witnesses is a social decision the app would be encoding. Epochs are
 logical: nothing detects absence, so "the admin is gone" is always a human judgment. The nominee, witnesses and
-threshold cannot be rotated after the pin.
+threshold can be changed only by the starting key while it still exists; after its loss they are frozen.
