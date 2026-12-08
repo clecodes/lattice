@@ -86,6 +86,8 @@ defmodule Lattice.Authority do
   # Separates a replica *name* from the root-key commitment bound into its id.
   @root_marker "#root:"
   @witnessed_beacon_horizon 9_007_199_254_740_991
+  # Every key of a `%Delegation{}` (including `:__struct__`); the signature-check memo key.
+  @delegation_keys Map.keys(Delegation.__struct__())
 
   @type analysis :: %{
           quarantine: MapSet.t(Op.id()),
@@ -870,9 +872,10 @@ defmodule Lattice.Authority do
   # invalid same-id forgeries so an early bad signature cannot poison the genuine
   # delegation, while the forged op is still quarantined for audit.
   #
-  # `checked` memoizes `valid_sig?/1` per whole delegation term (never per id: a
-  # same-id forgery is a different term), so re-introducing identical bytes in many
-  # ops costs one signature check, not one per op.
+  # `checked` memoizes `valid_sig?/1` per delegation's struct fields (never per id:
+  # a same-id forgery differs in some field), so re-introducing identical bytes in
+  # many ops costs one signature check, not one per op. Extra map keys, which
+  # `valid_sig?/1` never reads, are dropped from the key.
   defp collect_delegations(ordered) do
     {acc, _checked} =
       Enum.reduce(ordered, {%{}, %{}}, fn op, {acc, checked} ->
@@ -890,13 +893,15 @@ defmodule Lattice.Authority do
   end
 
   defp checked_sig(checked, %Delegation{} = d) do
+    key = Map.take(d, @delegation_keys)
+
     case checked do
-      %{^d => valid?} ->
+      %{^key => valid?} ->
         {valid?, checked}
 
       _ ->
         valid? = Delegation.valid_sig?(d)
-        {valid?, Map.put(checked, d, valid?)}
+        {valid?, Map.put(checked, key, valid?)}
     end
   end
 
@@ -1193,9 +1198,11 @@ defmodule Lattice.Authority do
 
     # A valid introduction already implies a verified signature: collection
     # records an op id in `op_ids` only after `valid_sig?/1` held for that op's
-    # delegation, so no per-op recheck is needed here.
+    # delegation, so no per-op recheck is needed here. Only `:authority` ops are
+    # collected, so other kinds are skipped before any field of `d` is read.
     invalid_genesis =
-      for %Op{id: op_id, body: {:genesis, %Delegation{} = d, _policies}} <- ordered,
+      for %Op{id: op_id, kind: :authority, body: {:genesis, %Delegation{} = d, _policies}} <-
+            ordered,
           valid_delegation_intro?(delegations, d, op_id),
           reason = invalid_genesis_reason(d, deleg_valid[d.id], commitment),
           not is_nil(reason),

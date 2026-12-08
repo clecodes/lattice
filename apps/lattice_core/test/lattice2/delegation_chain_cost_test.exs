@@ -145,7 +145,7 @@ defmodule Lattice2.DelegationChainCostTest do
     assert_bounded(per_id, genesis, delegs)
   end
 
-  test "repeated introductions of one delegation check its signature once" do
+  test "repeated introductions of one delegation check its signature at most twice" do
     names = ["root", "member"]
     sim = Sim.new(Lattice.Demo.Thread, @replica, names, seed: "row694-repeat")
     {sim, genesis_op} = Sim.create_replica(sim, "root", ops: [:post])
@@ -218,17 +218,60 @@ defmodule Lattice2.DelegationChainCostTest do
     assert forged_per_id[genesis.id] <= 2
   end
 
-  test "an unsupported profile answers false without re-validating requested delegations" do
+  test "an unsupported profile answers false and checks a parent's signature at most twice" do
     name = "replica:treehouse:thread:case#authority:unknown"
     assert Continuation.family(name) == :unsupported
-    sim = Sim.new(Lattice.Demo.Thread, @replica, ["root"], seed: "row694-unsupported")
+    sim = Sim.new(Lattice.Demo.Thread, @replica, ["root", "member"], seed: "row694-unsupported")
     root = Sim.identity(sim, "root")
-    d = Delegation.genesis(root, name, ops: [:post], roles: [], live: true)
-    log = Log.append!(Log.new(name), Op.new(root, name, [], :authority, {:genesis, d, %{}}))
+    member = Sim.identity(sim, "member")
+    g = Delegation.genesis(root, name, ops: [:post], roles: [], live: true)
+    genesis_op = Op.new(root, name, [], :authority, {:genesis, g, %{}})
+    child = Delegation.new(root, name, member.pub, ops: [:post], parent_id: g.id)
+    grant_op = Op.new(root, name, [genesis_op.id], :authority, {:grant, child})
+    log = Log.new(name) |> Log.append!(genesis_op) |> Log.append!(grant_op)
 
-    {active, per_id} = sig_checks(fn -> Authority.delegations_active(log, [d.id]) end)
-    assert active == %{d.id => false}
+    {active, per_id} = sig_checks(fn -> Authority.delegations_active(log, [g.id, child.id]) end)
+    assert active == %{g.id => false, child.id => false}
+    # The child's validation reuses the genesis verdict instead of re-checking it.
+    assert per_id[g.id] <= 2
+    assert per_id[child.id] <= 2
+  end
+
+  test "identical signed bytes with extra map keys check the signature at most twice" do
+    sim = Sim.new(Lattice.Demo.Thread, @replica, ["root", "member"], seed: "row694-annotated")
+    {sim, genesis_op} = Sim.create_replica(sim, "root", ops: [:post])
+    genesis = hd(sim.caps["root"])
+    root = Sim.identity(sim, "root")
+    member = Sim.identity(sim, "member")
+    d = Delegation.new(root, sim.replica, member.pub, ops: [:post], parent_id: genesis.id)
+
+    {ops, _deps} =
+      Enum.reduce(1..5, {[genesis_op], [genesis_op.id]}, fn i, {ops, deps} ->
+        op = Op.new(root, sim.replica, deps, :authority, {:grant, d})
+        op = %{op | body: {:grant, Map.put(d, :local_annotation, i)}}
+        {[op | ops], [op.id]}
+      end)
+
+    log = Log.from_ops(sim.replica, Map.new(ops, &{&1.id, &1}))
+    {analysis, per_id} = sig_checks(fn -> Authority.analyze(Lattice.Demo.Thread, log) end)
+    assert analysis.reasons == %{}
+    assert Authority.delegation_active?(log, d.id)
     assert per_id[d.id] <= 2
+  end
+
+  test "a genesis-shaped tombstone with an incomplete delegation is quarantined, not a crash" do
+    sim = Sim.new(Lattice.Demo.Thread, @replica, ["root", "member"], seed: "row694-tombstone")
+    {sim, genesis_op} = Sim.create_replica(sim, "root", ops: [:post])
+    member = Sim.identity(sim, "member")
+    {:genesis, %Delegation{} = g, policies} = genesis_op.body
+
+    # A non-root author, so the tombstone itself is quarantined as unauthorized.
+    op = Op.new(member, sim.replica, [genesis_op.id], :tombstone, {:delete, "x"})
+    op = %{op | body: {:genesis, Map.delete(g, :id), policies}}
+    log = Log.from_ops(sim.replica, %{genesis_op.id => genesis_op, op.id => op})
+
+    analysis = Authority.analyze(Lattice.Demo.Thread, log)
+    assert analysis.reasons == %{op.id => :unauthorized_tombstone}
   end
 
   # Each delegation, genesis included, is checked once at collection and once by
