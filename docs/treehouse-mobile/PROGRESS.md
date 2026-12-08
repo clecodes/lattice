@@ -191,6 +191,23 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-07 · test(treehouse-mobile): row 700 seeded demo group script
+
+- Added `test/support/demo_seed_group_run.mts` and `npm run demo:seed-group`: seeds a 3 to 15 person
+  group on a local BEAM relay, every member through the real join request, offer and acceptance
+  ceremony (joiner and admin sagas), petnames suffixed "(scripted)". Activity afterwards: one post
+  per member, three second posts, one edit, one deletion, one removal, and the removed member's
+  post attempt refused by its session (after its status reached `removed`). Nothing under `src/` changed.
+- Ran, Core tier, loopback only: `npm run demo:seed-group -- --members 12` exited 0: 12 seeded,
+  11 current and 1 removed, 14 posts visible, 1 edit, 1 deletion, 0 quarantined ops, space 26 and
+  thread 30 ops, 229 s wall (machine load average about 70), final full judge of the thread 46 ms in Node.
+  `--members 9`: 107 s wall, judge 40 ms. Join time per member grows with group size (2 s for the
+  first joiner, 26 s for the eighth, at that load): bears on ledger row 657.
+- Not committed: `test/core/demo_seed_group.test.mts` (passes, but takes 136 s, over the plan's 60 s
+  budget, so the plan's STOP applies). `--keep` and `--join-request` typecheck but were not run.
+  `npm run test:core` with that test present: 430 of 430 pass, 271 s. Not run: Simulator, device. The script says nothing about the Thread judge
+  for a post signed outside the session. Tier: Core.
+
 ### 2026-12-05 · merge row 641 (#276) into the simulator pass (row 644)
 
 #276 landed on main first. PROGRESS took both sides: the status table keeps this pass's Simulator results for
