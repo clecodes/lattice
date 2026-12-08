@@ -84,6 +84,11 @@ for var in $(compgen -e); do
   esac
 done
 unset RELEASE_ROOT RELEASE_NAME PHX_SERVER PORT
+# Startup hooks could put those variables back after the loop above: bash sources BASH_ENV (or ENV)
+# in the relay's own shell, and the BEAM applies `-env NAME VALUE` from these flag variables.
+unset BASH_ENV ENV ERL_AFLAGS ERL_FLAGS ERL_ZFLAGS ELIXIR_ERL_OPTIONS
+# The demo is the dev build: the setup compiles it, and a prod MIX_ENV would demand deployment secrets.
+export MIX_ENV=dev
 
 # The one-time setup from the guide must have run; this script does not install packages or build the clients.
 missing=()
@@ -92,7 +97,7 @@ missing=()
 # shellcheck source=scripts/demo_ecosystem_env.sh
 (source scripts/demo_ecosystem_env.sh) >/dev/null 2>&1 || missing+=("mix (install Elixir, or set MIX)")
 [[ -d deps ]] || missing+=("deps/ (mix deps.get)")
-[[ -d "_build/${MIX_ENV:-dev}/lib/lattice_carrier_server" ]] || missing+=("_build/${MIX_ENV:-dev} (mix compile)")
+[[ -d "_build/dev/lib/lattice_carrier_server" ]] || missing+=("_build/dev (MIX_ENV=dev mix compile)")
 # The client's only ESM entry point; the starter's pages cannot load without it.
 [[ -f clients/lattice-client/dist/src/index.js ]] ||
   missing+=("clients/lattice-client/dist/src/index.js (lattice-client ci + build)")
@@ -101,7 +106,7 @@ missing=()
   missing+=("clients/lattice-browser-starter/node_modules (npm ci)")
 command -v curl >/dev/null 2>&1 || missing+=("curl on PATH")
 command -v lsof >/dev/null 2>&1 || missing+=("lsof on PATH")
-command -v npm >/dev/null 2>&1 || missing+=("npm on PATH (Node 22.12 or later)")
+command -v node >/dev/null 2>&1 || missing+=("node on PATH (Node 22.12 or later)")
 if [[ ${#missing[@]} -gt 0 ]]; then
   echo "The one-time setup is incomplete. Missing:" >&2
   printf '  - %s\n' "${missing[@]}" >&2
@@ -151,7 +156,7 @@ trusted_chain() {
 }
 
 DEMO_TMP=""
-TMP_PARENT=""
+DEMO_TMP_ID=""
 RELAY_PID=""
 WEB_PID=""
 DRAIN_PID=""
@@ -165,64 +170,93 @@ descendants() {
   done
 }
 
+# Device and inode of a directory, so cleanup deletes the directory mktemp made and not whatever now
+# sits at its path.
+dir_identity() {
+  if stat -c '%d %i' / >/dev/null 2>&1; then
+    stat -c '%d %i' "$1"
+  else
+    stat -f '%d %i' "$1"
+  fi
+}
+
 cleanup() {
-  trap - EXIT INT TERM HUP
-  # A closed terminal or output pipe must not stop the cleanup half way: ignore SIGPIPE and let
-  # the messages fail quietly.
-  trap '' PIPE
+  trap - EXIT
+  # A second Ctrl-C (or a TERM or HUP) must not stop the cleanup half way, and a closed terminal or
+  # output pipe must not either: ignore them and let the messages fail quietly.
+  trap '' INT TERM HUP PIPE
   { echo ""; echo "Shutting down the Treehouse demo..."; } 2>/dev/null || true
-  local web_tree=""
   if [[ -n "$WEB_PID" ]]; then
-    # The starter also runs in its own process group (set -m), so signalling the group reaches Vite
-    # even after npm has died and Vite was reparented; the descendant list is a second net.
-    web_tree="$(descendants "$WEB_PID")"
-    kill -- "-$WEB_PID" 2>/dev/null || true
-    # shellcheck disable=SC2086 # $web_tree is a whitespace-separated pid list
-    kill "$WEB_PID" $web_tree 2>/dev/null || true
+    # The starter runs in its own process group (set -m), so signalling the group reaches Vite and
+    # anything it started; the descendant list is a second net for one that left the group.
+    # shellcheck disable=SC2046 # descendants prints a whitespace-separated pid list
+    kill -- "-$WEB_PID" "$WEB_PID" $(descendants "$WEB_PID") 2>/dev/null || true
   fi
   [[ -n "$DRAIN_PID" ]] && kill "$DRAIN_PID" 2>/dev/null || true
   # Closing the relay's stdin is how its entrypoint is told to stop. Only this shell holds the
-  # write end (the other children start with 4>&-), so the close delivers EOF.
-  exec 4>&- 2>/dev/null || true
+  # write end (every child starts with 3<&- 4>&-), so the close delivers EOF.
+  exec 4>&- || true
   if [[ -n "$RELAY_PID" ]]; then
-    local _ tree
+    local _
     for _ in 1 2 3 4 5 6 7 8 9 10; do
       kill -0 "$RELAY_PID" 2>/dev/null || break
       sleep 0.5
     done
-    # Backstop: the relay runs in its own process group (set -m), so stop the whole group and
-    # any remaining descendants, including the BEAM.
-    tree="$(descendants "$RELAY_PID")"
-    kill -- "-$RELAY_PID" 2>/dev/null || true
-    # shellcheck disable=SC2086 # $tree is a whitespace-separated pid list
-    kill "$RELAY_PID" $tree 2>/dev/null || true
+    # Backstop: the relay runs in its own process group (set -m), so stop the whole group, which
+    # holds the BEAM, and any descendant that left it.
+    # shellcheck disable=SC2046
+    kill -- "-$RELAY_PID" "$RELAY_PID" $(descendants "$RELAY_PID") 2>/dev/null || true
     sleep 1
-    kill -9 -- "-$RELAY_PID" 2>/dev/null || true
-    # shellcheck disable=SC2086
-    [[ -n "$tree" ]] && kill -9 $tree 2>/dev/null || true
   fi
-  if [[ -n "$WEB_PID" ]]; then
-    kill -9 -- "-$WEB_PID" 2>/dev/null || true
-    # shellcheck disable=SC2086
-    [[ -n "$web_tree" ]] && kill -9 $web_tree 2>/dev/null || true
-  fi
-  exec 3<&- 2>/dev/null || true
-  # Delete only the directory this script created: a fresh treehouse-demo.* child of TMP_PARENT.
-  if [[ -n "$DEMO_TMP" && "$DEMO_TMP" == "$TMP_PARENT"/treehouse-demo.* && -d "$DEMO_TMP" && ! -L "$DEMO_TMP" ]]; then
-    rm -rf "$DEMO_TMP"
+  # SIGKILL goes only to the two process groups, never to saved pids: a pid that exited on TERM can
+  # be reused by an unrelated process during the delay, but a group id cannot be reused while any
+  # member of the group is alive, and `kill -0` confirms a member is.
+  local group
+  for group in "$RELAY_PID" "$WEB_PID"; do
+    [[ -n "$group" ]] || continue
+    kill -0 -- "-$group" 2>/dev/null && { kill -9 -- "-$group" 2>/dev/null || true; }
+  done
+  exec 3<&- || true
+  # Delete only the directory this script created. Enter it by its path, check that it is still the
+  # same directory (device and inode), then delete from its parent by name, both reached through the
+  # directory handle rather than the path, so a renamed or swapped parent cannot redirect the delete.
+  if [[ -n "$DEMO_TMP" && -n "$DEMO_TMP_ID" ]]; then
+    (
+      cd -P "$DEMO_TMP" 2>/dev/null || exit 0
+      [[ "$(dir_identity . 2>/dev/null)" == "$DEMO_TMP_ID" ]] || {
+        echo "Not deleting $DEMO_TMP: it is no longer the directory this launcher created." >&2
+        exit 0
+      }
+      name="${DEMO_TMP##*/}"
+      cd -P .. 2>/dev/null || exit 0
+      [[ "$name" == treehouse-demo.* && -d "$name" && ! -L "$name" && "$(dir_identity "$name" 2>/dev/null)" == "$DEMO_TMP_ID" ]] || exit 0
+      rm -rf -- "$name" 2>/dev/null
+    ) || true
   fi
 }
+
+# While a child is being started, a signal only records itself, so the child's pid is saved before
+# the exit that runs cleanup. (An ignore, `trap ''`, would be inherited by the child.)
+PENDING_SIGNAL=""
+defer_signals() {
+  trap 'PENDING_SIGNAL=130' INT TERM
+  trap 'PENDING_SIGNAL=129' HUP
+}
+resume_signals() {
+  trap 'exit 130' INT TERM
+  # Closing the terminal (HUP) or the reader of this script's output (PIPE) would otherwise end the
+  # shell without running cleanup, leaving the relay, Vite and the temp directory behind.
+  trap 'exit 129' HUP
+  if [[ -n "$PENDING_SIGNAL" ]]; then exit "$PENDING_SIGNAL"; fi
+}
 trap cleanup EXIT
-trap 'exit 130' INT TERM
-# Closing the terminal (HUP) or the reader of this script's output (PIPE) would otherwise end the
-# shell without running cleanup, leaving the relay, Vite and the temp directory behind.
-trap 'exit 129' HUP
 trap 'exit 141' PIPE
+resume_signals
 
 # Create the fixture directory under the first candidate whose whole chain the relay accepts and
 # where mktemp succeeds; an unwritable candidate falls through to the next. The root directory is
-# never used, so the created path always starts with "$TMP_PARENT/treehouse-demo." exactly.
-TMP_PARENT=""
+# never used, and cleanup deletes the created directory only while its device and inode still match.
+defer_signals
 for candidate in "${TMPDIR:-}" "${XDG_RUNTIME_DIR:-}" /tmp; do
   [[ -n "$candidate" && -d "$candidate" ]] || continue
   resolved="$(cd "$candidate" 2>/dev/null && pwd -P)" || continue
@@ -234,10 +268,11 @@ for candidate in "${TMPDIR:-}" "${XDG_RUNTIME_DIR:-}" /tmp; do
     [[ -n "$created" && -d "$created" && ! -L "$created" ]] && { rmdir "$created" 2>/dev/null || true; }
     continue
   fi
-  TMP_PARENT="$resolved"
   DEMO_TMP="$created"
+  DEMO_TMP_ID="$(dir_identity "$created")" || DEMO_TMP_ID=""
   break
 done
+resume_signals
 if [[ -z "$DEMO_TMP" ]]; then
   echo "No temporary directory the relay accepts: \$TMPDIR, \$XDG_RUNTIME_DIR and /tmp are each missing," >&2
   echo "not writable, or have an ancestor that is group or other writable. Set TMPDIR to a directory only" >&2
@@ -257,19 +292,34 @@ mkfifo "$RELAY_IN" "$RELAY_OUT"
 # script (which then stops the relay on purpose) and not the BEAM's BREAK handler.
 set -m
 
-scripts/demo_ecosystem_relay.sh --reset < "$RELAY_IN" > "$RELAY_OUT" 2>&1 &
-RELAY_PID=$!
-exec 4> "$RELAY_IN"
+# Both FIFO ends this shell keeps are opened read-write, which never blocks, so no open can wait on a
+# relay that died early and the deadline below covers the whole start. Holding the read-write end of
+# relay.out means a dead relay never produces EOF there, so the relay's subshell prints an exit marker
+# when the relay script ends. Only this shell holds the write end of relay.in (every child starts with
+# 3<&- 4>&-), so closing it in cleanup delivers EOF.
+RELAY_EXIT_MARK="TREEHOUSE_DEMO_RELAY_EXITED"
+ready_deadline=$((SECONDS + RELAY_READY_TIMEOUT))
+exec 4<> "$RELAY_IN"
 # One read end held for the whole run: the ready loop and the log drain share it, so the relay's
 # output FIFO always has a reader.
-exec 3< "$RELAY_OUT"
+exec 3<> "$RELAY_OUT"
+defer_signals
+{
+  scripts/demo_ecosystem_relay.sh --reset || true
+  echo "$RELAY_EXIT_MARK"
+} < "$RELAY_IN" > "$RELAY_OUT" 2>&1 3<&- 4>&- &
+RELAY_PID=$!
+resume_signals
 
 READY=0
-ready_deadline=$((SECONDS + RELAY_READY_TIMEOUT))
 while :; do
   remaining=$((ready_deadline - SECONDS))
   ((remaining > 0)) || break
   IFS= read -r -t "$remaining" -u 3 line || break
+  if [[ "$line" == "$RELAY_EXIT_MARK" ]]; then
+    echo "The demo relay exited before it was ready; see the [relay] lines above." >&2
+    exit 1
+  fi
   echo "[relay] $line"
   if [[ "$line" == PILOT_READY* ]]; then
     READY=1
@@ -286,13 +336,18 @@ fi
 (while IFS= read -r line; do echo "[relay] $line"; done <&3) 4>&- &
 DRAIN_PID=$!
 
-# --strictPort: the URL printed below must be the one the starter listens on. stdin is /dev/null: the
-# starter runs in a background process group, and reading the terminal there would stop it (SIGTTIN).
-npm --prefix clients/lattice-browser-starter run dev -- --port "$WEB_PORT" --strictPort < /dev/null 3<&- 4>&- &
+# The starter's `dev` script, run as Vite itself rather than through npm, which would write a debug log
+# under ~/.npm and may check the registry for an update. --strictPort: the URL printed below must be
+# the one the starter listens on. stdin is /dev/null: the starter runs in a background process group,
+# and reading the terminal there would stop it (SIGTTIN).
+defer_signals
+(cd clients/lattice-browser-starter && exec node_modules/.bin/vite --host 127.0.0.1 --port "$WEB_PORT" --strictPort) \
+  < /dev/null 3<&- 4>&- &
 WEB_PID=$!
+resume_signals
 
 # Ready means our starter answers: it serves this run's own fixture file at /demo-endpoints.json,
-# which an unrelated server on the port cannot, and the npm child is still running.
+# which an unrelated server on the port cannot, and the Vite child is still running.
 endpoints_probe="$DEMO_TMP/endpoints.probe"
 deadline=$((SECONDS + 60))
 while :; do

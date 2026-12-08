@@ -19,7 +19,7 @@ second participant can go offline, post, and catch up after reconnecting.
 | Node 22.12 or later (the starter's Vite needs at least 22.12.0) | `node -v` | `v22.12.0` or later |
 | Erlang/OTP 28 and Elixir 1.19.5 | the `"$MIX" --version` line of the setup block below | `Mix 1.19.5 (compiled with Erlang/OTP 28)` |
 | Rust's `cargo` (the umbrella compile builds a Rustler NIF for `apps/township_bench`) | `cargo --version` | a version line |
-| Ports 4200 to 4205 and 5180 free | `lsof -nP -iTCP:4200 -sTCP:LISTEN` | no output |
+| Ports 4200 to 4205 and 5180 free | `lsof -nP -iTCP:4200-4205 -iTCP:5180 -sTCP:LISTEN` | no output |
 | `curl` and `lsof` | `command -v curl lsof` | two paths |
 | A private temporary directory | `echo "$TMPDIR"` | a directory that no ancestor makes group or other writable (see Troubleshooting) |
 
@@ -27,11 +27,13 @@ One-time setup from the repository root (about 4 seconds for deps and about 10 s
 the first Elixir compile took about 6 minutes on a busy machine, so allow time). The first line picks the
 `mix` the launcher will use: `$MIX` if you set it, else the asdf shim if you have one, else `mix` on
 `PATH`. A mise `mix` shim that is first on `PATH` can fail even when asdf works (`AGENTS.md`), so the block
-never calls a bare `mix`. If you use asdf, also put its Erlang and Elixir `bin` directories first on `PATH`
+never calls a bare `mix`. The second line selects the `dev` build, the one the launcher runs: an exported
+`MIX_ENV=prod` would compile a build that needs deployment secrets the demo does not have. If you use asdf, also put its Erlang and Elixir `bin` directories first on `PATH`
 as `AGENTS.md` shows, so the BEAM processes the relay starts do not pick up another Erlang.
 
 ```sh
 if [ -z "${MIX:-}" ]; then if [ -x "$HOME/.asdf/shims/mix" ]; then MIX="$HOME/.asdf/shims/mix"; else MIX=mix; fi; fi; export MIX
+export MIX_ENV=dev
 "$MIX" --version
 "$MIX" deps.get
 npm --prefix clients/lattice-client ci
@@ -59,7 +61,10 @@ The launcher prepares a fresh demo fixture in a new temporary directory, starts 
 two participant URLs. Startup took about 45 to 65 seconds. It stops both processes and deletes the
 temporary directory on Ctrl-C. It stays on loopback, never starts a simulator, and never contacts the
 public relay. It ignores any carrier deployment settings in your shell (`LATTICE_CARRIER_*`,
-`RELEASE_ROOT`, `PHX_SERVER`), so those variables cannot point its relay at a deployment you operate from the same shell. Pass
+`RELEASE_ROOT`, `PHX_SERVER`) and clears the startup hooks known to set them again (`BASH_ENV`, `ENV`,
+`ERL_AFLAGS`, `ERL_FLAGS`, `ERL_ZFLAGS`, `ELIXIR_ERL_OPTIONS`); that list is not proof against every
+hook, so do not run it from a shell set up to operate a deployment. It always runs the `dev` build,
+whatever `MIX_ENV` your shell exports, and it runs Vite directly rather than through npm. Pass
 `--web-port <port>` to move the starter (1024 to 65535, not 4200 to 4205, and not a port browsers refuse
 to open such as 6667).
 
