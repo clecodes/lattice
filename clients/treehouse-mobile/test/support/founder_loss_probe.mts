@@ -23,6 +23,7 @@ import {
   authorCarrierOp,
   authorTreehouseCommand,
   authorTreehouseContinuationPin,
+  authorTreehouseIssueInvitation,
   canonicalBytesForContinuationClaim,
   canonicalBytesForWitnessedBeaconClaim,
   carrierDelegationsFromFrames,
@@ -324,6 +325,16 @@ async function main(): Promise<void> {
   expect(fresh.memberCapability === null && !fresh.ability.allowed && fresh.ability.reason === "no_capability" &&
     !fresh.inDelegationStates && fresh.grantRefusal === null,
     "FINDING CHANGED: the app's grant lookup now sees the continuation grant; update docs/research/founder_loss_in_app.md");
+  // The app's invitation authoring selects its grant through that lookup, so the promoted admin cannot invite.
+  let appInvite = "authored";
+  try {
+    await authorTreehouseIssueInvitation({ signer: nominee.signer, replica, frames: framesOf(nominee), threadFrames: {}, routes: [], recipient: w3.pub });
+  } catch (error) {
+    appInvite = error instanceof Error ? error.message : String(error);
+  }
+  console.log(`authorTreehouseIssueInvitation as the nominee, lease fresh: ${appInvite}`);
+  expect(appInvite === "no_capability",
+    "FINDING CHANGED: the app's invitation authoring now finds the continuation grant; update docs/research/founder_loss_in_app.md");
 
   async function nomineeInvite(recipient: Who, label: string): Promise<CarrierOpFrame> {
     const invite = await authorTreehouseCommand({ product: "Treehouse.Space", replica, deps: frontierOf(nominee), signer: nominee.signer,
@@ -367,6 +378,10 @@ async function main(): Promise<void> {
       const verdict = verdictOn(byName(name), late.id);
       expect(verdict === "lease_expired", `${name}: expected lease_expired, got ${verdict}`);
     }
+    const lapsed = appLookup(nominee, replica, nominee, "issue_invitation", acquired.delegation.id);
+    console.log(`app grant lookup for the nominee after beacon ${leaseTo + 1}: ${JSON.stringify(lapsed)}`);
+    expect(lapsed.memberCapability === null && !lapsed.inDelegationStates && lapsed.grantRefusal === null,
+      "FINDING CHANGED: the app's grant lookup now tracks the continuation grant's lapse; update the research doc");
   });
   console.log(`PROBE_OK ${scenario}: every living identity names ${nominee.name} as admin; ${lost.map((w) => w.name).join(" and ")} held no state and could not sign`);
 }

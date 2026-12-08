@@ -198,10 +198,13 @@ requires every "honored" op to be held, in the judged order and unquarantined (a
 state); names witnesses by key order; asserts the lease boundary (honored after beacon 7, `lease_expired` after 8);
 asserts a witness-signed continuation is `wrong_signer`; adds scenario C's first handoff without `__beacon__` and a
 scenario D with witness-authored epoch 0; and asks the app's grant lookup (`memberCapability`, mobile
-`abilityOf`/`grantRefusal` over `viewReplica`), which finds no continuation grant for the promoted nominee. Ran: A,
-B, C, D each `PROBE_OK`; three mutations (no-op loss, undelivered invitation, shorter lease) each failed the probe;
+`abilityOf`/`grantRefusal` over `viewReplica`), which finds no continuation grant for the promoted nominee, fresh or
+after the lease lapses; `authorTreehouseIssueInvitation` as the nominee throws `no_capability`. Ran: A, B, C, D each
+`PROBE_OK`; four mutations on a temporary copy (no-op loss, undelivered invitation, beacons past the lease before the
+at-bound command, final beacon skipped) each failed the probe at the named assertion;
 `tsc --noEmit` clean; the Core test "bounded Thread: chained grant with chainedThreadGrants,
-thread_key_unavailable without it" green. No file under `src/` changed. Not run: lint (no ESLint config, as below),
+thread_key_unavailable without it" green; the six BEAM test files cited in the report's section 1 (78 tests, 0
+failures). No file under `src/` changed. Not run: lint (no ESLint config, as below),
 the full Core suite, any simulator, device or relay. Tier: Core. No app capability is claimed.
 
 ### 2026-12-08 · docs(research): row 701 founder loss probe (design spike, no product change)

@@ -144,11 +144,14 @@ nominee's frames: `memberCapability` returns null, mobile `abilityOf(viewReplica
 `grantRefusal` returns null, and the continuation delegation is absent from `view.delegationStates` altogether
 (scenarios A to D). The cause, read from code: `honoredDelegations` (`clients/lattice-client/src/treehouse_enrollment.ts:274-287`,
 behind `memberCapability`, `liveTreehouseDelegations` and `treehouseDelegationStates`) keeps only records with
-`validation.valid`, and the continuation's non-live delegation is recorded as `succession_candidate`, which the
-command judge accepts once the continuation is honored (`capability.ts:53`). So the judge honors the nominee's
-commands, as the probe shows, only because the probe passes the continuation grant id as `capId` directly;
-`authorTreehouseIssueInvitation` and mobile `admitAndGrant` select their grant through `memberCapability` and would
-refuse `no_capability`. Fixing that is a `lattice-client/src` change, out of this spike's scope.
+`validation.valid`, and the continuation's root-less delegation is recorded `{valid: false, reason:
+"succession_candidate"}` (`authority.ts:1535-1540`), which the command judge accepts once an honored succession
+introducing it is visible (`capability.ts:51-60`). So the judge honors the nominee's commands, as the probe shows,
+only because the probe passes the continuation grant id as `capId` directly. `authorTreehouseIssueInvitation`,
+called by the probe as the nominee with a fresh lease, throws `no_capability` (run); mobile `admitAndGrant` makes
+the same `memberCapability` check first (`enrollment.ts:221`, read from code, not run). After beacon 8 the
+continuation grant is still absent from `delegationStates`, so `grantRefusal` stays null rather than reporting
+`lease_expired` (run). Fixing that is a `lattice-client/src` change, out of this spike's scope.
 
 The ability projection's `validBeacons: []` (`src/session/projections/abilities.ts:74`) is **not** a lease-lapse
 gap, contrary to the plan's "Current state" note: it is passed only to the application-policy probe that checks
@@ -182,8 +185,9 @@ input of `authorTreehouseAdmitAndGrant` (`treehouse_enrollment.ts:396`) has no l
 is added there or elsewhere is a build question, not answered here.
 
 Leasing **Space** grants does not give a promoted Space admin control over existing **Thread** access, and the two
-must not be conflated (read from code, not run). Beacons are ops of one replica's history and lapse only that
-replica's leases; a Thread such as General has its own history and no witnessed beacon policy, so advancing the
+must not be conflated (read from code and inferred, not run). Beacons are collected from the analyzed history's own
+visible ops (`collectBeacons`, `authority.ts:1795`), and each replica is analyzed over its own history, so a beacon
+lapses only its own replica's leases; a Thread such as General has its own history and no witnessed beacon policy, so advancing the
 Space's epoch past a Thread grant's `expires_epoch` leaves that Thread grant usable. Member Thread grants are
 authored on the Thread with no lease at all (`treehouse_enrollment.ts:438`). And a Space `remove_member` removes the
 member from the roster without touching any grant: the BEAM shows the same within one replica
@@ -238,14 +242,17 @@ from code, not run.
 - A single hostile witness below threshold gains nothing: a one-witness certificate is
   `:invalid_continuation_certificate` ("V09 ...") and a one-witness beacon is `:unauthorized_beacon`.
 - A hostile quorum, **together with the pinned nominee**, can install the nominee as admin at any time, even while
-  the admin is alive (1.3). The quorum alone cannot: the continuation op must be signed by the nominee, and an
-  otherwise valid certificate assembled with a witness as signer is refused `wrong_signer` (probe, every scenario).
+  the admin is alive (1.3). The quorum alone cannot: at the judge, a continuation authored by anyone other than the
+  holder or the pinned nominee is `:unauthorized_continuation` ("V09 ..."; table 1.2). The client helper refuses
+  earlier: `assembleContinuationFromFrames` with a witness as signer returns `wrong_signer` (probe, every scenario),
+  but a hostile witness could bypass a helper, so the judge is the evidence.
   A quorum alone can advance the epoch and lapse every leased grant. Neither can add operations beyond the
   predecessor's grant ("V09 threshold loss stalls, hostile quorum cannot add operations"; "V03 wider ops ...") or
   name a different successor.
 - A hostile nominee gains nothing alone (needs `threshold` witnesses). The profile carries no operation list: after
-  succession the nominee holds whatever subset of the **predecessor's** ops its own leased delegation names (probe
-  scenario B takes `issue_invitation` alone from a predecessor holding all five admin ops).
+  succession the nominee holds whatever subset of the **predecessor's** ops its own leased delegation names. "V03
+  ..." refuses `[:manage, :post]` over a predecessor holding `[:manage]`; probe scenario B takes `issue_invitation`
+  alone from a predecessor holding all five admin ops.
 - Quorum loss is a stall, not a takeover: below threshold remaining witnesses make no progress, and there is no
   repair (no key rotation or recovery exists, and none may be assumed).
 
@@ -281,8 +288,10 @@ seed is zeroed and its signer throws, and it is absent from every later roster a
 requires the op to be held by the viewer, placed in the judge's order and unquarantined, on every living identity;
 the new admin's invitation must also appear in each living identity's judged `invitations`. Witnesses are named
 `w1`..`w3` in public-key order, so the printed beacon author and signers are the keys that actually signed. Each
-of these was checked against a mutation in this session (a no-op `lose`, an undelivered first invitation, a lease
-one epoch shorter): each made the probe fail.
+of these was checked against a mutation in this session, each run on a temporary copy that made the probe fail at
+the named assertion: a no-op `lose` (the loss step), an undelivered first invitation (the first-act step, `absent`),
+beacons run one epoch past the lease before the at-bound command (the boundary step, `lease_expired`), and the
+final beacon skipped (the lapse step, honored instead of `lease_expired`).
 
 The nominee's commands below are honored by the **judge** with the continuation grant id passed as `capId`
 directly. The app's own lookups (`memberCapability`, `abilityOf`, `grantRefusal`) find no grant for the nominee in
@@ -359,7 +368,9 @@ and v open a promoted admin could not yet act in the app at all.
    authority-adjacent, two reviews); Thread enrollment after a handoff (v: Threads created with their own pin, or
    another route for the new admin to grant Thread access); witness-signature collection channel; beacon cadence;
    the Thread moderator (the app's Thread has no pin and its key `T` is zeroed); and moving a group to a new relay
-   address (plan 177 AF-1, a different question).
+   address (plan 177 AF-1, a different question). A Thread pin is itself creation-time: it is authored by the
+   Thread's root, and the app zeroes `T` right after genesis, so "later" here means new Threads created with a pin,
+   never pinning an existing General.
 
 **Open risks to carry, not decide here.** A witness quorum is a standing power over the admin even when nobody is
 lost; a group of 9 to 15 people choosing 3 witnesses is a social decision the app would be encoding. Epochs are
