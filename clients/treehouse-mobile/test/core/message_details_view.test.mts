@@ -50,9 +50,13 @@ test("a late post (merged flag true) says it sorted above an already-marked post
   const { messageDetails } = await import("../../src/ui/strings");
   // The projection's own flag is false after the thread was marked read; the screen's merged flag is what counts.
   const d = messageDetailsView({ ...base, arrivedLate: false }, roster, true, name);
-  assert.equal(d.why, messageDetails.whyArrivedLate);
+  // The sentence itself, not the constant it comes from: positional, about this phone's marks, no arrival claim.
+  assert.match(d.why, /\bunread\b/i);
+  assert.match(d.why, /\balready marked\b/i);
+  assert.doesNotMatch(d.why, /\bshown\b/i, "the read set holds marked posts, not shown ones");
+  assert.doesNotMatch(d.why, /arrived after|reached this phone after|\blater than\b/i);
   assert.notEqual(d.why, messageDetails.whyDefault);
-  assert.notEqual(messageDetailsView({ ...base, arrivedLate: true }, roster, false, name).why, messageDetails.whyArrivedLate, "the caller's flag decides, not the projection's");
+  assert.notEqual(messageDetailsView({ ...base, arrivedLate: true }, roster, false, name).why, d.why, "the caller's flag decides, not the projection's");
 });
 
 test("an edited post says so; a deleted and a moderator-removed post say by whom, by role only", async () => {
@@ -118,9 +122,11 @@ test("the route reads its replica, id and late flag from its own parameters, and
   }
 });
 
+const bob = { session: "bob" };
+const alice = { session: "alice" };
+
 test("Details keeps a held 'Arrived later' after the posts below it stop counting, as the bubble does", async () => {
-  const { createHeldLate, messageDetailsFor } = await import("../../src/ui/message_details_view");
-  const { createOpenMarks } = await import("../../src/ui/thread_view");
+  const { createHeldLate, createLatePublisher, messageDetailsFor } = await import("../../src/ui/message_details_view");
   const { messageDetails } = await import("../../src/ui/strings");
   const mine = { ...base, mine: true, author: "me" };
   // Bob had marked his posts B and C; Alice's A arrives unread and sorts above C, so the thread captions it.
@@ -131,42 +137,103 @@ test("Details keeps a held 'Arrived later' after the posts below it stop countin
     { ...mine, id: "b", standing: "not_counted", notCountedReason: "revoked_capability" },
     { ...mine, id: "c", standing: "not_counted", notCountedReason: "revoked_capability" },
   ]);
-  const marks = createOpenMarks();
-  marks.take(before);
+  const publisher = createLatePublisher();
+  publisher.take(bob, "r1", before);
   const held = createHeldLate();
-  const release = held.hold("r1", marks.take(after).arrivedLate);
-  assert.equal(messageDetailsFor(after, "a", true, held, roster, name)?.why, messageDetails.whyArrivedLate);
+  const release = held.hold(bob, "r1", publisher.take(bob, "r1", after));
+  assert.equal(messageDetailsFor(after, "a", bob, held, roster, name)?.why, messageDetails.whyArrivedLate);
   release();
-  assert.equal(messageDetailsFor(after, "a", true, held, roster, name)?.why, messageDetails.whyDefault, "no open screen, no claim");
+  assert.equal(messageDetailsFor(after, "a", bob, held, roster, name)?.why, messageDetails.whyDefault, "no open screen, no claim");
 });
 
-test("a route flag alone never claims a late arrival: two counted posts and an empty read marker give the default", async () => {
+test("a caption held under one session is not Details' under another, and never for my own post", async () => {
+  const { createHeldLate, createLatePublisher, messageDetailsFor } = await import("../../src/ui/message_details_view");
+  const { messageDetails } = await import("../../src/ui/strings");
+  // Bob's session: Alice's A sorted above a post Bob had marked, so his thread screen captions it.
+  const bobView = tl([{ ...base, id: "a", unread: true, arrivedLate: true }, { ...base, id: "b" }]);
+  // The same thread, still mounted, after a switch to Alice (A is hers): A is not late there.
+  const aliceView = tl([{ ...base, id: "a", mine: true }, { ...base, id: "b" }]);
+  // Or after a re-sync into a fresh store: A is someone else's and not late.
+  const resynced = tl([{ ...base, id: "a" }, { ...base, id: "b" }]);
+  const held = createHeldLate();
+  const publisher = createLatePublisher();
+  const releaseBob = held.hold(bob, "r1", publisher.take(bob, "r1", bobView));
+  assert.equal(messageDetailsFor(bobView, "a", bob, held, roster, name)?.why, messageDetails.whyArrivedLate);
+  // The screen publishes for the new session from what it saw under that session only.
+  const forAlice = publisher.take(alice, "r1", aliceView);
+  assert.equal(forAlice.has("a"), false, "Bob's caption is not carried into Alice's session");
+  const releaseAlice = held.hold(alice, "r1", forAlice);
+  // Bob's hold is still present (his screen's effect not yet released); Alice's Details does not see it.
+  assert.equal(messageDetailsFor(aliceView, "a", alice, held, roster, name)?.why, messageDetails.whyDefault);
+  assert.equal(messageDetailsFor(resynced, "a", alice, held, roster, name)?.why, messageDetails.whyDefault, "a re-synced session starts clean");
+  // My own post is never captioned, whatever a store holds for it.
+  const stray = held.hold(alice, "r1", new Set(["a"]));
+  assert.equal(messageDetailsFor(aliceView, "a", alice, held, roster, name)?.why, messageDetails.whyDefault, "never for my own post");
+  stray();
+  releaseAlice();
+  releaseBob();
+  assert.equal(messageDetailsFor(bobView, "a", null, held, roster, name)?.why, messageDetails.whyArrivedLate, "the projection's own flag needs no hold");
+  assert.equal(messageDetailsFor(resynced, "a", null, held, roster, name)?.why, messageDetails.whyDefault, "no session, no hold");
+});
+
+test("the screen publishes nothing for a replica whose timeline it has not got", async () => {
+  const { createLatePublisher } = await import("../../src/ui/message_details_view");
+  const publisher = createLatePublisher();
+  const r1 = tl([{ ...base, id: "a", unread: true, arrivedLate: true }, { ...base, id: "b" }], "r1");
+  assert.deepEqual([...publisher.take(bob, "r1", r1)], ["a"]);
+  // The route moves to r2 before its timeline is read: r1's ids are not published under r2.
+  assert.equal(publisher.take(bob, "r2", null).size, 0);
+  assert.equal(publisher.take(bob, "r2", r1).size, 0, "a timeline for another replica publishes nothing either");
+  assert.equal(publisher.take(null, "r1", r1).size, 0, "nothing without a session");
+  // The same ids come back as the same set while nothing changed, so the screen's effect does not re-run.
+  assert.equal(publisher.take(bob, "r1", r1), publisher.take(bob, "r1", r1));
+});
+
+test("Details decides from the live thread, not the flag the route was opened with", async () => {
   const { createHeldLate, detailsRoute, messageDetailsFor, readDetailsParams, threadIn } = await import("../../src/ui/message_details_view");
   const { messageDetails } = await import("../../src/ui/strings");
   const held = createHeldLate();
+  // A route flag alone (a hand-made link, or a screen that is gone) never claims a late arrival.
   const route = readDetailsParams(detailsRoute("r1", "a", true).params);
-  const open = (timelines: Record<string, ThreadTimeline>) =>
-    messageDetailsFor(threadIn(timelines, route.replica), route.id, route.arrivedLate, held, roster, name);
+  const open = (timelines: Record<string, ThreadTimeline>) => messageDetailsFor(threadIn(timelines, route.replica), route.id, bob, held, roster, name);
   const fresh = { r1: tl([{ ...base, id: "a", unread: true }, { ...base, id: "b", unread: true }]) };
   assert.equal(open(fresh)?.why, messageDetails.whyDefault, "late=1 with nothing held and no projection flag");
-  assert.equal(open({ r1: tl([{ ...base, id: "a" }]) })?.why, messageDetails.whyDefault);
-  // The projection's own flag confirms it; so does another screen's hold on the same replica, but not on another.
-  assert.equal(open({ r1: tl([{ ...base, id: "a", arrivedLate: true }, { ...base, id: "b" }]) })?.why, messageDetails.whyArrivedLate);
-  const other = held.hold("r2", new Set(["a"]));
+  // Opened with late=0 while the marker write was pending; once it lands the projection flags A, and Details says so.
+  assert.equal(readDetailsParams(detailsRoute("r1", "a", false).params).arrivedLate, false);
+  assert.equal(open({ r1: tl([{ ...base, id: "a", unread: true, arrivedLate: true }, { ...base, id: "b" }]) })?.why, messageDetails.whyArrivedLate);
+  // A caption the thread screen holds counts too; another thread's hold does not.
+  const other = held.hold(bob, "r2", new Set(["a"]));
   assert.equal(open(fresh)?.why, messageDetails.whyDefault, "a hold on another thread does not count");
-  const first = held.hold("r1", new Set(["a"]));
-  const second = held.hold("r1", new Set<string>());
+  const first = held.hold(bob, "r1", new Set(["a"]));
+  const second = held.hold(bob, "r1", new Set<string>());
   second();
   assert.equal(open(fresh)?.why, messageDetails.whyArrivedLate, "a second screen's release leaves the first one's hold");
   first();
   other();
   assert.equal(open(fresh)?.why, messageDetails.whyDefault);
-  // The flag must come from the route too: a held caption with late=0 gives the default.
-  const again = held.hold("r1", new Set(["a"]));
-  assert.equal(messageDetailsFor(fresh.r1, "a", false, held, roster, name)?.why, messageDetails.whyDefault);
-  again();
   assert.equal(open({ r2: tl([{ ...base, id: "a" }]) }), null, "another thread's post is not found");
-  assert.equal(messageDetailsFor(threadIn({}, "constructor"), "a", true, held, roster, name), null);
+  assert.equal(messageDetailsFor(threadIn({}, "constructor"), "a", bob, held, roster, name), null);
+});
+
+test("the held-late store tells its readers when a hold changes", async () => {
+  const { createHeldLate } = await import("../../src/ui/message_details_view");
+  const held = createHeldLate();
+  let seen = 0;
+  const stop = held.subscribe(() => seen++);
+  const v0 = held.version();
+  const release = held.hold(bob, "r1", new Set(["a"]));
+  assert.equal(seen, 1);
+  const v1 = held.version();
+  assert.notEqual(v1, v0);
+  assert.equal(held.version(), v1, "a stable snapshot between changes");
+  release();
+  assert.equal(seen, 2);
+  assert.notEqual(held.version(), v1);
+  release();
+  assert.equal(seen, 2, "a second release of the same hold changes nothing");
+  stop();
+  held.hold(bob, "r1", new Set(["a"]))();
+  assert.equal(seen, 2, "an unsubscribed reader hears nothing");
 });
 
 test("a refused post of mine says it is listed after the counted posts, not the shared rule alone", async () => {
@@ -174,8 +241,8 @@ test("a refused post of mine says it is listed after the counted posts, not the 
   const { messageDetails } = await import("../../src/ui/strings");
   const refused: MessageView = { ...base, id: "r", mine: true, standing: "not_counted", notCountedReason: "revoked_capability" };
   const held = createHeldLate();
-  held.hold("r1", new Set(["r"]));
-  const d = messageDetailsFor(tl([{ ...base, id: "a" }, { ...base, id: "b" }, refused]), "r", true, held, roster, name);
+  held.hold(bob, "r1", new Set(["r"]));
+  const d = messageDetailsFor(tl([{ ...base, id: "a" }, { ...base, id: "b" }, refused]), "r", bob, held, roster, name);
   assert.equal(d?.why, messageDetails.whyNotCounted);
   assert.notEqual(messageDetails.whyNotCounted, messageDetails.whyDefault);
 });

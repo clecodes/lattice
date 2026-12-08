@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useSyncExternalStore } from "react";
 import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -17,15 +17,19 @@ import { useReadModel } from "../../ui/useReadModel";
 export default function MessageDetailsScreen(): React.JSX.Element {
   const c = usePalette();
   const bottom = useSafeAreaInsets().bottom;
-  const { replica, id, arrivedLate } = readDetailsParams(useLocalSearchParams<{ replica: string; id: string; late: string }>());
-  const { displayName } = useSession();
+  // The route's late flag is a snapshot from when Details opened; the sentence is decided from the live thread.
+  const { replica, id } = readDetailsParams(useLocalSearchParams<{ replica: string; id: string; late: string }>());
+  const { session, displayName } = useSession();
   // Selects the session's own timeline object (a stable reference); the details are derived from it below.
   const timeline = useReadModel((m) => threadIn(m.timelines, replica), [replica]);
   const members = useReadModel((m) => m.roster.members, []);
+  // The thread screen below publishes its captions after it commits, so re-derive when a hold changes.
+  const held = useSyncExternalStore(heldLate.subscribe, heldLate.version);
   const details = useMemo(
-    // The route's flag counts only when the thread screen below still holds that caption (or the projection has it).
-    () => messageDetailsFor(timeline, id, arrivedLate, heldLate, members ?? [], displayName),
-    [timeline, id, arrivedLate, members, displayName],
+    // The projection's flag, or a caption the thread screen holds under this session; never for my own post.
+    () => messageDetailsFor(timeline, id, session, heldLate, members ?? [], displayName),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [timeline, id, session, held, members, displayName],
   );
 
   return (

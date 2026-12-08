@@ -191,6 +191,19 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-08 · fix(treehouse-mobile): row 702 review round 3: Details' late caption is per session and live
+
+Details now decides the late-arrival sentence from the live thread only: the projection's flag, or a caption the
+thread screen holds under the current app session (`heldLate` is keyed by session object, then replica). The
+route's `late` parameter is still passed but no longer decides, so a marker write that lands after Details opened
+can still show the caption; the details screen subscribes to the store (`useSyncExternalStore`). The thread screen
+publishes through `createLatePublisher`, which starts over on a session or replica change and publishes nothing
+until it has the route replica's timeline; a post of mine is never captioned. The late-copy test now checks the
+sentence's words (fails with the old "already shown"). Known gap, not changed here: the thread bubble's own
+`OpenMarks` still keeps captions across a session switch (follow-up). The re-render of the mounted screens is not
+render-tested. Ran: `tsc --noEmit` (exit 0) and `npm run test:core` (exit 0; 443 of 443 pass). No Simulator run.
+Tier: Core.
+
 ### 2026-12-08 · fix(treehouse-mobile): row 702 review round 2: Details takes the late caption from the thread screen
 
 The late-arrival sentence no longer re-derives the caption from the current timeline (`lateClaimHolds` is gone):

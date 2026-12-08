@@ -75,7 +75,8 @@ function whyHere(m: MessageView, arrivedLate: boolean): string {
 /**
  * The route's parameters: the replica, the message id and the merged late-arrival flag. Timelines are keyed by
  * replica and a sibling route does not inherit the thread screen's parameter, so the details screen reads
- * `timelines[replica]` from its own parameter and never scans other threads.
+ * `timelines[replica]` from its own parameter and never scans other threads. The late flag records what the
+ * bubble showed when Details opened; the sentence is decided from the live thread (`lateConfirmed`), not from it.
  */
 export type DetailsParams = {
   replica: string;
@@ -112,59 +113,111 @@ export function detailsRoute(replica: string, id: string, arrivedLate: boolean):
 }
 
 /**
- * The arrived-later ids each open thread screen captions (its OpenMarks, thread_view.ts), by replica. The caption
- * is history the screen holds, which the current timeline cannot re-derive (a post below may since have stopped
- * counting, and a fresh timeline may have two counted posts and no read marker), so Details asks the same source
- * the bubble uses. Each screen holds its own entry and releases only that one, so a second screen on the same
- * replica cannot drop the first one's. The only mutable state in this module.
+ * The arrived-later ids each open thread screen captions, by session and replica. The caption is history the
+ * screen holds, which the current timeline cannot re-derive (a post below may since have stopped counting, and a
+ * fresh timeline may have two counted posts and no read marker), so Details asks the screen. A hold belongs to the
+ * session it was taken under (the app session object: a re-sync or a role switch replaces it), so it never speaks
+ * for another identity or a fresh store. Each screen holds its own entry and releases only that one, so a second
+ * screen on the same replica cannot drop the first one's. Readers subscribe, since a hold changes after the
+ * thread screen commits. The only mutable state in this module.
  */
 export interface HeldLate {
-  /** Publishes one screen's held ids for a replica; returns the release for exactly that entry. */
-  hold(replica: string, ids: ReadonlySet<string>): () => void;
-  has(replica: string, id: string): boolean;
+  /** Publishes one screen's held ids for a session and replica; returns the release for exactly that entry. */
+  hold(session: object, replica: string, ids: ReadonlySet<string>): () => void;
+  has(session: object, replica: string, id: string): boolean;
+  subscribe(listener: () => void): () => void;
+  /** Changes on every hold and release, and only then. */
+  version(): number;
 }
 
 export function createHeldLate(): HeldLate {
-  const byReplica = new Map<string, Set<{ ids: ReadonlySet<string> }>>();
+  const bySession = new WeakMap<object, Map<string, Set<{ ids: ReadonlySet<string> }>>>();
+  const listeners = new Set<() => void>();
+  let version = 0;
+  const changed = () => {
+    version++;
+    for (const l of [...listeners]) l();
+  };
   return {
-    hold(replica, ids) {
+    hold(session, replica, ids) {
       const entry = { ids };
+      let byReplica = bySession.get(session);
+      if (!byReplica) bySession.set(session, (byReplica = new Map()));
       let entries = byReplica.get(replica);
       if (!entries) byReplica.set(replica, (entries = new Set()));
       entries.add(entry);
+      changed();
       return () => {
-        entries.delete(entry);
+        if (!entries.delete(entry)) return;
         if (entries.size === 0 && byReplica.get(replica) === entries) byReplica.delete(replica);
+        changed();
       };
     },
-    has(replica, id) {
-      for (const entry of byReplica.get(replica) ?? []) if (entry.ids.has(id)) return true;
+    has(session, replica, id) {
+      for (const entry of bySession.get(session)?.get(replica) ?? []) if (entry.ids.has(id)) return true;
       return false;
     },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    version: () => version,
   };
 }
 
 /** The app's one held-late store: the thread screen publishes into it, the details screen reads it. */
 export const heldLate: HeldLate = createHeldLate();
 
+const NOTHING: ReadonlySet<string> = new Set();
+
 /**
- * The route's late-arrival flag, kept only when the thread itself says so: the projection flags the post now, or
- * an open thread screen on this replica holds it as captioned. A route flag alone (a hand-made link, or a screen
- * that is gone) is not enough, so the sentence never claims more than the bubble shows.
+ * What one thread screen publishes: the arrived-later ids it has seen under the current session, for its route
+ * replica only. It accumulates as the screen's OpenMarks do (an id stays once seen), but starts over when the
+ * session or the replica changes, and publishes nothing until the timeline it has is the route replica's (so a
+ * replica change cannot attach the previous thread's ids to the new one). The bubble's own marks are left as they
+ * are. Returns the same set while nothing changed, so the screen's effect does not re-run.
  */
-export function lateConfirmed(timeline: ThreadTimeline | null, m: MessageView, routeLate: boolean, held: HeldLate): boolean {
-  return routeLate && timeline !== null && (m.arrivedLate || held.has(timeline.replica, m.id));
+export function createLatePublisher(): {
+  take(session: object | null, replica: string, timeline: ThreadTimeline | null): ReadonlySet<string>;
+} {
+  let owner: object | null = null;
+  let current: ReadonlySet<string> = NOTHING;
+  let of: string | null = null;
+  return {
+    take(session, replica, timeline) {
+      if (!session || !timeline || timeline.replica !== replica) return NOTHING;
+      if (session !== owner || replica !== of) {
+        owner = session;
+        of = replica;
+        current = NOTHING;
+      }
+      const added = timeline.messages.filter((m) => m.arrivedLate && !current.has(m.id)).map((m) => m.id);
+      if (added.length > 0) current = new Set([...current, ...added]);
+      return current;
+    },
+  };
+}
+
+/**
+ * Whether Details says the post arrived later, from the live thread only: the projection flags it now, or an open
+ * thread screen under this session holds it as captioned. The route's flag decides nothing: it is a snapshot from
+ * when Details opened (a marker write may land after), and alone it is not evidence (a hand-made link, or a screen
+ * that is gone). My own post is never captioned (unread excludes mine).
+ */
+export function lateConfirmed(timeline: ThreadTimeline | null, m: MessageView, session: object | null, held: HeldLate): boolean {
+  if (m.mine || timeline === null) return false;
+  return m.arrivedLate || (session !== null && held.has(session, timeline.replica, m.id));
 }
 
 /** The screen's one entry point: the view model for the route's message in its own thread, or null when gone. */
 export function messageDetailsFor(
   timeline: ThreadTimeline | null,
   id: string,
-  routeLate: boolean,
+  session: object | null,
   held: HeldLate,
   roster: readonly RosterEntry[],
   displayName: (pubkey: string, petname: string | null) => string,
 ): MessageDetails | null {
   const m = timeline?.messages.find((x) => x.id === id);
-  return m ? messageDetailsView(m, roster, lateConfirmed(timeline, m, routeLate, held), displayName) : null;
+  return m ? messageDetailsView(m, roster, lateConfirmed(timeline, m, session, held), displayName) : null;
 }
