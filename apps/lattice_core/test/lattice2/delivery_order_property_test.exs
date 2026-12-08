@@ -32,7 +32,12 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
       tuple({constant(:transfer), idx()}),
       tuple({constant(:partition), idx(), idx()}),
       tuple({constant(:heal), idx(), idx()}),
-      tuple({constant(:sync), idx(), idx()})
+      tuple({constant(:sync), idx(), idx()}),
+      tuple({constant(:revoke), idx()}),
+      tuple({constant(:succeed)}),
+      tuple({constant(:beacon), StreamData.integer(1..4)}),
+      tuple({constant(:lease), idx(), StreamData.integer(1..4)}),
+      tuple({constant(:heartbeat), idx()})
     ])
   end
 
@@ -87,6 +92,36 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
 
   defp apply_action({:sync, i, j}, {sim, t}),
     do: {if(i == j, do: sim, else: Sim.sync(sim, realm(i), realm(j))), t}
+
+  # Root (r0) revokes a delegation it issued to realm i; nothing to revoke is a no-op.
+  defp apply_action({:revoke, i}, {sim, t}) do
+    root = Sim.identity(sim, "r0").pub
+
+    case Enum.find(Map.get(sim.caps, realm(i), []), &(&1.issuer == root)) do
+      nil -> {sim, t}
+      deleg -> {elem(Sim.revoke(sim, "r0", deleg.id), 0), t}
+    end
+  end
+
+  # The configured successor (r1) claims the moderator role; legitimacy of the
+  # claim is the engine's call (dormancy), so an early claim is quarantined.
+  defp apply_action({:succeed}, {sim, t}),
+    do: {elem(Sim.succeed(sim, "r1", :moderator), 0), t}
+
+  # Root beacon at a small epoch; a non-monotonic one is quarantined by the engine.
+  defp apply_action({:beacon, epoch}, {sim, t}),
+    do: {elem(Sim.beacon(sim, "r0", epoch), 0), t}
+
+  # Root grants a leased delegation to realm i.
+  defp apply_action({:lease, i, epoch}, {sim, t}),
+    do: {elem(Sim.grant(sim, "r0", realm(i), ops: [:post], expires_epoch: epoch), 0), t}
+
+  # Heartbeat only from the realm that believes it holds the moderator role.
+  defp apply_action({:heartbeat, i}, {sim, t}) do
+    if Sim.holder(sim, realm(i), :moderator) == Sim.identity(sim, realm(i)).pub,
+      do: {elem(Sim.heartbeat(sim, realm(i), :moderator, t), 0), t + 1},
+      else: {sim, t}
+  end
 
   # --- delivery orders -------------------------------------------------------
 
