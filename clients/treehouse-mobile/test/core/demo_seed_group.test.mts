@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
-import { activityRoles, awaitAdmissionOnRelay, boundedLineReader, InputLineTooLong, parseSeedArgs, SeedArgumentError, SeedRefusal, seedGroup, SeedTimeout, viewsDisagree } from "../support/demo_seed_group_run.mjs";
+import { activityRoles, assertSeedReport, awaitAdmissionOnRelay, boundedLineReader, InputLineTooLong, parseSeedArgs, postingPlan, SeedAborted, SeedArgumentError, SeedRefusal, seedGroup, SeedTimeout, viewsDisagree } from "../support/demo_seed_group_run.mjs";
 import type { ConvergenceOracle, MemberView, SeedReport, SharedMessage } from "../support/demo_seed_group_run.mjs";
 import { pubkeyFingerprint } from "../../src/session/key_check";
 
@@ -12,34 +12,8 @@ import { pubkeyFingerprint } from "../../src/session/key_check";
 // its phone and puts none on the relay, so no view holds it. Nothing is claimed about what the Thread judge would do
 // with a post signed outside the session.
 
-/** The same assertions as the on-demand nine-member test (test/slow/demo_seed_group_full.test.mts). */
-function assertConverged(report: SeedReport, size: number): void {
-  assert.equal(report.seeded, size);
-  assert.equal(report.members, size - 1, "one member was removed");
-  assert.equal(report.removed, 1);
-  assert.equal(report.views.length, size - 1, "every remaining member is compared");
-  assert.deepEqual(report.quarantined, [], "the judge quarantined nothing");
-  const [first, ...rest] = report.views;
-  for (const view of rest) {
-    assert.deepEqual(view.messages, first!.messages, `${view.name} renders the same messages, text, edits and removals`);
-    assert.deepEqual(view.roster, first!.roster, `${view.name} sees the same roster`);
-  }
-  for (const view of report.views) {
-    assert.equal(view.edits, 1, `${view.name} sees one edit`);
-    assert.equal(view.deletions, 1, `${view.name} sees one deletion`);
-  }
-  assert.deepEqual(first!.roster, report.views.map((v) => v.pubkey).sort(), "the roster is exactly the remaining members");
-  assert.equal(report.legend.length, size);
-  for (const entry of report.legend) assert.equal(entry.keyCheck, pubkeyFingerprint(entry.pubkey));
-  assert.deepEqual(report.legend.filter((e) => e.removed).map((e) => e.pubkey), report.legend.map((e) => e.pubkey).filter((k) => !first!.roster.includes(k)), "the legend marks exactly the removed member");
-  assert.deepEqual(report.removedAttempt, { ok: false, reason: "no_capability" }, "the session refuses to sign the removed member's post");
-  assert.equal(report.removedHeld.after, report.removedHeld.before, "the removed phone holds no new thread op");
-  assert.equal(report.removedOnRelay.after, report.removedOnRelay.before, "no new op by the removed member reached the relay");
-  assert.equal(first!.order.length, size + 3, "a first post each and three second posts, and no post by the removed member afterwards");
-}
-
-test("four seeded members converge on one view, and the removed member's post is refused by its session", { timeout: 120_000 }, async () => {
-  assertConverged(await seedGroup(parseSeedArgs(["--members", "4", "--seed", "core-test"]), () => undefined), 4);
+test("four seeded members converge on one view, and the removed member's post is refused by its session", { timeout: 300_000 }, async (t) => {
+  assertSeedReport(await seedGroup(parseSeedArgs(["--members", "4", "--seed", "core-test"]), () => undefined, t.signal), 4, "core-test");
 });
 
 test("the seed arguments refuse what they cannot honour instead of falling back", () => {
@@ -87,7 +61,7 @@ const view = (name: string, messages: SharedMessage[], roster = ["a", "b"]): Mem
 test("views with the same post ids but a stale edit or deletion do not count as converged", () => {
   const settled = [message("1", { latest: "1e", text: "new", edited: true }), message("2", { text: "", removed: "by_author" }), message("3")];
   const judgedPosts = [{ id: "1", author: "a", text: "new" }, { id: "3", author: "a", text: "t3" }];
-  const oracle: ConvergenceOracle = { expectedRoster: ["a", "b"], judgedRoster: ["b", "a"], judgedPosts };
+  const oracle: ConvergenceOracle = { expectedRoster: ["a", "b"], judgedRoster: ["b", "a"], judgedPosts, judgedAuthors: { "1": "a", "2": "a", "3": "a" } };
   assert.equal(viewsDisagree([view("a", settled), view("b", settled)], oracle), null);
   // Before the fix only root ids were compared: each of these views has the same roots as `settled`.
   const staleEdit = [message("1"), settled[1]!, settled[2]!];
@@ -100,7 +74,7 @@ test("views with the same post ids but a stale edit or deletion do not count as 
 
 test("members agreeing on a stale roster do not count as converged", () => {
   const settled = [message("1")];
-  const oracle: ConvergenceOracle = { expectedRoster: ["a", "b"], judgedRoster: ["a", "b"], judgedPosts: [{ id: "1", author: "a", text: "t1" }] };
+  const oracle: ConvergenceOracle = { expectedRoster: ["a", "b"], judgedRoster: ["a", "b"], judgedPosts: [{ id: "1", author: "a", text: "t1" }], judgedAuthors: { "1": "a" } };
   // Same length, wrong member: the removed key is still listed and a remaining one is missing.
   const swapped = ["a", "removed"];
   assert.deepEqual(viewsDisagree([view("a", settled, swapped), view("b", settled, swapped)], oracle), { kind: "roster_differs" });
@@ -114,7 +88,7 @@ test("members agreeing on a stale roster do not count as converged", () => {
 test("members disagreeing about who wrote a post, or all wrong about it, do not count as converged", () => {
   const right = [message("1", { author: "b" })];
   const wrong = [message("1", { author: "a" })];
-  const oracle: ConvergenceOracle = { expectedRoster: ["a", "b"], judgedRoster: ["a", "b"], judgedPosts: [{ id: "1", author: "b", text: "t1" }] };
+  const oracle: ConvergenceOracle = { expectedRoster: ["a", "b"], judgedRoster: ["a", "b"], judgedPosts: [{ id: "1", author: "b", text: "t1" }], judgedAuthors: { "1": "b" } };
   assert.equal(viewsDisagree([view("a", right), view("b", right)], oracle), null);
   assert.deepEqual(viewsDisagree([view("a", right), view("b", wrong)], oracle), { kind: "member_differs", member: "b" });
   assert.deepEqual(viewsDisagree([view("a", wrong), view("b", wrong)], oracle), { kind: "observer_differs" });
@@ -153,4 +127,92 @@ test("the acceptance prompt refuses an over-long line before buffering all of it
   input.write("A".repeat(10));
   await assert.rejects(pending, (error: unknown) => error instanceof InputLineTooLong && error.max === 16);
   input.destroy();
+});
+
+test("a deleted post that every member credits to the wrong author does not count as converged", () => {
+  // Post 2 was deleted: its placeholder is not among the judged live posts, so only the judged authors catch it.
+  const settled = [message("1"), message("2", { author: "b", text: "", removed: "by_author" })];
+  const oracle: ConvergenceOracle = { expectedRoster: ["a", "b"], judgedRoster: ["a", "b"], judgedPosts: [{ id: "1", author: "a", text: "t1" }], judgedAuthors: { "1": "a", "2": "b" } };
+  assert.equal(viewsDisagree([view("a", settled), view("b", settled)], oracle), null);
+  const misattributed = [settled[0]!, { ...settled[1]!, author: "a" }];
+  assert.deepEqual(viewsDisagree([view("a", misattributed), view("b", misattributed)], oracle), { kind: "observer_differs" });
+  // A placeholder for a post the observer never judged is refused too.
+  assert.deepEqual(viewsDisagree([view("a", settled), view("b", settled)], { ...oracle, judgedAuthors: { "1": "a" } }), { kind: "observer_differs" });
+});
+
+test("every allowed group size posts a first post per member and three second posts, by the planned members", () => {
+  for (let size = 3; size <= 15; size++) {
+    const plan = postingPlan(size, "s");
+    assert.deepEqual(plan.filter((p) => p.round === 1).map((p) => p.who), Array.from({ length: size }, (_, i) => i), String(size));
+    assert.deepEqual(plan.filter((p) => p.round === 2).map((p) => p.who), [0, 1, 2], String(size));
+    assert.equal(new Set(plan.map((p) => p.text)).size, plan.length, `${size}: every planned text differs`);
+  }
+});
+
+/** A report for `size` members exactly as the activity script plans it, for checking assertSeedReport itself. */
+function plannedReport(size: number, seed: string): SeedReport {
+  const keys = Array.from({ length: size }, (_, i) => Buffer.alloc(32, i + 1).toString("base64"));
+  const { editor, deleter, removed } = activityRoles(size);
+  const messages = postingPlan(size, seed).map((p, n): SharedMessage => {
+    const edited = p.round === 1 && p.who === editor;
+    const deleted = p.round === 1 && p.who === deleter;
+    return { root: `r${n}`, latest: edited ? `e${n}` : `r${n}`, author: keys[p.who]!, text: deleted ? "" : edited ? `${p.text} (edited)` : p.text, edited, removed: deleted ? "by_author" : null, standing: "honored" };
+  });
+  const current = keys.filter((_, i) => i !== removed);
+  const views = current.map((k): MemberView => ({ name: k, pubkey: k, order: messages.map((m) => m.root), messages, roster: [...current].sort(), edits: 1, deletions: 1, unread: 0 }));
+  return {
+    seeded: size,
+    members: size - 1,
+    removed: 1,
+    threads: 1,
+    postsVisible: messages.length - 1,
+    edits: 1,
+    deletions: 1,
+    quarantined: [],
+    opsSpace: 0,
+    opsThread: 0,
+    removedAttempt: { ok: false, reason: "no_capability" },
+    removedOnRelay: { before: 1, after: 1 },
+    removedHeld: { before: 1, after: 1 },
+    wallMs: 0,
+    judgeMs: 0,
+    judgedReplica: "thread",
+    judgeSpaceMs: 0,
+    judgeThreadMs: 0,
+    views,
+    legend: keys.map((k, i) => ({ pubkey: k, keyCheck: pubkeyFingerprint(k), name: `m${i}`, removed: i === removed })),
+    adminUnread: 0,
+  };
+}
+
+/** Applies `change` to every view's messages (so the members still agree with each other). */
+function everyView(report: SeedReport, change: (messages: SharedMessage[]) => SharedMessage[]): SeedReport {
+  return { ...report, views: report.views.map((v) => ({ ...v, messages: change(v.messages.map((m) => ({ ...m }))) })) };
+}
+
+test("the seed report check refuses posts by the wrong members, even when every view agrees", () => {
+  for (const size of [4, 9]) {
+    const report = plannedReport(size, "core-test");
+    assertSeedReport(report, size, "core-test");
+    const keys = report.legend.map((e) => e.pubkey);
+    // The admin carries the fourth member's first post.
+    const fourth = report.views[0]!.messages.findIndex((m) => m.author === keys[3]);
+    assert.throws(() => assertSeedReport(everyView(report, (ms) => ms.map((m, n) => (n === fourth ? { ...m, author: keys[0]! } : m))), size, "core-test"), assert.AssertionError, `${size}: admin posts for the fourth`);
+    // The deleted post is credited to the second member instead of the third.
+    assert.throws(() => assertSeedReport(everyView(report, (ms) => ms.map((m) => (m.removed ? { ...m, author: keys[1]! } : m))), size, "core-test"), assert.AssertionError, `${size}: deleted post misattributed`);
+    // A second post by the fourth member in place of the third member's (the old second-post loop at a small size).
+    const thirdSecond = report.views[0]!.messages.findLastIndex((m) => m.author === keys[2]);
+    assert.throws(() => assertSeedReport(everyView(report, (ms) => ms.map((m, n) => (n === thirdSecond ? { ...m, author: keys[3]! } : m))), size, "core-test"), assert.AssertionError, `${size}: wrong second poster`);
+  }
+});
+
+test("an abort stops the seed run at once, with its relay, and leaves no signal handler behind", { timeout: 120_000 }, async () => {
+  const handlers = [process.listenerCount("SIGINT"), process.listenerCount("SIGTERM")];
+  const controller = new AbortController();
+  const started = Date.now();
+  // The first progress line is printed once the relay is up; abort there, before any member joins.
+  await assert.rejects(seedGroup(parseSeedArgs(["--members", "4", "--seed", "abort"]), () => controller.abort(), controller.signal), SeedAborted);
+  assert.ok(Date.now() - started < 60_000, "rejected well inside one join's 240 s deadline");
+  assert.deepEqual([process.listenerCount("SIGINT"), process.listenerCount("SIGTERM")], handlers);
+  await assert.rejects(seedGroup(parseSeedArgs(["--members", "4"]), () => undefined, AbortSignal.abort()), SeedAborted);
 });

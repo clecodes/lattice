@@ -191,6 +191,27 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-08 · test(treehouse-mobile): row 700 seed script, round 3 review fixes
+
+- Convergence also requires every honored message, a deleted post's placeholder included, to carry the author the
+  observer's lattice-client judgment gives its post op; before, members that all credited a deleted post to the wrong
+  member passed, because only live posts were compared with the observer.
+- The activity script is one exported posting plan (a first post per member in join order, then members 0, 1 and 2
+  again), and both seed tests share one exported report check that requires each message's author and text to match
+  that plan through the legend. Before, the tests counted only size + 3 messages, so the wrong member posting passed.
+- `seedGroup` takes an optional abort signal; both tests pass the test's own signal, so a timed-out test stops the
+  phones and the relay at once (a relay still starting is waited for first) instead of leaving them to the 240 s join
+  deadline. The four-member Core test's cap is now 300 s; the nine-member test stays at 600 s.
+- Red first: with the new checks disabled one at a time (author oracle, plan check, abort handling) and with the old
+  second-post loop restored, the matching new tests failed; each was restored before the runs below.
+- Ran, Core tier, loopback only: `npm run typecheck` passed; `npm run test:core` 442 of 442 passed in 176 s, the
+  four-member test 19.9 s and the abort test 6.8 s inside the suite (load average about 19 to 35). `npm run
+  test:seed-group` (nine members) passed in 75.9 s (load average about 25 to 35). `npm run demo:seed-group --
+  --members 12` exited 0: 12 seeded, 11 current and 1 removed, 15 posts sent, 14 visible, 1 edit, 1 deletion,
+  refused for no_capability, 0 quarantined, space 26 and thread 30 ops, 170.6 s wall (load average about 20 to 35),
+  judge of the thread 18 ms, space 17 ms in Node. `--members 3` exited 0: 6 posts sent, 5 visible, 2 current and
+  1 removed. Not run: `--join-request` with a real Simulator, Simulator, device.
+
 ### 2026-12-08 · test(treehouse-mobile): row 700 seed script, round 2 review fixes
 
 - Convergence now also requires the roster to be exactly the seeded members minus the removed one, and the

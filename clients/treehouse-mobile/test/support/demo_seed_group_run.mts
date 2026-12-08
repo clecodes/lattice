@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { carrierOpsToSemanticOps, decodeTreehouseJoinRequest, observeTreehouse, treehouseCommandDecoders } from "@treetopdevs/lattice-client";
@@ -116,6 +117,9 @@ export class SeedRefusal extends Error {
 
 /** A wait that ran out of attempts. */
 export class SeedTimeout extends Error {}
+
+/** The caller's abort signal fired (a test that timed out, for one): the run stopped its phones and relay. */
+export class SeedAborted extends Error {}
 
 /** An input line over the reader's limit. */
 export class InputLineTooLong extends Error {
@@ -239,6 +243,8 @@ export interface ConvergenceOracle {
   judgedRoster: readonly string[];
   /** The observer's own judgment of the Thread: its live posts in order. */
   judgedPosts: readonly { id: string; author: string; text: unknown }[];
+  /** The observer's own judgment of the Thread: the author of every unquarantined post op by its id, deleted posts included. */
+  judgedAuthors: Readonly<Record<string, string>>;
 }
 
 const sorted = (keys: readonly string[]) => JSON.stringify([...keys].sort());
@@ -258,7 +264,72 @@ export function viewsDisagree(views: readonly MemberView[], oracle: ConvergenceO
   const live = first.messages.filter((m) => m.removed === null && m.standing === "honored").map((m) => [m.root, m.author, m.text]);
   const judged = oracle.judgedPosts.map((p) => [p.id, p.author, String(p.text)]);
   if (JSON.stringify(live) !== JSON.stringify(judged)) return { kind: "observer_differs" };
+  // Every honored message, a deleted one's placeholder included, has the author the observer judged for its root.
+  const honored = first.messages.filter((m) => m.standing === "honored");
+  if (honored.length !== Object.keys(oracle.judgedAuthors).length) return { kind: "observer_differs" };
+  if (honored.some((m) => !Object.hasOwn(oracle.judgedAuthors, m.root) || oracle.judgedAuthors[m.root] !== m.author)) return { kind: "observer_differs" };
   return null;
+}
+
+/** The judged author of every unquarantined post op in the Thread, deleted posts included. */
+function judgedPostAuthors(thread: ReturnType<typeof judged>): Record<string, string> {
+  const authors: Record<string, string> = {};
+  for (const op of thread.ops)
+    if (op.kind === "command" && op.command === "post" && !thread.view.quarantineReasons.has(op.id)) authors[op.id] = op.authorPubkey ?? op.author;
+  return authors;
+}
+
+/** One post of the activity script: which member (index into the seeded members), which round, what text. */
+export interface PlannedPost {
+  who: number;
+  round: 1 | 2;
+  text: string;
+}
+
+/** Every member posts once, in join order, then the three second posters post again. */
+export function postingPlan(size: number, seed: string): PlannedPost[] {
+  const firsts = Array.from({ length: size }, (_, who): PlannedPost => ({ who, round: 1, text: line(seed, who, 1) }));
+  return [...firsts, ...activityRoles(size).seconders.map((who): PlannedPost => ({ who, round: 2, text: line(seed, who, 2) }))];
+}
+
+const editedLine = (seed: string, who: number) => `${line(seed, who, 1)} (edited)`;
+
+/**
+ * Throws unless a report shows the activity script as planned: the convergence checks the two seed tests share, plus
+ * every message (a deleted one's placeholder included) carried by the member the plan names, with the text the plan
+ * gives it (the editor's first post edited, the deleter's first post deleted). Legend index i is seeded member i.
+ */
+export function assertSeedReport(report: SeedReport, size: number, seed: string): void {
+  assert.equal(report.seeded, size);
+  assert.equal(report.members, size - 1, "one member was removed");
+  assert.equal(report.removed, 1);
+  assert.equal(report.views.length, size - 1, "every remaining member is compared");
+  assert.deepEqual(report.quarantined, [], "the judge quarantined nothing");
+  const [first, ...rest] = report.views;
+  assert.ok(first, "at least one remaining member");
+  for (const view of rest) {
+    assert.deepEqual(view.messages, first.messages, `${view.name} renders the same messages, text, edits and removals`);
+    assert.deepEqual(view.roster, first.roster, `${view.name} sees the same roster`);
+  }
+  for (const view of report.views) {
+    assert.equal(view.edits, 1, `${view.name} sees one edit`);
+    assert.equal(view.deletions, 1, `${view.name} sees one deletion`);
+  }
+  assert.deepEqual(first.roster, report.views.map((v) => v.pubkey).sort(), "the roster is exactly the remaining members");
+  assert.equal(report.legend.length, size);
+  for (const entry of report.legend) assert.equal(entry.keyCheck, pubkeyFingerprint(entry.pubkey));
+  assert.deepEqual(report.legend.filter((e) => e.removed).map((e) => e.pubkey), report.legend.map((e) => e.pubkey).filter((k) => !first.roster.includes(k)), "the legend marks exactly the removed member");
+  assert.deepEqual(report.removedAttempt, { ok: false, reason: "no_capability" }, "the session refuses to sign the removed member's post");
+  assert.equal(report.removedHeld.after, report.removedHeld.before, "the removed phone holds no new thread op");
+  assert.equal(report.removedOnRelay.after, report.removedOnRelay.before, "no new op by the removed member reached the relay");
+  assert.equal(first.order.length, size + 3, "a first post each and three second posts, and no post by the removed member afterwards");
+  const { editor, deleter } = activityRoles(size);
+  const expected = postingPlan(size, seed).map((p) => {
+    const text = p.round === 1 && p.who === editor ? editedLine(seed, p.who) : p.round === 1 && p.who === deleter ? "" : p.text;
+    return JSON.stringify([report.legend[p.who]!.pubkey, text]);
+  });
+  const actual = first.messages.map((m) => JSON.stringify([m.author, m.text]));
+  assert.deepEqual(actual.sort(), expected.sort(), "each message is by the member the plan names, with the planned text");
 }
 
 /** Which members play which part in the activity script. Index 0 is the admin; the removed member is the last. */
@@ -346,8 +417,14 @@ function viewOf(who: { name: string; pubkey: string; session: TreehouseSession }
   };
 }
 
-export async function seedGroup(options: SeedOptions, say: (text: string) => void = (t) => console.log(t)): Promise<SeedReport> {
+/**
+ * Seeds the group and plays the activity script. With `signal`, an abort stops the phones and the relay and rejects
+ * with SeedAborted at once (an abort while the relay is starting waits for the start, then stops it); the abandoned
+ * steps then fail against closed phones and are ignored. An abort never exits the process.
+ */
+export async function seedGroup(options: SeedOptions, say: (text: string) => void = (t) => console.log(t), signal?: AbortSignal): Promise<SeedReport> {
   validateSeedOptions(options);
+  if (signal?.aborted) throw new SeedAborted("aborted before the relay started");
   const started = Date.now();
   const { members: size, seed } = options;
   const names = scriptedNames(seed, size);
@@ -382,16 +459,37 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
   process.on("SIGINT", onSigint);
   process.on("SIGTERM", onSigterm);
   let keepRunning = false;
-  try {
+  // An abort while the relay is starting is held, like a signal, until the start settles (the outer finally waits for it).
+  let startSettled: Promise<unknown> = Promise.resolve();
+  let rejectAborted: (error: SeedAborted) => void = () => undefined;
+  const aborted = new Promise<never>((_, reject) => (rejectAborted = reject));
+  aborted.catch(() => undefined);
+  const onAbort = () => {
+    rejectAborted(new SeedAborted("the seed run was aborted"));
+    if (!starting) void cleanup();
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  /** Closes a phone launched after an abort (cleanup has already walked the phones), then stops the run. */
+  const closeIfAborted = async (phone: { close(): Promise<void> }) => {
+    if (!signal?.aborted) return;
+    await phone.close().catch(() => undefined);
+    throw new SeedAborted("the seed run was aborted");
+  };
+  const run = async (): Promise<SeedReport> => {
+    const starting$ = startEnv(extra);
+    startSettled = starting$.catch(() => undefined);
     try {
-      env = await startEnv(extra);
+      env = await starting$;
     } finally {
       starting = false;
       if (signalled !== null) exitAfterCleanup(signalled);
     }
+    if (signal?.aborted) throw new SeedAborted("the seed run was aborted");
     const ready = env;
     say(`[seed] local relay up (loopback); routes ${ready.relay.routes.length}`);
-    admin = await launchAdmin(ready, new PhoneDisks());
+    const launched = await launchAdmin(ready, new PhoneDisks());
+    await closeIfAborted(launched);
+    admin = launched;
     const thread = ready.group.thread.replica;
     const thisAdmin = admin;
     const people: { name: string; pubkey: string; session: TreehouseSession }[] = [{ name: names[0]!, pubkey: ready.group.admin.pubkey, session: admin.session }];
@@ -400,6 +498,7 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
     for (let i = 1; i < size; i++) {
       const slot = ready.takeSlot();
       const joiner = await launchJoiner(new PhoneDisks(), slotSeed(slot));
+      await closeIfAborted(joiner);
       joiners.push(joiner);
       const outcome = await drive({ joiner, admin: thisAdmin, slot, artifacts: {} }, { deadlineMs: 240_000 });
       if (outcome !== "ready") throw new Error(`ceremony for member ${i} ${outcome}`);
@@ -415,14 +514,17 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
     say(`[seed] seeded ${seeded} members; the admin's roster lists ${seeded}`);
 
     // Activity. Index 0 is the admin; the removed member is the last joiner (index size - 1 >= 2).
-    const { editor, deleter, removed: removedIndex, seconders } = activityRoles(size);
+    const { editor, deleter, removed: removedIndex } = activityRoles(size);
+    const plan = postingPlan(size, seed);
     const firsts: string[] = [];
-    for (const [i, who] of people.entries()) firsts.push(await postAwait(who.session, thread, line(seed, i, 1)));
-    for (const i of seconders) await postAwait(people[i]!.session, thread, line(seed, i, 2));
-    say(`[seed] ${people.length + seconders.length} posts sent`);
+    for (const post of plan) {
+      const id = await postAwait(people[post.who]!.session, thread, post.text);
+      if (post.round === 1) firsts[post.who] = id;
+    }
+    say(`[seed] ${plan.length} posts sent`);
 
     const editRef = { root: firsts[editor]!, latest: firsts[editor]! };
-    const edited = must(await people[editor]!.session.editMessage(thread, editRef, `${line(seed, editor, 1)} (edited)`), "edit");
+    const edited = must(await people[editor]!.session.editMessage(thread, editRef, editedLine(seed, editor)), "edit");
     await onRelay(ready, people[editor]!.session, edited.id);
     const deleted = must(await people[deleter]!.session.deleteMessage(thread, { root: firsts[deleter]!, latest: firsts[deleter]! }), "delete");
     await onRelay(ready, people[deleter]!.session, deleted.id);
@@ -470,10 +572,12 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
       for (const who of current) must(await who.session.syncNow(), "final sync");
       observed = await observeRelay(ready, ready.group.admin.pubkey);
       views = current.map((who) => viewOf(who, thread));
+      const judgedThread = judged("Treehouse.Thread", observed.threadFrames);
       const disagreement = viewsDisagree(views, {
         expectedRoster,
         judgedRoster: judgedRoster(observed.spaceFrames),
-        judgedPosts: judged("Treehouse.Thread", observed.threadFrames).view.posts,
+        judgedPosts: judgedThread.view.posts,
+        judgedAuthors: judgedPostAuthors(judgedThread),
       });
       if (disagreement === null) break;
       if (Date.now() > convergeBy) throw new Error(`the remaining members never converged: ${convergenceFailure(disagreement)}`);
@@ -529,10 +633,18 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
       });
     }
     return report;
+  };
+  const working = run();
+  // After an abort the abandoned steps fail against closed phones; that failure is not the outcome.
+  working.catch(() => undefined);
+  try {
+    return await Promise.race([working, aborted]);
   } finally {
-    if (!keepRunning) {
+    signal?.removeEventListener("abort", onAbort);
+    if (!keepRunning || signal?.aborted) {
       // The handlers stay installed until the relay and its scratch files are gone: a signal during cleanup waits for
-      // the same cleanup before it exits.
+      // the same cleanup before it exits. A relay still starting is waited for first, so it is stopped too.
+      await startSettled;
       await cleanup();
       process.off("SIGINT", onSigint);
       process.off("SIGTERM", onSigterm);
