@@ -39,7 +39,7 @@ const allowed = (abilities: Abilities, command: string) => abilities?.[command]?
 /**
  * 04: Details for every message (row 702), after Copy and Edit and before the irreversible items. Copy for any message with text (a placeholder has none). Edit and Delete for my honored message (the
  * abilities say whether the thread still takes them); Remove as moderator for others' messages when this key
- * may remove. A not-counted message offers only Copy, so it can be posted again: the judge would refuse a
+ * may remove. A not-counted message offers only Copy and Details, so it can be posted again: the judge would refuse a
  * change to it as a quarantined target, and a removed one as already tombstoned. Edit needs the composer too
  * (`composerShown`, the screen's footer): under the cannot-post bar no editor could open, so Edit is not offered.
  */

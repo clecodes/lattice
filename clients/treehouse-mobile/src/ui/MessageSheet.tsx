@@ -65,7 +65,7 @@ export function MessageSheet({ open: live, colors: c, onClose, onEdit, onCopy, o
       onClose();
       return;
     }
-    setConfirming(item as ConfirmedItem);
+    if (item === "delete" || item === "remove") setConfirming(item);
   };
   const confirm = async () => {
     if (!open || !confirming || busy) return;

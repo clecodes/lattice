@@ -83,7 +83,7 @@ test("an archived thread offers no Edit or Delete, and the moderator keeps Remov
   }
 });
 
-test("a not-counted message of mine offers only Copy, no Edit or Delete, even when the commands are allowed", async () => {
+test("a not-counted message of mine offers only Copy and Details, no Edit or Delete, even when the commands are allowed", async () => {
   const { sheetItems } = await import("../../src/ui/message_sheet");
   const allowed = { allowed: true } as const;
   const abilities = { author_edit: allowed, author_tombstone: allowed, moderator_tombstone: allowed };
@@ -106,7 +106,7 @@ test("a not-counted message of mine offers only Copy, no Edit or Delete, even wh
   assert.deepEqual(sheetItems({ ...base, standing: "not_counted", notCountedReason: "revoked_capability" }, abilities), ["copy", "details"]);
   assert.deepEqual(sheetItems({ ...base, mine: false, author: "k1", delivery: null }, abilities), ["copy", "details", "remove"]);
   assert.deepEqual(sheetItems({ ...base, mine: false, author: "k1", delivery: null, removed: "by_author" }, abilities), ["details"], "a removed message still offers Details");
-  assert.deepEqual(sheetItems(base, undefined), ["copy", "details"], "no abilities known: only Copy");
+  assert.deepEqual(sheetItems(base, undefined), ["copy", "details"], "no abilities known: only Copy and Details");
 });
 
 test("delete and remove confirm with 04's sentence; edit needs no confirmation", async () => {

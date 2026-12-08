@@ -191,6 +191,13 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-07 · fix(treehouse-mobile): row 702 review: drop out-of-scope _layout entry, unused string, cast, stale comments
+
+The route entry for `thread/details` in `_layout.tsx` is withdrawn (that file is outside row 702's scope; the
+screen sets its title inline), the unused `notCounted` string and the `ConfirmedItem` cast are gone, and the
+sheet comments and test names say "Copy and Details". No behaviour change. Tier: Core (no run recorded for this
+commit on its own).
+
 ### 2026-12-07 · feat(treehouse-mobile): a partial Message details sheet explains where a post sits and why (row 702)
 
 Details is now in the long-press sheet for every message (removed and not counted included) and opens
