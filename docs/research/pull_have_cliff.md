@@ -48,7 +48,9 @@ downloads about 2.30 MB today (184,450 advertise + 2,112,839 pull) and would sti
 184 KB with any pull-only fix. A whole Treehouse route sync costs more: `syncRoute`
 (`clients/lattice-shell-kit/src/sync/sync.ts`) advertises once before its loop and once after it,
 around a `syncCarrierOnce` that advertises again, so a caught-up route with an empty outbox makes
-three advertises and one pull. At the measured sizes that is about 2.67 MB today
+three advertises and one pull (the loop exits after its first round when no pulled frame is new
+and nothing is left to submit). Computed from that code path and the measured sizes, not run as a
+route, that is about 2.67 MB today
 (3 x 184,450 + 2,112,839) and about 553 KB with any pull-only fix (3 x 184,450 plus a pull of a
 few hundred bytes). `syncCarrierOnce` and `syncRoute` use the advertised set to decide which local
 frames to push and which to acknowledge, so shrinking it is its own design question (see open
@@ -130,7 +132,8 @@ Wire unchanged. The client keeps a set of digests of whole frames it has already
 The recommended form is in memory only, owned by one verifier instance, and dropped with it
 (see the persistence rule below). The key must be a digest of the whole frame, not the op id: the id does not cover `sig`,
 so an id-keyed cache would accept the same payload with an altered signature. Plan 698 uses the
-same whole-frame digest, so this option and plan 698 should share one cache.
+same whole-frame digest, so this option and plan 698 should share one in-memory cache, under the
+validity and persistence rules below.
 
 A verdict is only valid for the verifier that produced it. `verifyCarrierOp(frame, verifier)`
 takes a caller-supplied verifier, and two verifiers can disagree about one frame (for example a
@@ -156,10 +159,14 @@ can add a record for a frame with one altered signature byte, and a lookup by th
 would then pass it. That is exactly the check the Tauri shell's `verifyProfile`
 (`clients/treehouse-tauri-shell/src/treehouse_workflow.ts`) relies on to reject a tampered
 retained frame with `invalid_retained_history`; a cache kept next to the frames would be writable
-by whoever can rewrite the frames. So the cache stays in memory for the life of one verifier instance, and it is
-never consulted by retained-history verification such as `verifyProfile`. Reusing persisted
-verdicts there needs independently authenticated cache records (for example a MAC under a key that
-the frame store cannot read or write), which is a separate design and out of scope here.
+by whoever can rewrite the frames. So the cache stays in memory for the life of one verifier
+instance and is never loaded from storage. An in-memory cache filled only by this process's own
+successful checks with the same pure verifier (`strictVerifier` in the Tauri shell) stays sound
+for `verifyProfile` within a session: a tampered stored frame has a different whole-frame digest,
+misses, and is verified from scratch, so it is still rejected with `invalid_retained_history`.
+Reusing verdicts across restarts needs independently authenticated cache records (for example a
+MAC under a key that the frame store cannot read or write), which is a separate design and out of
+scope here.
 
 - Request size: unchanged (still falls back to an empty list past the cliff).
 - Server cost: unchanged.
@@ -171,8 +178,8 @@ the frame store cannot read or write), which is a separate design and out of sco
 - What it does not fix: bandwidth (2.1 MB per sync at 4,000 ops), the server's whole-log work, and
   JSON parsing and `integrate` over every frame. It removes the verification part of the wall time
   only, and only within one process lifetime: a cold start re-verifies everything. It may help
-  ledger row 657 (the mobile judge) within a session; it does not help the Tauri shell's
-  `verifyProfile` until authenticated persisted records exist.
+  ledger row 657 (the mobile judge) and the Tauri shell's `verifyProfile` (plan 698) within a
+  session; the first check after a restart stays full until authenticated persisted records exist.
 
 ### 3. Paged `have`
 
@@ -259,13 +266,32 @@ Order, so that neither side is ever broken:
    log) and an optional advertised id set. With an advertised set the frontier is computed over
    (held closed set intersected with advertised ids), as above. Without one, as in the feed, it is
    the frontier of the held closed set alone. That claim is still sound, because every id is held
-   with all its ancestors; it is only less efficient when a head is local-only, because the relay
-   ignores the unknown head and answers with everything below it. A pull-only feed holds only
-   relay-served ops, so its heads are normally known to the relay. Any caller that passes plain
-   ids (today's `pull(have)` signature) keeps today's behavior exactly, including the empty-`have`
-   fallback; it never sends a frontier, because a bare id list cannot prove causal closure. The
-   rollout migrates each pull caller explicitly: `syncCarrierOnce`, the Township feed, and any
-   other direct `pull` caller found by search at implementation time.
+   with all its ancestors, but it is efficient only when the relay knows each head. The feed's
+   local log is not guaranteed to hold only relay-served ops: it may hold ops the app authored and
+   has not yet relayed, or ops pulled from a previous peer before `replacePeer`. The relay ignores
+   such an unknown head, so everything below it comes back, and with a single local-only tip on
+   a linear log that is the whole log again (the cliff, still correct). Mitigation, in order of
+   preference: (a) a caller that knows which held ops this relay already holds (pulled from it or
+   acknowledged by it in this session) claims the frontier of that closed subset, which is sound
+   because a claim over a smaller closed set only claims less; (b) otherwise the caller advertises
+   first and uses the intersection rule, paying one O(log) advertise (184 KB at 4,000 ops) to
+   avoid the 2.1 MB pull; (c) otherwise it claims its own held frontier and accepts the superset.
+   Any caller that passes plain ids (today's `pull(have)` signature) keeps today's behavior
+   exactly, including the empty-`have` fallback; it never sends a frontier, because a bare id list
+   cannot prove causal closure.
+
+   Direct `pull` callers in this checkout, each of which the rollout must migrate or leave on
+   today's request on purpose:
+
+   - TS: `syncCarrierOnce` (`clients/lattice-client/src/carrier.ts`, advertises first, and is
+     what `syncRoute` uses); `refreshTownshipFromCarrier` (Township Tauri feed, pull-only, no
+     advertise); `clients/treehouse-mobile/src/demo/start_group.ts` (pulls with `have: []` on
+     purpose, so no change).
+   - BEAM: `Lattice.Carrier.sync/4` (`apps/lattice_core/lib/lattice/carrier.ex`, advertises
+     first); `TownshipWeb.CarrierProjection` (`apps/township_web/lib/township_web/carrier_projection.ex`,
+     advertises first, then pulls with `Log.op_ids`); the carrier server's operator
+     `release_readiness.ex` and the `fault_scenario.ex` test support (both pull with an empty set
+     on purpose, so no change).
 4. Do not remove the empty-`have` fallback, even after every relay is on step 2. It remains the
    only answer for a log whose frontier is wider than the cap: for example a 2,000-op DAG with 65
    heads exceeds a 64-head cap and its exact `have` request is 92,024 bytes, over the 64,000-byte
