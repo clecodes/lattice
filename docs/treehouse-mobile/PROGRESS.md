@@ -191,6 +191,17 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-08 · docs(research): row 701 founder loss probe (design spike, no product change)
+
+Added `docs/research/founder_loss_in_app.md` and the throwaway `test/support/founder_loss_probe.mts`. No file under
+`src/` changed and the Safety card string is unchanged. The probe builds a six-identity witnessed Space in Node (no
+relay, no network, disposable keys) and judges it with lattice-client only. Ran: scenario A (leased transfer, then the
+starting key and the holder deleted), B (the starting key is the admin, deleted) and C (negative control: the
+helper-authored pin has no beacon policy, so the witnessed beacon is refused `unauthorized_beacon`); A and B end with
+every living identity naming the nominee as admin, and a lapsed lease refused `lease_expired`; `tsc --noEmit` clean.
+Not run: any simulator or device, any relay, `Lattice.Sim` against this probe, the Core suite. Tier: Core. No app
+capability is claimed.
+
 ### 2026-12-05 · merge row 641 (#276) into the simulator pass (row 644)
 
 #276 landed on main first. PROGRESS took both sides: the status table keeps this pass's Simulator results for

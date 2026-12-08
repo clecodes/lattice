@@ -118,8 +118,10 @@ No step needs a Thread key. The app's own Thread is rooted by a one-shot key `T`
 the genesis, the title and one moderator grant (`src/demo/start_group_frames.ts:18-22`). No step needs a key the
 app does not hold **except the other members' witness signatures**, and the app has no way to ask for them:
 `grep -rn witness clients/treehouse-mobile/src` finds only that comment, and `src` has no beacon, lease or
-succession code. The app judges abilities with `validBeacons: []` (`src/session/projections/abilities.ts:74`), so
-even an honored witnessed beacon could not make a lease lapse in what the app shows.
+succession code. The ability projection judges with `validBeacons: []` (`src/session/projections/abilities.ts:74`),
+so as read from the code, an ability probe would not see a lease lapse even after an honored witnessed beacon.
+(Not run. The roster and timeline use `observeTreehouse`, which materializes with its own beacon handling; the
+probe in section 4 shows that observer refusing a lapsed lease.)
 
 Distinct from this, `authorTreehouseWitnessedSuccession` (`treehouse.ts:202`) is the legacy witnessed role proof
 and its own comment says it does not create the bounded profile. It is not used here.
@@ -192,3 +194,67 @@ membership roster and new Threads survive".
   and withhold, the existing Thread's moderator is not covered unless it was created with a pin, and members whose
   grants were not leased stay until someone with authority removes them.
 - Until a build ships, **the current sentence stays**.
+
+## 4. Prototype: `clients/treehouse-mobile/test/support/founder_loss_probe.mts`
+
+Core tier, Node only, no relay, no network, disposable keys never printed. Run from `clients/treehouse-mobile`:
+`tsx --preserve-symlinks test/support/founder_loss_probe.mts [A|B|C]`. Six identities: the key that started the
+group, a holder, the nominee and three witnesses (threshold 2; the plan's "five-member" wording is read as the five
+non-starting keys). Each identity holds its own frame set; "sync" is the union of the identities still alive, which
+is all a delivery-only relay could do. Judging is `observeTreehouse`, `reviewContinuationFromFrames` and
+`assembleContinuationFromFrames`, the lattice-client judge the app uses. It is **not** `Lattice.Sim`; the BEAM
+side is the section 1 tests. It proves the TypeScript client can author and judge the handoff from primitives,
+not that the app can.
+
+Results of the three runs (each printed `PROBE_OK`):
+
+- **A (the plan's required shape).** Combined pin (`__continuation__` plus `__beacon__`), root beacon 0, leased
+  transfer `starter -> holder` (`expires_epoch 6`), holder's command honored; then the starter's and the holder's
+  state were both deleted. Every living identity still names the **holder** as admin (nothing in the judge says the
+  admin is gone). A witnessed epoch-1 beacon (author `w1`, signed by `w1`,`w2`) is honored. The nominee reviews,
+  two witnesses sign the claim, the nominee assembles the continuation. Every living identity then names the
+  nominee, honors the nominee's first invitation, and advancing witnessed beacons to epoch 8 makes a command under
+  the nominee's epoch-7 lease `lease_expired`. No step failed; the handoff did not need the holder.
+- **B (the app's actual group shape: the starting key is the admin, no transfer).** Same result with the starter
+  deleted. Confirms section 1.3: the lease and the transfer are not needed to hand off.
+- **C (negative control).** With the pin written by `authorTreehouseContinuationPin` (continuation only, no beacon
+  policy), the post-loss witnessed beacon is refused `unauthorized_beacon` on the nominee's view. This is the
+  concrete reason a Space-level helper for the combined pin is the first missing piece.
+
+Not exercised by the probe: concurrent holder and nominee attempts (BEAM V06), a hostile quorum, witness
+unavailability below threshold (BEAM V09), the existing Thread's moderator, relay behavior, any UI, any real key
+custody (the mobile app holds one identity key in SecureStore, never run on a device).
+
+## 5. Recommendation: build the creation-time half only
+
+**What the evidence says.** The engine handoff works with no leased transfer: a pin, a root beacon and a nominee
+plus a witness quorum are enough (sections 1.3 and 4). The TypeScript client can already judge it and can author it
+from primitives. The gap to the app is not engine work; it is (i) one missing Space helper for the combined pin,
+(ii) a creation-time flow that picks a nominee and witnesses, and (iii) a channel to collect witness signatures and
+beacons, which the app has no precedent for.
+
+**Why only the creation-time half.** The pin is root-authored and the root is the thing that gets lost, so it is
+the one part that cannot be done after the loss (V02). The exercise half (collecting witness signatures, a beacon
+cadence, the review screens in 3c) can be designed and built later against groups that already carry a pin. Building
+it first would leave every existing group without the one thing it cannot add afterwards. Do not claim survival
+when the creation half ships: the card stays as it is (3e).
+
+**Slices.**
+1. `lattice-client`: a Space helper that authors the combined `__continuation__` plus `__beacon__` pin (refuses the
+   same nominee and witness collisions as `authorTreehouseContinuationPin`), with a vector the BEAM `F.pin` fixture
+   reproduces byte for byte. Authority-adjacent, two parity runtimes: **two independent reviews** and the full
+   conformance gate. Also add the epoch-0 root beacon authoring helper in the same slice.
+2. App promotion flow: when a group has enough admitted members, the starting key chooses a nominee and three
+   witnesses and signs the one pin and epoch-0 beacon. Shows "Succession set up for N people", with the hostile-quorum
+   sentence from 3d next to it (a witness quorum can replace the admin at any time and lapse leased grants).
+   Evidence needed: Core, then one Simulator run. Single review, plus a copy review against section 3e.
+3. Decision, not a build: whether member admission leases grants (`authorTreehouseAdmitAndGrant` has no lease input).
+   Leasing makes founder-issued grants removable after loss but needs a renewal ceremony; unleased grants are
+   permanently irrevocable once the starter is gone (plan 177 qualifier).
+4. Later, separately: witness-signature collection channel, beacon cadence, the Thread moderator (the app's Thread has
+   no pin and its key `T` is zeroed), and moving a group to a new relay address (plan 177 AF-1, a different question).
+
+**Open risks to carry, not decide here.** A witness quorum is a standing power over the admin even when nobody is
+lost; a group of 9 to 15 people choosing 3 witnesses is a social decision the app would be encoding. Epochs are
+logical: nothing detects absence, so "the admin is gone" is always a human judgment. The nominee, witnesses and
+threshold cannot be rotated after the pin.
