@@ -1,0 +1,194 @@
+# Founder loss in the app: engine reach, client reach, and the smallest honest slice
+
+Plan 701, design spike. Written 2026-12-08 at `origin/main` `f22b3a17`. Evidence tiers that ran: **Core**
+(ExUnit, Node). No Simulator, no device. Nothing here changes product code or copy; the Safety card still says
+"If the admin's phone is lost, the group does not survive that today."
+
+Terms follow `docs/treehouse-mobile/01-ubiquitous-language.md`, which bans "founder" as a role. "Founder loss" and
+"the founder" below are the plan-177 gate name (AF-2) and the Sim realm name for the **key that started the group**:
+the replica root, the Space's genesis author, a permanent fact about history. "Admin" is the Space role `admin`. "Witnesses", "nominee", "threshold" and
+"lease" are the bounded-continuation profile's words (plans 149, 179, and the R04 continuation work). The legacy
+`after: {:dormant_ticks, n}` succession is **not** used anywhere below: its tick is author-asserted and untrusted
+(ADR 0004, `docs/research/succession_tick_provenance.md`), so it cannot detect that anyone is gone.
+
+## 1. What the engine can do today
+
+Every row below was run green in this session with
+`MIX_ENV=test mix test --trace apps/lattice_core/test/lattice2/{delegation_lease,lease_lapse,witnessed_beacon}_test.exs apps/lattice_core/test/treehouse/{continuation_product_integration,bounded_continuation_lifecycle,bounded_continuation}_test.exs`
+(78 tests, 0 failures; each cited name appears as passed in the `--trace` output; the default excluded tags
+`:pr221_open`, `:replacement_demo`, `:deep_property`, `:r321_open` hide none of the cited tests).
+
+### 1.1 The sequence that ends with a new admin
+
+Fixture of record: `Treehouse.ContinuationProductIntegrationTest`, "continued Space admin commands retain all
+effects and refusals across runtimes". Its order, with who signs what:
+
+1. **Genesis and `create_space`** by the founder (the root). The founder's genesis delegation holds `admin`.
+2. **One root-signed pin**: a second genesis op by the root, with an empty non-live delegation and a policy map
+   holding **both** `__continuation__` (profile: role `admin`, one `nominee`, `witnesses`, `threshold`,
+   `max_lease_epochs`) and `__beacon__` (mode `witnessed`, the same witness list, `threshold`, `max_epoch_step`).
+   Without `__beacon__` every post-loss beacon is refused `:unauthorized_beacon` and the clock never moves
+   ("absent policy refuses witness beacons until a valid root ancestor adds it", `witnessed_beacon_test`).
+   Only the resolved root can introduce a beacon policy ("only the resolved legacy root can introduce a beacon
+   policy").
+3. **Root beacon, epoch 0** (`Sim.beacon/3`): the basis for any later continuation epoch.
+4. **Optional leased transfer** `founder -> holder` of `admin` with `expires_epoch: 6`. The fixture does this so a
+   lease exists to lapse; the handoff itself does not need it (1.3).
+5. **Founder loss**: the founder's realm, log and capabilities are deleted from the Sim.
+6. **Witnessed beacon, epoch 1** (`Sim.beacon(sim, "w1", 1, witnesses: ["w1","w2"])`): authored by a witness, signed
+   by `threshold` witnesses over the claim `{replica, epoch, author, deps}`; `deps` is the author's frontier.
+7. **Continuation**: the nominee authors `{:succeed, :admin, delegation, {:continuation_v1, certificate}}` with a
+   non-live, leased delegation whose `expires_epoch <= basis epoch + max_lease_epochs`. The certificate holds
+   `threshold` witness signatures over a claim that binds profile id, predecessor holder and holder-epoch op id,
+   successor, delegation id, author, deps, epoch and epoch basis.
+8. **Effect**: `Authority.holder_epoch(Space, log, :admin).op_id == acquisition id`; the predecessor's later command
+   is quarantined `:not_holder`; the nominee's commands are honored under the new delegation.
+
+How many witnesses: the fixture uses 3 witnesses, threshold 2, nominee distinct from all witnesses and from the
+root (`max_lease_epochs: 7`, `max_epoch_step: 1`). The helper `authorTreehouseContinuationPin` refuses a nominee
+equal to the root, a witness equal to the root, and a witness equal to the nominee (see section 2).
+
+What each replica must have seen: the pin and a valid epoch beacon (the claim's `epochBasis`), the predecessor
+holder-epoch op, and the author's current frontier (the claim binds it).
+
+### 1.2 Quarantine reasons on the way (all tested)
+
+| Reason | Appears when | Test |
+|---|---|---|
+| `:unauthorized_beacon` | a witness subset below threshold; a beacon by a non-root without policy; a step above `max_epoch_step` | `witnessed_beacon_test`: "founder loss permits predelegated admission, surviving issuer revocation and witnessed lease lapse" (subset of 1 witness); "initial and descendant step bounds, monotonicity, and the fixed safe horizon" (epoch 10 and 20 refused). Above the fixed horizon the same test shows `:malformed_term` |
+| `:stale_beacon` | an epoch not strictly above the causal ancestry's maximum | `lease_lapse_test`: "V3 - a non-monotonic root beacon quarantines :stale_beacon" |
+| `:invalid_continuation_certificate` | wrong witness set size, replayed consent for a different frontier | `continuation_product_integration_test`; `bounded_continuation_test` "V09 threshold loss stalls, hostile quorum cannot add operations" |
+| `:unauthorized_continuation` | a continuation by someone who is not the holder or the pinned nominee | "V09 threshold loss stalls, hostile quorum cannot add operations" |
+| `:continuation_scope_exceeded` | wider ops, or a lease past `basis + max_lease_epochs` | "V04 lease window is inclusive and basis must be exact"; "V03 wider ops, extra roles, live, parent and unleased delegation refuse" |
+| `:invalid_continuation_epoch` | empty or mismatched epoch basis | "V04 lease window is inclusive and basis must be exact" |
+| `:stale_continuation` | a second attempt on a predecessor already consumed (holder and nominee racing) | "V06 independent holder and nominee attempts consume exactly one predecessor" |
+| `:not_holder` | the old holder's command after a continuation | `continuation_product_integration_test` |
+| `:lease_expired` | a command under a delegation whose `expires_epoch` is at or below the effective epoch | same test; `lease_lapse_test` "V1 - op causally before the lapsing beacon stays valid; concurrent op lapses" |
+
+### 1.3 Facts that change the design
+
+- **The handoff does not need a leased transfer.** "V04 lease window is inclusive and basis must be exact" has the
+  nominee continue the founder's own, unleased admin; "V09 threshold loss stalls, hostile quorum cannot add
+  operations" and "V06 independent holder and nominee attempts consume exactly one predecessor" continue an
+  **unleased** `Sim.transfer`. The plan left "could an unleased transfer hand off" untested; these tests say yes.
+  The lease matters for something else: lapsing grants (1.4).
+- **Witnesses can install the nominee while the predecessor is alive.** "V09 ..." honors a continuation by the
+  living holder with witnesses `w1,w3`, and the product fixture accepts the nominee at epoch 1 while the
+  predecessor's lease runs to epoch 6. The judge checks the continuation's own expiry bound and the predecessor
+  by op id, not whether the predecessor's lease has lapsed. The holder changes at once: the fixture refuses the
+  predecessor's later command as `:not_holder`. (It does not test a concurrent command; do not claim both admins
+  keep authority.)
+- **A pin added late never helps a lost founder.** "V02 absent, concurrent and invalid replacement pins never
+  retroactively authorize". The pin is root-authored, so it must exist before the root is gone.
+- **Two renewals without the founder.** `bounded_continuation_lifecycle_test` "V07 replica #{index} survives two
+  renewals without any founder record": witness beacons advance epochs 1 to 14, the holder renews at epochs 5 and
+  10, old and intermediate member grants return `:lease_expired`, the current generation is honored.
+- **After loss, surviving authority still works.** "V08 surviving Space authority permits a new independent child,
+  enrollment and moderator continuation" and "V07 surviving issuer can admit and revoke a new finite member;
+  membership alone does not revoke".
+
+### 1.4 What a lease is for, and what it is not
+
+Plan 177's qualifier stands: a founder-issued, unleased delegation can never be revoked once the founder is gone
+(a revoke is honored only from the issuer or the root), and its only exit is a witnessed epoch past an
+`expires_epoch` set **at issue time**. `witnessed_beacon_test` "founder loss permits predelegated admission,
+surviving issuer revocation and witnessed lease lapse" proves the narrowed clause: a surviving issuer's revoke is
+honored, the founder's is `:unauthorized_revoke`, and a leased grant lapses by a 2-of-N witnessed beacon.
+This is the legacy witnessed-recovery role fixture (`:succeed` with `witnesses`), not the bounded continuation, and
+it is **not** dormancy detection.
+
+## 2. What the TypeScript client can and cannot author and judge
+
+Read from `clients/lattice-client/src`; the plan's TS commands (`npm run continuation:codec`,
+`npm run continuation:authoring`, `npx tsx test/treehouse_bounded.ts`) all passed in this session.
+
+| Step | BEAM function | TS authoring | TS judging | Keys |
+|---|---|---|---|---|
+| Space genesis and `create_space` | `Sim.create_replica`, `Sim.command` | `prepareTreehouseBoundedSpaceCreation` (`treehouse_bounded.ts:55`); empty policy map | `analyzeAuthority` (`authority.ts:263`) | root identity key |
+| Pin with `__continuation__` only | `Sim.append` `{:genesis, empty, policies}` | `authorTreehouseContinuationPin` (`:204`); refuses a second pin (`continuation_already_pinned`) | `treehouseContinuationPin` (`:181`), `resolveContinuationPinsFromFrames` | root identity key |
+| Pin with `__continuation__` **and** `__beacon__` (the founder-loss pin) | same | **No Space helper.** Raw `authorCarrierOp` only: the Thread helper does it inline (`treehouse_bounded.ts:127-141`) and `test/support/export_member_continuity_semantics.ts:60` does it for a Space | policy read by private `normalizeBeaconPolicy` in `analyzeAuthority` | root identity key |
+| Root beacon, epoch 0 | `Sim.beacon/3` | raw `authorCarrierOp` with body `("beacon", int)` (`test/continuation_authoring.ts:52`); no helper | private `collectBeacons` (`authority.ts:1795`) | root identity key |
+| Leased transfer to a holder | `Sim.transfer expires_epoch:` | `authorCarrierDelegation({expiresEpoch})` plus a raw op; `authorTreehouseRoleTransfer` (`treehouse.ts:185`) only copies the **parent's** lease, and the Space genesis is unleased | `analyzeAuthority` | current holder identity key |
+| Witnessed beacon | `Sim.beacon/4` | `createWitnessedBeaconClaim` and `canonicalBytesForWitnessedBeaconClaim` (`codec.ts:275,285`). The op body builder exists only inside a test (`test/township_authoring.ts:1021`, `beaconClaimBody`): **missing in `src`** | private `verifyBeaconCertificate`, `collectBeacons` | witness keys (threshold of them), none of which the author's phone holds |
+| Continuation (review, then signed op) | `Sim.continue_role` | `reviewContinuationFromFrames` then `assembleContinuationFromFrames` (`continuation_authoring.ts:94,51`); witness signatures are caller-supplied over `canonicalBytesForContinuationClaim`. **Nothing collects them** | `deriveContinuationReview`, `verifyContinuationCertificate`, `analyzeAuthority` | nominee identity key plus threshold witness keys |
+| New admin's first act (admit, invite, remove) | `Sim.command` | `authorTreehouseCommand` | `treehouseCommandOpStatus` | nominee identity key |
+| Revoke a grant by a surviving issuer | `Sim.revoke` | `authorTreehouseGrantRevocation` | `analyzeAuthority` | issuer identity key |
+
+No step needs a Thread key. The app's own Thread is rooted by a one-shot key `T` that is zeroed after it signs
+the genesis, the title and one moderator grant (`src/demo/start_group_frames.ts:18-22`). No step needs a key the
+app does not hold **except the other members' witness signatures**, and the app has no way to ask for them:
+`grep -rn witness clients/treehouse-mobile/src` finds only that comment, and `src` has no beacon, lease or
+succession code. The app judges abilities with `validBeacons: []` (`src/session/projections/abilities.ts:74`), so
+even an honored witnessed beacon could not make a lease lapse in what the app shows.
+
+Distinct from this, `authorTreehouseWitnessedSuccession` (`treehouse.ts:202`) is the legacy witnessed role proof
+and its own comment says it does not create the bounded profile. It is not used here.
+
+## 3. Where the app would have to change
+
+**(a) Can a group be created with witnesses and a pin, given "Start a group" makes a one-person group?** Not at
+creation: a one-person group has no nominee and no witnesses, and `prepareTreehouseBoundedSpaceCreation` writes an
+empty policy map (`start_group_frames.ts:18-22`). The smallest creation flow is **promotion**: while the founder is
+alive, once at least five distinct keys exist (founder, nominee, three witnesses), the founder authors the one
+combined pin and a root beacon at epoch 0. This is allowed by plan 177's wording. Its "creation-time decision with
+no later repair" sentence (line 170) is about leasing founder-issued grants at issue time, not about witnesses;
+plan 179 states the pin is root-authored and a live root may add one, and `authorTreehouseContinuationPin` is
+written to run on a ready Space. What is irreversible: a pin after the founder is gone cannot authorize anything
+(V02), the witness set cannot be rotated afterwards (ADR 0004, plan 177 AF-2: "no post-genesis witness rotation"),
+and **every grant issued before leasing is a grant that can only be removed by lapse, which needs a lease**. A
+group that wants removable members after founder loss must lease member grants from the first admission. The
+input of `authorTreehouseAdmitAndGrant` (`treehouse_enrollment.ts:396`) has no lease field today; whether leasing
+is added there or elsewhere is a build question, not answered here.
+
+**(b) Who authors beacons, and what if nobody does?** Any single witness authors a witnessed beacon, with
+`threshold` witnesses signing its claim (witnesses `w1` authors and `w1,w2` sign in every fixture). If nobody
+does: epochs stop, no lease ever lapses, and revocation-by-lapse is unavailable. Liveness of the current admin
+is unaffected; a continuation can still be made against the last epoch basis. Plan 177 names the cost of the
+other direction: a beacon emitter, here any threshold of witnesses, can lapse every expiring delegation, and the
+per-beacon step bound is not a rate limit (nothing stops a quorum from chaining beacons), so the witness set is
+a standing power over all leased grants. Epochs are logical, not time; there is no clock.
+
+**(c) What would a member see between the admin's last action and the new admin's first?** The engine gives no
+signal that the admin is gone: epochs advance only when a witness acts, and continuation is allowed at any time
+(1.3). So the screens would be driven by human events, not detection. Proposed, screen by screen, none built:
+1. Group home: unchanged until a member opens a "Request a new admin" card (a Safety-card sibling) showing the
+   pinned nominee's petname and "2 of 3 witnesses must agree".
+2. Witness view (on three phones): the exact claim in words (who, replacing whom, valid until epoch N), with
+   Approve; the signature is over the real claim bytes.
+3. Nominee view: "Waiting for approvals" then "You are the admin" once the continuation op is honored.
+4. Everyone else: Roster shows the new admin only after their own judge honors the continuation; until then they
+   see the old admin, and the old admin's pending commands still apply (a concurrent attempt resolves as one
+   winner, `:stale_continuation` for the other, V06).
+The existing Thread is a separate matter: its moderator is the phone's grant from the zeroed key `T`, and the app's
+Thread carries **no pin**. A Space-admin handoff admits and removes members and may create **new** Threads (V08),
+but does not give anyone moderator authority over the existing Thread. Unless Threads are created with
+`prepareTreehouseBoundedThreadCreation` (nominee, witnesses and pin), "the group survives" can only mean "the
+membership roster and new Threads survive".
+
+**(d) What does a hostile relay or hostile witness gain?**
+- Hostile relay: can withhold or delay frames and signatures, so it can stall a handoff; it cannot forge a witness
+  signature or an op (claims bind the exact author and frontier, "V05 freshly signed altered claim and bad surplus
+  witness cannot authorize"). A stale frontier means a fresh claim must be signed again. It can read everything
+  (plan 177 D1).
+- A single hostile witness below threshold gains nothing: a one-witness certificate is
+  `:invalid_continuation_certificate` ("V09 ...") and a one-witness beacon is `:unauthorized_beacon`.
+- A hostile quorum gains two things: install the **pinned nominee** as admin at any time, even while the admin is
+  alive (1.3), and advance the epoch to lapse every leased grant. It cannot add operations beyond the profile's
+  scope ("V09 threshold loss stalls, hostile quorum cannot add operations") or name a different successor.
+- A hostile nominee gains nothing alone (needs `threshold` witnesses), and after succession holds exactly the
+  profile's ops.
+- Quorum loss is a stall, not a takeover: below threshold remaining witnesses make no progress, and there is no
+  repair (no key rotation or recovery exists, and none may be assumed).
+
+**(e) What may the Safety card say afterwards?**
+- At **Core** (what has run): nothing about the app. The only claim the evidence supports is a judge-level one:
+  "In tests, a group set up with witnesses and a successor in advance can name a new admin without the original
+  admin's key." That is engine evidence; it must not appear as an app promise, and it must not say "if your phone
+  is lost the group survives" because the app cannot yet set the group up that way.
+- At **Simulator** (not run): once an app build promotes a group, two real phones' witness approvals produce the
+  continuation, and the restarted app shows the new admin, the card could say what was exercised, in those words
+  and no wider (for example "A group set up with a successor and three witnesses has survived losing its admin's
+  phone in a simulator run"). Even then it must keep: no recovery for anyone's key, the relay operator can read
+  and withhold, the existing Thread's moderator is not covered unless it was created with a pin, and members whose
+  grants were not leased stay until someone with authority removes them.
+- Until a build ships, **the current sentence stays**.
