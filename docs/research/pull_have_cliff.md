@@ -7,30 +7,42 @@ after the operator picks an option.
 
 Probe: `clients/lattice-client/test/pull_have_cliff_probe.ts`, run with
 `npm run carrier:have-cliff` in `clients/lattice-client`. It runs the real
-`CarrierWebSocketClient` and the real `syncCarrierOnce` (so the real `pull` fallback and the real
-per-frame hash and signature verification) against an in-process model of the relay read path. The
-model mirrors `holder.ex` `build_read_page` and `fill_read_page`: exact set difference over the
-log in causal order, pages filled to the 64,000-byte reply budget, the same cursor shape. It is a
+`CarrierWebSocketClient` and the real `syncCarrierOnce` (so the real `advertise` and `pull`, the real
+`pull` fallback, and the real per-frame hash and signature verification) against an in-process
+model of the relay read path. The model mirrors `holder.ex` `build_read_page` and
+`fill_read_page` for both read kinds: a `frontier` request (what `advertise()` sends) is answered
+with every op id in the log, sorted and paged; a `pull` is answered with the exact set difference
+in causal order. Pages fill to the 64,000-byte reply budget with the same cursor shapes. Before
+each row the probe checks that the model's `advertise()` reply is the whole sorted id list. It is a
 model, not the Elixir server, so server-side cost is not measured. Every op is a real signed
 `post` command frame (about 540 bytes of JSON each), chained by `deps`.
 
-Each row is one sync where the client already holds the whole log and nothing is new. One run on a
-loaded laptop (load average 5.77 at start; Node 22.15.1, one run per size, so treat wall times as
-orders of magnitude):
+Each row is one `syncCarrierOnce` (one `advertise` then one `pull`) where the client already holds
+the whole log and nothing is new. "pull have ids sent" is read from the first pull request the
+model socket received. One run on a heavily loaded laptop (load average 16.94 at start; Node
+22.15.1, one run per size, so treat wall times as orders of magnitude):
 
-| ops | have list bytes | sent empty have | pages | request bytes | response bytes | frames returned | frames verified | wall ms |
-|---:|---:|:--:|---:|---:|---:|---:|---:|---:|
-| 500 | 23,024 | no | 1 | 23,024 | 23 | 0 | 0 | 1 |
-| 1,000 | 46,024 | no | 1 | 46,024 | 23 | 0 | 0 | 1 |
-| 1,100 | 50,624 | yes | 10 | 2,429 | 580,959 | 1,100 | 1,100 | 208 |
-| 2,000 | 92,024 | yes | 17 | 4,305 | 1,056,249 | 2,000 | 2,000 | 374 |
-| 4,000 | 184,024 | yes | 34 | 8,861 | 2,112,839 | 4,000 | 4,000 | 773 |
+| ops | have list bytes | pull have ids sent | adv pages | adv resp bytes | pull pages | pull req bytes | pull resp bytes | frames verified | wall ms |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 500 | 23,024 | 500 | 1 | 23,034 | 1 | 23,024 | 23 | 0 | 2 |
+| 1,000 | 46,024 | 1,000 | 1 | 46,034 | 1 | 46,024 | 23 | 0 | 3 |
+| 1,100 | 50,624 | 0 | 1 | 50,634 | 10 | 2,429 | 580,959 | 1,100 | 220 |
+| 2,000 | 92,024 | 0 | 2 | 92,242 | 17 | 4,305 | 1,056,249 | 2,000 | 398 |
+| 4,000 | 184,024 | 0 | 3 | 184,450 | 34 | 8,861 | 2,112,839 | 4,000 | 828 |
 
 The jump is between 1,000 and 1,100 ops, as the plan expected. The request is
 `24 + 46 * n` bytes, so the 48,000-byte cap is crossed at 1,043 ops (1,042 ops is 47,956 bytes,
 1,043 is 48,002). Past it the client sends `have: []`, the server returns the whole log, and the
 client downloads and re-verifies all of it on every sync, including push-triggered ones. At 4,000
-ops (the Treehouse rollover size) that is 2.1 MB and 4,000 verifications to learn nothing.
+ops (the Treehouse rollover size) the pull is 2.1 MB and 4,000 verifications to learn nothing.
+
+The advertise is a second, separate O(log) cost that the cliff does not cause and no option below
+removes. `syncCarrierOnce` calls `advertise()` before every pull, and the relay answers it with
+every op id, not the DAG tips: about 46 bytes per op, 184,450 bytes in 3 pages at 4,000 ops, also
+below the cliff (23 KB at 500 ops). A caught-up sync at 4,000 ops therefore downloads about
+2.30 MB today (184,450 advertise + 2,112,839 pull) and would still download about 184 KB with
+any pull-only fix. `syncCarrierOnce` uses the advertised set to decide which local frames to push,
+so shrinking it is its own design question (see open questions).
 
 Two further facts from reading the code:
 
@@ -47,7 +59,8 @@ Not measured: server CPU per page. `build_read_page` sorts all ids, hashes them,
 
 Common facts. The log is a hash DAG and a replica refuses an op whose dependencies are missing, so
 a peer that holds an op holds all of its ancestors. `Lattice.Log.frontier/1` returns the ids no
-other op depends on. An old server matches `%{"have" => have}` when `is_list(have)`
+other op depends on. The relay's `frontier` request (the one `advertise()` sends) is not this
+frontier: `holder.ex` answers it with every op id in the log, paged. An old server matches `%{"have" => have}` when `is_list(have)`
 (`lattice_carrier_server/web_socket.ex`) and ignores any other key in the message. The wire
 version (`Wire.version()`, currently 1) is compared for equality in the handshake, so bumping it
 would cut off every old peer; none of the options below needs a bump.
@@ -55,30 +68,43 @@ would cut off every old peer; none of the options below needs a bump.
 ### 1. Frontier `have`
 
 Wire change: `pull` gains an optional `frontier` list of ids (cap it, for example 64 ids). The
-client sends `{type: "pull", have: [], frontier: [...]}`. The server treats the client as holding
+client keeps sending today's exact request, byte for byte, whenever the full `have` list fits the
+48,000-byte threshold, and sends `{type: "pull", have: [], frontier: [...]}` only past it, where
+today it already sends `have: []`. Switching unconditionally would regress against an old relay,
+which ignores `frontier`: the probe shows 500 small ops going from 0 frames (23 bytes) to 500
+frames (264,013 bytes in 5 pages), and 1,025 ops of about 40 KB each going from 0 frames to a
+failed sync (`carrier pagination page limit exceeded` after 1,024 one-op pages). The server treats the client as holding
 the union of `have` and every ancestor of (and including) each `frontier` id it holds, and answers
 with every other op in causal order. The cursor keeps its exact shape: the existing `have` digest
 field is computed over the canonical selector (the `have` list plus the sorted `frontier` list),
-so `decodeReadCursor` and the BEAM `cursor_valid?` do not change.
+so `decodeReadCursor` and the BEAM client's `valid_read_cursor?/2` do not change.
 
 Rule for a frontier id the server does not hold: ignore it (treat as nothing claimed for that id)
 and answer with more rather than less. Never error, so a client that is ahead of the server (it
-authored ops offline) still gets a correct, if larger, answer. To avoid resending shared history
-below an unknown local head, the client should send the frontier of the ops it knows the peer
-holds: it already calls `advertise()` first, so it can send its stored last-verified peer frontier
-plus its own frontier.
+authored ops offline) still gets a correct, if larger, answer.
+
+Rule for what the client may claim: every frontier id must be an op the client itself holds in its
+causally closed, verified set at the moment it sends the request. A claim means "I hold this op and
+every ancestor", so an id the client only remembers (a stored peer tip, or an op it held before a
+snapshot restore) must never be sent. The probe models the failure: the relay holds A -> B, the
+client holds only A but claims a remembered tip B, and a frontier-honoring relay returns 0 ops, so
+the client never receives B; claiming its own held A returns B. A sound choice that also avoids
+resending shared history below a local-only head: because `advertise()` already returns every peer
+op id, the client sends the frontier of (its held closed set intersected with the advertised ids).
+Every id is held by both sides, so the relay knows it and the claim is true.
 
 - Request size: constant, about 83 bytes for a single head (computed, not measured), independent
-  of log size.
+  of log size. This is the pull request only; the advertise before it stays O(log).
 - Server cost per request: an ancestor closure from the frontier ids (`Dag.reachable`, already
   used by the shaped `Sync.missing/3`), then topological order minus the closure. Same order as
   today's `Sync.missing` (a whole-log topological sort), plus a walk bounded by the log. When the
   frontier equals the server frontier the answer is empty without further work.
 - Old client, new server: sends `have` only; unchanged behavior.
-- New client, old server: the `frontier` key is ignored and, because the client sends
-  `have: []`, the reply is the whole log, which is exactly today's fallback. No error and no
-  incorrect state, only no improvement. This relies on the reply being a superset; the client
-  already deduplicates through `integrate`.
+- New client, old server: below the threshold the request is today's exact `have`, so nothing
+  changes. Past it the `frontier` key is ignored and, because the client sends `have: []`, the
+  reply is the whole log, which is exactly today's fallback (including its failure for very large
+  frames). No new error and no incorrect state, only no improvement. This relies on the reply being
+  a superset; the client already deduplicates through `integrate`.
 - Hostile client: it can claim any frontier. The log is readable by any authenticated realm
   already, so a false claim only withholds ops from itself. Cost to the server is bounded by the
   frontier cap and the log size; add the cap to the frame/cursor budget tests.
@@ -94,6 +120,14 @@ verified (signature included) and skips `verifyCarrierOp` for a returned frame w
 the set. The key must be a digest of the whole frame, not the op id: the id does not cover `sig`,
 so an id-keyed cache would accept the same payload with an altered signature. Plan 698 uses the
 same whole-frame digest, so this option and plan 698 should share one cache.
+
+A verdict is only valid for the verifier that produced it. `verifyCarrierOp(frame, verifier)`
+takes a caller-supplied verifier, and two verifiers can disagree about one frame (for example a
+stricter key policy rejecting a key the other accepts) while the frame digest is identical. A
+shared digest-only cache would let the lenient verifier's success skip the strict check. Each
+cached success must therefore be keyed by (verifier identity and policy version, whole-frame
+digest), or the cache must belong to one verifier instance and be dropped when its policy changes.
+Cache only successes; a failure is always re-verified.
 
 - Request size: unchanged (still falls back to an empty list past the cliff).
 - Server cost: unchanged.
@@ -131,8 +165,11 @@ Recommend option 1 (frontier `have`) as the protocol fix, with option 2 as an in
 protocol-free improvement that is worth landing regardless.
 
 - Option 1 is the only one that makes both the request and the response small in the common case
-  (nothing or little new): 83 bytes up and 23 bytes down instead of 2.1 MB down at 4,000 ops, with
-  no verification at all because nothing is returned.
+  (nothing or little new): the pull drops to about 83 bytes up and 23 bytes down instead of 2.1 MB
+  down at 4,000 ops, with no verification at all because nothing is returned. The whole sync is
+  still not constant: the advertise before it downloads every op id, about 184 KB at 4,000 ops, so
+  a caught-up sync goes from about 2.30 MB to about 184 KB, not to a few hundred bytes. Making the
+  advertise incremental is a separate follow-up.
 - It degrades safely: against an old server the reply is a superset, which is today's behavior.
 - Option 3 keeps the upload O(log) on every sync and adds server state. Option 2 does not touch
   bandwidth or server work.
@@ -148,6 +185,12 @@ Tests and shared vectors option 1 needs:
   client behind on one branch, client ahead (unknown frontier id, superset reply), diamond/merge
   frontier with several heads, frontier over the cap (refused with a typed error), duplicate
   frontier ids, a frontier id that is a non-head ancestor.
+- Client-side claim tests: a remembered peer tip the client does not hold (after a snapshot
+  restore) is never sent; the frontier sent is over (held closed set intersected with advertised
+  ids); below the threshold the request bytes are identical to today's exact `have` request; a
+  log wider than the frontier cap falls back to today's request.
+- Old-relay tests, as the probe's compatibility table: small logs keep their 0-frame reply, and a
+  large-frame log that fits the exact `have` still syncs.
 - Pagination: the cursor binds the selector digest, a cursor replayed with a different frontier is
   `stale_cursor`, and the 512-byte cursor budget is unchanged.
 - Old/new matrix: new TS client against the old model relay and new relay; old TS client against
@@ -165,11 +208,16 @@ Order, so that neither side is ever broken:
 2. Server accepts both forms: it understands `frontier` and still answers a plain `have` exactly as
    today. Ship and deploy relays. Nothing about existing clients changes.
 3. Add the shared vector and the model relay path to the TS test harness, then switch the TS
-   client to send `frontier` (keeping the legacy `have` request as the fallback when the frontier
-   is over the cap or empty). Then the BEAM client.
-4. After every deployed relay is on step 2, optionally remove the empty-`have` fallback, which is
-   the cliff itself. Until then a new client against a not-yet-upgraded relay behaves as it does
-   today.
+   client to send `frontier` only when the exact `have` request is over the threshold, keeping the
+   exact request byte for byte below it, and today's empty-`have` request when the frontier is
+   over the cap or empty. Then the BEAM client.
+4. Do not remove the empty-`have` fallback, even after every relay is on step 2. It remains the
+   only answer for a log whose frontier is wider than the cap: for example a 2,000-op DAG with 65
+   heads exceeds a 64-head cap and its exact `have` request is 92,024 bytes, over the 64,000-byte
+   frame limit. Removing it would need another selector for wide logs first (a higher cap, the
+   paged `have` of option 3, or sending the frontier of a causally closed subset with fewer
+   heads), which is out of scope here. Below the threshold, a new client against a
+   not-yet-upgraded relay behaves exactly as it does today.
 
 No handshake or `Wire.version()` change is planned, because the reply is a superset and an old
 server ignores the extra key. If the operator wants the client to know whether the relay honored
@@ -179,13 +227,18 @@ nonce or status frame is the smaller change than a version bump.
 ## Open questions
 
 - Causal closure on the client: the frontier claims "I hold every ancestor". The TS and BEAM
-  clients must compute it over the causally complete subset only, not over pending ops whose
-  dependencies are missing. Confirm that `integrate`/`frontier` in `src/sync.ts` give that, or
-  define the frontier over the verified-closed set.
-- Should the client send its own frontier, the last verified peer frontier, or both? The measured
-  cost is small either way; "both" avoids resending shared history below a local-only head.
+  clients must compute it over the causally complete subset they hold now, not over pending ops
+  whose dependencies are missing and never over remembered ids. Confirm that `integrate`/`frontier`
+  in `src/sync.ts` give that, or define the frontier over the verified-closed set.
+- The recommended claim is the frontier of (held closed set intersected with advertised ids). That
+  depends on the advertise returning every id. If the advertise is later made incremental, the
+  client needs another sound source of shared ids; a stored peer tip is sound only after it is
+  checked against the current held set.
+- The advertise is O(log) on every sync (184 KB at 4,000 ops) and `syncCarrierOnce` uses the full
+  id set to choose which local frames to push. Making it incremental is a separate design.
 - Frontier cap value, and what error a larger frontier gets (a typed refusal versus truncating to
-  the largest ids).
+  the largest ids). Truncating stays sound (dropping held ids only claims less) but
+  returns more than needed. Until that is decided, the client keeps today's request for wide logs.
 - Whether to add a capability bit so clients can tell if the relay honors `frontier`.
 - Whether the server should keep a precomputed ancestor structure across requests or recompute per
   request (plan 695 owns the server-side cost question; this design is no worse than today).

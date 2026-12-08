@@ -46,10 +46,10 @@ const verifier = {
         return edVerify(null, Buffer.from(bytes), key, Buffer.from(signature));
     },
 };
-async function buildChain(count) {
+async function buildChain(count, textFor = (index) => `probe post ${index}`) {
     const frames = [];
     for (let index = 0; index < count; index++) {
-        const text = Buffer.from(`probe post ${index}`).toString("base64");
+        const text = Buffer.from(textFor(index)).toString("base64");
         frames.push(await authorCarrierOp({
             replica: postTemplate.replica,
             deps: index === 0 ? [] : [frames[index - 1].id],
@@ -61,41 +61,53 @@ async function buildChain(count) {
     }
     return frames;
 }
-// In-process relay read path. Records every request and reply it sees.
+// In-process relay read path. Records every request and reply it sees, per request type.
+// Both read kinds mirror holder.ex build_read_page: `frontier` (what advertise() asks for)
+// serves EVERY op id in the log, sorted, paged; `pull` serves the exact set difference in
+// causal order. Both fill pages to the 64,000-byte budget. Only `pull` cursors carry `have`.
 class ModelRelaySocket {
     log;
-    requestBytes = 0;
-    responseBytes = 0;
-    pullRequests = 0;
-    pages = 0;
+    stats = {
+        frontier: { requests: 0, requestBytes: 0, responseBytes: 0 },
+        pull: { requests: 0, requestBytes: 0, responseBytes: 0 },
+    };
+    // The `have` list of the first page of each pull, exactly as the socket received it.
+    firstPullHaves = [];
     listeners = {};
     constructor(log) {
         this.log = log;
     }
     send(data) {
-        if (encoder.encode(data).length > serverMaxFrame)
+        const size = encoder.encode(data).length;
+        if (size > serverMaxFrame)
             throw new Error("model relay: request over frame limit");
         const request = JSON.parse(data);
-        const reply = request.type === "frontier" ? this.frontier() : this.pull(request, encoder.encode(data).length);
+        if (request.type !== "frontier" && request.type !== "pull")
+            throw new Error(`model relay: unexpected ${request.type}`);
+        const kind = request.type;
+        if (kind === "pull" && !request.cursor)
+            this.firstPullHaves.push(request.have ?? []);
+        const reply = this.readPage(kind, request.have ?? [], request.cursor?.offset ?? 0);
         const text = JSON.stringify(reply);
-        if (request.type === "pull")
-            this.responseBytes += encoder.encode(text).length;
+        this.stats[kind].requests++;
+        this.stats[kind].requestBytes += size;
+        this.stats[kind].responseBytes += encoder.encode(text).length;
         queueMicrotask(() => this.emit("message", { data: text }));
     }
-    frontier() {
-        // Every op in this chain is a dependency of the next, so the frontier is the last op.
-        return { type: "frontier_result", ids: this.log.length === 0 ? [] : [this.log.at(-1).id] };
-    }
-    pull(request, size) {
-        this.pullRequests++;
-        this.requestBytes += size;
-        this.pages++;
-        const have = new Set(request.have ?? []);
-        const entries = this.log.filter((frame) => !have.has(frame.id)); // Sync.missing: exact set difference
-        const snapshot = sha256Hex(this.log.map((frame) => frame.id).sort().join(","));
-        const haveDigest = sha256Hex([...have].sort().join(","));
-        const offset = request.cursor?.offset ?? 0;
-        const cursorFor = (at, after) => ({ version: 1, snapshot, have: haveDigest, offset: at, after });
+    readPage(kind, haveIds, offset) {
+        const ids = this.log.map((frame) => frame.id).sort();
+        const have = new Set(haveIds);
+        const token = { version: 1, snapshot: sha256Hex(`${kind}:${ids.join(",")}`) };
+        if (kind === "pull")
+            token.have = sha256Hex([...have].sort().join(","));
+        // Sync.missing: exact set difference in causal order (the chain is already causal).
+        const entries = kind === "pull" ? this.log.filter((frame) => !have.has(frame.id)) : ids;
+        const idOf = (entry) => (typeof entry === "string" ? entry : entry.id);
+        const reply = (values, cursor) => ({
+            ...(kind === "pull" ? { type: "ops", ops: values } : { type: "frontier_result", ids: values }),
+            ...(cursor ? { next_cursor: cursor } : {}),
+        });
+        const cursorFor = (at, after) => ({ ...token, offset: at, after });
         const encoded = [];
         let valueBytes = 0;
         const rest = entries.slice(offset);
@@ -103,17 +115,18 @@ class ModelRelaySocket {
             const entry = rest[index];
             const count = encoded.length + 1;
             const candidate = valueBytes + bytesOf(entry);
-            const remaining = index === rest.length - 1;
-            const next = remaining ? null : cursorFor(offset + count, entry.id);
-            const frameSize = bytesOf({ type: "ops", ops: [], ...(next ? { next_cursor: next } : {}) }) + candidate + count - 1;
-            if (frameSize <= readFrameBudget || encoded.length === 0) {
+            const next = index === rest.length - 1 ? null : cursorFor(offset + count, idOf(entry));
+            const frameSize = bytesOf(reply([], next)) + candidate + count - 1;
+            if (frameSize <= readFrameBudget) {
                 encoded.push(entry);
                 valueBytes = candidate;
                 continue;
             }
-            return { type: "ops", ops: encoded, next_cursor: cursorFor(offset + encoded.length, encoded.at(-1).id) };
+            if (encoded.length === 0)
+                return reply([entry], next); // one oversized entry, emitted alone
+            return reply(encoded, cursorFor(offset + encoded.length, idOf(rest[index - 1])));
         }
-        return { type: "ops", ops: encoded };
+        return reply(encoded, null);
     }
     close() {
         this.emit("close");
@@ -126,9 +139,10 @@ class ModelRelaySocket {
             listener(event);
     }
 }
+const loadAverage = () => loadavg().map((n) => n.toFixed(2)).join(" ");
 console.log("\n> Plan 696: pull have-list cliff probe (model relay, real TS client)");
-console.log(`  node ${process.version}, load average at start ${loadavg().map((n) => n.toFixed(2)).join(" ")}`);
-console.log("  one sync, client already holds the whole log, nothing new to fetch\n");
+console.log(`  node ${process.version}, load average at start ${loadAverage()}`);
+console.log("  one syncCarrierOnce (advertise + pull), client already holds the whole log, nothing new\n");
 const sizes = [500, 1000, 1100, 2000, 4000];
 const rows = [];
 const all = await buildChain(Math.max(...sizes));
@@ -136,6 +150,16 @@ for (const size of sizes) {
     const log = all.slice(0, size);
     const localOps = carrierOpsToSemanticOps(log, vector.realmByPubkey);
     const haveRequestBytes = bytesOf({ type: "pull", have: [...localOps.map((op) => op.id)].sort() });
+    // Structural self-check: the model's advertise reply must be the whole sorted id list,
+    // as holder.ex serves it, or the advertise columns below understate real traffic.
+    const checkSocket = new ModelRelaySocket(log);
+    const checkClient = new CarrierWebSocketClient(checkSocket, { requestTimeoutMs: 120_000 });
+    const advertised = await checkClient.advertise();
+    checkClient.close();
+    const expected = log.map((frame) => frame.id).sort();
+    if (advertised.length !== expected.length || advertised.some((id, index) => id !== expected[index])) {
+        throw new Error(`model relay advertise returned ${advertised.length} ids for a ${size}-op log`);
+    }
     const socket = new ModelRelaySocket(log);
     const client = new CarrierWebSocketClient(socket, { requestTimeoutMs: 120_000 });
     verifyCalls = 0;
@@ -145,19 +169,81 @@ for (const size of sizes) {
         expectedReplica: postTemplate.replica,
     });
     const wallMs = performance.now() - started;
+    client.close();
+    const sentHave = socket.firstPullHaves[0];
+    if (socket.firstPullHaves.length !== 1 || !sentHave)
+        throw new Error("expected exactly one pull");
+    const { frontier: adv, pull } = socket.stats;
     rows.push({
         ops: size,
         "have list bytes": haveRequestBytes,
-        "sent empty have": haveRequestBytes > 48_000 ? "yes" : "no",
-        pages: socket.pages,
-        "request bytes": socket.requestBytes,
-        "response bytes": socket.responseBytes,
-        "frames returned": result.pulledFrames.length,
+        "pull have ids sent": sentHave.length,
+        "adv pages": adv.requests,
+        "adv resp bytes": adv.responseBytes,
+        "pull pages": pull.requests,
+        "pull req bytes": pull.requestBytes,
+        "pull resp bytes": pull.responseBytes,
         "frames verified": verifyCalls,
+        "frames returned": result.pulledFrames.length,
         "wall ms": Math.round(wallMs),
     });
-    client.close();
 }
 console.table(rows);
-console.log(`  load average at end ${loadavg().map((n) => n.toFixed(2)).join(" ")}`);
+// Compatibility checks for the frontier design (docs/research/pull_have_cliff.md). To an old
+// relay, a frontier request is a plain pull with whatever `have` it carries: the old relay
+// ignores the extra key. So `pull([])` is what an old relay answers for a client that
+// switched to `have: [], frontier: [...]`.
+console.log("\n> Old relay meets a frontier-only request (it ignores `frontier`, sees `have: []`)");
+const compat = [];
+async function compareAgainstOldRelay(label, log) {
+    const ids = log.map((frame) => frame.id);
+    const outcome = async (have) => {
+        const socket = new ModelRelaySocket(log);
+        const client = new CarrierWebSocketClient(socket, { requestTimeoutMs: 120_000 });
+        try {
+            const frames = await client.pull(have);
+            return `${frames.length} frames, ${socket.stats.pull.requests} pages, ${socket.stats.pull.responseBytes} bytes`;
+        }
+        catch (error) {
+            return `error after ${socket.stats.pull.requests} pages: ${error.message}`;
+        }
+        finally {
+            client.close();
+        }
+    };
+    compat.push({
+        case: label,
+        "have list bytes": bytesOf({ type: "pull", have: [...ids].sort() }),
+        "today: exact have": await outcome(ids),
+        "frontier-only: have []": await outcome([]),
+    });
+}
+await compareAgainstOldRelay("500 small ops", all.slice(0, 500));
+const bigText = "x".repeat(30_000); // about 40 KB base64 body: one frame per 64,000-byte page
+await compareAgainstOldRelay("1,025 ops of ~40 KB", await buildChain(1_025, (index) => `${index}:${bigText}`));
+console.table(compat);
+// The causal-closure rule. A frontier claim means "I hold this op and every ancestor". The
+// relay holds A -> B; the client restored a snapshot holding only A, but remembers B as a
+// peer tip. Claiming B makes a frontier-honoring relay treat both ops as held.
+console.log("\n> Causal-closure rule (relay holds A -> B, client holds only A)");
+const [opA, opB] = all.slice(0, 2);
+const relayLog = [opA, opB];
+const ancestorsOf = (claim) => {
+    const held = new Set();
+    const byId = new Map(relayLog.map((frame) => [frame.id, frame]));
+    const stack = claim.filter((id) => byId.has(id)); // unknown ids are ignored
+    while (stack.length > 0) {
+        const id = stack.pop();
+        if (held.has(id))
+            continue;
+        held.add(id);
+        stack.push(...byId.get(id).deps.filter((dep) => byId.has(dep)));
+    }
+    return relayLog.filter((frame) => !held.has(frame.id)).length;
+};
+console.table([
+    { claim: "remembered peer tip B (not held)", "ops returned": ancestorsOf([opB.id]), "client gets B": ancestorsOf([opB.id]) > 0 ? "yes" : "no" },
+    { claim: "own held frontier A", "ops returned": ancestorsOf([opA.id]), "client gets B": ancestorsOf([opA.id]) > 0 ? "yes" : "no" },
+]);
+console.log(`  load average at end ${loadAverage()}`);
 console.log("  server-side cost is not measured: the relay here is a model of holder.ex paging.");
