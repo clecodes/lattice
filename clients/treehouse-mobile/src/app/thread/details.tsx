@@ -2,7 +2,7 @@ import React, { useMemo } from "react";
 import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { messageDetailsFor, readDetailsParams, threadIn } from "../../ui/message_details_view";
+import { heldLate, messageDetailsFor, readDetailsParams, threadIn } from "../../ui/message_details_view";
 import { SessionBanner } from "../../ui/SessionBanner";
 import { useSession } from "../../ui/SessionProvider";
 import { messageDetails as copy, thread as threadCopy } from "../../ui/strings";
@@ -23,7 +23,8 @@ export default function MessageDetailsScreen(): React.JSX.Element {
   const timeline = useReadModel((m) => threadIn(m.timelines, replica), [replica]);
   const members = useReadModel((m) => m.roster.members, []);
   const details = useMemo(
-    () => messageDetailsFor(timeline, id, arrivedLate, members ?? [], displayName),
+    // The route's flag counts only when the thread screen below still holds that caption (or the projection has it).
+    () => messageDetailsFor(timeline, id, arrivedLate, heldLate, members ?? [], displayName),
     [timeline, id, arrivedLate, members, displayName],
   );
 

@@ -191,6 +191,17 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-08 · fix(treehouse-mobile): row 702 review round 2: Details takes the late caption from the thread screen
+
+The late-arrival sentence no longer re-derives the caption from the current timeline (`lateClaimHolds` is gone):
+it dropped a genuine caption once the posts below stopped counting, and it accepted `late=1` for two counted posts
+under an empty read marker. The thread screen now publishes the arrived-later ids it holds (`heldLate`, one entry
+per open screen, released on unmount), and Details keeps the route's flag only when the projection flags the post
+or that hold has it. A not-counted post of mine says it is listed after the counted posts. The thread screen
+pushes `detailsRoute(...)`, which a Core test checks names the details route for that message; the JSX wiring of
+`onDetails` is still not render-tested. A session-backed test checks that a timeline carries its own replica, the key both sides of the hold use. Ran: `tsc --noEmit` (exit 0) and `npm run test:core` (exit 0; 440 of 440 pass). No Simulator
+run. Tier: Core.
+
 ### 2026-12-07 · fix(treehouse-mobile): row 702 review round 1: Message details guards and wording
 
 `messageIn` reads only the timelines' own keys, so a route replica such as `constructor` shows the missing-message

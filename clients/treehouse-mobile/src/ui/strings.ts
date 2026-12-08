@@ -193,6 +193,8 @@ export const messageDetails = {
   whyDefault: "Posts are ordered by the group's shared rule, not by time, so a post's place does not depend on when it reached this phone.",
   // The read marker records what this phone marked, not what was on screen (row 656), so never "shown".
   whyArrivedLate: "It was unread and sorted above a post this phone had already marked.",
+  // 03: my own not-counted posts follow the counted timeline, in the group's order among themselves.
+  whyNotCounted: "The group does not count this post, so this phone lists it after the counted posts, not in its place in the group's order.",
   gone: "This message is no longer in the thread.",
 } as const;
 

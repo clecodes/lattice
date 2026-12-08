@@ -3,7 +3,8 @@ import type { MessageView, ThreadTimeline } from "../session/projections/thread_
 import { messageDetails as copy, refusalCopy } from "./strings";
 
 // Message details (04, row 702), as pure functions: the rows and the one "why it is here" sentence for a post,
-// read from what the ThreadTimeline already carries. Nothing here re-judges or re-sorts, and there are no
+// read from what the ThreadTimeline already carries, plus the small held-late store the thread screen publishes
+// its captions into (`heldLate`). Nothing here re-judges or re-sorts, and there are no
 // timestamps of any kind: `firstSeenMs` is device-local and deliberately unused. Partial by design (row 715):
 // no Verify action, no delivery, an edited flag rather than an edit-history count.
 
@@ -59,7 +60,16 @@ export function messageDetailsView(
       mono: false,
     });
   }
-  return { title: copy.screenTitle, rows, whyTitle: copy.whyTitle, why: arrivedLate ? copy.whyArrivedLate : copy.whyDefault };
+  return { title: copy.screenTitle, rows, whyTitle: copy.whyTitle, why: whyHere(m, arrivedLate) };
+}
+
+/**
+ * The one sentence. A not-counted post is one of mine the timeline lists after the counted posts (03), whatever
+ * its place in the group's order, so it says that rather than the shared rule alone; it is never captioned.
+ */
+function whyHere(m: MessageView, arrivedLate: boolean): string {
+  if (m.standing === "not_counted") return copy.whyNotCounted;
+  return arrivedLate ? copy.whyArrivedLate : copy.whyDefault;
 }
 
 /**
@@ -96,18 +106,54 @@ export function messageIn(timelines: Readonly<Record<string, ThreadTimeline | un
   return threadIn(timelines, replica)?.messages.find((x) => x.id === id) ?? null;
 }
 
+/** Where the thread screen sends Details: the details route with the replica, the message id and the merged flag. */
+export function detailsRoute(replica: string, id: string, arrivedLate: boolean): { pathname: "/thread/details"; params: DetailsParams } {
+  return { pathname: "/thread/details", params: detailsParams(replica, id, arrivedLate) };
+}
+
 /**
- * The route's late-arrival flag, kept only when it can hold: the post is someone else's and counted (the only
- * posts the thread captions) and a counted post (or a placeholder, which keeps its place) sorts below it in the
- * same thread. A structural check that refuses an impossible claim from the route; it does not prove which post
- * the read marker held.
+ * The arrived-later ids each open thread screen captions (its OpenMarks, thread_view.ts), by replica. The caption
+ * is history the screen holds, which the current timeline cannot re-derive (a post below may since have stopped
+ * counting, and a fresh timeline may have two counted posts and no read marker), so Details asks the same source
+ * the bubble uses. Each screen holds its own entry and releases only that one, so a second screen on the same
+ * replica cannot drop the first one's. The only mutable state in this module.
  */
-export function lateClaimHolds(timeline: ThreadTimeline | null | undefined, id: string, arrivedLate: boolean): boolean {
-  if (!arrivedLate || !timeline) return false;
-  const messages = timeline.messages;
-  const at = messages.findIndex((x) => x.id === id);
-  if (at < 0 || messages[at]!.mine || messages[at]!.standing !== "honored") return false;
-  return messages.slice(at + 1).some((x) => x.standing === "honored");
+export interface HeldLate {
+  /** Publishes one screen's held ids for a replica; returns the release for exactly that entry. */
+  hold(replica: string, ids: ReadonlySet<string>): () => void;
+  has(replica: string, id: string): boolean;
+}
+
+export function createHeldLate(): HeldLate {
+  const byReplica = new Map<string, Set<{ ids: ReadonlySet<string> }>>();
+  return {
+    hold(replica, ids) {
+      const entry = { ids };
+      let entries = byReplica.get(replica);
+      if (!entries) byReplica.set(replica, (entries = new Set()));
+      entries.add(entry);
+      return () => {
+        entries.delete(entry);
+        if (entries.size === 0 && byReplica.get(replica) === entries) byReplica.delete(replica);
+      };
+    },
+    has(replica, id) {
+      for (const entry of byReplica.get(replica) ?? []) if (entry.ids.has(id)) return true;
+      return false;
+    },
+  };
+}
+
+/** The app's one held-late store: the thread screen publishes into it, the details screen reads it. */
+export const heldLate: HeldLate = createHeldLate();
+
+/**
+ * The route's late-arrival flag, kept only when the thread itself says so: the projection flags the post now, or
+ * an open thread screen on this replica holds it as captioned. A route flag alone (a hand-made link, or a screen
+ * that is gone) is not enough, so the sentence never claims more than the bubble shows.
+ */
+export function lateConfirmed(timeline: ThreadTimeline | null, m: MessageView, routeLate: boolean, held: HeldLate): boolean {
+  return routeLate && timeline !== null && (m.arrivedLate || held.has(timeline.replica, m.id));
 }
 
 /** The screen's one entry point: the view model for the route's message in its own thread, or null when gone. */
@@ -115,9 +161,10 @@ export function messageDetailsFor(
   timeline: ThreadTimeline | null,
   id: string,
   routeLate: boolean,
+  held: HeldLate,
   roster: readonly RosterEntry[],
   displayName: (pubkey: string, petname: string | null) => string,
 ): MessageDetails | null {
   const m = timeline?.messages.find((x) => x.id === id);
-  return m ? messageDetailsView(m, roster, lateClaimHolds(timeline, id, routeLate), displayName) : null;
+  return m ? messageDetailsView(m, roster, lateConfirmed(timeline, m, routeLate, held), displayName) : null;
 }

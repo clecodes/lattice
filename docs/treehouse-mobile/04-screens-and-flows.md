@@ -260,8 +260,10 @@ only, and one sentence on why the post is where it is. There are no timestamps o
 "first on this phone" time is not shown either: posts are ordered by the group's shared rule, not by time. A
 post the thread captions "Arrived later" says it was unread and sorted above a post this phone had already
 marked (the positional rule over the read marker, not an arrival time and not a claim that the post was on
-screen). The screen takes the replica, the message id and that merged flag as route parameters, and keeps the
-flag only when a counted post sorts below this one in the same thread. Core tests cover the view logic; the route file is not render-tested.
+screen). A post of mine the group does not count says it is listed after the counted posts. The screen takes the
+replica, the message id and that merged flag as route parameters, and keeps the flag only when the projection
+flags the post or the open thread screen on that replica still holds its caption, so a route flag alone never
+claims a late arrival. Core tests cover the view logic; the route file is not render-tested.
 
 **Thread info.** Title, message and op counts, size against the rollover thresholds (4,000
 ops, 8 MiB), Archive (moderator), Continue in a new thread (moderator and admin abilities).
