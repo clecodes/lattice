@@ -230,6 +230,11 @@ td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <dt>Why</dt><dd>The Core suite already takes four to nine minutes and two hosted runs failed on test timeouts today (row 742). Adding two minutes and a likely timeout would cost more than it buys. The nine-member run still exists and still backs the group-size statement; it is just not a required check.</dd>
 <dt>Finding recorded</dt><dd>Join time grew from about 2 seconds for the first member to about 26 for the eighth. The machine's load average was about 70, so the absolute numbers are inflated, but the growth is the point. Row 749 asks for a measurement on an idle machine before anyone claims a 15-person group works well.</dd>
 </dl></section>
+<section class="d" id="r7-36"><h2><span>R7-36</span> Row 697 review stops after four rounds; the fourth round's finding goes to row 750</h2><dl>
+<dt>Decision</dt><dd>PR #300 ends at <code>d89292d0</code>. Round 3 found three assertions that a broken engine would still pass (duplicate delivery, the causal frontier, and a verdict check on an op that never arrived). Each is fixed and was checked with a temporary engine mutant that was reverted. Round 4's one finding, that duplicate reports are compared by count and not by id, is declined and added to row 750.</dd>
+<dt>Why</dt><dd>This is a tests-only change with no engine code in it, so a remaining weak assertion cannot break anything. It can only miss a future bug, and row 750 already tracks strengthening these properties.</dd>
+<dt>Also recorded</dt><dd>Nothing under <code>apps/lattice_core/lib</code> differs from main on the branch. One mutant (a judge that counts a concurrent heartbeat) was reasoned about but never run.</dd>
+</dl></section>
 
 </main>
 </body>
