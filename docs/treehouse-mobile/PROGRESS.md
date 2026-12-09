@@ -200,6 +200,129 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-09 · test(treehouse-mobile): row 700 seed script expects the removed refusal after row 638 merged
+
+Merging main brought row 638's removed phase, under which a removed member's session refuses a post with `removed`
+before signing, not `no_capability`. The seed script's check, its report validator, the Core fixture and the two test
+headers now expect `removed`; the held-ops and relay non-growth checks are unchanged. Ran: `tsc --noEmit` (exit 0) and
+`test/core/demo_seed_group.test.mts` (14 of 14 pass), then `npm run test:core` (544 of 544 pass). Tier: Core.
+
+### 2026-12-08 · test(treehouse-mobile): row 700 seed script, an abort during a join stops the ceremony in flight
+
+- The previous entry's "stops at once" held only for an abort before any join. A scratch probe that aborted 0 or
+  100 ms after the second member's join line rejected 239.8 s after the abort: closing the phones under a running
+  ceremony made the harness's `drive` loop spin on immediate refusals until its 240 s deadline, so the relay's exit
+  was not processed until then. Every phone now shares one harness fault plan that an abort trips, so `drive` sees a
+  crash at its next step. The same probe then rejected 5 to 9 ms after the abort at delays 0 to 1,000 ms, with the
+  signal handlers back to baseline and no relay scratch directory left.
+- New Core test: an abort 0 and 200 ms after the second member's join line rejects within 30 s. With the fault trip
+  removed it failed (the run took 244 s); restored before the runs below.
+- Ran, Core tier, loopback only: `npm run typecheck` passed; `npm run test:core` 443 of 443 passed in 163 s, the
+  four-member test 17.8 s and the mid-join abort test 14.9 s inside the suite (load average about 18 to 25). `npm run
+  test:seed-group` passed in 73.3 s (load average about 24 to 28). `npm run demo:seed-group -- --members 12` exited
+  0 with the same summary as the previous entry, 163.7 s wall, thread judge 17 ms. `--members 3` exited 0: 6 posts
+  sent, 5 visible. Not run: Simulator, device.
+
+### 2026-12-08 · test(treehouse-mobile): row 700 seed script, round 3 review fixes
+
+- Convergence also requires every honored message, a deleted post's placeholder included, to carry the author the
+  observer's lattice-client judgment gives its post op; before, members that all credited a deleted post to the wrong
+  member passed, because only live posts were compared with the observer.
+- The activity script is one exported posting plan (a first post per member in join order, then members 0, 1 and 2
+  again), and both seed tests share one exported report check that requires each message's author and text to match
+  that plan through the legend. Before, the tests counted only size + 3 messages, so the wrong member posting passed.
+- `seedGroup` takes an optional abort signal; both tests pass the test's own signal, so a timed-out test stops the
+  phones and the relay at once (a relay still starting is waited for first) instead of leaving them to the 240 s join
+  deadline. The four-member Core test's cap is now 300 s; the nine-member test stays at 600 s.
+- Red first: with the new checks disabled one at a time (author oracle, plan check, abort handling) and with the old
+  second-post loop restored, the matching new tests failed; each was restored before the runs below.
+- Ran, Core tier, loopback only: `npm run typecheck` passed; `npm run test:core` 442 of 442 passed in 176 s, the
+  four-member test 19.9 s and the abort test 6.8 s inside the suite (load average about 19 to 35). `npm run
+  test:seed-group` (nine members) passed in 75.9 s (load average about 25 to 35). `npm run demo:seed-group --
+  --members 12` exited 0: 12 seeded, 11 current and 1 removed, 15 posts sent, 14 visible, 1 edit, 1 deletion,
+  refused for no_capability, 0 quarantined, space 26 and thread 30 ops, 170.6 s wall (load average about 20 to 35),
+  judge of the thread 18 ms, space 17 ms in Node. `--members 3` exited 0: 6 posts sent, 5 visible, 2 current and
+  1 removed. Not run: `--join-request` with a real Simulator, Simulator, device.
+
+### 2026-12-08 · test(treehouse-mobile): row 700 seed script, round 2 review fixes
+
+- Convergence now also requires the roster to be exactly the seeded members minus the removed one, and the
+  observer's own lattice-client judgment of the Space (genesis author, admin, moderator, members) to equal it; before,
+  members that all agreed on a stale roster passed. Each message's author is compared between members and with the
+  observer's judged posts. Unit tests cover a same-length wrong roster, a roster still holding the removed key, an
+  observer that still holds it, and a wrong author. Reproduced with a scratch script against the previous commit: it
+  returned "converged" for a shared roster still holding the removed key and for a shared wrong author, and accepted
+  an empty join request; the committed tests were not run red.
+- `--join-request` with an empty or blank value is refused instead of running a plain `--keep`.
+- Three second posts at every size: the first three members post again (the member removed later may be one, as the
+  removal comes after every post), so `--members 3` sends 6 posts (5 visible after the deletion). Sizes 4 and up are
+  unchanged.
+- The signal handlers stay installed until cleanup has finished. Not re-measured with a live signal; the earlier
+  leftovers (SIGINT to the tsx parent alone, SIGTERM to the whole process group) are not addressed.
+- `--keep` prints a legend of each seeded member's key check and scripted name, and the report carries it: petnames are
+  device-local, so the app on a Simulator shows "Key check" letters for scripted members until it names them itself.
+  The offer, join request and Space schema carry no member name; scripted labels on the Simulator need a product
+  change (follow-up). `--keep --members 3` printed the legend (three rows, the removed one marked); SIGINT to the
+  child of `npm exec` then stopped it and the relay scratch directory under `_build/test/tmp` was gone.
+- Still open: the joiner signer is not observed (no sign counter on the harness's joiner custody; follow-up).
+- Ran, Core tier, loopback only: `npm run typecheck` passed; `npm run test:core` 438 of 438 passed, the four-member
+  test 41.5 s inside the full suite (load average about 36 to 82). `npm run test:seed-group` (nine members) passed in
+  85.4 s (load average about 26 to 58). `npm run demo:seed-group -- --members 12` exited 0: 12 seeded, 11 current and
+  1 removed, 15 posts sent, 14 visible, 1 edit, 1 deletion, refused for no_capability, 0 quarantined, space 26 and
+  thread 30 ops, 177.9 s wall (load average about 31 to 44), judge of the thread 18 ms, space 19 ms in Node.
+  `--members 3` exited 0: 6 posts sent, 5 visible, 2 current and 1 removed. Not run: `--join-request` with a real
+  Simulator, Simulator, device.
+
+### 2026-12-07 · test(treehouse-mobile): row 700 seed script, round 1 review fixes
+
+- Convergence: each remaining member's view now carries every message's root and winning ids, text, edit,
+  removal and standing (not root ids only), plus its own edit and deletion counts; the final sync repeats (up to
+  60 s) until all views agree and their live posts equal an observer's lattice-client judgment of a fresh relay
+  pull, else the run fails. Both tests assert no quarantined op, one edit and one deletion in every view.
+- Removed member: the refusal must be `no_capability`, the removed phone's held thread ops must not grow, and the
+  relay must hold no new thread op by that key. Not observed: the joiner's signer itself (the harness's joiner custody
+  has no sign counter); a sign-then-discard regression that still returns `no_capability` would pass.
+- `--keep --join-request` now waits (waitAdmissionOnRelay, which syncs each time) until the admit and grants are
+  on the relay before printing "admitted"; the acceptance prompt refuses a line over 8,192 characters before
+  buffering more. Edits and deletions re-sync the authoring session while waiting for the relay log.
+- Arguments: unknown, repeated or valueless flags, `--members=9`, non-integer counts and `--join-request` without
+  `--keep` are refused (a typed `SeedArgumentError`); a direct `seedGroup` call gets the same limits before any
+  relay starts. The script's SIGINT and SIGTERM handlers are installed before seeding (not only in `--keep`); they
+  close the phones and stop the relay, which removes its scratch files.
+- The summary times the Space and Thread judges apart and names the largest replica's own time.
+- Ran, Core tier, loopback only: `npm run typecheck` passed; `npm run test:core` 435 of 435 passed, the four-member
+  test 47.6 s inside the full suite (load average about 13 to 17) and 14.4 s alone (load average about 44 to 60).
+  `npm run test:seed-group` (nine members) passed in 83 s at load average about 17 to 30. `npm run demo:seed-group --
+  --members 12` exited 0: 12 seeded, 11 current and 1 removed, 14 posts visible, 1 edit, 1 deletion, refused for
+  no_capability, 0 quarantined, space 26 and thread 30 ops, 177.4 s wall (load average about 21 to 46), judge of the
+  thread alone 25 ms, space 19 ms in Node.
+- Signals, measured: Ctrl-C as a terminal sends it (SIGINT to the process group) during the 15-member seeding and
+  during `--keep` (3 members) removed the relay directory both times; SIGTERM to the script's own node process during
+  seeding removed it too. Left the directory behind: SIGINT to the tsx parent alone, and SIGTERM to the whole process
+  group (cause not established; the tsx wrapper and the BEAM relay receive it too). `--join-request` with a real Simulator
+  acceptance: NOT run (its admission wait is tested with a stand-in ceremony only). Not run: Simulator, device. Tier: Core.
+
+### 2026-12-07 · test(treehouse-mobile): row 700 seeded demo group script
+
+- Added `test/support/demo_seed_group_run.mts` and `npm run demo:seed-group`: seeds a 3 to 15 person
+  group on a local BEAM relay, every member through the real join request, offer and acceptance
+  ceremony (joiner and admin sagas), petnames suffixed "(scripted)". Activity afterwards: one post
+  per member, three second posts, one edit, one deletion, one removal, and the removed member's
+  post attempt refused by its session (after its status reached `removed`). Nothing under `src/` changed.
+- Ran, Core tier, loopback only: `npm run demo:seed-group -- --members 12` exited 0: 12 seeded,
+  11 current and 1 removed, 14 posts visible, 1 edit, 1 deletion, 0 quarantined ops, space 26 and
+  thread 30 ops, 229 s wall (machine load average about 70), final full judge of both replicas together 46 ms
+  in Node (the summary labelled this the thread's alone; corrected in the round 1 review entry above).
+  `--members 9`: 107 s wall, judge 40 ms. Join time per member grows with group size (2 s for the
+  first joiner, 26 s for the eighth, at that load): bears on ledger row 657.
+- Tests: `test/core/demo_seed_group.test.mts` (four members, in `npm run test:core`) passed in 12.7 s at
+  load average about 40. `test/slow/demo_seed_group_full.test.mts` (nine members, 600 s timeout, `npm run test:seed-group`)
+  passed in 99 s at load average about 35; it runs on demand and not in CI, and is the test behind the 9 to 15 person
+  statement. Both compare every remaining member's ordered posts and roster, and that the removed member's post is
+  refused by its session. `--keep` without `--join-request` ran once (3 members, printed routes and stayed up, Ctrl-C
+  stopped relay and admin, ports closed). `--join-request` typechecks but was NOT run: untested. Not run: Simulator,
+  device. The script says nothing about the Thread judge for a post signed outside the session. Tier: Core.
+
 ### 2026-12-08 · fix(treehouse-mobile): row 702 review round 3: Details' late caption is per session and live
 
 Details now decides the late-arrival sentence from the live thread only: the projection's flag, or a caption the
