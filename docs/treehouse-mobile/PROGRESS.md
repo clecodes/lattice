@@ -191,6 +191,12 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-06 · chore(deps): bump cross-spawn 7.0.6 to 7.1.2 in the mobile lockfile
+
+Carries dependabot PR #284's lockfile change, which could not pass this file's same-commit check on
+its own. Only `package-lock.json` changed (a dev-tooling transitive dependency). Ran `npm ci` and
+`npm run typecheck` in `clients/treehouse-mobile` (results in the PR). Tier: Core.
+
 ### 2026-12-05 · merge row 641 (#276) into the simulator pass (row 644)
 
 #276 landed on main first. PROGRESS took both sides: the status table keeps this pass's Simulator results for
