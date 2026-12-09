@@ -200,6 +200,67 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-08 · docs(research): row 701 review round 3 (probe assertions tightened, report claims narrowed; no product change)
+
+`test/support/founder_loss_probe.mts`: loss is checked through the sign function captured before loss (no
+signature verifying under the lost key); the lapse step requires the honored epoch-8 beacon in the late command's
+causal past; B checks the honored continuation's exact scope and that a `create_thread` citing it is
+`operation_not_granted`; C delivers a root beacon signed before loss after the handoff and gets `lease_expired`;
+E checks judged Space membership, the full Space delegation set, the chained grant's parent and operations,
+General's judged moderator (`T`; the starting key's `archive_thread` is `not_holder`), an admitted member's post,
+and an admission without `chainedThreadGrants` for a recipient that already holds a General grant (admitted, no
+new grant). The report narrows the one-witness, stale-frontier, lapse-after-loss, horizon, revocation, General
+moderator, V08 and enrollment-refusal claims to match. Ran: probe A to E each `PROBE_OK`; four mutations on a
+temporary copy each `PROBE_FAIL` at the named step; `tsc --noEmit` clean; the section 1 BEAM command (78 tests,
+0 failures). No file under `src/` or `lib/` changed since `f22b3a17`. Not run: the full Core suite, any simulator,
+device or relay.
+Tier: Core. No app capability is claimed.
+
+### 2026-12-08 · docs(research): row 701 review round 2 (probe scenario E, enrollment and leasing corrected; no product change)
+
+`test/support/founder_loss_probe.mts`: identity seeds are fresh random bytes (a lost key can no longer be re-derived);
+the lease-boundary step asserts the epoch-7 beacon is honored and is a causal ancestor of the at-bound command; new
+scenario E runs the mobile session's `issueInvitation`/`admitAndGrant` over the demo Start a group frames: a member
+admitted by the starting key holds a live General grant and zero Space delegations, takes admin by an ordinary
+transfer (no loss, no continuation), and admits a fresh member with `chainedThreadGrants` (one chained General grant)
+but gets `thread_key_unavailable` without it. The report now separates those two cases, says admission issues no
+Space grant (so leasing is about Thread grants), bounds the witness lapse power by the protocol horizon, and ties
+Safety copy to plan 177's AF-2 and AF-3 stop condition. Ran: probe A, B, C, D, E each `PROBE_OK`; the reviewer's
+boundary mutation (command after beacon 6, beacon 7 delivered later) on a temporary copy failed at the ancestor
+assertion; `tsc --noEmit` clean; the Core test "bounded Thread: chained grant with chainedThreadGrants,
+thread_key_unavailable without it" green. No file under `src/` changed. Not run: lint (no ESLint config), the full
+Core suite, the BEAM tests (the report's section 1 is unchanged), any simulator, device or relay. Tier: Core. No app
+capability is claimed.
+
+### 2026-12-08 · docs(research): row 701 review round 1 (probe hardened, report corrected; no product change)
+
+`test/support/founder_loss_probe.mts` now destroys a lost identity's frames and signing key and asserts it is gone;
+requires every "honored" op to be held, in the judged order and unquarantined (and the new invitation in judged
+state); names witnesses by key order; asserts the lease boundary (honored after beacon 7, `lease_expired` after 8);
+asserts a witness-signed continuation is `wrong_signer`; adds scenario C's first handoff without `__beacon__` and a
+scenario D with witness-authored epoch 0; and asks the app's grant lookup (`memberCapability`, mobile
+`abilityOf`/`grantRefusal` over `viewReplica`), which finds no continuation grant for the promoted nominee, fresh or
+after the lease lapses; `authorTreehouseIssueInvitation` as the nominee throws `no_capability`. Ran: A, B, C, D each
+`PROBE_OK`; four mutations on a temporary copy (no-op loss, undelivered invitation, beacons past the lease before the
+at-bound command, final beacon skipped) each failed the probe at the named assertion;
+`tsc --noEmit` clean; the Core test "bounded Thread: chained grant with chainedThreadGrants,
+thread_key_unavailable without it" green; the six BEAM test files cited in the report's section 1 (78 tests, 0
+failures). No file under `src/` changed. Not run: lint (no ESLint config, as below),
+the full Core suite, any simulator, device or relay. Tier: Core. No app capability is claimed.
+
+### 2026-12-08 · docs(research): row 701 founder loss probe (design spike, no product change)
+
+Added `docs/research/founder_loss_in_app.md` and the throwaway `test/support/founder_loss_probe.mts`. No file under
+`src/` changed and the Safety card string is unchanged. The probe builds a six-identity witnessed Space in Node (no
+relay, no network, disposable keys) and judges it with lattice-client only. Ran: scenario A (leased transfer, then the
+starting key and the holder deleted), B (the starting key is the admin, deleted) and C (negative control: the
+helper-authored pin has no beacon policy, so the witnessed beacon is refused `unauthorized_beacon`); A and B end with
+every living identity naming the nominee as admin, and a lapsed lease refused `lease_expired`; `tsc --noEmit` clean (the tsconfig includes `test/**/*.mts`). The probe prints the judged `admin` field, not the Roster
+projection (no `admit_member` was run).
+Not run: lint (`expo lint` has no ESLint config in this package and its auto-setup failed on `"type": "module"`; the setup
+changes were reverted), any simulator or device, any relay, `Lattice.Sim` against this probe, the Core suite. Tier: Core. No app
+capability is claimed.
+
 ### 2026-12-09 · test(treehouse-mobile): row 700 seed script expects the removed refusal after row 638 merged
 
 Merging main brought row 638's removed phase, under which a removed member's session refuses a post with `removed`
