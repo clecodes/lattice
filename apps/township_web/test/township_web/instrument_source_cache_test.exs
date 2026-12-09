@@ -106,4 +106,18 @@ defmodule TownshipWeb.InstrumentSourceCacheTest do
     assert {:ok, _payload} = TownshipWeb.InstrumentSource.load()
     assert TownshipWeb.CountingSource.count() == 1
   end
+
+  test "refresh with the cache stopped still replaces the stored result" do
+    :ok = Supervisor.terminate_child(TownshipWeb.Supervisor, TownshipWeb.InstrumentSource.Cache)
+
+    on_exit(fn ->
+      Supervisor.restart_child(TownshipWeb.Supervisor, TownshipWeb.InstrumentSource.Cache)
+    end)
+
+    TownshipWeb.CountingSource.fail_with(["corrupt"])
+
+    assert {:error, {:bundle_unverified, ["corrupt"]}} = TownshipWeb.InstrumentSource.refresh()
+    assert {:error, {:bundle_unverified, ["corrupt"]}} = TownshipWeb.InstrumentSource.load()
+    assert TownshipWeb.CountingSource.count() == 1
+  end
 end

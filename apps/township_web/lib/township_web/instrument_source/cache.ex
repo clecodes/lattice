@@ -30,7 +30,9 @@ defmodule TownshipWeb.InstrumentSource.Cache do
     if Process.whereis(__MODULE__) do
       GenServer.call(__MODULE__, :refresh, :infinity)
     else
-      load()
+      result = load()
+      store(result)
+      result
     end
   end
 
