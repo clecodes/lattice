@@ -13,7 +13,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,9 +24,11 @@ const MAIN_REF = "github.ref == 'refs/heads/main'";
 const PARSE = `
 require "yaml"
 require "json"
+require "date"
 puts JSON.generate(ARGV.map { |path|
   begin
-    doc = YAML.safe_load(File.read(path))
+    # Actions reads an unquoted date as a string; Ruby builds a Date, which JSON writes as a string.
+    doc = YAML.safe_load(File.read(path), permitted_classes: [Date, Time])
     JSON.generate(doc)
     { "file" => File.basename(path), "doc" => doc }
   rescue StandardError, ScriptError => e
@@ -52,12 +54,33 @@ function* strings(node, path) {
   else if (isMap(node)) for (const [key, item] of Object.entries(node)) yield* strings(item, [...path, key]);
 }
 
+/** The ${{ }} expressions in a text. A `}}` inside a quoted string does not end one. */
+function expressions(text) {
+  const found = [];
+  for (let open = text.indexOf("${{"); open !== -1; ) {
+    let quoted = false, end = open + 3;
+    for (; end < text.length; end++) {
+      if (text[end] === "'") quoted = !quoted;
+      else if (!quoted && text.startsWith("}}", end)) break;
+    }
+    found.push(text.slice(open + 3, end));
+    open = text.indexOf("${{", end);
+  }
+  return found;
+}
+
 /** True when the text holds an expression that reads the secrets context (GITHUB_TOKEN aside). */
 function readsSecret(path, text) {
   // An `if:` value is an expression with or without the ${{ }} wrapper. Everywhere else only the
   // wrapped parts are evaluated; Actions expands them inside shell comments too.
-  const expressions = path.at(-1) === "if" ? [text] : text.match(/\$\{\{[\s\S]*?\}\}/g) ?? [];
-  return expressions.some((e) => /\bsecrets\b/i.test(e.replace(/\bsecrets\.GITHUB_TOKEN\b/gi, "")));
+  const found = path.at(-1) === "if" && !text.includes("${{") ? [text] : expressions(text);
+  return found.some((expression) => {
+    const rest = expression
+      .replace(/\bsecrets\s*(\.\s*GITHUB_TOKEN\b|\[\s*'GITHUB_TOKEN'\s*\])/gi, "")
+      .replace(/'[^']*'/g, "''");
+    // The context name, not a property that happens to be called secrets (steps.secrets.outputs.x).
+    return /(^|[^.\w-])secrets\b/i.test(rest);
+  });
 }
 
 /** The conjuncts of an expression that is one top-level conjunction, else null. */
@@ -83,12 +106,19 @@ function conjuncts(raw) {
   return parts.map((part) => part.replace(/\s+/g, " ").trim());
 }
 
-/** True when the job's `if:` cannot be true off main: a top-level `&&` chain that includes the main-ref test. */
-function mainOnly(guard) {
-  if (typeof guard !== "string") return false;
-  const parts = conjuncts(guard);
-  return parts !== null && parts.some((part) => part === MAIN_REF || part === `(${MAIN_REF})`);
+/** True when an expression cannot be true off main: a `&&` chain, nested in parentheses or not, that includes the main-ref test. */
+function impliesMain(expr) {
+  const parts = conjuncts(expr);
+  if (parts === null) return false;
+  return parts.some((part) => {
+    if (part === MAIN_REF) return true;
+    // conjuncts() returns one part only when the outer parentheses wrap the whole of it.
+    const inner = /^\(([\s\S]*)\)$/.exec(part);
+    return inner !== null && conjuncts(inner[1]) !== null && impliesMain(inner[1]);
+  });
 }
+
+const mainOnly = (guard) => typeof guard === "string" && impliesMain(guard);
 
 function triggers(on) {
   if (typeof on === "string") return [on];
@@ -132,9 +162,13 @@ const WORKFLOWS = fileURLToPath(new URL("../../.github/workflows/", import.meta.
 
 /** The sorted rule names a workflow text breaks, parsed the same way as the real files. */
 function rules(text, file = "flagship.yml") {
-  const path = join(mkdtempSync(join(tmpdir(), "workflow-boundary-")), file);
-  writeFileSync(path, text);
-  return [...new Set(violations(parse([path])).map((v) => v.rule))].sort();
+  const dir = mkdtempSync(join(tmpdir(), "workflow-boundary-"));
+  try {
+    writeFileSync(join(dir, file), text);
+    return [...new Set(violations(parse([join(dir, file)])).map((v) => v.rule))].sort();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 const GOOD = `name: fixture
@@ -156,7 +190,14 @@ jobs: # the jobs
         env:
           environment: test
           TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          SAME_TOKEN: \${{ secrets['GITHUB_TOKEN'] }}
+          RELEASE_DATE: 2026-12-09
         run: printf "no secrets\\n" # secrets
+      - id: secrets
+        if: contains(github.event.head_commit.message, 'secrets')
+        run: scan
+      - if: \${{ steps.secrets.outputs.clean == 'true' }}
+        run: echo clean
       - uses: some/deploy@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           environment: staging
@@ -171,7 +212,7 @@ jobs: # the jobs
 `;
 const swap = (from, to) => { assert.ok(GOOD.includes(from), from); return GOOD.replace(from, to); };
 const UNIT_STEP = "      - name: Check for leaked secrets\n";
-const GUARD = /    if: .*\n/.exec(GOOD)[0];
+const GUARD = /^    if: .*\n/m.exec(GOOD)[0];
 
 test("the real workflows keep the secret boundary", () => {
   const files = readdirSync(WORKFLOWS).filter((name) => /\.ya?ml$/.test(name));
@@ -200,6 +241,7 @@ for (const [label, from, to] of [
   ["any letter case", "TOKEN: ${{ secrets.GITHUB_TOKEN }}", "TOKEN: ${{ SECRETS.signing_key }}"],
   ["the whole context", "TOKEN: ${{ secrets.GITHUB_TOKEN }}", "TOKEN: ${{ toJSON(secrets) }}"],
   ["index syntax", "TOKEN: ${{ secrets.GITHUB_TOKEN }}", "TOKEN: ${{ secrets['SIGNING_KEY'] }}"],
+  ["after a quoted }}", "TOKEN: ${{ secrets.GITHUB_TOKEN }}", "TOKEN: ${{ format('{{\"t\":\"{0}\"}}', secrets.SIGNING_KEY) }}"],
   ["a shell comment in a block", 'printf "no secrets\\n" # secrets', "|\n          true # ${{ secrets.SIGNING_KEY }}"],
   ["a step if without the wrapper", UNIT_STEP, `${UNIT_STEP}        if: secrets.SIGNING_KEY != ''\n`],
   ["a job that passes secrets on", "  unit:\n", "  call:\n    uses: ./.github/workflows/x.yml\n    secrets: inherit\n  unit:\n"],
@@ -216,6 +258,7 @@ for (const [label, guard] of [
   ["widened with ||", "${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}"],
   ["widened after &&", "${{ github.ref == 'refs/heads/main' && false || true }}"],
   ["the test only inside parentheses with ||", "${{ (github.ref == 'refs/heads/main' || true) && !cancelled() }}"],
+  ["grouped with || one level down", "${{ !cancelled() && (github.ref == 'refs/heads/main' && true || true) }}"],
   ["the test only inside a string", "${{ contains('github.ref == ''refs/heads/main''', 'x') }}"],
   ["two expressions", "${{ github.ref == 'refs/heads/main' && true }} ${{ true }}"],
 ]) {
@@ -229,6 +272,8 @@ test("an allowed job with no if: is reported", () => assert.deepEqual(rules(swap
 for (const [label, guard] of [
   ["without the wrapper", "github.ref == 'refs/heads/main' && !cancelled()"],
   ["in parentheses", "${{ (github.ref == 'refs/heads/main') && !cancelled() }}"],
+  ["grouped with another test", "${{ !cancelled() && (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}"],
+  ["the whole chain in parentheses", "${{ ((github.ref == 'refs/heads/main') && !cancelled()) }}"],
   ["with extra spaces", "${{ github.ref  ==  'refs/heads/main'  && !cancelled() }}"],
   ["folded over lines", ">-\n      ${{ !cancelled()\n      && github.ref == 'refs/heads/main'\n      && contains('(', '(') }}"],
 ]) {
