@@ -73,7 +73,7 @@ test("a post saved before the revoke arrived is not counted with the judge's rea
     assert.equal(mine.notCountedReason, quarantineReason(raw!));
     assert.equal(mine.text, "said while the revoke was on its way", "the text stays, so it can be copied and re-sent");
     assert.deepEqual(sheetItems(mine, models.abilities.replicas[group.thread.replica]), ["copy"], "only Copy: the judge would refuse a change to it");
-    assert.equal(notCountedLine(mine), refusalCopy.revoked_capability);
+    assert.equal(notCountedLine(mine, models.status.phase), refusalCopy.revoked_capability);
     const { bubbleLabel } = await import("../../src/ui/thread_view");
     const label = bubbleLabel(mine, "You");
     assert.ok(label.includes("The admin took this away from you"), "the screen reader hears the reason");
