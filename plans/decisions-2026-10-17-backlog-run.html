@@ -5018,6 +5018,25 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Reason</dt><dd>D-994 authorized the admit path on the testbed, and the testbed was already running an image built from the unmerged mobile branch. Evidence: the local Docker rehearsal passed on the deployed head; after the first step the entrypoint adopted the volume written before the completion marker and all five logs kept their byte sizes and op counts (Space 5, Thread 10); after the second step the read-only in-VM smoke admitted a throwaway key and pulled both Treehouse logs, a public admit returned a 32,768-byte budget, and an oversize body was refused. Nothing was posted to the shared thread. This is deployment evidence for a demo testbed only: no production deployment, device result or R13 claim.</dd>
 <dt>Status</dt><dd>Done under the operator's 2026-11-30 go-ahead (D-994). The choice to ship from an unmerged branch is assumed under delegation.</dd>
 </dl></section>
+<section id="d999"><h2><span>D-999</span> Operator go-ahead: the Simulator run may post on the public demo relay (row 644)</h2><dl>
+<dt>When</dt><dd>2026-12-06, row 644</dd>
+<dt>Decision</dt><dd>The mobile Simulator pass may admit its own key and post on the public demo relay <code>wss://lattice-demo-wss.fly.dev</code>, lifting the rule 8 park on row 644.</dd>
+<dt>Reason</dt><dd>The same run against a local demo-admission relay is done (PR #275); the public relay run is the remaining evidence for row 632 and for the public-relay part of row 624 (its rows 635 to 638 are separate work). Operator answer "YES" in session on 2026-12-06.</dd>
+<dt>Status</dt><dd>Granted by the operator. Covers posting from the Simulator run only; no production deployment or device claim.</dd>
+</dl></section>
+<section id="d1000"><h2><span>D-1000</span> Operator go-ahead: deploy the demo slot pool to the Fly testbed (row 643)</h2><dl>
+<dt>When</dt><dd>2026-12-06, rows 642 and 643</dd>
+<dt>Decision</dt><dd>The demo slot pool (<code>DEMO_SLOTS=1</code>) may be deployed to the Fly testbed by the runbook, after row 642 (per-slot ceilings, PR #277) lands on main and after a local rehearsal. The deploy builds from main, which also replaces the pre-merge image of D-998.</dd>
+<dt>Reason</dt><dd>D-994 covered the admit path only. Operator answer "YES" in session on 2026-12-06.</dd>
+<dt>Status</dt><dd>Granted by the operator; waits on row 642.</dd>
+</dl></section>
+<section id="d1001"><h2><span>D-1001</span> Demo slot pool deployed to the Fly testbed (row 643)</h2><dl>
+<dt>When</dt><dd>2026-12-06, rows 642, 643 and 684</dd>
+<dt>Decision</dt><dd>Under D-1000, the slot pool was deployed after rows 642 (PR #277) and 684 (PR #289) landed. Rehearsal on main <code>f22b3a17</code> with the five live logs: <code>REHEARSAL OK</code>, all 9 scenarios. Floor before the snapshot: toolshed_shed 6, toolshed_tool 4, township_matter 8, treehouse_space 5, treehouse_thread 10 ops, none quarantined; unchanged after the deploy. Snapshot <code>vs_qZxzKVRMPn42tzlq8DXQ7</code>. Image <code>registry.fly.io/lattice-demo-wss:deployment-01M96V04FJDEN3PY0XZH9PXHZP</code>, deployed with <code>-e DEMO_SLOTS=1</code>. Boot: <code>Demo slots ON</code>, <code>DEMO_SLOT_LIMITS ceiling=524288B/500 cutoff=262144B/250 pool_at_rest=8524800B pool_peak=17048576B</code>, <code>DEMO_SLOTS_READY 0/16</code>. Health 200/204/200/200; <code>/demo/slots/claim</code> with an empty body answers 400 <code>malformed</code>. The in-VM slot smoke printed <code>DEMO_SLOT_SMOKE_OK</code> and holds slots 01 and 02 permanently (no per-slot reset); public <code>/ws/slot/01</code> answers 426.</dd>
+<dt>Rollback</dt><dd>The live image before this deploy was release v3, <code>deployment-01M8PYPXE5WHK9BGEHA5R6TQ0T</code> (D-998, admission on), not the release v1 image the runbook names; roll back with <code>fly deploy -a lattice-demo-wss --image registry.fly.io/lattice-demo-wss:deployment-01M8PYPXE5WHK9BGEHA5R6TQ0T</code>. The rehearsal's rollback scenario boots the <code>91f68015a</code> image, not v3, so rollback to v3 is not rehearsed.</dd>
+<dt>Open</dt><dd>The Fly measurement of the full-log rewrite cost (row 642) is not done. <code>fly.toml</code> does not set <code>DEMO_SLOTS</code>, so the next plain <code>fly deploy</code> turns the pool off (the slot files stay on the volume). Rows 677, 678 and 679 were still TODO at the deploy, though each says its faults must close before the slot pool is deployed, and D-1000 did not waive them: until they close, the pool needs an explicit operator waiver recorded here, or the operator disables it.</dd>
+<dt>Status</dt><dd>Deployed; the rows 677 to 679 gate is unmet (see Open).</dd>
+</dl></section>
 </main>
 </body>
 </html>
