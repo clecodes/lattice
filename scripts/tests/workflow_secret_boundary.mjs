@@ -6,6 +6,9 @@
 // the repository has no YAML dependency. Ruby is on the hosted Ubuntu runner this test runs on. A file
 // the parser refuses (aliases included) is itself a violation.
 //
+// The main-only rule accepts one shape of guard: a chain of `&&` tests, grouped in parentheses or not,
+// one of which is the main-ref test. An equivalent guard written another way is reported, on purpose.
+//
 // What this is for: making a change to the secret boundary loud when it is made by accident or without
 // thought. It is not a defence against an author who sets out to defeat it. Anyone who can edit a
 // workflow can edit this file in the same pull request, so review of workflow changes (a ruleset on
@@ -71,10 +74,10 @@ function expressions(text) {
 }
 
 /** True when the text holds an expression that reads the secrets context (GITHUB_TOKEN aside). */
-function readsSecret(path, text) {
+function readsSecret(path, text, inJob) {
   // The `if:` of a job or a step is an expression with or without the ${{ }} wrapper. Everywhere else only the
   // wrapped parts are evaluated; Actions expands them inside shell comments too.
-  const condition = path.at(-1) === "if" && (path.length === 2 || (path.length === 4 && path[1] === "steps"));
+  const condition = inJob && path.at(-1) === "if" && (path.length === 2 || (path.length === 4 && path[1] === "steps"));
   const found = condition && !text.includes("${{") ? [text] : expressions(text);
   return found.some((expression) => {
     const rest = expression
@@ -140,8 +143,9 @@ export function violations(workflows) {
     // YAML 1.1 reads the bare key `on` as the boolean true.
     if (triggers(doc.on ?? doc.true).includes("pull_request_target")) add("pull_request_target", "trigger");
     for (const [key, value] of Object.entries(doc)) {
-      if (key === "jobs") continue;
-      for (const [path, text] of strings(value, [key])) if (readsSecret(path, text)) add("secret", path.join("."));
+      // Nothing under `on:` can read the secrets context, so text there (an input description) is not scanned.
+      if (key === "jobs" || key === "on" || key === "true") continue;
+      for (const [path, text] of strings(value, [key])) if (readsSecret(path, text, false)) add("secret", path.join("."));
     }
     for (const [name, job] of Object.entries(doc.jobs)) {
       if (!isMap(job) || (job.steps !== undefined && !Array.isArray(job.steps))) { add("layout", `job ${name}`); continue; }
@@ -152,7 +156,7 @@ export function violations(workflows) {
         if ("environment" in job) add("environment", name);
         // `secrets:` on a job passes secrets to a reusable workflow (`inherit` passes all of them).
         if ("secrets" in job) add("secret", `${name}.secrets`);
-        for (const [path, text] of strings(job, [name])) if (readsSecret(path, text)) add("secret", path.join("."));
+        for (const [path, text] of strings(job, [name])) if (readsSecret(path, text, true)) add("secret", path.join("."));
       }
       const used = [job.uses, ...(job.steps ?? []).map((step) => (isMap(step) ? step.uses : null))];
       for (const uses of used) if (uses !== undefined && !pinned(uses)) add("uses", `${name}: ${uses}`);
@@ -182,7 +186,9 @@ on:
   workflow_dispatch:
     inputs:
       note:
-        description: not a pull_request_target trigger, and no secrets either
+        description: not a pull_request_target trigger; \${{ secrets.NOT_READ_HERE }} is plain text
+env:
+  if: no secrets
 jobs: # the jobs
   unit:
     runs-on: ubuntu-latest
