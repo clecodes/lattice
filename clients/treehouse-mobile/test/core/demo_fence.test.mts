@@ -131,7 +131,13 @@ test("the relay-loss demo copy lives only in src/demo", async () => {
   assert.match(none, /may be full/);
   assert.doesNotMatch(none, /has to list/);
   assert.match(relayCopyResultLine(4, false, { reason: "read_only", acceptedBeforeStop: 4 }), /stopped taking more after 4 items/);
-  assert.equal(relayCopyResultLine(9, true, null), "Sent 9. The relay now holds everything this phone holds.");
+  // Row 681(b)(c): the result covers what this phone held when the copy started, and the relay only lists it (its
+  // operator may still withhold it), so no result line says the relay holds the copy.
+  const done = relayCopyResultLine(9, true, null);
+  assert.match(done, /^Sent 9\. The relay now lists everything this phone held when the copy started\./);
+  assert.match(done, /withhold/);
+  assert.match(relayCopyResultLine(9, false, null), /held when the copy started/);
+  for (const complete of [true, false]) assert.doesNotMatch(relayCopyResultLine(9, complete, null, 1), /relay (now |still )?holds/);
   // While the relay may be empty, no line points to Re-sync (it would open an empty group).
   for (const reason of ["relay_differs", "nothing_to_send", "sync_paused", "backgrounded", "no_relay_access", "no_space", "history_invalid", "identity_mismatch", "busy", "link_failed"])
     assert.ok(!/re-?sync/i.test(relayCopyRefusalLine(reason)), reason);

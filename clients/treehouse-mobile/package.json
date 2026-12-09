@@ -18,6 +18,7 @@
     "demo:own-key": "tsx --preserve-symlinks test/support/demo_own_key_run.mts",
     "demo:relay-loss": "tsx --preserve-symlinks test/support/demo_relay_loss_run.mts",
     "demo:start-group": "tsx --preserve-symlinks test/support/demo_start_group_run.mts",
+    "demo:people": "tsx --preserve-symlinks test/support/demo_people_run.mts",
     "demo:seed-group": "tsx --preserve-symlinks test/support/demo_seed_group_run.mts",
     "test:seed-group": "tsx --preserve-symlinks --test \"test/slow/demo_seed_group_full.test.mts\""
   },

@@ -3,6 +3,13 @@ use lattice_mobile_core::{CarrierKeySeedStore, InMemoryCarrierKeySeedStore, Prod
 use serde_json::{json, Value};
 use std::sync::Arc;
 use treehouse_tauri_shell::preview::PreviewStore;
+/// A payload with an allowed unbound prefix (carrier-session-v2) and one extra byte, base64.
+fn allowed_payload() -> String {
+    let mut bytes = vec![0x89, 0x52];
+    bytes.extend(b"carrier-session-v2");
+    bytes.push(1);
+    BASE64.encode(bytes)
+}
 fn intent() -> Value {
     json!({"version":2,"product":"treehouse","revision":1,"publicKey":null,"profiles":[],"active":null,
  "intent":{"kind":"space","name":"Canopy","nonce":"a".repeat(43)},"clearedDrafts":{},"relay":null})
@@ -66,7 +73,7 @@ fn command_boundary_cannot_drop_or_mutate_acknowledged_history() {
     assert_eq!(second.open().unwrap().key_status, "mismatch");
     next["revision"] = json!(5);
     assert!(second.commit(4, &next.to_string()).is_err());
-    assert!(second.sign("YWJj").is_err());
+    assert!(second.sign(&allowed_payload()).is_err());
     assert!(second.initialize().is_err());
 }
 #[test]

@@ -28,9 +28,9 @@ Legend: ✅ exists · ◐ partial · ❌ missing · n/a not needed
 | Admit as moderator | ✅ `admit_member` level | ❌ helper hardcodes `member` | n/a | | ❌ |
 | Offline invitation bundle | ✅ | ✅ `treehouse_offline_enrollment.ts` | n/a | Tauri | ❌ file hand-off, later |
 | Revoke invitation | ✅ `revoke_invitation` | ✅ generic authoring | ✅ | Sim | ❌ |
-| Remove member | ✅ `remove_member` | ◐ command and grant revocation exist; no single helper and no `removal_pending` derivation found | ❌ **dropping relay access is a manifest edit** | Sim | ❌ |
-| Change moderator | ✅ | ✅ `authorTreehouseRoleTransfer` | ✅ | Sim | ❌ |
-| Transfer admin | ✅ | ✅ `authorTreehouseRoleTransfer` | ✅ | Sim | ❌ |
+| Remove member | ✅ `remove_member` | ◐ command and grant revocation exist; no single helper (the app composes them; `removalPending` is derived in the app) | ❌ **dropping relay access is a manifest edit** | Sim | ◐ row 638, Core: revocations then `remove_member`; the relay still admits the key |
+| Change moderator | ✅ | ✅ `authorTreehouseRoleTransfer` | ✅ | Sim | ✅ row 638, Core (not in a started group's Thread: its root T holds it) |
+| Transfer admin | ✅ | ✅ `authorTreehouseRoleTransfer` | ✅ | Sim | ✅ row 638, Core |
 | Start a group | ✅ `create_space` | ✅ `prepareTreehouseBoundedSpaceCreation` | ❌ **a new replica needs a new relay instance in the manifest** (demo shortcut: row 623 slots, G-2) | Tauri local preview | ◐ demo builds only, demo slots (row 641, Core) |
 | New thread | ✅ `create_thread` | ✅ `prepareTreehouseBoundedThreadCreation` | ❌ **same: route provisioning** (Plan 224 catalog path is operator-run) | Tauri local preview | ❌ |
 | Rollover | ✅ archive + create | ◐ no helper; thresholds are policy | ❌ needs New thread | | ❌ |

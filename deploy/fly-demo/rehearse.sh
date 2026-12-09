@@ -107,6 +107,44 @@ code() { # <method> <path> [curl args...]: HTTP status through the host-mapped C
   curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X "$method" "$@" "${BASE}${path}" || true
 }
 
+bounded() { # <seconds> <command...>: run it, then TERM and KILL it at the bound; 124 if it was stopped
+  # A foreground poll, not a watchdog process, so no timer outlives the command (macOS has no
+  # `timeout`). A command stopped at the bound fails even if it exits 0 after the TERM.
+  local end=$((SECONDS + $1)) pid rc=0 i
+  shift
+  "$@" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if ((SECONDS >= end)); then
+      kill -TERM "$pid" 2>/dev/null || true
+      for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null && sleep 0.2; done
+      kill -KILL "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+      return 124
+    fi
+    sleep 0.2
+  done
+  wait "$pid" || rc=$?
+  return "$rc"
+}
+
+ready_code() { # <container> [bound s]: HTTP status of the in-container /readyz (it is not served publicly)
+  # curl waits up to 15 s like `code` (a valid probe can wait on the holder, then the storage
+  # check). The whole `docker exec` is bounded (default 20 s), since a stall creating the exec
+  # process is outside curl's timer. A failed or stopped exec prints `exec-failed`, never a
+  # status it streamed before failing.
+  local bound="${2:-20}" out rc=0
+  out="$(mktemp "${WORK}/ready.XXXXXX")"
+  bounded "$bound" docker exec "$1" curl -s --max-time "$((bound < 15 ? bound : 15))" -o /dev/null \
+    -w '%{http_code}' http://127.0.0.1:4200/readyz >"$out" 2>/dev/null || rc=$?
+  if ((rc == 0)); then cat "$out"; else printf 'exec-failed'; fi
+  rm -f "$out"
+}
+
+boot_logs() { # <name>: the container's last 40 log lines, indented, bounded like the probes
+  bounded 15 docker logs --tail 40 "$1" 2>&1 | sed 's/^/  | /' || true
+}
+
 stop_running() {
   local ids
   ids="$(docker ps -q --filter "name=^lattice-rehearsal-" 2>/dev/null || true)"
@@ -123,17 +161,25 @@ run_ctr() { # <name> <image> <volume> [docker run args...]
   docker run -d --name "$name" -p "127.0.0.1:${HOST_PORT}:8080" -v "${vol}:/data" "$@" "$image" >/dev/null
 }
 
-wait_boot() { # <name>: /readyz 204 through Caddy, which the entrypoint starts last
-  local name="$1" i
-  for ((i = 0; i < BOOT_TIMEOUT; i += 2)); do
-    [[ "$(code GET /readyz)" == "204" ]] && return 0
-    if [[ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" != "true" ]]; then
-      docker logs --tail 40 "$name" 2>&1 | sed 's/^/  | /'
-      fail "container ${name} exited before /readyz answered 204"
+wait_boot() { # <name>: /livez 200 through Caddy, which the entrypoint starts last, then in-container /readyz 204
+  local name="$1" deadline=$((SECONDS + BOOT_TIMEOUT)) left state
+  # Each probe is capped at the time left, so none outlives the deadline by more than its 2 s kill
+  # grace. The state check and the failure-path logs are bounded separately (15 s each).
+  while left=$((deadline - SECONDS)); ((left > 0)); do
+    # /livez first: the readiness probe checks storage, so run it only once Caddy is up.
+    if [[ "$(code GET /livez --max-time "$((left < 15 ? left : 15))")" == "200" ]]; then
+      left=$((deadline - SECONDS))
+      if ((left > 0)) && [[ "$(ready_code "$name" "$left")" == "204" ]]; then return 0; fi
+    fi
+    # A stopped (slow) inspect is not an exit: 124 keeps waiting, and the deadline still governs.
+    state="$(bounded 15 docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" || state="$?"
+    if [[ "$state" != "true" && "$state" != "124" ]]; then
+      boot_logs "$name"
+      fail "container ${name} exited before /readyz answered 204 and Caddy served /livez"
     fi
     sleep 2
   done
-  docker logs --tail 40 "$name" 2>&1 | sed 's/^/  | /'
+  boot_logs "$name"
   fail "container ${name} not ready within ${BOOT_TIMEOUT}s"
 }
 
@@ -275,11 +321,20 @@ check "request_body max_size on the /demo/slots/claim route" "$CLAIM_MAX_SIZE" "
 # rename groups by first appearance before comparing, so only a real route change differs.
 # shellcheck disable=SC2016 # a jq program, not shell
 CANON_GROUPS='([.. | objects | select(has("group")) | .group] | reduce .[] as $g ([]; if index([$g]) then . else . + [$g] end)) as $order | ($order | to_entries | map({key: .value, value: ("g\(.key)")}) | from_entries) as $names | walk(if type == "object" and has("group") then .group = $names[.group] else . end)'
-jq -S "$CANON_GROUPS" "$WORK/old.json" >"$WORK/old-canon.json"
-jq -S "walk(if type == \"array\" then map(select((type != \"object\") or (((.match // []) | map(.path // []) | flatten | map(select(. == \"/demo/admit\" or . == \"/demo/slots/claim\" or startswith(\"/ws/slot/\"))) | length) == 0))) else . end) | $CANON_GROUPS" \
-  "$WORK/new.json" >"$WORK/new-without-admit.json"
+# Row 686: the old image proxies /readyz to the carrier; the new one answers a static 404.
+READYZ_HANDLERS='[.. | objects | select(has("match")) | select([.match[] | (.path // [])[]] | index("/readyz")) | .. | objects | select(has("handler") and .handler != "subroute") | if .handler == "static_response" then "static_response \(.status_code)" else .handler end]'
+check "handlers on the /readyz route in the old config" "$(jq -c "$READYZ_HANDLERS" "$WORK/old.json")" '["reverse_proxy"]'
+check "handlers on the /readyz route in the new config" "$(jq -c "$READYZ_HANDLERS" "$WORK/new.json")" '["static_response 404"]'
+# Drops the routes matching any listed path, then renames the groups (see CANON_GROUPS).
+without_routes() { # <json file> <jq boolean over a path string>
+  jq -S "walk(if type == \"array\" then map(select((type != \"object\") or (((.match // []) | map(.path // []) | flatten | map(select($2)) | length) == 0))) else . end) | $CANON_GROUPS" "$1"
+}
+without_routes "$WORK/old.json" '. == "/readyz"' >"$WORK/old-canon.json"
+without_routes "$WORK/new.json" \
+  '. == "/readyz" or . == "/demo/admit" or . == "/demo/slots/claim" or startswith("/ws/slot/")' \
+  >"$WORK/new-without-admit.json"
 diff -q "$WORK/old-canon.json" "$WORK/new-without-admit.json" >/dev/null ||
-  fail "the adapted configs differ beyond the /demo/admit, /demo/slots/claim and /ws/slot/NN routes: $(diff "$WORK/old-canon.json" "$WORK/new-without-admit.json" | head -20)"
+  fail "the adapted configs differ beyond the /readyz, /demo/admit, /demo/slots/claim and /ws/slot/NN routes: $(diff "$WORK/old-canon.json" "$WORK/new-without-admit.json" | head -20)"
 pass
 
 # --- R1 --------------------------------------------------------------------------------------
@@ -288,7 +343,8 @@ R1=lattice-rehearsal-r1
 run_ctr "$R1" "$NEW_IMG" "$VOL_A" -e DEMO_ADMISSION=1
 wait_boot "$R1"
 check "GET /livez" "$(code GET /livez)" 200
-check "GET /readyz" "$(code GET /readyz)" 204
+check "GET /readyz" "$(ready_code "$R1")" 204
+check "GET /readyz (public)" "$(code GET /readyz)" 404
 check "GET /demo-endpoints.json" "$(code GET /demo-endpoints.json)" 200
 check "endpoint count" "$(curl -s --max-time 15 "${BASE}/demo-endpoints.json" | jq '.endpoints | length')" 5
 check "GET /demo-seed/founder" "$(code GET /demo-seed/founder)" 200
@@ -390,7 +446,7 @@ check "POST /demo/slots/claim" "$(code POST /demo/slots/claim -H 'content-type: 
 check "GET /ws/slot/01" "$(code GET /ws/slot/01)" 404
 check "admit port inside the container" \
   "$(docker exec "$R4" curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:4210/demo/admit || true)" 000
-check "GET /readyz" "$(code GET /readyz)" 204
+check "GET /readyz" "$(ready_code "$R4")" 204
 if OUT="$(smoke "$R4" --no-post)"; then
   indent "$OUT"
   fail "the smoke passed with admission off"
@@ -472,7 +528,7 @@ hashes "$VOL_B" >"$WORK/r6-before"
 R6=lattice-rehearsal-r6
 run_ctr "$R6" "$OLD_IMG" "$VOL_B" -e DEMO_ADMISSION=0
 wait_boot "$R6"
-check "GET /readyz" "$(code GET /readyz)" 204
+check "GET /readyz" "$(ready_code "$R6")" 204
 check "GET /demo-endpoints.json" "$(code GET /demo-endpoints.json)" 200
 hashes "$VOL_B" >"$WORK/r6-after"
 diff -q "$WORK/r6-before" "$WORK/r6-after" >/dev/null || fail "the old image's boot changed a fixture file: $(diff "$WORK/r6-before" "$WORK/r6-after")"

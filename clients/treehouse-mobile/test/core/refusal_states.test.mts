@@ -72,8 +72,8 @@ test("a post saved before the revoke arrived is not counted with the judge's rea
     assert.equal(mine.standing, "not_counted");
     assert.equal(mine.notCountedReason, quarantineReason(raw!));
     assert.equal(mine.text, "said while the revoke was on its way", "the text stays, so it can be copied and re-sent");
-    assert.deepEqual(sheetItems(mine, models.abilities.replicas[group.thread.replica]), ["copy"], "only Copy: the judge would refuse a change to it");
-    assert.equal(notCountedLine(mine), refusalCopy.revoked_capability);
+    assert.deepEqual(sheetItems(mine, models.abilities.replicas[group.thread.replica]), ["copy", "details"], "only Copy and Details: the judge would refuse a change to it");
+    assert.equal(notCountedLine(mine, models.status.phase), refusalCopy.revoked_capability);
     const { bubbleLabel } = await import("../../src/ui/thread_view");
     const label = bubbleLabel(mine, "You");
     assert.ok(label.includes("The admin took this away from you"), "the screen reader hears the reason");
@@ -129,10 +129,10 @@ test("Copy comes first for any message with text; a placeholder offers nothing",
     delivery: null, standing: "honored", notCountedReason: null, firstSeenMs: null, unread: false, arrivedLate: false,
   };
   const member = { author_edit: allowed, author_tombstone: allowed, moderator_tombstone: none };
-  assert.deepEqual(sheetItems(base, member), ["copy"], "another member's message: Copy only");
-  assert.deepEqual(sheetItems({ ...base, mine: true, delivery: "on_relay" }, member), ["copy", "edit", "delete"]);
-  assert.deepEqual(sheetItems({ ...base, removed: "by_moderator", text: "" }, member), []);
-  assert.deepEqual(sheetItems(base, undefined), ["copy"], "copying needs no ability");
+  assert.deepEqual(sheetItems(base, member), ["copy", "details"], "another member's message: Copy and Details only");
+  assert.deepEqual(sheetItems({ ...base, mine: true, delivery: "on_relay" }, member), ["copy", "edit", "details", "delete"]);
+  assert.deepEqual(sheetItems({ ...base, removed: "by_moderator", text: "" }, member), ["details"]);
+  assert.deepEqual(sheetItems(base, undefined), ["copy", "details"], "copying needs no ability");
   assert.equal(sheetItemLabel.copy, actions.copy);
 });
 

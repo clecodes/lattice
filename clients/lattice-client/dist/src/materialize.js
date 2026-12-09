@@ -78,12 +78,12 @@ export function materialize(schema, ops, included, carrierAuthorityReport = null
         .map((op) => op.id));
     const authorityIncluded = new Set([...inc].filter((id) => !structurallyQuarantined.has(id)));
     const authorityOrder = order.filter((id) => authorityIncluded.has(id));
+    const ancCache = new Map();
     const depthCache = new Map();
     const depthOf = (id) => depth(id, byId, depthCache);
-    const ancCache = new Map();
     let authority;
     try {
-        authority = analyzeAuthority(schema, ops, authorityIncluded, authorityOrder, byId, expectedReplica);
+        authority = analyzeAuthority(schema, ops, authorityIncluded, authorityOrder, byId, expectedReplica, ancCache);
     }
     catch (error) {
         const role = authorityFailureRole(schema, ops, authorityIncluded);
@@ -135,6 +135,9 @@ export function materialize(schema, ops, included, carrierAuthorityReport = null
         quarantined.add(id);
         quarantineReasons.set(id, reason);
     }
+    // Judging is done with the shared ancestor cache. Release it before reduction, whose OR-set
+    // reducer builds its own, so two full copies of the ancestry are never live at once.
+    ancCache.clear();
     if (carrierAuthorityReport !== null) {
         const localIds = quarantine.filter((id) => carrierAuthorityReport.opIds.has(id) &&
             !structurallyQuarantined.has(id));

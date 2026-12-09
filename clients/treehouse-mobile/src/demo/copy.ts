@@ -80,7 +80,7 @@ export interface RelayCopyRouteFacts {
   missingOnRelay: number;
 }
 export interface RelayCopyStopFacts {
-  reason: "read_only" | "unavailable" | "rate_limited" | "pending" | "rejected";
+  reason: "read_only" | "unavailable" | "rate_limited" | "pending" | "rejected" | "relay_differs";
   acceptedBeforeStop: number;
 }
 
@@ -142,11 +142,16 @@ function relayCopySendLine(sent: number, complete: boolean, stopped: RelayCopySt
       case "pending":
       case "rejected":
         return `The relay would not take one item, so sending stopped after ${stopped.acceptedBeforeStop}. What it took stays. Check the relay's copy again.`;
+      case "relay_differs":
+        // Row 680: an earlier route was sent before a later one turned out to hold items this phone lacks.
+        return `The relay now has items this phone does not have, so sending stopped after ${stopped.acceptedBeforeStop} ${stopped.acceptedBeforeStop === 1 ? "item" : "items"}. What it took stays. Sync now first. If they still differ, compare in Verify & audit.`;
     }
   }
+  // Row 681: the result covers what this phone held when the copy started (frames saved during it are not
+  // counted), and the relay only lists ids: its operator may still withhold them, so it never says "holds".
   return complete
-    ? `Sent ${sent}. The relay now holds everything this phone holds${limited ? " on its routes" : ""}.`
-    : `Sent ${sent}. The relay still lacks some of what this phone holds. Check the relay's copy again.`;
+    ? `Sent ${sent}. The relay now lists everything this phone held${limited ? " on its routes" : ""} when the copy started. Its operator can still withhold any of it.`
+    : `Sent ${sent}. The relay still does not list some of what this phone held when the copy started. Check the relay's copy again.`;
 }
 
 /** Why a check or send did not run. Never points to Re-sync: against an empty relay that gives an empty group. */

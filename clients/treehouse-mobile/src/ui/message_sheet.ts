@@ -11,17 +11,43 @@ import type { DraftSaver } from "./thread_view";
 //
 // M1b.5: Copy is in the sheet for every message with text (counted or not), so every such bubble opens the
 // sheet and none is selectable (iOS would float its own Copy callout over the sheet). The screen does the
-// copying (src/ui/clipboard.ts); this module only says Copy is offered. Details is not in the sheet: no
-// Message details screen exists yet (PROGRESS).
+// copying (src/ui/clipboard.ts); this module only says Copy is offered. Row 702: Details is offered for every
+// message, removed and not counted included, and opens the Message details screen; it never confirms.
 
-export type SheetItem = "copy" | "edit" | "delete" | "remove";
+export type SheetItem = "copy" | "edit" | "details" | "delete" | "remove";
 
 /** The items that confirm first and then run a signed command. */
-export type ConfirmedItem = Exclude<SheetItem, "copy" | "edit">;
+export type ConfirmedItem = Exclude<SheetItem, "copy" | "edit" | "details">;
+
+/** What picking an item does: the sheet's own branch decision, kept pure so Core tests can run it. */
+export function pickKind(item: SheetItem): "copy" | "edit" | "details" | "confirm" {
+  return item === "delete" || item === "remove" ? "confirm" : item;
+}
+
+export interface PickHandlers {
+  onCopy(message: MessageView): void;
+  onEdit(message: MessageView): void;
+  onDetails(message: MessageView): void;
+  onClose(): void;
+}
+
+/**
+ * The sheet's pick: Copy, Edit and Details run their callback and close the sheet; Delete and Remove only ask to
+ * confirm (the returned item). The sheet component calls this, so Core tests exercise its real dispatch.
+ */
+export function runPick(item: SheetItem, message: MessageView, h: PickHandlers): ConfirmedItem | null {
+  if (item === "delete" || item === "remove") return item;
+  if (item === "copy") h.onCopy(message);
+  else if (item === "edit") h.onEdit(message);
+  else h.onDetails(message);
+  h.onClose();
+  return null;
+}
 
 export const sheetItemLabel: Record<SheetItem, string> = {
   copy: actions.copy,
   edit: actions.edit,
+  details: actions.details,
   delete: actions.delete,
   remove: actions.remove,
 };
@@ -31,29 +57,31 @@ type Abilities = Readonly<Record<string, Ability>> | undefined;
 const allowed = (abilities: Abilities, command: string) => abilities?.[command]?.allowed === true;
 
 /**
- * 04: Copy for any message with text (a placeholder has none). Edit and Delete for my honored message (the
+ * 04: Details for every message (row 702), after Copy and Edit and before the irreversible items. Copy for any message with text (a placeholder has none). Edit and Delete for my honored message (the
  * abilities say whether the thread still takes them); Remove as moderator for others' messages when this key
- * may remove. A not-counted message offers only Copy, so it can be posted again: the judge would refuse a
+ * may remove. A not-counted message offers only Copy and Details, so it can be posted again: the judge would refuse a
  * change to it as a quarantined target, and a removed one as already tombstoned. Edit needs the composer too
  * (`composerShown`, the screen's footer): under the cannot-post bar no editor could open, so Edit is not offered.
  */
 export function sheetItems(m: MessageView, abilities: Abilities, composerShown: boolean = true): SheetItem[] {
-  if (m.removed !== null) return [];
+  if (m.removed !== null) return ["details"];
   const items: SheetItem[] = m.text !== "" ? ["copy"] : [];
-  if (m.standing !== "honored") return items;
+  if (m.standing !== "honored") return [...items, "details"];
   if (m.mine) {
     if (composerShown && allowed(abilities, "author_edit")) items.push("edit");
+    items.push("details");
     if (allowed(abilities, "author_tombstone")) items.push("delete");
     return items;
   }
+  items.push("details");
   if (allowed(abilities, "moderator_tombstone")) items.push("remove");
   return items;
 }
 
 /**
  * The open sheet, re-read from the current timeline by message id: the latest ref and text, and null when
- * the message is gone or no item is left (deleted or removed elsewhere), so the sheet closes. Since M1b.5 an
- * archived thread leaves Copy, so the sheet stays open with Copy only.
+ * the message is gone or no item is left (deleted or removed elsewhere), so the sheet closes. Details is always
+ * offered, so a sheet closes only when the message itself is gone.
  */
 export function sheetFor(
   timeline: ThreadTimeline | null,
@@ -72,7 +100,7 @@ export function confirmationLeft(confirming: ConfirmedItem | null, items: readon
   return confirming !== null && items.includes(confirming) ? confirming : null;
 }
 
-/** 04: irreversible actions confirm once, naming what cannot be undone. Copy and Edit have no confirmation. */
+/** 04: irreversible actions confirm once, naming what cannot be undone. Copy, Edit and Details have no confirmation. */
 export function confirmationFor(item: SheetItem): { sentence: string; confirm: string } | null {
   if (item === "delete") return { sentence: actions.confirmDelete, confirm: actions.delete };
   if (item === "remove") return { sentence: actions.confirmRemove, confirm: actions.removeConfirm };

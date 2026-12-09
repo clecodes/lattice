@@ -116,8 +116,10 @@ function emptyRoleState() {
 /**
  * Decide which role-holder writes are honored from their causal position.
  * Multi-write histories without complete authority evidence remain fail-closed.
+ * `ancCache` memoizes causal ancestor sets keyed by op id; it is valid only for this `byId`,
+ * so a caller may share it with other judging of the same op set but never across snapshots.
  */
-export function analyzeAuthority(schema, ops, included, order, byId, expectedReplica = undefined) {
+export function analyzeAuthority(schema, ops, included, order, byId, expectedReplica = undefined, ancCache = new Map()) {
     const visible = order.map((id) => byId.get(id));
     const replica = authorityReplicaAnchor(visible, expectedReplica);
     const wrongReplicaAuthority = new Map();
@@ -152,7 +154,7 @@ export function analyzeAuthority(schema, ops, included, order, byId, expectedRep
     const { policies, recoveryPoliciesByRole } = collectPolicies(admitted, delegations);
     const root = resolveRoot(admitted, delegations);
     const { effectiveRevokes, unauthorizedRevokes } = collectRevokes(admitted, delegations, root);
-    const { validBeacons, invalidBeacons } = collectBeacons(admitted, byId, root, delegations);
+    const { validBeacons, invalidBeacons } = collectBeacons(admitted, byId, root, delegations, ancCache);
     const continuation = continuationContext(replica, admitted, delegations, root, validBeacons);
     const states = new Map();
     const honoredWrites = new Set();
@@ -178,11 +180,11 @@ export function analyzeAuthority(schema, ops, included, order, byId, expectedRep
         honoredSuccessionIntroductions,
         validBeacons,
     };
-    const revocationAncestors = new Map();
+    const revocationAncestors = ancCache;
     const roleDecision = (op, evidence, state) => {
         if (evidence.type === "succeed" &&
             (continuation.family !== "legacy" || evidence.proof.mode === "continuation")) {
-            const reason = continuationRejectionReason(op, evidence, state, continuation, byId) ??
+            const reason = continuationRejectionReason(op, evidence, state, continuation, byId, ancCache) ??
                 // Row 193 (Elixir decide_continuation/8): an otherwise valid claim under its own
                 // revoked delegation confers nothing; a revoked predecessor stays a historical ceiling.
                 (revokedAsOf(op, evidence.delegation.id, byId, revocation, revocationAncestors) ? "revoked_capability" : undefined);
@@ -226,7 +228,7 @@ export function analyzeAuthority(schema, ops, included, order, byId, expectedRep
                 // last-active tick, and only when the author holds the role at its deps.
                 const heartbeat = op.authority;
                 const state = states.get(heartbeat.role) ?? emptyRoleState();
-                const anc = ancestors(op.id, byId);
+                const anc = ancestors(op.id, byId, ancCache);
                 const holderAtDeps = [...state.acquires]
                     .reverse()
                     .find((acquire) => anc.has(acquire.opId))?.holder;
@@ -239,7 +241,7 @@ export function analyzeAuthority(schema, ops, included, order, byId, expectedRep
             if (!authorityRoleWrite(schema, op)) {
                 if (op.kind === "authority" && op.authority?.type === "succeed" &&
                     (continuation.family !== "legacy" || op.authority.proof.mode === "continuation")) {
-                    const reason = continuationRejectionReason(op, op.authority, emptyRoleState(), continuation, byId);
+                    const reason = continuationRejectionReason(op, op.authority, emptyRoleState(), continuation, byId, ancCache);
                     if (reason !== undefined) {
                         quarantineReasons.set(op.id, reason);
                         quarantinedWrites.add(op.id);
@@ -389,7 +391,7 @@ function continuationLeaseReason(d, epoch, width) {
     return d.expiresEpoch !== undefined && Number.isSafeInteger(d.expiresEpoch) && d.expiresEpoch >= epoch &&
         BigInt(d.expiresEpoch) <= maximum ? undefined : "continuation_scope_exceeded";
 }
-function continuationRejectionReason(op, evidence, state, ctx, byId) {
+function continuationRejectionReason(op, evidence, state, ctx, byId, ancCache) {
     if (ctx.family === "unsupported")
         return "unsupported_authority_profile";
     if (ctx.family === "legacy")
@@ -400,7 +402,7 @@ function continuationRejectionReason(op, evidence, state, ctx, byId) {
     const expiry = evidence.delegation.expiresEpoch;
     if (cert === null || expiry !== undefined && (!Number.isSafeInteger(expiry) || expiry < 0))
         return "malformed_term";
-    const expected = continuationExpectedClaim(op, evidence.role, evidence.delegation, state.acquires, ctx, ancestors(op.id, byId), byId);
+    const expected = continuationExpectedClaim(op, evidence.role, evidence.delegation, state.acquires, ctx, ancestors(op.id, byId, ancCache), byId);
     if (!expected.ok)
         return expected.reason;
     if (cert.claim.epoch !== expected.claim.epoch || JSON.stringify(cert.claim.epochBasis) !== JSON.stringify(expected.claim.epochBasis))
@@ -579,7 +581,7 @@ function authorityWriteHonored(op, evidence, state, delegations, policies, honor
     const delegation = evidence.delegation;
     const validForEvent = validDelegation(delegation, delegations) ||
         (evidence.type === "transfer" &&
-            candidateDelegationActivated(delegation, delegations, honoredSuccessionIntroductions, ancestors(op.id, byId), op.field, byId)) ||
+            candidateDelegationActivated(delegation, delegations, honoredSuccessionIntroductions, ancestors(op.id, byId, revocationAncestors), op.field, byId)) ||
         (evidence.type === "succeed" &&
             successionCandidate(delegation, delegations));
     if (delegation.audienceRealm !== op.value ||
@@ -595,7 +597,7 @@ function authorityWriteHonored(op, evidence, state, delegations, policies, honor
             replicaRootMatches(op.replica, delegation.audience));
     }
     if (evidence.type === "transfer" && evidence.role === op.field) {
-        const visible = ancestors(op.id, byId);
+        const visible = ancestors(op.id, byId, revocationAncestors);
         const predecessor = [...state.acquires]
             .reverse()
             .find((acquire) => visible.has(acquire.opId));
@@ -638,7 +640,7 @@ function authorityWriteRejectionReason(op, evidence, state, delegations, policie
     if (delegation.audienceRealm !== op.value ||
         !delegation.roles.includes(op.field) ||
         (!validDelegation(delegation, delegations) &&
-            !candidateDelegationActivated(delegation, delegations, honoredSuccessionIntroductions, ancestors(op.id, byId), op.field, byId)) ||
+            !candidateDelegationActivated(delegation, delegations, honoredSuccessionIntroductions, ancestors(op.id, byId, revocationAncestors), op.field, byId)) ||
         delegation.issuerRealm !== op.author) {
         return "invalid_transfer";
     }
@@ -646,7 +648,7 @@ function authorityWriteRejectionReason(op, evidence, state, delegations, policie
     if (revokedAsOf(op, delegation.id, byId, revocation, revocationAncestors)) {
         return "revoked_capability";
     }
-    const visible = ancestors(op.id, byId);
+    const visible = ancestors(op.id, byId, revocationAncestors);
     const holderAtDeps = [...state.acquires]
         .reverse()
         .find((acquire) => visible.has(acquire.opId))?.holder;
@@ -681,7 +683,7 @@ function successionRejectionReason(op, evidence, state, delegations, policies, b
     if (policy.mode === "invalid" && policy.shape === "conflicting") {
         return "invalid_recovery_policy";
     }
-    const visible = ancestors(op.id, byId);
+    const visible = ancestors(op.id, byId, revocationAncestors);
     if (evidence.proof.mode === "legacy") {
         if (policy.mode === "invalid" && policy.shape === "unarmed")
             return "invalid_succession";
