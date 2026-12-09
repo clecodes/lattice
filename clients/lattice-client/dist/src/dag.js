@@ -6,24 +6,70 @@ export function index(ops) {
         m.set(o.id, o);
     return m;
 }
-/** Transitive causal ancestors of `id` (exclusive of `id`). Memoized per call set. */
+/** A dependency cycle in `byId`: malformed input that `ancestors` and `depth` refuse. */
+export class DagCycleError extends Error {
+    id;
+    constructor(id) {
+        super(`dependency cycle through ${id}`);
+        this.name = "DagCycleError";
+        this.id = id;
+    }
+}
+/**
+ * Transitive causal ancestors of `id` (exclusive of `id`). Memoized in `cache`: every visited id
+ * ends up cached with its complete set. Iterative post-order walk, so chain length is not bounded
+ * by the call stack. A cache is valid only for the `byId` it was filled from; never reuse one
+ * across different op sets. A dependency cycle is malformed input and throws (the recursive
+ * predecessor overflowed the stack there); no cycle member is cached.
+ */
 export function ancestors(id, byId, cache = new Map()) {
-    const hit = cache.get(id);
-    if (hit)
-        return hit;
-    const acc = new Set();
-    const op = byId.get(id);
-    if (op) {
-        for (const d of op.deps) {
-            if (!acc.has(d)) {
-                acc.add(d);
-                for (const a of ancestors(d, byId, cache))
-                    acc.add(a);
+    const root = cache.get(id);
+    if (root)
+        return root;
+    // Dependencies are read with the iteration protocol, as the recursive predecessor's `for...of`
+    // did: a non-array iterable keeps its meaning, and a non-iterable throws TypeError.
+    const depsOf = (at) => {
+        const op = byId.get(at);
+        // Only an absent op is a root; a present op with malformed `deps` throws, as before.
+        if (!op)
+            return [];
+        return Array.isArray(op.deps) ? op.deps : [...op.deps];
+    };
+    const stack = [{ id, deps: depsOf(id), next: 0 }];
+    const open = new Set([id]);
+    while (stack.length > 0) {
+        const frame = stack[stack.length - 1];
+        const deps = frame.deps;
+        let descended = false;
+        while (frame.next < deps.length) {
+            const d = deps[frame.next++];
+            if (open.has(d))
+                throw new DagCycleError(d);
+            if (!cache.has(d)) {
+                open.add(d);
+                stack.push({ id: d, deps: depsOf(d), next: 0 });
+                descended = true;
+                break;
             }
         }
+        if (descended)
+            continue;
+        const acc = new Set();
+        for (const d of deps) {
+            // A dependency already in `acc` came with its whole (complete, cached) closure.
+            if (acc.has(d))
+                continue;
+            acc.add(d);
+            const sub = cache.get(d);
+            if (sub)
+                for (const a of sub)
+                    acc.add(a);
+        }
+        cache.set(frame.id, acc);
+        open.delete(frame.id);
+        stack.pop();
     }
-    cache.set(id, acc);
-    return acc;
+    return cache.get(id);
 }
 /** Two ops are concurrent iff neither is an ancestor of the other. */
 export function concurrent(a, b, byId, cache = new Map()) {
@@ -38,13 +84,52 @@ export function depth(id, byId, cache = new Map()) {
     const hit = cache.get(id);
     if (hit !== undefined)
         return hit;
-    const op = byId.get(id);
-    const ds = op ? op.deps : [];
-    const d = ds.length
-        ? Math.max(...ds.map((x) => (byId.has(x) ? depth(x, byId, cache) : -1))) + 1
-        : 0;
-    cache.set(id, d);
-    return d;
+    // Iterative post-order walk (no recursion per chain link); a cycle throws, as in `ancestors`.
+    // Each value is exactly the recursive predecessor's
+    // `deps.length ? Math.max(...deps.map(dep => present ? depth : -1)) + 1 : 0`: `.map` is called
+    // on the deps (so a non-array without `.map` throws TypeError), a hole is skipped by `.map` and
+    // yields NaN in `Math.max`, and a NaN dependency depth propagates.
+    const depsOf = (at) => {
+        const op = byId.get(at);
+        const ds = op ? op.deps : [];
+        if (!ds.length)
+            return { deps: [], any: false };
+        return { deps: Array.isArray(ds) ? ds : ds.map((x) => x), any: true };
+    };
+    const stack = [{ id, ...depsOf(id), next: 0 }];
+    const open = new Set([id]);
+    while (stack.length > 0) {
+        const frame = stack[stack.length - 1];
+        const ds = frame.deps;
+        let descended = false;
+        while (frame.next < ds.length) {
+            const i = frame.next++;
+            if (!(i in ds))
+                continue;
+            const x = ds[i];
+            if (!byId.has(x))
+                continue;
+            if (open.has(x))
+                throw new DagCycleError(x);
+            if (!cache.has(x)) {
+                open.add(x);
+                stack.push({ id: x, ...depsOf(x), next: 0 });
+                descended = true;
+                break;
+            }
+        }
+        if (descended)
+            continue;
+        let max = -Infinity;
+        for (let i = 0; i < ds.length; i++) {
+            const h = !(i in ds) ? NaN : byId.has(ds[i]) ? cache.get(ds[i]) : -1;
+            max = Math.max(max, h);
+        }
+        cache.set(frame.id, frame.any ? max + 1 : 0);
+        open.delete(frame.id);
+        stack.pop();
+    }
+    return cache.get(id);
 }
 /**
  * Canonical linear extension of the DAG: a deterministic topological sort with

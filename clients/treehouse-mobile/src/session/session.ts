@@ -22,7 +22,7 @@ import { removeMember as removeMemberCommand } from "./commands/remove_member";
 import { revokeInvitation as revokeInvitationCommand } from "./commands/revoke_invitation";
 import { changeModerator as changeModeratorCommand, transferAdmin as transferAdminCommand } from "./commands/role_transfer";
 import * as sendCopy from "./commands/send_held_copy";
-import type { RelayCopyCheck, SendCopyContext, SendCopyResult } from "./commands/send_held_copy";
+import type { RelayCopyCheck, SendCopyContext, SendCopyOutcome, SendCopyResult } from "./commands/send_held_copy";
 import type { CommandContext } from "./commands/pipeline";
 import { refuse } from "./outcomes";
 import type {
@@ -180,12 +180,12 @@ export interface TreehouseSession {
    * Row 625: check again, then send the held frames the relay lacks back to it, unchanged, when the relay holds
    * nothing this phone lacks. Nothing new is signed, nothing is written to the store or the outbox.
    */
-  sendHeldCopyToRelay(approved?: readonly string[]): Promise<Outcome<SendCopyResult, SendCopyRefusal>>;
+  sendHeldCopyToRelay(approved?: readonly string[]): Promise<SendCopyOutcome>;
   /** Admin: why the saved invitation can no longer admit `recipient` (revoked, stale_scope), or null. */
   invitationProblem(recipient: string, invitationId: string): CeremonyRefusal | null;
 }
 
-export type { AdmissionFacts, InvitationReview, IssuedInvitation, RelayCopyCheck, SendCopyResult, SpaceExport };
+export type { AdmissionFacts, InvitationReview, IssuedInvitation, RelayCopyCheck, SendCopyOutcome, SendCopyResult, SpaceExport };
 
 /**
  * Everything of ShellHost except the route book's saved routes, which the RelayLink owns. Its validators
@@ -525,6 +525,9 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
   // (the flag alone is cleared again by foreground), so it never sends without a fresh confirmation (row 625 review).
   let backgroundEpoch = 0;
   let copyEpoch = 0;
+  // The close() generation a held-copy run started in: a close and reopen during it leaves `opened` true and the
+  // background epoch unchanged, so this is what stops it (row 683).
+  let copyGeneration = 0;
   const linkCtx: LinkContext = { link, local, historyOk: () => history.ok, identityOk: () => !mismatched(), stopped: () => !opened || backgrounded };
 
   /** Every signed command: refused before open, with history_invalid, and with identity_mismatch. */
@@ -555,10 +558,10 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     // Closing the session or pausing sync stops a running check or send at the next frame or connection.
     // Backgrounding stops it too (03 Lifecycle: no background work); link.stop() also closes its socket.
     interrupted: () =>
-      !opened ? "not_open" : backgrounded || backgroundEpoch !== copyEpoch ? "backgrounded" : !local.setting("syncEnabled") ? "sync_paused" : null,
+      !opened || generation !== copyGeneration ? "not_open" : backgrounded || backgroundEpoch !== copyEpoch ? "backgrounded" : !local.setting("syncEnabled") ? "sync_paused" : null,
   };
   let copyBusy = false;
-  const heldCopy = async <T>(run: () => Promise<Outcome<T, SendCopyRefusal>>): Promise<Outcome<T, SendCopyRefusal>> => {
+  const heldCopy = async <O extends Outcome<unknown, SendCopyRefusal>>(run: () => Promise<O>): Promise<O | { ok: false; reason: SendCopyRefusal }> => {
     if (!opened) return refuse("not_open");
     if (backgrounded) return refuse("backgrounded");
     if (!history.ok) return refuse("history_invalid");
@@ -566,13 +569,14 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     if (copyBusy) return refuse("busy");
     copyBusy = true;
     copyEpoch = backgroundEpoch;
+    copyGeneration = generation;
     try {
       // The opened verdict, then the current store checked again: only frames this phone has checked are sent.
       const now = await verify(
         store.replicas().map((r) => ({ ...r, profile: store.profile(r.replica) })),
         verifier,
       );
-      if (!opened) return refuse("not_open");
+      if (!opened || generation !== copyGeneration) return refuse("not_open");
       if (backgrounded || backgroundEpoch !== copyEpoch) return refuse("backgrounded");
       if (!now.ok) return refuse("history_invalid");
       if (mismatched()) return refuse("identity_mismatch");

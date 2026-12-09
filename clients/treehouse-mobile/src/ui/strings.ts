@@ -493,6 +493,8 @@ export const joinFlow = {
   open: "Open",
   tryAgain: "Try again",
   startOver: "Start over",
+  unknownStepBody: "This phone saved an invitation state that this version of the app does not recognise. Discard it to start the join again.",
+  discardSaved: "Discard saved invitation",
 } as const;
 
 /** The admin's Invite ceremony (04 Invite ceremony, M2.4), text hand-offs (Paste, Share, Copy). */
