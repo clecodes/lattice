@@ -5067,6 +5067,12 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Reason</dt><dd>Signing happens inside the Gradle release build, so the split is a redesign of the pilot signing path that cannot be exercised without the signing identity (rule 8). Read on <code>b15c7c6b</code>: while the in-repo pin is null, the job's detect step either reports the secrets absent or exits with an error before any install or build step, so no repository script runs with the keystore in its environment today. A pull request that edits the workflow itself is covered by the settings in D-1002.</dd>
 <dt>Status</dt><dd>Assumed under operator delegation (2026-12-09), reversible. The remediation plan first put the split in row 760.</dd>
 </dl></section>
+<section id="d1007"><h2><span>D-1007</span> The workflow boundary test is a tripwire and parses YAML with Ruby</h2><dl>
+<dt>When</dt><dd>2026-12-09, row 760</dd>
+<dt>Decision</dt><dd><code>scripts/tests/workflow_secret_boundary.mjs</code> exists to make an accidental or careless change to the workflow secret boundary fail a pull request. It is not a defence against an author who sets out to defeat it; review of workflow changes (the ruleset and <code>CODEOWNERS</code>, row 790) is that control. It parses the workflows with the YAML parser in Ruby's standard library, which is on the hosted Ubuntu runner, and fails if <code>ruby</code> is missing.</dd>
+<dt>Reason</dt><dd>Plan 760 said to scan the workflow text because the repository has no YAML parser. Three review rounds showed that does not converge: the scanner first missed YAML forms, and once hardened it refused ordinary edits. A real parser makes the check short and exact, and adds no dependency to any lockfile.</dd>
+<dt>Status</dt><dd>Assumed under operator delegation (2026-12-09), reversible. Departs from plan 760 as written.</dd>
+</dl></section>
 </main>
 </body>
 </html>
