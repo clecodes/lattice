@@ -170,10 +170,10 @@ test("Edit is offered only where the editor can open, and the thread screen uses
   const footer = threadFooter({ timeline: { archived: false, postRefusal: "revoked_capability" }, phase: "member" });
   const composerShown = footer.kind === "composer";
   assert.equal(footer.kind, "cannot_post");
-  assert.deepEqual(sheetItems(mine, abilities, composerShown), ["copy", "delete"], "no Edit under the cannot-post bar");
-  assert.deepEqual(sheetItems(mine, abilities), ["copy", "edit", "delete"], "with the composer, Edit stays");
+  assert.deepEqual(sheetItems(mine, abilities, composerShown), ["copy", "details", "delete"], "no Edit under the cannot-post bar");
+  assert.deepEqual(sheetItems(mine, abilities), ["copy", "edit", "details", "delete"], "with the composer, Edit stays");
   const timeline = { messages: [mine] } as unknown as import("../../src/session/projections/thread_timeline").ThreadTimeline;
-  assert.deepEqual(sheetFor(timeline, abilities, "m", false)?.items, ["copy", "delete"]);
+  assert.deepEqual(sheetFor(timeline, abilities, "m", false)?.items, ["copy", "details", "delete"]);
 
   const screen = read("src/app/thread/[replica].tsx");
   assert.match(screen, /const composerShown = footer\?\.kind === "composer"/);

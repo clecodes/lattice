@@ -177,4 +177,9 @@ test("the abilities delegation match equals memberCapability for every key and c
   }
   assert.ok(compared > 100, `compared ${compared}`);
   assert.ok(granted > 0 && denied > 0, `both verdicts exercised: ${granted} granted, ${denied} denied`);
+  // Row 638: the role-transfer Abilities are authority ops, not commands, so this pin stays over the decoder
+  // commands only; their own check against Sim is people_vectors.test.mts.
+  const { ROLE_TRANSFERS } = await import("../../src/session/projections/abilities");
+  for (const product of ["Treehouse.Space", "Treehouse.Thread"] as const)
+    for (const action of Object.keys(ROLE_TRANSFERS)) assert.equal(L.treehouseCommandDecoders(product).has(action), false, `${action} is not a ${product} command`);
 });

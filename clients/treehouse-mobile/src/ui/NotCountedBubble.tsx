@@ -1,7 +1,6 @@
 import React, { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { DeliveryMark } from "./DeliveryMark";
-import { notCountedLine } from "./refusal_view";
 import { actions, message as messageCopy } from "./strings";
 import type { Palette } from "./theme";
 import type { TimelineItem } from "./thread_view";
@@ -23,7 +22,7 @@ interface Props {
 
 export const NotCountedBubble = memo(function NotCountedBubble({ item, colors: c, onCopy, onOpenSheet }: Props): React.JSX.Element {
   const m = item.message;
-  const reason = notCountedLine(m) ?? "";
+  const reason = item.reasonLine ?? "";
   const copy = () => onCopy(m.text);
   const accessibilityActions = [
     { name: "copyText", label: messageCopy.copyText },

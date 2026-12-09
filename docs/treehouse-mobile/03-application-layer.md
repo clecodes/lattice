@@ -152,8 +152,8 @@ Nothing throws for an expected refusal.
 | `beginInvitation(joinRequest)` | Space | `authorTreehouseIssueInvitation` | admin; relay access for the joiner (gap) |
 | `revokeInvitation(id)` | Space | `revoke_invitation` | admin |
 | `admit(acceptance)` | Space + Threads | `authorTreehouseAdmitAndGrant` with `threadSigners` | `admit_member` grant; for each bounded Thread in scope, that Thread's key on this phone (else `thread_key_unavailable`) |
-| `removeMember(key)` | Space + Threads | `remove_member`, `authorTreehouseGrantRevocation` | admin; relay admission removal (gap) |
-| `changeModerator(key)` | Space and every Thread | `authorTreehouseRoleTransfer`, once per replica | current moderator holder of each replica |
+| `removeMember(key)` | Space + Threads | `authorTreehouseGrantRevocation` once per live grant of the member (held Threads first, the Space last), then `remove_member` | admin holder; each grant revocable by this key (its issuer or the replica's root); relay admission removal (gap) |
+| `changeModerator(key)` | Space and every held Thread | `authorTreehouseRoleTransfer`, once per replica (Threads first, the Space last) | current moderator holder of each replica it still has to move |
 | `transferAdmin(key)` | Space | `authorTreehouseRoleTransfer` | admin holder |
 | `createGroup(name)` | new Space | `prepareTreehouseBoundedSpaceCreation` | relay provisioning (gap) |
 | `setPetname`, `saveDraft`, `markRead` | local | none | nothing; local only, no op |
@@ -212,7 +212,7 @@ Decisions recorded in the M1a.4-M1a.5 review fix round:
 - `removed` and `joining` (M1 closing round): a key with an honored, unrevoked invitation that sorts
   after its last honored `remove_member` in the judge's canonical order is `joining`; otherwise an
   honored removal makes it `removed`. In `removed` every Ability is refused and signed commands
-  refuse `no_capability` before signing, even while a Thread grant whose revocation has not arrived
+  refuse before signing (`removed` since row 638; `no_capability` before), even while a Thread grant whose revocation has not arrived
   is still live; the Thread screen shows the removal line instead of the composer.
 - `LocalStore` is a required session port. A caller with no persistent store passes an explicitly
   in-memory one (the M0 screen does until M1a.7).
@@ -226,10 +226,64 @@ Moderator authority is held per replica: the Space and each Thread have their ow
 UI presents one Group moderator, so `changeModerator` writes one transfer per replica and
 `Roster` reports a mismatch if they diverge.
 
-Multi-op commands (`createGroup`, `createThread`, `admit`, `removeMember`, `changeModerator`) are sagas: each
-saves an intent before the first signature and is resumable. Upstream already supports retry
-for creation (the same root and signed command are reused) and for admit (parts already present
-are skipped).
+Multi-op commands (`createGroup`, `createThread`, `admit`) are sagas: each saves an intent before the first
+signature and is resumable. Upstream already supports retry for creation (the same root and signed command are
+reused) and for admit (parts already present are skipped). `removeMember` and `changeModerator` (row 638) save no
+intent: they are retry-safe by order instead. Every check is made before the first signature, every frame is
+pre-judged against the held frames plus the earlier frames of its replica, and the frames are saved in order
+(`saveInOrder`). A retry re-derives what is left from the judged state: a revoked grant is no longer live, a
+removal already counted after the last re-invite is not signed again, and a replica the recipient already
+moderates is skipped. So a crash between two saves leaves a prefix that the next call completes.
+
+Decisions recorded for M2.5 (row 638):
+
+- `removeMember(key)` refuses before any signature: `no_space`; `self`; `not_a_member` (not in the roster and
+  never removed by this key); `is_root` (the Space root); `holds_role` (admin or moderator in the Space or any
+  held Thread: hand it on first); `not_holder` or `no_capability` from the Ability; `grant_not_revocable` (a live
+  grant of theirs that this key neither issued nor roots: the judge honors a revocation only from the issuer or
+  the replica root, so a transferred admin cannot revoke grants it did not issue); `grant_has_dependents` (a live
+  grant of theirs is the parent of another key's live grant, for example after they handed a role on; the judge's
+  revocation reaches the whole chain, so it would take that key's grant too); `thread_not_available` (a Thread the
+  Space references is not held with frames: a grant of theirs there could not be seen, so it would survive). The
+  target checks are one pure function, `planRemoval`, which the Roster also runs (`removeRefusal`) so the Person
+  screen offers Remove only where it would pass. After signing, the plan is made again on the frames held then,
+  in the same synchronous stretch as the pre-judge: a refusal stands (`grant_has_dependents` for a child grant
+  merged meanwhile), and a changed plan (a new grant of theirs) is signed again, up to three rounds, then
+  `history_changed` with nothing saved. The saves await, so a grant of theirs can also merge between them (review
+  round 2): after the last save the plan is made once more (this key's own `remove_member` keeps them plannable)
+  and anything it finds is signed and saved in another round, so success means no grant of theirs held on this
+  phone is left live; `removal_incomplete` when part was saved and the rest could not be finished (the Person
+  screen offers nothing for a pending removal, so finishing it is a follow-up). A grant that merges after the outcome is a later concurrent change. The target checks now run before the Ability, so a key that is not the
+  admin holder can be told a target reason (`grant_not_revocable`, say) before `not_holder`; nothing is signed
+  either way.
+- A revocation is retroactive: every op citing the revoked chain that is not in the revocation's causal past is
+  not counted, including posts of theirs already on the relay that this phone had not pulled. An honest removal
+  blocks re-admission of the same key through this app (admit re-authors the same grant id, which is revoked:
+  `grant_revoked`). It is not a key ban: a grant with different bounds has a new id and would count.
+- `changeModerator` and `transferAdmin` refuse `self`, `not_a_member`, `already_holds_role` and `no_space`
+  (`changeModerator` also `thread_not_available` while a referenced Thread is not held with frames), and
+  `not_holder` where this key does not hold the role (or carries no delegation with it) in a replica it would
+  have to move. The parent of a transfer is `roleParent`: the delegation of the last honored acquisition of the
+  role (genesis, transfer or succeed writing its holder field) in the judge's canonical order, when it names this
+  key and is live. Arrival order never changes it, and a plain grant carrying the role is never the parent.
+  Review round 2: these checks, and `changeModerator`'s set of replicas to move, are made again on the frames held
+  after signing, in the same synchronous stretch as the pre-judge. The judge alone would count a handover to a key
+  removed meanwhile (an authority transfer does not need the recipient to be a member) and would leave a Thread
+  added meanwhile on the former moderator. A refusal then stands with nothing saved; a changed set is signed again,
+  up to three rounds, then `history_changed`. Review round 3: the targets are planned again after the saves too, so
+  a Thread merged between a Thread save and the Space save is moved in another round within the same three; once
+  part of a handover is saved, a later refusal is `transfer_incomplete` (an app refusal, not a wire atom), never
+  `history_changed`. `changeModerator`, `transferAdmin` and `removeMember` run one at a time with every other
+  member or pipeline command on the replicas held when they start (`oneAtATime` in `pipeline.ts`, the queue
+  `runCommand` uses), so two overlapping handovers cannot both pre-judge against the same history. A Thread adopted
+  while one runs is not in its lock set.
+- `CommandContext.ability(replica, command)` is the session's current `models.abilities`, the snapshot the button
+  used. `runCommand`, `issueInvitation` and `admitAndGrant` refuse `not_holder` before signing when that Ability
+  is refused `not_holder`. Only the holder arm gates: the archive rule stays the pre-judge's, so Plan 178's denial
+  order stands. Abilities add `transfer_admin` and `change_moderator` (Space) and `change_moderator` (each Thread),
+  allowed when the judged holder field names this key and a live delegation of this key carries the role.
+- The removed phase: every signed command refuses `removed` (no longer `no_capability`) and every Ability is
+  refused `removed`. A post of mine the judge refuses `revoked_capability` while removed shows the removal line.
 
 ## Enrollment ceremony
 

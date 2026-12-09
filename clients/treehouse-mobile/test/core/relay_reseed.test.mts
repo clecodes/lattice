@@ -10,6 +10,7 @@ import type { FakeFeed } from "../support/fake_feed_link";
 import type { Group, TestIdentity } from "../support/group_fixture";
 import { causalOrder } from "../../src/session/commands/send_held_copy";
 import { createTreehouseSession } from "../../src/session/session";
+import { verifyHeld } from "../../src/session/verify_held";
 import type { TreehouseSession } from "../../src/session/session";
 import { MemoryReplicaDisk, MemoryReplicaStore } from "../../src/session/memory/replica_store";
 import { MemoryKeyCustody } from "../../src/session/memory/key_custody";
@@ -202,6 +203,8 @@ async function fakePhone(
     wrap?: (replica: string, connection: RouteCopyConnection) => RouteCopyConnection;
     /** The replicas given a route (default: Space and Thread). */
     routes?: string[];
+    /** Replaces the session's held-history check (open and every held-copy run). */
+    verify?: (held: Parameters<typeof verifyHeld>[0], verifier: NonNullable<Parameters<typeof verifyHeld>[1]>["verifier"]) => ReturnType<typeof verifyHeld>;
   } = {},
 ): Promise<FakePhone> {
   const who = opts.as ?? group.members[0]!;
@@ -244,6 +247,7 @@ async function fakePhone(
       return link;
     },
     sleep: opts.sleep ?? feed.clock.sleep,
+    ...(opts.verify ? { verify: opts.verify } : {}),
   });
   if (opts.open !== false) await session.open();
   await link.configure(loopbackRoutes(opts.routes ?? [group.space.replica, group.thread.replica], who.realm));
@@ -479,12 +483,12 @@ test("a held Thread with no route is reported as unrouted, never sent, and no li
   assert.deepEqual(sent.value.routes.map((r) => [r.replica, r.complete]), [[group.space.replica, true]]);
   assert.deepEqual(sent.value.unrouted, [group.thread.replica]);
   assert.deepEqual(phone.feed.relay(group.thread.replica).judged, [], "the Thread is not sent");
-  const { relayCopyResultLine, relayCopyRefusalLine } = await import("../../src/demo/copy");
+  const { relayCopyResultLine, relayCopyRefusalLine, relayCopyUnroutedLine } = await import("../../src/demo/copy");
   const sentCount = sent.value.routes.reduce((n, r) => n + r.offered, 0);
   const line = relayCopyResultLine(sentCount, true, null, sent.value.unrouted.length);
   assert.notEqual(line, relayCopyResultLine(sentCount, true, null));
-  assert.ok(!line.includes("everything this phone holds."), line);
-  assert.ok(!relayCopyRefusalLine("nothing_to_send", 1).includes("everything this phone holds."));
+  assert.ok(line.includes("everything this phone held on its routes") && line.endsWith(relayCopyUnroutedLine(1)), line);
+  assert.ok(relayCopyRefusalLine("nothing_to_send", 1).endsWith(relayCopyUnroutedLine(1)));
   // Once every held replica is routed and the relay holds it all, the full claim comes back.
   const full = await fakePhone(group, { relay: { space: group.space.frames, thread: group.thread.frames } });
   const same = await full.session.checkRelayCopy();
@@ -497,7 +501,7 @@ test("a relay that already holds everything: nothing_to_send", async () => {
   const check = await phone.session.checkRelayCopy();
   assert.ok(check.ok && check.value.overall === "nothing_to_send");
   assert.deepEqual(check.ok && check.value.routes.map((r) => r.verdict), ["same", "same"]);
-  assert.deepEqual(await phone.session.sendHeldCopyToRelay(), { ok: false, reason: "nothing_to_send" });
+  assert.deepEqual(await phone.session.sendHeldCopyToRelay(), { ok: false, reason: "nothing_to_send", unrouted: 0 });
   for (const relay of phone.feed.relays.values()) assert.deepEqual(relay.judged, []);
 });
 
@@ -555,6 +559,85 @@ test("a relay that gains an id this phone lacks after the check is a difference:
   threadRelay.hideOnce = new Set([extra!.id]);
   assert.deepEqual(await phone.session.sendHeldCopyToRelay(), { ok: false, reason: "relay_differs" });
   assert.deepEqual(threadRelay.judged, [], "nothing sent on the route");
+});
+
+test("a later route that gains an id this phone lacks keeps what earlier routes sent: the result stops with relay_differs (row 680)", async () => {
+  // Row 680: the Space is sent whole, then the Thread's own advertise lists a post this phone lacks. The send used
+  // to return the bare relay_differs refusal, dropping the Space result, and the copy said nothing was sent.
+  const group = await buildGroup({ members: 2 });
+  const [extra] = await posts(group, group.members[1]!, 1);
+  const phone = await fakePhone(group, { relay: { thread: [...group.thread.frames, extra!] } });
+  const threadRelay = phone.feed.relay(group.thread.replica);
+  threadRelay.hideOnce = new Set([extra!.id]);
+  const sent = await phone.session.sendHeldCopyToRelay();
+  assert.ok(sent.ok, JSON.stringify(sent));
+  if (!sent.ok) return;
+  assert.deepEqual(sent.value.stopped, { replica: group.thread.replica, reason: "relay_differs", acceptedBeforeStop: group.space.frames.length });
+  assert.deepEqual(
+    sent.value.routes.map((r) => [r.replica, r.offered, r.accepted, r.complete]),
+    [[group.space.replica, group.space.frames.length, group.space.frames.length, true]],
+  );
+  assert.deepEqual(relayIds(phone, group.space.replica), ids(group.space.frames), "what the Space relay took stays");
+  assert.deepEqual(threadRelay.judged, [], "nothing sent on the Thread route");
+  const { relayCopyResultLine, RELAY_COPY } = await import("../../src/demo/copy");
+  const line = relayCopyResultLine(group.space.frames.length, false, sent.value.stopped);
+  assert.notEqual(line, RELAY_COPY.differs, "the line does not say nothing was sent");
+  assert.match(line, new RegExp(`after ${group.space.frames.length} items`));
+});
+
+test("a nothing_to_send refusal carries the send's own unrouted count (row 681a)", async () => {
+  // Row 681(a): the card used the displayed check's count; the send's own check may differ, so it returns its own.
+  const group = await buildGroup({ members: 1 });
+  const phone = await fakePhone(group, { routes: [group.space.replica], relay: { space: group.space.frames, thread: group.thread.frames } });
+  assert.deepEqual(await phone.session.sendHeldCopyToRelay(), { ok: false, reason: "nothing_to_send", unrouted: 1 });
+  const full = await fakePhone(group, { relay: { space: group.space.frames, thread: group.thread.frames } });
+  assert.deepEqual(await full.session.sendHeldCopyToRelay(), { ok: false, reason: "nothing_to_send", unrouted: 0 });
+});
+
+for (const kind of ["check", "send"] as const) {
+  test(`a close and reopen while the ${kind} awaits history verification refuses not_open and dials nothing (row 683)`, async () => {
+    // Row 683: close() then open() during the held-copy verification left `opened` true and the background epoch
+    // unchanged, so the old run went on to dial (and send) on a confirmation from before the close.
+    const group = await buildGroup({ members: 1 });
+    let hold: (() => Promise<void>) | null = null;
+    let phone: FakePhone | null = null;
+    phone = await fakePhone(group, {
+      async verify(held, verifier) {
+        const h = hold;
+        hold = null;
+        if (h) await h();
+        return verifyHeld(held, { verifier });
+      },
+    });
+    const dials = phone.connects();
+    hold = async () => {
+      await phone!.session.close();
+      await phone!.session.open();
+    };
+    const outcome = kind === "check" ? await phone.session.checkRelayCopy() : await phone.session.sendHeldCopyToRelay();
+    assert.deepEqual(outcome, { ok: false, reason: "not_open" });
+    assert.equal(phone.connects(), dials, "no route was dialled");
+    for (const relay of phone.feed.relays.values()) assert.deepEqual(relay.judged, [], `${relay.replica}: nothing sent`);
+    const again = await phone.session.checkRelayCopy();
+    assert.ok(again.ok, "a new call on the reopened session runs");
+  });
+}
+
+test("a close and reopen during a send stops it at the next frame (row 683)", async () => {
+  const group = await buildGroup({ members: 1 });
+  let phone: FakePhone | null = null;
+  let waits = 0;
+  phone = await fakePhone(group, {
+    async sleep() {
+      if (++waits === 1) {
+        await phone!.session.close();
+        await phone!.session.open();
+      }
+    },
+  });
+  phone.feed.relay(group.space.replica).errors.set("*", "rate_limited");
+  assert.deepEqual(await phone.session.sendHeldCopyToRelay(), { ok: false, reason: "not_open" });
+  assert.equal(phone.feed.relay(group.space.replica).events.filter((e) => e.startsWith("relay:")).length, 1, "one try, then stopped");
 });
 
 test("pausing sync during a send stops it at the next frame", async () => {
