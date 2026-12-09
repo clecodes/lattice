@@ -25,13 +25,30 @@ defmodule TownshipWeb.CountingSource do
 
   def delegate, do: :persistent_term.erase(@mode_key)
 
+  @doc """
+  Make later loads tell `pid` they have started, wait for `release/1`, then return the error.
+  """
+  def gate(pid, errors), do: :persistent_term.put(@mode_key, {:gate, pid, errors})
+
+  def release(loader), do: send(loader, :counting_source_release)
+
   @impl true
   def load(opts) do
     :counters.add(:persistent_term.get(@key), 1, 1)
 
     case :persistent_term.get(@mode_key, :delegate) do
-      {:error, errors} -> {:error, {:bundle_unverified, errors}}
-      :delegate -> TownshipWeb.InstrumentSource.Bundle.load(opts)
+      {:error, errors} ->
+        {:error, {:bundle_unverified, errors}}
+
+      {:gate, pid, errors} ->
+        send(pid, {:counting_source_waiting, self()})
+
+        receive do
+          :counting_source_release -> {:error, {:bundle_unverified, errors}}
+        end
+
+      :delegate ->
+        TownshipWeb.InstrumentSource.Bundle.load(opts)
     end
   end
 end

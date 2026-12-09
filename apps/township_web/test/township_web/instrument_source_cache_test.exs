@@ -82,6 +82,8 @@ defmodule TownshipWeb.InstrumentSourceCacheTest do
 
     assert {:error, {:bundle_unverified, ["cached error"]}} =
              TownshipWeb.InstrumentSource.load()
+
+    assert TownshipWeb.CountingSource.count() == 1
   end
 
   test "a stopped cache keeps serving the last verified result without reloading" do
@@ -119,5 +121,48 @@ defmodule TownshipWeb.InstrumentSourceCacheTest do
     assert {:error, {:bundle_unverified, ["corrupt"]}} = TownshipWeb.InstrumentSource.refresh()
     assert {:error, {:bundle_unverified, ["corrupt"]}} = TownshipWeb.InstrumentSource.load()
     assert TownshipWeb.CountingSource.count() == 1
+  end
+
+  test "a slow refresh that began first cannot overwrite the result of a later restart" do
+    :ok = Supervisor.terminate_child(TownshipWeb.Supervisor, TownshipWeb.InstrumentSource.Cache)
+
+    on_exit(fn ->
+      Supervisor.restart_child(TownshipWeb.Supervisor, TownshipWeb.InstrumentSource.Cache)
+    end)
+
+    TownshipWeb.CountingSource.gate(self(), ["older"])
+    slow = Task.async(fn -> TownshipWeb.InstrumentSource.refresh() end)
+    assert_receive {:counting_source_waiting, loader}, 5_000
+
+    # The restart loads a newer result while the older refresh is still loading.
+    TownshipWeb.CountingSource.fail_with(["newer"])
+
+    restart =
+      Task.async(fn ->
+        Supervisor.restart_child(TownshipWeb.Supervisor, TownshipWeb.InstrumentSource.Cache)
+      end)
+
+    # The restart waits for the refresh in progress instead of loading beside it.
+    refute Task.yield(restart, 200)
+    assert TownshipWeb.CountingSource.count() == 1
+
+    TownshipWeb.CountingSource.release(loader)
+    assert {:error, {:bundle_unverified, ["older"]}} = Task.await(slow, 5_000)
+    assert {:ok, _pid} = Task.await(restart, 5_000)
+
+    assert {:error, {:bundle_unverified, ["newer"]}} = TownshipWeb.InstrumentSource.load()
+    assert TownshipWeb.CountingSource.count() == 2
+  end
+
+  test "refresh works when the cache process stops between calls" do
+    assert {:ok, _payload} = TownshipWeb.InstrumentSource.refresh()
+    :ok = Supervisor.terminate_child(TownshipWeb.Supervisor, TownshipWeb.InstrumentSource.Cache)
+
+    on_exit(fn ->
+      Supervisor.restart_child(TownshipWeb.Supervisor, TownshipWeb.InstrumentSource.Cache)
+    end)
+
+    assert {:ok, _payload} = TownshipWeb.InstrumentSource.refresh()
+    assert TownshipWeb.CountingSource.count() == 2
   end
 end

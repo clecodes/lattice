@@ -7,6 +7,11 @@ defmodule TownshipWeb.InstrumentSource.Cache do
   path. The stored result is deliberately not erased when the process stops, so requests that
   arrive while a crashed cache restarts keep reading the last verified result instead of each
   re-verifying the bundle; `init/1` replaces it with a fresh load.
+
+  Every load-and-store, at start or from `refresh/0`, runs under one node-local lock. A load that
+  began earlier therefore stores before a later one begins, so a slow refresh cannot overwrite the
+  result of a restart or of a newer refresh. `refresh/0` runs in the caller and does not depend on
+  this process being alive.
   """
 
   use GenServer
@@ -26,27 +31,24 @@ defmodule TownshipWeb.InstrumentSource.Cache do
 
   @doc "Reload from the configured source and replace the stored result."
   @spec refresh() :: {:ok, term()} | {:error, term()}
-  def refresh do
-    if Process.whereis(__MODULE__) do
-      GenServer.call(__MODULE__, :refresh, :infinity)
-    else
-      result = load()
-      store(result)
-      result
-    end
-  end
+  def refresh, do: load_and_store()
 
   @impl true
   def init(_opts) do
-    store(load())
+    load_and_store()
     {:ok, %{}}
   end
 
-  @impl true
-  def handle_call(:refresh, _from, state) do
-    result = load()
-    store(result)
-    {:reply, result, state}
+  defp load_and_store do
+    :global.trans(
+      {@key, self()},
+      fn ->
+        result = load()
+        store(result)
+        result
+      end,
+      [node()]
+    )
   end
 
   defp store(result), do: :persistent_term.put(@key, result)
