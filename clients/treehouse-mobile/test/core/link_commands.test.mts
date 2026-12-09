@@ -296,3 +296,48 @@ test("a goOnline still saving its setting does not start the link after a backgr
     await c.session.close();
   }
 });
+
+test("syncNow in the background dials nothing and the next foreground starts the link", async () => {
+  const { openMemoryLocalStore } = await import("../../src/local/local_store");
+  const { buildGroup } = await import("../support/group_fixture");
+  const { createFakeFeed, loopbackRoutes } = await import("../support/fake_feed_link");
+  const { createTreehouseSession } = await import("../../src/session/session");
+  const { MemoryReplicaStore, MemoryReplicaDisk } = await import("../../src/session/memory/replica_store");
+  const { MemoryKeyCustody } = await import("../../src/session/memory/key_custody");
+  const { ManualClock } = await import("../../src/session/memory/clock");
+  const group = await buildGroup({ members: 1 });
+  const member = group.members[0]!;
+  const feed = createFakeFeed();
+  feed.seed(group.space.replica, group.space.frames);
+  feed.seed(group.thread.replica, group.thread.frames);
+  let link!: ReturnType<typeof feed.link>;
+  const local = await openMemoryLocalStore();
+  const store = new MemoryReplicaStore(new MemoryReplicaDisk(), new ManualClock(1_000));
+  await store.open();
+  await store.adopt(group.space.replica, "Treehouse.Space");
+  await store.mergeSync(group.space.replica, group.space.frames, []);
+  await store.adopt(group.thread.replica, "Treehouse.Thread");
+  await store.mergeSync(group.thread.replica, group.thread.frames, []);
+  const session = createTreehouseSession({
+    custody: MemoryKeyCustody.holding(member.signer),
+    store,
+    clock: new ManualClock(2_000),
+    local,
+    link: (host) => (link = feed.link(host)),
+  });
+  await session.open();
+  try {
+    await link.configure(loopbackRoutes([group.space.replica, group.thread.replica], member.realm));
+    assert.ok((await session.goOnline()).ok);
+    assert.ok((await session.background()).ok);
+    assert.ok(link.state().routes.every((r) => r.connection === "idle"), "stopped in the background");
+    const synced = await session.syncNow();
+    assert.ok(synced.ok, `syncNow refused: ${JSON.stringify(synced)}`);
+    assert.equal(local.setting("syncEnabled"), true, "the choice stays saved");
+    assert.ok(link.state().routes.every((r) => r.connection === "idle"), "syncNow did not restart the link in the background");
+    assert.ok((await session.foreground()).ok);
+    assert.equal(session.read().linkStatus.pill, "live", "the next foreground starts it");
+  } finally {
+    await session.close();
+  }
+});

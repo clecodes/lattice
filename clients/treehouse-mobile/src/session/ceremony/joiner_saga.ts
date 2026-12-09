@@ -41,9 +41,15 @@ export interface OfferReview {
   relayAddresses: string[];
 }
 
+/** The view's step for a saved joiner record whose step this build does not know; it can only be discarded. */
+export const UNRECOGNIZED_STEP = "unrecognized_saved_step" as const;
+
 export interface JoinerView {
-  /** "no_key" before a key exists; "key_unavailable" when custody did not answer. */
-  step: JoinerStep | "no_key" | "key_unavailable";
+  /**
+   * "no_key" before a key exists; "key_unavailable" when custody did not answer; UNRECOGNIZED_STEP for a saved step
+   * this build does not know.
+   */
+  step: JoinerStep | "no_key" | "key_unavailable" | typeof UNRECOGNIZED_STEP;
   publicKey: string | null;
   /** Set while an offer is reviewed in memory (offer_reviewed). */
   review: OfferReview | null;
@@ -69,6 +75,11 @@ export interface JoinerCeremony {
   finish(): Promise<Outcome<TreehouseSession, CeremonyRefusal>>;
   /** Drop an offer under review (memory only). Saved steps and the saved Group are never deleted here. */
   cancel(): void;
+  /**
+   * Delete this key's saved joiner record when, and only when, its step is not one this build knows (written by a
+   * newer build). Any known step refuses with "not_open" and nothing is deleted.
+   */
+  discardUnrecognized(): Promise<Outcome<null, CeremonyRefusal>>;
   /** The session opened for the saved Group, once one is open. */
   session(): TreehouseSession | null;
   /** Close the opened session, for good: a closed ceremony opens no session again (a relaunch makes a new one). */
@@ -116,6 +127,12 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   let openedFor: string | null = null;
   /** Set by close(), for good: the provider drops a closed ceremony and connects a new one. */
   let closed = false;
+  /**
+   * Set once discardUnrecognized() deleted the saved record, for good: this ceremony saves nothing again (a step
+   * queued or started after the discard, such as the request the Join screen asks for at key_ready, must not write
+   * a new record). The provider reconnects and the next ceremony starts from what the store holds.
+   */
+  let discarded = false;
   /** The openGroup in flight (settled, never rejected). */
   let opening: Promise<void> | null = null;
   let view: JoinerView = { step: "no_key", publicKey: null, review: null, acceptance: null, refusal: null, busy: false };
@@ -132,32 +149,61 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   };
 
   function publish(): void {
+    const saved = savedStep();
+    // A saved step this build does not know (a newer build's, or a name that collides with the view's own no_key and
+    // key_unavailable) is shown as one fixed step, which offers the discard.
+    const known = saved === null || JOINER_STEPS.includes(saved) ? saved : UNRECOGNIZED_STEP;
     const step: JoinerView["step"] =
-      custodyState === "unavailable" ? "key_unavailable" : publicKey === null ? "no_key" : pending ? "offer_reviewed" : (savedStep() ?? "key_ready");
+      custodyState === "unavailable" ? "key_unavailable" : publicKey === null ? "no_key" : pending ? "offer_reviewed" : (known ?? "key_ready");
     view = { step, publicKey, review: pending?.review ?? null, acceptance: record()?.acceptance ?? null, refusal, busy };
     for (const listener of [...listeners]) listener(view);
   }
 
-  /** Runs one step with the busy flag set; a thrown error becomes its CeremonyRefusal. */
-  async function step<T>(run: () => Promise<Outcome<T, CeremonyRefusal>>): Promise<Outcome<T, CeremonyRefusal>> {
+  /** Steps run one after another (as the admin saga's do): a second starts only after the first settles. */
+  let chain: Promise<unknown> = Promise.resolve();
+  let waiting = 0;
+
+  /**
+   * Runs one step with the busy flag set; a thrown error becomes its CeremonyRefusal. The step takes its place in the
+   * chain before the busy notice is published, so a step a listener starts from that notice runs after it. A listener
+   * that throws on the notice rejects this step, which then never runs (as before steps were serialised).
+   */
+  function step<T>(run: () => Promise<Outcome<T, CeremonyRefusal>>): Promise<Outcome<T, CeremonyRefusal>> {
+    waiting++;
     busy = true;
-    publish();
+    let dropped = false;
+    const task = async (): Promise<Outcome<T, CeremonyRefusal>> => {
+      if (dropped) return refuse("not_open");
+      try {
+        const outcome = await run();
+        refusal = outcome.ok ? null : outcome.reason;
+        return outcome;
+      } catch (error) {
+        refusal = ceremonyRefusal(error);
+        return refuse(refusal);
+      } finally {
+        waiting--;
+        busy = waiting > 0;
+        publish();
+      }
+    };
+    const result = chain.then(task, task);
+    chain = result.catch(() => undefined);
     try {
-      const outcome = await run();
-      refusal = outcome.ok ? null : outcome.reason;
-      return outcome;
-    } catch (error) {
-      refusal = ceremonyRefusal(error);
-      return refuse(refusal);
-    } finally {
-      busy = false;
       publish();
+    } catch (error) {
+      dropped = true;
+      waiting--;
+      busy = waiting > 0;
+      return Promise.reject(error);
     }
+    return result;
   }
 
   /** Saves the joiner record at `next` (with `extra`), durable before the caller returns anything. */
   async function save(next: JoinerStep, extra: Partial<CeremonyRecord> = {}): Promise<CeremonyRefusal | null> {
     if (publicKey === null) return "identity_unavailable";
+    if (discarded) return "not_open";
     if (otherKeyBound()) return "identity_mismatch";
     // A Group saved here with no joiner record (a finished demo start, row 641 review round 4) is never demoted to an
     // unfinished ceremony: the record would send the next launch to onboarding over it, or replace it.
@@ -425,10 +471,32 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
         }
         return opened;
       }),
+    discardUnrecognized: () =>
+      step(async () => {
+        const saved = record();
+        if (!saved || JOINER_STEPS.includes(saved.step as JoinerStep)) return refuse("not_open");
+        try {
+          await local.saveCeremony(JOINER_CEREMONY_ID, null);
+        } catch {
+          return refuse("storage_failed");
+        }
+        discarded = true;
+        return ok(null);
+      }),
     cancel() {
-      pending = null;
+      // The refusal clears at once, as before; a step still queued or running sets its own. The offer under review is
+      // dropped at once when no step is queued, otherwise in call order, after the steps pressed before it (a Confirm
+      // pressed just before Cancel still saves the offer it was pressed for).
       refusal = null;
-      publish();
+      const drop = () => {
+        pending = null;
+        publish();
+      };
+      if (waiting === 0) drop();
+      else {
+        publish();
+        chain = chain.then(drop, drop).catch(() => undefined);
+      }
     },
   };
 }
