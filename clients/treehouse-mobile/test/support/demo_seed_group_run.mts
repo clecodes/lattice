@@ -319,7 +319,7 @@ export function assertSeedReport(report: SeedReport, size: number, seed: string)
   assert.equal(report.legend.length, size);
   for (const entry of report.legend) assert.equal(entry.keyCheck, pubkeyFingerprint(entry.pubkey));
   assert.deepEqual(report.legend.filter((e) => e.removed).map((e) => e.pubkey), report.legend.map((e) => e.pubkey).filter((k) => !first.roster.includes(k)), "the legend marks exactly the removed member");
-  assert.deepEqual(report.removedAttempt, { ok: false, reason: "no_capability" }, "the session refuses to sign the removed member's post");
+  assert.deepEqual(report.removedAttempt, { ok: false, reason: "removed" }, "the session refuses to sign the removed member's post");
   assert.equal(report.removedHeld.after, report.removedHeld.before, "the removed phone holds no new thread op");
   assert.equal(report.removedOnRelay.after, report.removedOnRelay.before, "no new op by the removed member reached the relay");
   assert.equal(first.order.length, size + 3, "a first post each and three second posts, and no post by the removed member afterwards");
@@ -561,7 +561,7 @@ export async function seedGroup(options: SeedOptions, say: (text: string) => voi
     const removedHeld = { before: removedHeldBefore, after: heldOps() };
     const removedAttempt = { ok: attempt.ok, reason: attempt.ok ? null : String(attempt.reason) };
     if (attempt.ok) throw new Error("the removed member's session signed a post");
-    if (removedAttempt.reason !== "no_capability") throw new Error(`the removed member's post was refused for ${removedAttempt.reason}, not no_capability`);
+    if (removedAttempt.reason !== "removed") throw new Error(`the removed member's post was refused for ${removedAttempt.reason}, not removed`);
     if (removedHeld.after !== removedHeld.before) throw new Error("the removed member's session holds a new thread op after its refused post");
     say(`[seed] ${removed.name} tried to post: refused by the session (${removedAttempt.reason}); non-claim: nothing is said about how the Thread judge would treat a post signed outside the session`);
 

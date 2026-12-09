@@ -200,6 +200,13 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-09 · test(treehouse-mobile): row 700 seed script expects the removed refusal after row 638 merged
+
+Merging main brought row 638's removed phase, under which a removed member's session refuses a post with `removed`
+before signing, not `no_capability`. The seed script's check, its report validator, the Core fixture and the two test
+headers now expect `removed`; the held-ops and relay non-growth checks are unchanged. Ran: `tsc --noEmit` (exit 0) and
+`test/core/demo_seed_group.test.mts` (14 of 14 pass), then `npm run test:core` (544 of 544 pass). Tier: Core.
+
 ### 2026-12-08 · test(treehouse-mobile): row 700 seed script, an abort during a join stops the ceremony in flight
 
 - The previous entry's "stops at once" held only for an abort before any join. A scratch probe that aborted 0 or
