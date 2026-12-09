@@ -388,7 +388,7 @@ SEC-01 and CRYPTO-01 entries above should be read as "now plan 184".
 | 209 | BEAM/TS admission gap for malformed atom terms: TS `codec.ts:179-183` checks only string names, so `["atom", 5]` throws at `carrier.ts:1559` and `carrier.ts:1375-1379` keeps a `malformed_term` op, while BEAM `wire.ex:350` and `decode_ops` (`wire.ex:166-177`) refuse the batch. Pre-existing. Needs a vector | P3 | S | 190; carrier.ts edit needs the second review (rule 3) | DONE (2026-10-17; PR #132: codec.ts refuses a non-string atom name or wrong atom arity through the Plan 190 pre-try assertion, whole batch like decode_ops; vector township_wire_malformed_atom_refusal) |
 | 210 | `Treehouse.CatalogTrust` keeps a private 139-name `@cutoff_atoms` copy (`catalog_trust.ex:88-107`). Parity rests on a source-regex pin (`catalog_cutoff_vocabulary_test.exs:33-37`); nothing compares it at runtime with `CatalogCutoff.cutoff_atoms/0` or `WireVocabulary`. Derive it instead | P3 | S | 190 | DONE (2026-10-17; PR #135: derived from `CatalogCutoff.cutoff_atoms/0` at compile time; regex pin replaced by behavioural and `WireVocabulary.known?/1` checks) |
 | 211 | BEAM `Wire.decode_term(["int", binary])` uses `Integer.parse`, so it admits non-canonical decimal strings (`"007"`, `"+1"`, `"-0"`, leading-zero 2^64-1) that TS refuses in every context. Fix on the BEAM side (canonical decimal only); `wire.ex` edit needs the second review (rule 3) | P3 | S | 205/206/209 | DONE (2026-10-30; PR #194: BEAM `["int", s]` takes canonical decimal only via `Uint64.parse_text`; residual: relayed ops persisted with a non-canonical int now fail re-decode, row 208 shape) |
-| 212 | Design question: strict-position integers in (2^53-1, 2^64-1] (command argument, cap, `dormant_ticks`) are BEAM-admitted and TS-refused, so a TS pull of a log holding one throws. Plan 179 portable-input limit: widen TS or constrain BEAM authoring | P3 | S–M | 205/206/209; operator decision | TODO (filed 2026-10-17 from the plan 205/206/209 probes) |
+| 212 | Design question: strict-position integers in (2^53-1, 2^64-1] (command argument, cap, `dormant_ticks`) are BEAM-admitted and TS-refused, so a TS pull of a log holding one throws. Plan 179 portable-input limit: widen TS or constrain BEAM authoring | P3 | S–M | 205/206/209; operator decision | TODO (operator decision recorded 2026-12-09 as D-1004; built in row 769) |
 | 213 | TS direct ingest (`carrierOpsToSemanticOps`) still retains a `malformed_term` op for non-atom malformed terms (extra elements on any tag, bad delegation shapes, wrong-typed `ops`/`roles`/`live`) that BEAM refuses as a batch; the reverse case, a bare atom term as cap, is BEAM-admitted and TS-retained. Matrix in plan 205/206/209 follow-up 3 | P3 | S–M | 205/206/209 | TODO (filed 2026-10-17 from the plan 205/206/209 adversarial review) |
 | 214 | Design question: delegation fields diverge: `expires_epoch` above 2^53-1 (BEAM emits a raw JSON number JS rounds), `expires_epoch: null`, omitted `parent_id` and non-canonical sig base64 are BEAM-admitted, TS-refused (`isCarrierDelegation`). Constrain BEAM (`wire.ex`, rule 3) or widen TS with a string-encoded integer | P3 | S–M | 205/206/209; operator decision | TODO (filed 2026-10-17 from the plan 205/206/209 adversarial review) |
 | 215 | BEAM refuses the whole batch for term nesting deeper than `@max_decode_depth` (64); TS has no depth limit in strict decode, direct ingest or the atom walker (a deep walk can also hit a stack RangeError). Add a depth cap on one side | P3 | S | 205/206/209 | DONE (2026-10-30; PR #194: TS strict decode, direct ingest, atom walker and genesis split refuse nesting past 64 on descent as `malformed_term`, mirroring BEAM; vector township_wire_depth_refusal) |
@@ -768,8 +768,82 @@ SEC-01 and CRYPTO-01 entries above should be read as "now plan 184".
 | 757 | A promoted admin's app cannot act: `honoredDelegations` / `memberCapability` / `treehouseDelegationStates` in `clients/lattice-client` do not select a nominee's `succession_candidate` continuation grant, so `abilityOf` returns `no_capability` (`docs/research/founder_loss_in_app.md`, blocker iv). Select an honored continuation grant and report its lease lapse | P2 | M | 701 | TODO (filed 2026-12-08, from slice 701; second review required) |
 | 758 | Thread enrollment after an admin handoff: for a recipient who needs a new General grant, mobile `admitAndGrant` returns `thread_key_unavailable` unless `chainedThreadGrants` is set and the new admin's own key holds a live covering General grant (`founder_loss_in_app.md`, blocker v; the case of a nominee with no such grant is read from code, so run it first). Decide the route to grant General access and build it | P2 | M | 701, 757 | TODO (filed 2026-12-08, from slice 701) |
 | 759 | **(direction)** Creation-time half of admin-loss survival: a `lattice-client` Space helper that authors the combined continuation and beacon pin (with a BEAM byte-for-byte vector) and an app flow to choose nominee and witnesses. Later: Thread-level leases for member grants (`authorTreehouseAdmitAndGrant` has no lease input), a channel to collect witness signatures. No survival copy until plan 177's AF-2 and AF-3 pass. Before relying on `founder_loss_probe.mts`, tighten it: assert each viewer's admin before the next sync (A), take expected grant scopes and the missing `__beacon__` from literals not fixture inputs (B, C), check no root beacon exists (D), compare stored General grant ids (E), verify the withheld epoch-7 frame before delivery (C). The report's creation-time rationale omits one case: a Thread's beacon policy can be authored only by its root, which is zeroed after genesis, so a Thread created without one can never lapse grants by witnessed beacon | P2 | L | 701 | TODO (operator decision; filed 2026-12-08, from slice 701; second review required) |
+| 760 | Repository guard files: ignore `.deja/` and `.playwright-mcp/`; a contract test that the `android-pilot` environment and its secrets are named only in the main-gated job; `CODEOWNERS` for workflows, custody docs, signing scripts, vector fixtures, rule 3 paths and the agent instruction files (security review 2026-12-08, H5) | P1 | S | operator: an owner account agents cannot act as | TODO (filed 2026-12-09; the `CODEOWNERS` part waits on the operator; second review required) |
+| 761 | [Web stack security releases](761-web-stack-security-releases.md): move the packages `mix hex.audit` flags to releases with no open advisory and raise their declared floors (H4) | P1 | S | — | IN PROGRESS (filed 2026-12-09; branch `claude/761-web-stack-releases`) |
+| 762 | Carrier relay admission bounds: a size limit for one relayed operation and storage limits for every relay-enabled instance, with the relay budget counted per realm rather than per connection (H3, first part; with row 703) | P1 | M | — | TODO (filed 2026-12-09; plan file held outside the repo until deployed, D-1005) |
+| 763 | Demo testbed identities: how the fixture generates and publishes its keys, what each published identity may do, and a scripted reset. Design step first: an inventory of every consumer of a published seed. Covers row 633 and row 640's reset item (H1) | P1 | M–L | — | TODO (filed 2026-12-09; plan file held outside the repo until deployed, D-1005) |
+| 764 | [The Township page verifies its audit bundle once](764-township-page-verifies-once.md), not on every request (M9, the part served on the public demo); rule 10 exception D-1003 | P1 | S | — | IN PROGRESS (filed 2026-12-09; branch `claude/764-township-page-verify-once`) |
+| 765 | Dependency audit in CI: `mix hex.audit`, `npm audit --omit=dev` and `cargo audit` when a lockfile changes and on a weekly schedule; do it with row 707 (H4, so it does not recur) | P2 | S | 761 | TODO (filed 2026-12-09; second review required) |
+| 766 | Deploy rows 761 to 764 to the Fly testbed with a volume reset, then run the runbook checks and row 724's | P1 | S | 761, 762, 763; operator deploy | BLOCKED (needs the merged rows and an operator deploy; filed 2026-12-09) |
+| 767 | Differential check between the BEAM and TypeScript judges: a seeded generator of unusual frames, comparing decode result, verdict, reason and state. Nightly and reporting only at first; each disagreement becomes a row (M12; post-AI section) | P1 | M | — | TODO (filed 2026-12-09) |
+| 768 | The TypeScript judge matches the BEAM on the authority op shapes in security review H6: tuple arity in the legacy family, ids compared as bytes, `cap` on non-command ops, a non-atom role, a repeated genesis policy. One BEAM-written vector per shape | P1 | M | — | TODO (filed 2026-12-09; second review required) |
+| 769 | Frames the BEAM admits are frames TypeScript reads: finish plan 214 from draft PR #305, apply D-1004 to rows 212 and 609, carry ticks as `bigint` in TypeScript, make `delegationValidation` iterative (M5; H6 tick row) | P1 | M–L | 768 | TODO (filed 2026-12-09; second review required; D-1004, D-1005) |
+| 770 | Typed keys and exact bytes in TypeScript materialized state, so distinct BEAM terms stay distinct. Design note first: the state shape changes for the shells and the mobile app (M2) | P2 | M | 769 | TODO (filed 2026-12-09; second review required) |
+| 771 | Outside evidence: RFC 8032 and Wycheproof Ed25519 vectors in Elixir, TypeScript and Rust with ADR 0012's verdicts; row 767 becomes a bounded gate; the mutation suites run nightly (M12) | P2 | M | 767 to 770 | TODO (filed 2026-12-09; second review required) |
+| 772 | The carrier server's session key is held by one signer process, never by a socket process; crash dumps off in the release and the demo entrypoint; do it with row 704 (M11) | P2 | S–M | 762 | TODO (filed 2026-12-09) |
+| 773 | Carrier session version 3: the signed transcript names the server key and realm the client expects, the handshake carries a list of versions, and pairing accepts `ws://` for loopback only (M4; post-quantum recommendation 4) | P1 | L | 769, 772 | TODO (filed 2026-12-09; second review required; D-1003 covers the Township version constant) |
+| 774 | **(design)** Carrier storage: an append-only journal in place of the full rewrite, a generation that cannot go backwards after a restore, `lstat` and mode checks, absolute helper paths; do it with row 721 (H3, second part; two Low items) | P2 | L | 762 | TODO (filed 2026-12-09) |
+| 775 | Build and release hygiene: Gradle wrapper checksums, response headers on the demo's static routes, the demo runtime image as a release without the Mix toolchain; do it with rows 692 and 726 (Low items) | P3 | M | 760 | TODO (filed 2026-12-09) |
+| 776 | Doc corrections: the consent module doc's claim about replay, the mobile custody comment, and `docs/threat_model_v2.md` (what a future break of Ed25519 means for signed history; the demo testbed's trust model) | P3 | S | — | TODO (filed 2026-12-09) |
+| 777 | **(decision)** Treehouse invitation acceptance version 2: the signature covers `level`, and an invitation is used once (Low item) | P2 | M | operator approval of an ADR | PARKED (rule 8: changes a verdict and a signed format; filed 2026-12-09) |
+| 778 | **(decision)** Whether a lapsed lease stops `transfer` and `heartbeat`, and whether legacy `:succeed` is attenuated (Low items) | P3 | M | operator approval of an ADR | PARKED (rule 8: changes verdicts; filed 2026-12-09) |
+| 779 | **(decision)** Count last-writer-wins height over honoured ops only (post-AI section; reported by a reviewer, not reproduced) | P2 | M | operator approval of an ADR | PARKED (rule 8: changes a tie-break; reproduce first; filed 2026-12-09) |
+| 780 | **(design)** Post-quantum records: a suite id and key id in the next version tags, a signed checkpoint, a hybrid suite and its frame budget, hybrid from the start for any sealing layer. Design only (D-1002) | P3 | M | — | TODO (filed 2026-12-09; documents only) |
+| 781 | **(decision)** Election: whether ballots may sit on a public immutable board (`docs/research/m4_g2_profile_pin.md`), and root-bound replica ids plus a pinned board id for replay (M8) | P3 | M | operator decision | PARKED (gate: before any offline election bundle leaves the repo; filed 2026-12-09) |
+| 782 | Catalog findings M1, M13 and M14, the operator-helper Low items, and named people for the custody roles | P2 | L | D-993 resume | PARKED (catalog track parked by D-993; gate: before it resumes or any real signing ceremony; filed 2026-12-09) |
+| 783 | Township pilot app: signer and replica binding for `lattice_sign_carrier`, release CSP and macOS cleartext policy (M10), native value bounds, the pairing draft gate, Android dependency verification, and the signing job split into a secret-free build and a signing job that runs no repo script | P2 | L | before `TOWNSHIP_PILOT_CERT_SHA256` is provisioned | PARKED (rules 8 and 10; D-1006; filed 2026-12-09) |
+| 784 | Toolshed custody consent is checked against the request id but not against earlier use of that request (M7) | P2 | S | R26 | PARKED (rule 10; the module doc is corrected in row 776; filed 2026-12-09) |
+| 785 | `lattice_server`: retire it, or bound its audit list, `/session-token` and frame size before any deployment (Low item) | P3 | S | — | TODO (not deployed anywhere; filed 2026-12-09) |
+| 786 | A review round for the areas the 2026-12-08 review lists as not reviewed: operator staging and courier code, the catalog mirrors, witness internals, non-macOS key stores | P3 | L | rows 760 to 785 | PARKED (rule 11: after this round's rows are worked; filed 2026-12-09) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (one-line reason) | PARKED (one-line reason: a STOP condition fired; resumes on a named operator decision) | REJECTED (one-line rationale)
+
+## Security review (2026-12-08, against `e600fcd2`) and remediation run (2026-12-09)
+
+A nine-reviewer read of the code against the threat models, the ADRs and `CLAUDE.md`, including a
+post-quantum and a post-AI view. It reported six high findings (H1 to H6), fourteen medium (M1 to
+M14) and a list of low ones; none breaks the signing or canonical-encoding design. The review was
+478 commits behind `main` when the rows were filed, so each finding was re-read on `origin/main` @
+`b15c7c6b` or is marked for reproduction: every slice starts by showing its finding fail on `main`
+and stops if it cannot. The operator accepted the remediation plan's recommendations on 2026-12-09
+(D-1002 to D-1006).
+
+**Every finding has one row.** Existing rows are reused where they already cover a finding.
+
+| Finding | Rows |
+|---|---|
+| H1 demo testbed identities | 763, 766; rows 633, 640 |
+| H2 desktop signing | fixed by row 687 (PR #292); residual row 714; Township in row 783 |
+| H3 relay bounds and storage | 762, 774, 766; rows 703, 721 |
+| H4 web stack releases | 761, 765, 766 |
+| H5 repository settings and signing job | 760, 783; D-1002 for the settings and the merge monitor |
+| H6 judge parity | 768, 769 |
+| M1, M13, M14 catalog | 782 (parked) |
+| M2 typed state | 770 |
+| M3 normalized dependency lists | row 717 |
+| M4 session binding | 773 |
+| M5 frame admission | 769; rows 212, 214, 609 |
+| M6 judge cost | mostly fixed by row 694 (PR #298); rows 740, 710; depth cap row 708 |
+| M7 consent reuse | 776 (doc), 784 (parked) |
+| M8 election replay | 781 (parked) |
+| M9 read-side work | 764; rows 716, 709, 745, 703 |
+| M10 Township release policy | 783 (parked) |
+| M11 server key handling | 772; row 704 |
+| M12 evidence | 767, 771 |
+| Low items | 760, 774, 775, 776, 777, 778, 782, 783, 785; rows 692, 726 |
+| Post-quantum | 780, 781; version negotiation in 773 |
+| Post-AI | 760, 767, 771, 779; row 622 for relay admission |
+| Areas not reviewed | 786 |
+
+**Order.** Operator settings first (D-1002). Then 761, 762, 763 and 764, ending in the deploy in
+row 766. Then judge parity: 767 and row 717, then 768, 769, 770, 771. Then 772, 773, the read-side
+rows, row 714, 774, and the hygiene rows. Rows that edit the same files run one after another:
+`flagship.yml` (760, 765, 775, then rows 688, 692, 725); `holder.ex` and `web_socket.ex` (762, 772,
+773, 774); `carrier.ts`, `authority.ts` and `codec.ts` (768, 769, 770, 773).
+
+**Conceded, no row:** seeds are software-extractable on every platform; Sybil binding; a fully
+trusted root key; a carrier that withholds; restoring an old signer ledger directory (stated in
+the custody doc).
 
 ## Round 7 (deep audit, all categories, 2026-12-06, against `origin/main` @ `88d406b6`)
 
