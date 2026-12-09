@@ -494,8 +494,21 @@ defmodule LatticeCarrierServer.CourierTest do
     assert {:ok, size} = LatticeCarrierServer.RelayBounds.encoded_size(op)
     assert size > LatticeCarrierServer.RelayBounds.max_op_bytes()
     before = File.read!(path)
+    parent = self()
+    handler = {__MODULE__, make_ref()}
+
+    :ok =
+      :telemetry.attach(
+        handler,
+        [:lattice, :carrier, :relay_refused],
+        fn _e, _m, meta, pid -> send(pid, {:relay_refused, meta}) end,
+        parent
+      )
+
+    on_exit(fn -> :telemetry.detach(handler) end)
 
     assert {:error, :op_too_large} = Holder.courier(holder, op, reviewed(snapshot, op))
+    assert_receive {:relay_refused, %{reason: :op_too_large, side: :server}}, 1_000
     assert File.read!(path) == before
     assert Holder.op_ids(holder) == []
   end

@@ -91,8 +91,10 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
     reply = %{"type" => "ops", "ops" => [frame], "next_cursor" => cursor}
     assert byte_size(Jason.encode!(reply)) == @frame_budget
 
-    over = sized_op(identity, [], limit + 12, limit + 1)
-    assert encoded_size(over) > limit
+    # The encoding grows in 4-byte steps, so exactly limit + 1 is unreachable;
+    # this is the first size step above the limit.
+    over = sized_op(identity, [], limit + 4, limit + 1)
+    assert encoded_size(over) in (limit + 1)..(limit + 4)
     assert {:error, :op_too_large} = RelayBounds.admit_op(over)
   end
 
@@ -199,8 +201,10 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
     assert {:ok, %{"ids" => ids}} = Holder.read_page(ctx.holder, :frontier, [], nil)
     assert huge.id in ids
 
+    attach_refused()
     small = Op.new(identity, @replica, [base.id], :command, {:post, "small"})
     assert {:error, :stored_op_too_large} = Holder.relay(ctx.holder, identity.realm_id, small)
+    assert_receive {:relay_refused, %{reason: :stored_op_too_large, side: :server}}, 1_000
 
     client = authenticated_client(ctx)
     assert "read_only" = relay_reason(client, small)

@@ -334,6 +334,7 @@ defmodule LatticeCarrierServer.Holder do
       end
     else
       false -> {:reply, {:error, :invalid_courier_review}, state}
+      {:error, :op_too_large} -> relay_refused(:op_too_large, "courier", state)
       {:error, reason} -> {:reply, {:error, reason}, state}
     end
   end
@@ -455,8 +456,8 @@ defmodule LatticeCarrierServer.Holder do
   defp relay_owned(_realm, _op, _admission, %{persistence_fenced: true} = state),
     do: {:reply, {:error, :persistence_ambiguous}, state}
 
-  defp relay_owned(_realm, _op, _admission, %{relay_blocked: true} = state),
-    do: {:reply, {:error, :stored_op_too_large}, state}
+  defp relay_owned(peer_realm, _op, _admission, %{relay_blocked: true} = state),
+    do: relay_refused(:stored_op_too_large, peer_realm, state)
 
   defp relay_owned(peer_realm, op, admission, state) do
     cond do
