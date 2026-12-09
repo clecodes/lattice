@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SECRET_JOB = { file: "flagship.yml", job: "android_pilot" };
-const MAIN_REF = "github.ref == 'refs/heads/main'";
+const MAIN_REF = "github.ref=='refs/heads/main'"; // compared with whitespace outside quotes removed
 
 const PARSE = `
 require "yaml"
@@ -27,8 +27,9 @@ require "json"
 require "date"
 puts JSON.generate(ARGV.map { |path|
   begin
-    # Actions reads an unquoted date as a string; Ruby builds a Date, which JSON writes as a string.
-    doc = YAML.safe_load(File.read(path), permitted_classes: [Date, Time])
+    # Actions reads an unquoted date or a scalar that starts with a colon as a string. Ruby builds a
+    # Date or a Symbol, which JSON writes as a string.
+    doc = YAML.safe_load(File.read(path), permitted_classes: [Date, Time, Symbol])
     JSON.generate(doc)
     { "file" => File.basename(path), "doc" => doc }
   rescue StandardError, ScriptError => e
@@ -71,9 +72,10 @@ function expressions(text) {
 
 /** True when the text holds an expression that reads the secrets context (GITHUB_TOKEN aside). */
 function readsSecret(path, text) {
-  // An `if:` value is an expression with or without the ${{ }} wrapper. Everywhere else only the
+  // The `if:` of a job or a step is an expression with or without the ${{ }} wrapper. Everywhere else only the
   // wrapped parts are evaluated; Actions expands them inside shell comments too.
-  const found = path.at(-1) === "if" && !text.includes("${{") ? [text] : expressions(text);
+  const condition = path.at(-1) === "if" && (path.length === 2 || (path.length === 4 && path[1] === "steps"));
+  const found = condition && !text.includes("${{") ? [text] : expressions(text);
   return found.some((expression) => {
     const rest = expression
       .replace(/\bsecrets\s*(\.\s*GITHUB_TOKEN\b|\[\s*'GITHUB_TOKEN'\s*\])/gi, "")
@@ -103,7 +105,8 @@ function conjuncts(raw) {
   }
   if (quoted || depth !== 0) return null;
   parts.push(expr.slice(start));
-  return parts.map((part) => part.replace(/\s+/g, " ").trim());
+  // Drop whitespace outside quoted strings, so spacing does not matter when a part is compared.
+  return parts.map((part) => part.replace(/'[^']*'|\s+/g, (m) => (m[0] === "'" ? m : "")));
 }
 
 /** True when an expression cannot be true off main: a `&&` chain, nested in parentheses or not, that includes the main-ref test. */
@@ -192,6 +195,7 @@ jobs: # the jobs
           TOKEN: \${{ secrets.GITHUB_TOKEN }}
           SAME_TOKEN: \${{ secrets['GITHUB_TOKEN'] }}
           RELEASE_DATE: 2026-12-09
+          GRADLE_TASK: :app:lint
         run: printf "no secrets\\n" # secrets
       - id: secrets
         if: contains(github.event.head_commit.message, 'secrets')
@@ -201,6 +205,7 @@ jobs: # the jobs
       - uses: some/deploy@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           environment: staging
+          if: no secrets
   android_pilot:
     if: \${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     environment: android-pilot
@@ -255,6 +260,7 @@ for (const [label, from, to] of [
 for (const [label, guard] of [
   ["no main-ref test", "${{ !cancelled() && github.event_name == 'push' }}"],
   ["another ref", "${{ github.ref == 'refs/heads/dev' }}"],
+  ["a ref with a space in it", "${{ github.ref == 'refs/heads/ main' }}"],
   ["widened with ||", "${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}"],
   ["widened after &&", "${{ github.ref == 'refs/heads/main' && false || true }}"],
   ["the test only inside parentheses with ||", "${{ (github.ref == 'refs/heads/main' || true) && !cancelled() }}"],
@@ -275,6 +281,7 @@ for (const [label, guard] of [
   ["grouped with another test", "${{ !cancelled() && (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}"],
   ["the whole chain in parentheses", "${{ ((github.ref == 'refs/heads/main') && !cancelled()) }}"],
   ["with extra spaces", "${{ github.ref  ==  'refs/heads/main'  && !cancelled() }}"],
+  ["with no spaces", "${{!cancelled()&&github.ref=='refs/heads/main'}}"],
   ["folded over lines", ">-\n      ${{ !cancelled()\n      && github.ref == 'refs/heads/main'\n      && contains('(', '(') }}"],
 ]) {
   test(`an equivalent main-only guard is accepted: ${label}`, () => {
