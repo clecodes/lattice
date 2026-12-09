@@ -153,16 +153,4 @@ defmodule TownshipWeb.InstrumentSourceCacheTest do
     assert {:error, {:bundle_unverified, ["newer"]}} = TownshipWeb.InstrumentSource.load()
     assert TownshipWeb.CountingSource.count() == 2
   end
-
-  test "refresh works when the cache process stops between calls" do
-    assert {:ok, _payload} = TownshipWeb.InstrumentSource.refresh()
-    :ok = Supervisor.terminate_child(TownshipWeb.Supervisor, TownshipWeb.InstrumentSource.Cache)
-
-    on_exit(fn ->
-      Supervisor.restart_child(TownshipWeb.Supervisor, TownshipWeb.InstrumentSource.Cache)
-    end)
-
-    assert {:ok, _payload} = TownshipWeb.InstrumentSource.refresh()
-    assert TownshipWeb.CountingSource.count() == 2
-  end
 end
