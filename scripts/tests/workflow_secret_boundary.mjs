@@ -3,6 +3,11 @@
 // parser, so the check reads the workflow text: a job starts at a line of exactly two spaces, a name and
 // a colon under the top-level `jobs:` key, and runs to the next such line. A layout it cannot read is
 // itself a violation, so an unusual layout cannot pass by being skipped.
+//
+// What this is for: making a change to the secret boundary loud when it is made by accident or without
+// thought, in the YAML style these workflows are written in. It is not a defence against an author who
+// sets out to defeat it. Anyone who can edit a workflow can edit this file in the same pull request, so
+// review of workflow changes (a ruleset on main, CODEOWNERS) is the control for that, not this test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
