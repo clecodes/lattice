@@ -227,6 +227,29 @@ The joiner saga's `step()` now runs through a promise chain like the admin saga'
 
 `syncNow` now returns the idle state, as `goOnline` does, when the session is in the background or closed, so it no longer restarts the relay link against the no-background-work rule. New Core test in `link_commands.test.mts` (fails without the guard, passes with it); that file passes 6/6. Tier: Core. Simulator not run.
 
+### 2026-12-06 · fix(treehouse-mobile): relay-loss send, card and held-copy follow-ups (rows 680 to 683)
+
+- Row 680: a relay-loss send that finds a later route holding an id this phone lacks keeps what earlier routes
+  sent and reports a new `relay_differs` stop with the accepted count; with nothing sent yet it still refuses
+  as before. Still open: a `link_failed` or interruption on a later route drops the earlier routes' results.
+- Row 681: a `nothing_to_send` refusal carries the send's own unrouted count, which the Relay card now uses.
+  The result lines say the relay "lists" what this phone held when the copy started and that its operator can
+  still withhold it (nothing is recomputed); `04-screens-and-flows.md` quotes the new line. `RELAY_COPY.same`
+  and `.differs` still say "holds".
+- Row 682: did not reproduce. lattice-client's 10 s dial limit rejects the dial and closes the socket before
+  the 30 s route deadline, so no dial is pending then; no code changed. It returns if the dial limit is ever
+  raised above 30 s.
+- Row 683: a held-copy check or send records the session's close generation and refuses `not_open` after any
+  close, even after a reopen, both after history verification and in the frame loop.
+- Ran: each fixed row's new test failed on main first, then passed. `npm run typecheck` clean; `npm run
+  test:core` 434/434. Tier: Core.
+
+### 2026-12-06 · chore(deps): bump cross-spawn 7.0.6 to 7.1.2 in the mobile lockfile
+
+Carries dependabot PR #284's lockfile change, which could not pass this file's same-commit check on
+its own. Only `package-lock.json` changed (a dev-tooling transitive dependency). Ran `npm ci` and
+`npm run typecheck` in `clients/treehouse-mobile` (results in the PR). Tier: Core.
+
 ### 2026-12-05 · merge row 641 (#276) into the simulator pass (row 644)
 
 #276 landed on main first. PROGRESS took both sides: the status table keeps this pass's Simulator results for
