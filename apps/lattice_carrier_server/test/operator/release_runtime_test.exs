@@ -331,9 +331,9 @@ defmodule LatticeCarrierServer.Operator.ReleaseRuntimeTest do
     # Suspension terminates the acceptors supervisor that owns the listen
     # socket; every restart of it goes back through the gated listen/1.
     assert {:error, _} = :ranch.resume_listener(Listener.ref(f.name))
-    # Ranch's global acceptor restart finds no acceptors supervisor under a
-    # suspended listener and fails its own match rather than reopening it.
-    assert_raise MatchError, fn -> :ranch.restart_all_acceptors() end
+    # Ranch's global acceptor restart skips a suspended listener (it has no
+    # acceptors supervisor) and leaves it closed; the socket checks below hold.
+    assert :ok = :ranch.restart_all_acceptors()
     assert :suspended = :ranch.get_status(Listener.ref(f.name))
 
     assert {:error, :econnrefused} =
@@ -684,8 +684,7 @@ defmodule LatticeCarrierServer.Operator.ReleaseRuntimeTest do
 
     assert {:error, :release_closed} =
              Listener.Transport.listen(%{
-               release_bind: {f.owner, f.name},
-               socket_opts: [port: port]
+               socket_opts: [{:release_bind, {f.owner, f.name}}, port: port]
              })
   end
 
