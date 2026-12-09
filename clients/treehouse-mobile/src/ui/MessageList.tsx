@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo } from "react";
 import { FlatList, StyleSheet, Text, View } from "react-native";
+import type { SessionPhase } from "../session/projections/session_status";
 import type { MessageView, ThreadTimeline } from "../session/projections/thread_timeline";
 import { Bubble } from "./Bubble";
 import { NotCountedBubble } from "./NotCountedBubble";
@@ -25,10 +26,12 @@ interface Props {
   onCopy(text: string): void;
   /** M1b.4: the unread divider and arrived-later ids the screen holds while open. */
   marks: OpenMarks;
+  /** Row 638: the session phase, for the removal line under a post the removal refused. */
+  phase: SessionPhase;
 }
 
-export function MessageList({ timeline, nameOf, colors: c, canOpenSheet, onOpenSheet, onCopy, marks }: Props): React.JSX.Element {
-  const items = useMemo(() => timelineItems(timeline, nameOf, localDay(Date.now()), marks).reverse(), [timeline, nameOf, marks]);
+export function MessageList({ timeline, nameOf, colors: c, canOpenSheet, onOpenSheet, onCopy, marks, phase }: Props): React.JSX.Element {
+  const items = useMemo(() => timelineItems(timeline, nameOf, localDay(Date.now()), marks, phase).reverse(), [timeline, nameOf, marks, phase]);
   const renderItem = useCallback(
     ({ item }: { item: TimelineItem }) =>
       item.kind === "unread" ? (

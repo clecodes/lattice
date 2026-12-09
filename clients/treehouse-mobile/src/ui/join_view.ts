@@ -1,9 +1,14 @@
-import { ADMISSION_LOST, REPLACEABLE_INVITATION } from "../session/ceremony/joiner_saga";
+import { JOINER_STEPS } from "../session/ceremony/types";
+import { ADMISSION_LOST, REPLACEABLE_INVITATION, UNRECOGNIZED_STEP } from "../session/ceremony/joiner_saga";
 import type { JoinerView } from "../session/ceremony/joiner_saga";
 import { ceremonyRefusalCopy, HOSTING_SENTENCE, joinFlow } from "./strings";
 
 // The joiner's ceremony screen (04 Join ceremony), as a pure function of the saved step: which panel shows,
 // its copy, and its actions. Text hand-offs only in this slice (Share, Copy, Paste); QR is M2.3.
+
+/** The action ids the unknown-step screen and the discarded-then-failed screen emit; src/app/join.tsx handles both. */
+export const JOIN_DISCARD_ACTION = "discard_saved" as const;
+export const JOIN_RECONNECT_ACTION = "reconnect" as const;
 
 export type JoinPanel = "request" | "review" | "checking" | "acceptance" | "waiting" | "ready" | "none";
 
@@ -15,7 +20,112 @@ export interface JoinScreen {
   refusal: string | null;
   /** The hosting sentence, shown with the offer review (who can read and who can withhold). */
   hosting: string | null;
-  actions: { id: "share" | "copy" | "paste" | "confirm" | "cancel" | "retry" | "sync" | "open"; label: string; disabled: boolean }[];
+  actions: {
+    id: "share" | "copy" | "paste" | "confirm" | "cancel" | "retry" | "sync" | "open" | typeof JOIN_DISCARD_ACTION | typeof JOIN_RECONNECT_ACTION;
+    label: string;
+    disabled: boolean;
+  }[];
+}
+
+/** Steps this build can show: the saved ones, and the two the view adds before a record exists. */
+const KNOWN_STEPS: readonly string[] = [...JOINER_STEPS, "no_key", "key_unavailable"];
+
+/**
+ * The discard of an unrecognised saved record, as the Join screen tracks it: "deleting" while the record is removed,
+ * "reconnecting" once it is gone and the provider's reconnect was asked for (in the same update that clears the
+ * provider's error, so no earlier connect's error or stage is read as this one's), back to "idle" only when the
+ * delete was refused or a new ceremony resumed.
+ */
+export type DiscardPhase = "idle" | "deleting" | "reconnecting";
+export type DiscardEvent = "press" | "deleted" | "refused" | "resumed";
+
+/**
+ * The next phase. A press starts a discard only from "idle", so a second press dispatched before the button unmounts
+ * is ignored (its refusal, "not_open" once the record is gone, cannot undo the first). "refused" returns to "idle"
+ * only from "deleting"; "deleted" moves "deleting" on; "resumed" ends a reconnect.
+ */
+export function nextDiscardPhase(phase: DiscardPhase, event: DiscardEvent): DiscardPhase {
+  if (event === "press") return phase === "idle" ? "deleting" : phase;
+  if (event === "deleted") return phase === "deleting" ? "reconnecting" : phase;
+  if (event === "refused") return phase === "deleting" ? "idle" : phase;
+  return phase === "reconnecting" ? "idle" : phase;
+}
+
+/** What the discard and reconnect actions need from the Join screen; `joiner` is null after a failed connect. */
+export interface DiscardActionPorts {
+  /** Read synchronously (a ref), so a second press dispatched in the same batch sees the first's phase. */
+  phase(): DiscardPhase;
+  advance(event: DiscardEvent): void;
+  joiner: { discardUnrecognized(): Promise<{ ok: boolean }> } | null;
+  /** The provider's retry(): clears its error and reconnects. */
+  retry(): void;
+}
+
+/**
+ * Run JOIN_DISCARD_ACTION or JOIN_RECONNECT_ACTION; false for any other id. The Join screen calls this before its
+ * `joiner` guard: the reconnect action runs with no joiner (a failed connect clears it) and calls the provider's
+ * retry() while a discard is reconnecting. The discard runs from "idle" only; once the record is deleted, the phase
+ * moves on and retry() is called in the same synchronous step (one update with the cleared error). A delete that is
+ * refused, or throws, returns to "idle".
+ */
+export async function runDiscardAction(id: string, ports: DiscardActionPorts): Promise<boolean> {
+  if (id === JOIN_RECONNECT_ACTION) {
+    if (ports.phase() === "reconnecting") ports.retry();
+    return true;
+  }
+  if (id !== JOIN_DISCARD_ACTION) return false;
+  if (!ports.joiner || ports.phase() !== "idle") return true;
+  ports.advance("press");
+  let ok = false;
+  try {
+    ok = (await ports.joiner.discardUnrecognized()).ok;
+  } catch {
+    ok = false;
+  }
+  ports.advance(ok ? "deleted" : "refused");
+  if (ok) ports.retry();
+  return true;
+}
+
+/** What the provider reports while the reconnect that follows a discard runs or after it finished. */
+export interface DiscardFacts {
+  loading: boolean;
+  stage: string | null;
+  error: string | null;
+  /** The provider holds a joiner other than the discarded one (only a finished new connect installs one). */
+  freshJoiner: boolean;
+}
+
+/**
+ * During the reconnect after a discard ("reconnecting" began with the provider's error cleared and the stage still the
+ * old "joining"): "wait" while it runs or has not visibly finished; "leave" (replace the route with `/`) once the
+ * stage is no longer "joining", whatever error a finished connect left (the entry route routes on the new stage, and
+ * the tabs and the problem card show the error); "failed" when it is still "joining" with an error (a failed connect
+ * leaves the stage as it was); "resume" when it finished still "joining" with a new ceremony to show. Nothing here
+ * needs a render with `loading` true: a reconnect that starts and finishes between two renders is read the same.
+ */
+export function afterDiscard(facts: DiscardFacts): "wait" | "leave" | "failed" | "resume" {
+  if (facts.loading) return "wait";
+  if (facts.stage !== "joining") return "leave";
+  if (facts.error !== null) return "failed";
+  return facts.freshJoiner ? "resume" : "wait";
+}
+
+/** While the reconnect after a discard runs: no panel and no action (the discarded record's view is stale). */
+export function discardingScreen(): JoinScreen {
+  return { panel: "none", title: joinFlow.screenTitle, body: "", refusal: null, hosting: null, actions: [] };
+}
+
+/** After a saved record was discarded and the reconnect failed: the error, and one way to reconnect again. */
+export function reconnectFailedScreen(error: string): JoinScreen {
+  return {
+    panel: "none",
+    title: joinFlow.screenTitle,
+    body: error,
+    refusal: null,
+    hosting: null,
+    actions: [{ id: JOIN_RECONNECT_ACTION, label: joinFlow.tryAgain, disabled: false }],
+  };
 }
 
 export function joinScreen(view: JoinerView): JoinScreen {
@@ -101,6 +211,16 @@ export function joinScreen(view: JoinerView): JoinScreen {
         };
       return { ...base, panel: "ready", title: joinFlow.readyTitle, body: joinFlow.readyBody, actions: [{ id: "open", label: joinFlow.open, disabled: busy }] };
     default:
+      // A saved step this build does not know (written by a newer build): say so, and offer the one way out. The saga
+      // names it UNRECOGNIZED_STEP, so a saved "no_key" or "key_unavailable" is offered the discard too.
+      if (view.step === UNRECOGNIZED_STEP || !KNOWN_STEPS.includes(view.step))
+        return {
+          ...base,
+          panel: "none",
+          title: joinFlow.screenTitle,
+          body: joinFlow.unknownStepBody,
+          actions: [{ id: JOIN_DISCARD_ACTION, label: joinFlow.discardSaved, disabled: busy }],
+        };
       return { ...base, panel: "none", title: joinFlow.screenTitle, body: "", actions: [] };
   }
 }

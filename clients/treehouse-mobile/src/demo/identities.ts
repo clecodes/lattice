@@ -1,5 +1,7 @@
 import { createIdentityFromSeedHex, type MobileIdentity } from "../native/custody";
+import type { FetchLike } from "./admission";
 import { OWN_KEY_LABEL } from "./copy";
+import { fetchBoundedJson, MAX_SEED_BYTES } from "./manifest";
 
 // Demo only (M1a.6): the public demo identities. Their seeds are published by the demo relay, so these
 // keys prove nothing about who posted; the demo bar says so. The Keychain device key is not a demo mode:
@@ -33,13 +35,22 @@ export const DEMO_KEYS_PUBLIC =
 export async function fetchDemoSeed(
   origin: string,
   role: DemoRole | "observer",
+  fetchImpl?: FetchLike,
 ): Promise<{ realm: string; seedHex: string }> {
   const base = origin.replace(/\/$/, "");
-  const res = await fetch(`${base}/demo-seed/${role}`, { cache: "no-store" });
-  if (!res.ok) {
-    throw new Error(`demo_seed_fetch_failed:${role}:${res.status}`);
+  let reply: Awaited<ReturnType<typeof fetchBoundedJson>>;
+  try {
+    reply = await fetchBoundedJson(`${base}/demo-seed/${role}`, MAX_SEED_BYTES, fetchImpl);
+  } catch (error) {
+    throw new Error(`demo_seed_fetch_failed:${role}:${error instanceof Error ? error.message : "network"}`);
   }
-  return (await res.json()) as { realm: string; seedHex: string };
+  if ("status" in reply) throw new Error(`demo_seed_fetch_failed:${role}:${reply.status}`);
+  const value = reply.value as { realm?: unknown; seedHex?: unknown } | null;
+  // Surrounding whitespace is allowed, as the identity loader trims it (hexToBytes).
+  const seedHex = typeof value === "object" && value !== null && typeof value.seedHex === "string" ? value.seedHex.trim() : null;
+  if (seedHex === null || typeof value!.realm !== "string" || !/^[0-9a-fA-F]{64}$/.test(seedHex))
+    throw new Error(`demo_seed_fetch_failed:${role}:invalid_shape`);
+  return { realm: value!.realm, seedHex };
 }
 
 /** Load one public demo identity. The seed goes straight into the signer and is never kept or logged. */

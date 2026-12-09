@@ -92,6 +92,8 @@ export async function syncNow(ctx: LinkContext): Promise<Outcome<FeedState, Link
   if (!ctx.historyOk()) return refuse("history_invalid");
   if (!ctx.identityOk()) return refuse("identity_mismatch");
   if (!ctx.local.setting("syncEnabled")) return ok(ctx.link.state());
+  // In the background, or closed: the link stays stopped (no background work). The next foreground starts it.
+  if (ctx.stopped()) return ok(ctx.link.state());
   return attempt(async () => {
     await ctx.link.start();
     return ctx.link.syncNow();
