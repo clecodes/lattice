@@ -69,7 +69,7 @@ defmodule LatticeCarrierServer.Listener do
     {transport, transport_opts} =
       case Keyword.get(opts, :release_owner) do
         nil -> {:ranch_tcp, transport_opts}
-        owner -> {__MODULE__.Transport, bind_release(transport_opts, owner, instance)}
+        owner -> {__MODULE__.Transport, Map.put(transport_opts, :release_bind, {owner, instance})}
       end
 
     reference =
@@ -85,11 +85,6 @@ defmodule LatticeCarrierServer.Listener do
       owner -> %{spec | start: {__MODULE__, :start_owned, [owner, instance, spec.start]}}
     end
   end
-
-  # Ranch rejects unknown top-level transport options, so the release binding
-  # rides inside socket_opts and Transport.listen/1 strips it before gen_tcp.
-  defp bind_release(%{socket_opts: socket_opts} = transport_opts, owner, instance),
-    do: %{transport_opts | socket_opts: [{:release_bind, {owner, instance}} | socket_opts]}
 
   @doc false
   @spec start_owned(ReleaseGate.owner(), term(), {module(), atom(), list()}) ::
@@ -121,21 +116,9 @@ defmodule LatticeCarrierServer.Listener.Transport do
   alias LatticeCarrierServer.Operator.ReleaseGate
 
   @impl true
-  def listen(%{socket_opts: socket_opts} = opts) when is_list(socket_opts) do
-    case List.keytake(socket_opts, :release_bind, 0) do
-      {{:release_bind, {owner, instance}}, rest} ->
-        listen_bound(owner, instance, %{opts | socket_opts: rest})
-
-      _unbound_or_malformed ->
-        {:error, :release_closed}
-    end
-  end
-
-  def listen(_), do: {:error, :release_closed}
-
-  defp listen_bound(owner, instance, opts) do
+  def listen(%{release_bind: {owner, instance}} = opts) do
     with {:ok, lease} <- ReleaseGate.acquire(owner, {:bind, instance}) do
-      case :ranch_tcp.listen(opts) do
+      case :ranch_tcp.listen(Map.delete(opts, :release_bind)) do
         {:ok, socket} ->
           case ReleaseGate.finish(owner, lease) do
             :ok ->
@@ -153,6 +136,7 @@ defmodule LatticeCarrierServer.Listener.Transport do
     end
   end
 
+  def listen(_), do: {:error, :release_closed}
   @impl true
   def name, do: :ranch_tcp.name()
   @impl true

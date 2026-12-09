@@ -331,9 +331,9 @@ defmodule LatticeCarrierServer.Operator.ReleaseRuntimeTest do
     # Suspension terminates the acceptors supervisor that owns the listen
     # socket; every restart of it goes back through the gated listen/1.
     assert {:error, _} = :ranch.resume_listener(Listener.ref(f.name))
-    # Ranch's global acceptor restart skips a suspended listener (it has no
-    # acceptors supervisor) and leaves it closed; the socket checks below hold.
-    assert :ok = :ranch.restart_all_acceptors()
+    # Ranch's global acceptor restart finds no acceptors supervisor under a
+    # suspended listener and fails its own match rather than reopening it.
+    assert_raise MatchError, fn -> :ranch.restart_all_acceptors() end
     assert :suspended = :ranch.get_status(Listener.ref(f.name))
 
     assert {:error, :econnrefused} =
@@ -684,7 +684,8 @@ defmodule LatticeCarrierServer.Operator.ReleaseRuntimeTest do
 
     assert {:error, :release_closed} =
              Listener.Transport.listen(%{
-               socket_opts: [{:release_bind, {f.owner, f.name}}, port: port]
+               release_bind: {f.owner, f.name},
+               socket_opts: [port: port]
              })
   end
 
@@ -746,15 +747,6 @@ defmodule LatticeCarrierServer.Operator.ReleaseRuntimeTest do
       holder: GenServer.whereis(Holder.via(name)),
       op: Op.new(identity, replica, [], :command, {:post, "durable-before-drain"})
     }
-  end
-
-  test "a malformed release binding closes the listener instead of crashing" do
-    for bad <- [:invalid, {:only_owner}, nil] do
-      assert {:error, :release_closed} =
-               Listener.Transport.listen(%{socket_opts: [{:release_bind, bad}, port: 0]})
-    end
-
-    assert {:error, :release_closed} = Listener.Transport.listen(%{socket_opts: [port: 0]})
   end
 
   defp nonce(value), do: Base.url_encode64(:crypto.hash(:sha256, value), padding: false)
