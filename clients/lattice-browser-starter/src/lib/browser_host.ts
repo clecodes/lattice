@@ -49,13 +49,11 @@ export interface DemoEndpoint {
 export interface DemoParticipantInfo {
   realm: string;
   pubkey: string;
-  seed_file: string;
 }
 
 export interface DemoEndpointsManifest {
   mode: string;
   notice: string;
-  manifest_path: string;
   health: {
     livez: string;
     readyz: string;

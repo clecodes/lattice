@@ -14,12 +14,13 @@ import ToolshedApp from "./components/ToolshedApp.vue";
 import DagInspector from "./components/DagInspector.vue";
 
 type AppTab = "treehouse" | "township" | "toolshed";
-type DemoRole = "founder" | "neighbor" | "observer";
+type DemoRole = "steward" | "neighbor" | "observer";
 
 const initialRole = (() => {
   const param = new URLSearchParams(window.location.search).get("role");
-  if (param === "founder" || param === "neighbor" || param === "observer") return param;
-  return "founder";
+  if (param === "steward" || param === "neighbor" || param === "observer") return param;
+  // Any other value, including the retired `founder`, falls back to the steward.
+  return "steward";
 })();
 
 const activeTab = ref<AppTab>("treehouse");
@@ -189,7 +190,7 @@ onBeforeUnmount(() => {
             :disabled="loading"
             @change="connectAsRole(selectedRole)"
           >
-            <option value="founder">demo-founder (root/clerk/steward)</option>
+            <option value="steward">demo-steward (delegated clerk, steward, custody, moderator)</option>
             <option value="neighbor">demo-neighbor (member/borrower)</option>
             <option value="observer">demo-observer (read-only)</option>
           </select>

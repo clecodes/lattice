@@ -28,7 +28,7 @@ scripts/demo_ecosystem_up.sh --reset
 
 Then open:
 
-- **Tab 1 (Founder — root / clerk / steward / custody holder):** `http://127.0.0.1:5180/?role=founder`
+- **Tab 1 (Steward — delegated clerk / steward / custody / moderator, not the root):** `http://127.0.0.1:5180/?role=steward`
 - **Tab 2 (Neighbor — member / resident / borrower):** `http://127.0.0.1:5180/?role=neighbor`
 - **Tab 3 (Township Phoenix LiveView + Vue Causal Replay):** `http://localhost:4120/township`
 
@@ -40,10 +40,10 @@ The fixture directory records the relay base port it was prepared for. To move t
 
 ### Optional: Connect the Native Treehouse Desktop App
 
-While the relay is running, launch a Treehouse desktop demo instance wired to the exact same `founder` or `neighbor` identity and routes:
+While the relay is running, launch a Treehouse desktop demo instance wired to the exact same `steward` or `neighbor` identity and routes. Every fixture key is random: the root (the key that signs genesis in every log) and the five server keys are never served, and the steward, neighbor and observer act through grants and roles the root delegated. `--derive-keys` (repeatable local keys that are a hash of a public string) is for local fixtures only and refuses `--export-demo-seeds` and a public origin:
 
 ```sh
-scripts/demo_ecosystem_treehouse.sh founder
+scripts/demo_ecosystem_treehouse.sh steward
 # or in another terminal:
 scripts/demo_ecosystem_treehouse.sh neighbor
 ```
@@ -59,17 +59,17 @@ This launcher is macOS-only (it builds and runs the `.app` bundle). It rebuilds 
 1. **Offline Authoring & Partition/Heal (Treehouse):**
    - In the `neighbor` tab, click **Online (Live Push)** to switch to **Offline (Local Outbox)**.
    - Post a message in Treehouse — notice `outbox pending: 1`.
-   - Switch back to **Online** — watch the outbox drain and the `founder` tab converge immediately via `ops_available` push.
+   - Switch back to **Online** — watch the outbox drain and the `steward` tab converge immediately via `ops_available` push.
 2. **Cross-Surface Real-Time Audit (Township → Phoenix LiveView):**
    - Post a comment or toggle **Close Matter** in the Township tab.
    - Watch `http://localhost:4120/township` update automatically via `TownshipWeb.CarrierProjection` (`feed: :server_push`).
    - Click **Test Unauthorized Close (Quarantine)** as `neighbor` and observe the quarantine verdict in both the browser DAG Inspector and LiveView.
 3. **Dual-Signed Tool Custody, Leases & Overdue Computation (Toolshed):**
    - In the `neighbor` tab under **Toolshed**, click **Request Borrow (:inbox)**, then click **Sign Borrow Consent (Recipient)** and copy the base64 ADR 0007 consent signature.
-   - In the `founder` tab, click **Test Unconsented (Quarantine)** first to see `missing_consent` quarantine live.
+   - In the `steward` tab, click **Test Unconsented (Quarantine)** first to see `missing_consent` quarantine live.
    - Paste the consent signature, set a due epoch (e.g. `4`), and click **Complete Dual-Signed Handoff**.
-   - Click **Advance Beacon Epoch (+1)** past epoch 4 to watch **OVERDUE** compute deterministically from the DAG.
-   - Have `neighbor` click **Request Return (:inbox)** and `founder` click **Resolve Return (Tool Home)**.
+   - The beacon is signed only by the unpublished replica root, so **Advance Beacon Epoch (+1)** is disabled for the steward; the live gate (`npm run test:live`) signs it with its own disposable fixture's root and relays it through the steward. A lease therefore never lapses in a manual run.
+   - Have `neighbor` click **Request Return (:inbox)** and `steward` click **Resolve Return (Tool Home)**.
 
 ---
 

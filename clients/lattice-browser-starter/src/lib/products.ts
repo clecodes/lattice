@@ -700,11 +700,23 @@ export function nextBeaconEpoch(currentEpoch: bigint | null): bigint {
   return next;
 }
 
+/** True when `pubkeyBase64` is the root (genesis author) of the replica that `frames` form. */
+export function isReplicaRoot(
+  product: DemoProduct,
+  frames: CarrierOpFrame[],
+  pubkeyBase64: string,
+  realmByPubkey: Record<string, string>,
+): boolean {
+  return honoredDelegations(product, frames, realmByPubkey).analysis.security.root?.pubkey === pubkeyBase64;
+}
+
 /**
  * Author the borrow handoff: the dual-signed `custody_transfer` and the borrower's leased cap, both
  * judged against `frames` before either is returned, so the caller stores both or neither. A
- * transfer with a consent for another request, or a lease the holder's root cannot attenuate to
- * (a root without `note_condition`), would otherwise resolve the request without a usable loan.
+ * transfer with a consent for another request, or a lease the holder cannot attenuate from
+ * (no live delegation of its own that carries `note_condition`), would otherwise resolve the
+ * request without a usable loan. The lease hangs from the holder's own delegation, whether that is
+ * the root's genesis or a custody role handed on by transfer.
  */
 export async function authorToolshedBorrowHandoff(input: {
   replica: string;
@@ -719,9 +731,15 @@ export async function authorToolshedBorrowHandoff(input: {
 }): Promise<[CarrierOpFrame, CarrierOpFrame]> {
   const { replica, frames, realmByPubkey } = input;
   const due = validLeaseDueEpoch(input.dueEpoch, observeToolshedTool(frames, realmByPubkey).currentEpoch);
-  const rootCapId = pickRootDelegationId("Toolshed.Tool", frames, input.publicKeyBase64, realmByPubkey);
-  if (rootCapId === null) {
-    throw new Error("No root capability held for this tool: the borrow lease cannot be issued.");
+  const leaseParentId = pickCapabilityForCommand(
+    "Toolshed.Tool",
+    frames,
+    input.publicKeyBase64,
+    "note_condition",
+    realmByPubkey,
+  );
+  if (leaseParentId === null) {
+    throw new Error("No capability carrying note_condition is held for this tool: the borrow lease cannot be issued.");
   }
   const transferFrame = await authorToolshedToolCommand({
     replica,
@@ -744,7 +762,7 @@ export async function authorToolshedBorrowHandoff(input: {
   const leaseFrame = await authorToolshedBorrowGrant({
     replica,
     deps: [transferFrame.id],
-    parentDelegationId: rootCapId,
+    parentDelegationId: leaseParentId,
     borrowerPubkeyBase64: input.borrowerPubkeyBase64,
     expiresEpoch: due,
     signer: input.signer,

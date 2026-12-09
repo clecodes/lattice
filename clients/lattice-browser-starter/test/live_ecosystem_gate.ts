@@ -6,9 +6,10 @@ import WebSocket from "ws";
 import {
   createIdentityFromSeedHex,
   MemoryDemoStorage,
+  strictCarrierVerifier,
   strictOpVerifier,
 } from "../src/lib/custody";
-import type { Verifier } from "@treetopdevs/lattice-client";
+import { base64ToBytes, connectCarrierWebSocket, type Verifier } from "@treetopdevs/lattice-client";
 import {
   BrowserEcosystemHost,
   type DemoEndpointsManifest,
@@ -29,7 +30,6 @@ import {
   observeTownshipMatter,
   observeTreehouse,
   pickCapabilityForCommand,
-  pickRootDelegationId,
   signToolshedCustodyConsent,
 } from "../src/lib/products";
 
@@ -172,7 +172,7 @@ const relayProc = spawnLines("scripts/demo_ecosystem_relay.sh", [
 ]);
 
 let liveViewProc: ReturnType<typeof spawnLines> | null = null;
-const founderHost = new BrowserEcosystemHost({
+const stewardHost = new BrowserEcosystemHost({
   storage: new MemoryDemoStorage(),
   webSocket: WebSocket as unknown as typeof globalThis.WebSocket,
   pollMs: 60_000,
@@ -205,23 +205,26 @@ try {
     fs.readFileSync(path.join(TEST_DEMO_DIR, "demo-endpoints.json"), "utf8"),
   );
 
-  const founderSeed = fs
-    .readFileSync(manifest.participants.founder!.seed_file, "utf8")
-    .trim();
-  const neighborSeed = fs
-    .readFileSync(manifest.participants.neighbor!.seed_file, "utf8")
-    .trim();
+  // The endpoint file names no path: the seeds come from this run's own fixture directory. The root
+  // seed is read only to sign the beacon, the one op no published persona may author.
+  const readSeed = (file: string) =>
+    fs.readFileSync(path.join(TEST_DEMO_DIR, "identities", file), "utf8").trim();
+  assert.equal(JSON.stringify(manifest).includes(TEST_DEMO_DIR), false, "the endpoint file holds no path");
 
-  const founder = createIdentityFromSeedHex("demo-founder", founderSeed);
-  const neighbor = createIdentityFromSeedHex("demo-neighbor", neighborSeed);
+  const steward = createIdentityFromSeedHex("demo-steward", readSeed("participant_steward.seed"));
+  const neighbor = createIdentityFromSeedHex("demo-neighbor", readSeed("participant_neighbor.seed"));
+  const root = createIdentityFromSeedHex("demo-root", readSeed("root.seed"));
+  assert.equal(manifest.participants.root!.pubkey, root.publicKeyBase64);
+  assert.equal(manifest.participants.steward!.pubkey, steward.publicKeyBase64);
   const realmByPubkey = {
-    [founder.publicKeyBase64]: founder.realm,
+    [steward.publicKeyBase64]: steward.realm,
     [neighbor.publicKeyBase64]: neighbor.realm,
+    [root.publicKeyBase64]: root.realm,
   };
 
-  await founderHost.configure(manifest.endpoints, founder, "gate-founder");
+  await stewardHost.configure(manifest.endpoints, steward, "gate-steward");
   await neighborHost.configure(manifest.endpoints, neighbor, "gate-neighbor");
-  await founderHost.goOnline();
+  await stewardHost.goOnline();
   await neighborHost.goOnline();
 
   const ep = (name: string) => {
@@ -230,37 +233,50 @@ try {
     return found;
   };
 
+  // ── 0. Every seeded op in the five fresh logs is honored by lattice-client ────
+  for (const host of [stewardHost, neighborHost]) {
+    await waitUntil(
+      () => manifest.endpoints.every((e) => host.getFrames(e.replica).length >= e.initial_ops),
+      "initial pull of all five logs",
+    );
+    for (const e of manifest.endpoints) {
+      const inspected = inspectReplicaLog(e.product, host.getFrames(e.replica), realmByPubkey);
+      const refused = inspected.ops.filter((o) => o.quarantined).map((o) => `${o.id}:${o.reason}`);
+      assert.deepEqual(refused, [], `${e.name} quarantines no seeded op`);
+    }
+  }
+
   // ── 1. Treehouse: online post, offline post + heal, unauthorized quarantine ─
   const threadEp = ep("treehouse_thread");
   await waitUntil(
     () =>
-      founderHost.getFrames(threadEp.replica).length >= 4 &&
+      stewardHost.getFrames(threadEp.replica).length >= 4 &&
       neighborHost.getFrames(threadEp.replica).length >= 4,
     "initial treehouse thread pull",
   );
 
-  const founderPostCap = pickCapabilityForCommand(
+  const stewardPostCap = pickCapabilityForCommand(
     "Treehouse.Thread",
-    founderHost.getFrames(threadEp.replica),
-    founder.publicKeyBase64,
+    stewardHost.getFrames(threadEp.replica),
+    steward.publicKeyBase64,
     "post",
     realmByPubkey,
   );
-  assert.ok(founderPostCap, "founder post cap");
+  assert.ok(stewardPostCap, "steward post cap");
 
-  await founderHost.appendLocalFrame(
+  await stewardHost.appendLocalFrame(
     threadEp.replica,
     await authorTreehouseCommand({
       product: "Treehouse.Thread",
       replica: threadEp.replica,
-      deps: frontierIds(founderHost.getFrames(threadEp.replica)),
-      signer: founder.signer,
-      capId: founderPostCap,
-      command: { command: "post", text: "Live push from founder" },
+      deps: frontierIds(stewardHost.getFrames(threadEp.replica)),
+      signer: steward.signer,
+      capId: stewardPostCap,
+      command: { command: "post", text: "Live push from steward" },
     }),
   );
 
-  // Neighbor receives founder's post via ops_available push (pollMs is 60s)
+  // Neighbor receives steward's post via ops_available push (pollMs is 60s)
   await waitUntil(() => {
     const ops = framesToOps(
       "Treehouse.Thread",
@@ -268,11 +284,11 @@ try {
       realmByPubkey,
     );
     return observeTreehouse("Treehouse.Thread", ops).posts.some(
-      (p) => p.text === "Live push from founder",
+      (p) => p.text === "Live push from steward",
     );
-  }, "neighbor receives founder Treehouse post by push");
+  }, "neighbor receives steward Treehouse post by push");
 
-  // Neighbor goes OFFLINE, authors offline post, then goes ONLINE -> founder converges
+  // Neighbor goes OFFLINE, authors offline post, then goes ONLINE -> steward converges
   await neighborHost.goOffline();
   const neighborPostCap = pickCapabilityForCommand(
     "Treehouse.Thread",
@@ -300,13 +316,13 @@ try {
   await waitUntil(() => {
     const ops = framesToOps(
       "Treehouse.Thread",
-      founderHost.getFrames(threadEp.replica),
+      stewardHost.getFrames(threadEp.replica),
       realmByPubkey,
     );
     return observeTreehouse("Treehouse.Thread", ops).posts.some(
       (p) => p.text === "Written while offline on neighbor tab",
     );
-  }, "founder converges on neighbor offline Treehouse post");
+  }, "steward converges on neighbor offline Treehouse post");
   assert.equal(neighborHost.getPendingCount(threadEp.replica), 0);
 
   // ── 2. Township + Live Phoenix LiveView server_push convergence ────────────
@@ -338,14 +354,14 @@ try {
     }),
   );
 
-  // Wait for founderHost to converge on neighbor's Township post first
+  // Wait for stewardHost to converge on neighbor's Township post first
   await waitUntil(
     () => {
-      const view = observeTownshipMatter(founderHost.getFrames(matterEp.replica), realmByPubkey);
+      const view = observeTownshipMatter(stewardHost.getFrames(matterEp.replica), realmByPubkey);
       return view.posts.some((p) => p.text === livePostText);
     },
     () =>
-      `founder Township view converges on neighbor post (neighbor pending=${neighborHost.getPendingCount(matterEp.replica)}, neighbor feed=${JSON.stringify(neighborHost.getFeedState().routes.find((r) => r.replica === matterEp.replica))})`,
+      `steward Township view converges on neighbor post (neighbor pending=${neighborHost.getPendingCount(matterEp.replica)}, neighbor feed=${JSON.stringify(neighborHost.getFeedState().routes.find((r) => r.replica === matterEp.replica))})`,
   );
 
   // Verify Phoenix LiveView's CarrierProjection receives the browser-authored post via ops_available push!
@@ -358,22 +374,22 @@ try {
   const shedEp = ep("toolshed_shed");
   const toolEp = ep("toolshed_tool");
 
-  const founderBulletinCap = pickCapabilityForCommand(
+  const stewardBulletinCap = pickCapabilityForCommand(
     "Toolshed.Shed",
-    founderHost.getFrames(shedEp.replica),
-    founder.publicKeyBase64,
+    stewardHost.getFrames(shedEp.replica),
+    steward.publicKeyBase64,
     "post_bulletin",
     realmByPubkey,
   );
-  assert.ok(founderBulletinCap, "founder steward bulletin cap");
+  assert.ok(stewardBulletinCap, "steward bulletin cap");
 
-  await founderHost.appendLocalFrame(
+  await stewardHost.appendLocalFrame(
     shedEp.replica,
     await authorToolshedShedCommand({
       replica: shedEp.replica,
-      deps: frontierIds(founderHost.getFrames(shedEp.replica)),
-      signer: founder.signer,
-      capId: founderBulletinCap,
+      deps: frontierIds(stewardHost.getFrames(shedEp.replica)),
+      signer: steward.signer,
+      capId: stewardBulletinCap,
       command: { command: "post_bulletin", text: "Saturday shed cleanup at 9am" },
     }),
   );
@@ -396,26 +412,26 @@ try {
 
   await waitUntil(
     () =>
-      observeToolshedTool(founderHost.getFrames(toolEp.replica), realmByPubkey).requests.some(
+      observeToolshedTool(stewardHost.getFrames(toolEp.replica), realmByPubkey).requests.some(
         (r) => r.opId === borrowReq.id && !r.resolved,
       ),
-    "founder receives neighbor borrow request",
+    "steward receives neighbor borrow request",
   );
 
-  // Founder tries unconsented transfer -> quarantined as missing_consent on BOTH peers!
+  // Steward tries unconsented transfer -> quarantined as missing_consent on BOTH peers!
   const custodyCap = pickCapabilityForCommand(
     "Toolshed.Tool",
-    founderHost.getFrames(toolEp.replica),
-    founder.publicKeyBase64,
+    stewardHost.getFrames(toolEp.replica),
+    steward.publicKeyBase64,
     "custody_transfer",
     realmByPubkey,
   );
-  assert.ok(custodyCap, "founder custody cap");
+  assert.ok(custodyCap, "steward custody cap");
 
   const unconsentedFrame = await authorToolshedToolCommand({
     replica: toolEp.replica,
-    deps: frontierIds(founderHost.getFrames(toolEp.replica)),
-    signer: founder.signer,
+    deps: frontierIds(stewardHost.getFrames(toolEp.replica)),
+    signer: steward.signer,
     capId: custodyCap,
     command: {
       command: "custody_transfer",
@@ -424,7 +440,7 @@ try {
       consentSigBase64: null,
     },
   });
-  await founderHost.appendLocalFrame(toolEp.replica, unconsentedFrame);
+  await stewardHost.appendLocalFrame(toolEp.replica, unconsentedFrame);
 
   await waitUntil(() => {
     const inspected = inspectReplicaLog(
@@ -437,17 +453,17 @@ try {
     );
   }, "neighbor observes unconsented custody_transfer quarantined");
 
-  // Neighbor signs ADR 0007 consent; founder executes dual-signed transfer + due epoch 2 lease
+  // Neighbor signs ADR 0007 consent; steward executes dual-signed transfer + due epoch 2 lease
   const consentSig = await signToolshedCustodyConsent({
     replica: toolEp.replica,
     requestOpId: borrowReq.id,
-    fromPubkeyBase64: founder.publicKeyBase64,
+    fromPubkeyBase64: steward.publicKeyBase64,
     recipientSigner: neighbor.signer,
   });
   const dualTransfer = await authorToolshedToolCommand({
     replica: toolEp.replica,
-    deps: frontierIds(founderHost.getFrames(toolEp.replica)),
-    signer: founder.signer,
+    deps: frontierIds(stewardHost.getFrames(toolEp.replica)),
+    signer: steward.signer,
     capId: custodyCap,
     command: {
       command: "custody_transfer",
@@ -456,24 +472,26 @@ try {
       consentSigBase64: consentSig,
     },
   });
-  await founderHost.appendLocalFrame(toolEp.replica, dualTransfer);
+  await stewardHost.appendLocalFrame(toolEp.replica, dualTransfer);
 
-  const rootCap = pickRootDelegationId(
+  // The lease hangs from the steward's own delegation: the root's genesis stays with the root.
+  const leaseParent = pickCapabilityForCommand(
     "Toolshed.Tool",
-    founderHost.getFrames(toolEp.replica),
-    founder.publicKeyBase64,
+    stewardHost.getFrames(toolEp.replica),
+    steward.publicKeyBase64,
+    "note_condition",
     realmByPubkey,
   );
-  assert.ok(rootCap, "tool root cap");
-  await founderHost.appendLocalFrame(
+  assert.ok(leaseParent, "steward note_condition delegation");
+  await stewardHost.appendLocalFrame(
     toolEp.replica,
     await authorToolshedBorrowGrant({
       replica: toolEp.replica,
-      deps: frontierIds(founderHost.getFrames(toolEp.replica)),
-      parentDelegationId: rootCap,
+      deps: frontierIds(stewardHost.getFrames(toolEp.replica)),
+      parentDelegationId: leaseParent,
       borrowerPubkeyBase64: neighbor.publicKeyBase64,
       expiresEpoch: 2,
-      signer: founder.signer,
+      signer: steward.signer,
     }),
   );
 
@@ -482,16 +500,30 @@ try {
     return !view.custody.available && view.loan?.dueEpoch === 2 && !view.loan.overdue;
   }, "neighbor observes active leased loan");
 
-  // Founder advances beacon to epoch 3 -> overdue computed!
-  await founderHost.appendLocalFrame(
-    toolEp.replica,
-    await authorToolshedBeacon({
-      replica: toolEp.replica,
-      deps: frontierIds(founderHost.getFrames(toolEp.replica)),
-      epoch: 3,
-      signer: founder.signer,
-    }),
-  );
+  // The root signs the beacon (no published persona may), and the steward relays the signed frame
+  // over its own authenticated session: the relay checks structure, never who signed. The host keeps
+  // its own-author fence, so the frame does not go through it.
+  const beaconFrame = await authorToolshedBeacon({
+    replica: toolEp.replica,
+    deps: frontierIds(stewardHost.getFrames(toolEp.replica)),
+    epoch: 3,
+    signer: root.signer,
+  });
+  const relayClient = await connectCarrierWebSocket({
+    url: toolEp.ws_url,
+    localRealm: steward.realm,
+    replica: toolEp.replica,
+    signer: steward.signer,
+    expectedPeerRealm: toolEp.peer_realm,
+    expectedPeerPubkey: base64ToBytes(toolEp.peer_pubkey),
+    verifier: strictCarrierVerifier,
+    webSocket: WebSocket as unknown as typeof globalThis.WebSocket,
+  });
+  const beaconReport = await relayClient.relay(beaconFrame);
+  await relayClient.close();
+  assert.deepEqual(beaconReport.accepted, [beaconFrame.id], "the relay accepts the root-signed beacon");
+  assert.deepEqual(beaconReport.quarantined, []);
+  assert.deepEqual(beaconReport.rejected, []);
 
   await waitUntil(
     () =>
@@ -500,7 +532,7 @@ try {
     "neighbor computes overdue loan after epoch 3 beacon",
   );
 
-  // Neighbor requests return, founder resolves return
+  // Neighbor requests return, steward resolves return
   const returnReq = await authorToolshedRequest({
     replica: toolEp.replica,
     deps: frontierIds(neighborHost.getFrames(toolEp.replica)),
@@ -511,28 +543,28 @@ try {
 
   await waitUntil(
     () =>
-      observeToolshedTool(founderHost.getFrames(toolEp.replica), realmByPubkey).requests.some(
+      observeToolshedTool(stewardHost.getFrames(toolEp.replica), realmByPubkey).requests.some(
         (r) => r.opId === returnReq.id && r.requestKind === "return",
       ),
-    "founder receives return request",
+    "steward receives return request",
   );
 
   const returnConsent = await signToolshedCustodyConsent({
     replica: toolEp.replica,
     requestOpId: returnReq.id,
-    fromPubkeyBase64: founder.publicKeyBase64,
-    recipientSigner: founder.signer,
+    fromPubkeyBase64: steward.publicKeyBase64,
+    recipientSigner: steward.signer,
   });
-  await founderHost.appendLocalFrame(
+  await stewardHost.appendLocalFrame(
     toolEp.replica,
     await authorToolshedToolCommand({
       replica: toolEp.replica,
-      deps: frontierIds(founderHost.getFrames(toolEp.replica)),
-      signer: founder.signer,
+      deps: frontierIds(stewardHost.getFrames(toolEp.replica)),
+      signer: steward.signer,
       capId: custodyCap,
       command: {
         command: "custody_transfer",
-        toPubkeyBase64: founder.publicKeyBase64,
+        toPubkeyBase64: steward.publicKeyBase64,
         requestOpId: returnReq.id,
         consentSigBase64: returnConsent,
       },
@@ -546,12 +578,12 @@ try {
 
   // ── 3b. An offline sync paused after authentication does not land in the next profile ──
   // syncNow() runs through the production connector over a real socket. The relay's first reply after
-  // the authenticated hello is held, the host switches from founder to neighbor, then the reply is
+  // the authenticated hello is held, the host switches from steward to neighbor, then the reply is
   // released: the stale round must neither pull frames into nor acknowledge anything in the
   // neighbor's profile.
-  const fenceSeed = await fenceStorage.load("fence-founder");
+  const fenceSeed = await fenceStorage.load("fence-steward");
   assert.deepEqual(fenceSeed.profiles, {}, "the fence host starts from an empty store");
-  await fenceHost.configure(manifest.endpoints, founder, "fence-founder");
+  await fenceHost.configure(manifest.endpoints, steward, "fence-steward");
   const heldReply = new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("the paused sync never reached the relay's reply")), 15_000);
     syncGate.onHeld = () => {
@@ -583,10 +615,10 @@ try {
   );
 
   // ── 3c. An online feed sync paused mid-verification does not land in the next profile ──
-  // The feed's mount sync pulls every frame for an empty founder profile, then parks on its first
+  // The feed's mount sync pulls every frame for an empty steward profile, then parks on its first
   // signature check. The host switches to an empty neighbor profile (the feed stop does not wait
   // for that sync), then the check is released: the stale round must store nothing for the neighbor.
-  await onlineFenceHost.configure(manifest.endpoints, founder, "online-founder");
+  await onlineFenceHost.configure(manifest.endpoints, steward, "online-steward");
   const heldVerify = new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("the online sync never reached verification")), 30_000);
     verifyGate.onHeld = () => {
@@ -652,7 +684,7 @@ try {
     "PASS: live_ecosystem_gate green across Treehouse, Township (+ Phoenix LiveView push), Toolshed (ADR 0007 + leases + overdue + return), and BEAM oracle verification!",
   );
 } finally {
-  await founderHost.dispose();
+  await stewardHost.dispose();
   await neighborHost.dispose();
   await fenceHost.dispose();
   await onlineFenceHost.dispose();
