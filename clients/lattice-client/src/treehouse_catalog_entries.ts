@@ -1,3 +1,4 @@
+import {diag} from "./diag";
 // TS twin of Treehouse.CatalogEntries.observe_with_detail/2 (plan 316 PR 4a, row 390 repair (c)): authenticated
 // observations of the actual history a transport catalog's entries name. Every supplied history is authenticated (each frame
 // verified and the cutoff derived) before any entry is judged, so a missing page cannot mask a detectable forgery. Each entry
@@ -143,7 +144,7 @@ async function observe(replica: string, raw: readonly CarrierOpFrame[]): Promise
       if (frame.replica !== replica || !checked.valid) return "invalid_verified_history";
       frames.push(frame);
     }
-  } catch { return "invalid_verified_history"; }
+  } catch (e) { diag("entries:catch(146)", e); return "invalid_verified_history"; }
   const cutoff = await deriveTreehouseCatalogCutoff({replica, frames, rejected: []});
   if (!cutoff.ok) return cutoff.reason as TreehouseCatalogEntriesRefusal;
   const product = family === "thread" ? "Treehouse.Thread" : "Treehouse.Space";

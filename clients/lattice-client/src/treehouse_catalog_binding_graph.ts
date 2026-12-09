@@ -1,3 +1,4 @@
+import {diag} from "./diag";
 // TS twin of Treehouse.CatalogBindingGraph (plan 316 PR 4a): the pure binding-graph resolver for replace_catalog_v1
 // (steps 1-3 and 5-9, D-270, D-275 to D-279, OD-16, OD-17, row 320, and the rows 382/383 convergence design). Not wired:
 // treehouse_catalog_trust.ts does not call it yet (4c), so it changes no route, watermark or retained-client behaviour,
@@ -165,7 +166,7 @@ async function resolveInfo(input: CatalogBindingGraphInput): Promise<{result: Ca
 // A malformed frame (decoding or verification throws) refuses as malformed input rather than rejecting the promise (PR #221
 // bot finding at the old line 137).
 async function context(input: CatalogBindingGraphInput): Promise<Ctx | null> {
-  try { return await contextOf(input); } catch { return null; }
+  try { return await contextOf(input); } catch (e) { diag("bindgraph:context:catch(168)", e); return null; }
 }
 
 async function contextOf(input: CatalogBindingGraphInput): Promise<Ctx | null> {
@@ -357,7 +358,7 @@ function verifyKey(key: string, bytes: Uint8Array, signature: string): boolean {
   try {
     const pub = canonicalBase64Bytes(key, 32), sig = canonicalBase64Bytes(signature, 64);
     return pub !== null && sig !== null && verifyEd25519(sig, bytes, pub);
-  } catch { return false; }
+  } catch (e) { diag("bindgraph:verifyKey:catch(360)", e); return false; }
 }
 
 type Shape = {ok: false; reason: string} | {ok: true; claim: CatalogReplacementClaim; catalog: string; service: string};

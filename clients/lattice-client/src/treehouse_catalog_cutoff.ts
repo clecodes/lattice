@@ -1,3 +1,4 @@
+import {diag} from "./diag";
 import {verifyEd25519} from "./signature";
 import { canonicalUint64Scalar, portableUint64Scalar } from "./uint64";
 import { canonicalBase64Bytes, canonicalBytesForCarrierOp, canonicalBytesForCarrierTerm, canonicalHash } from "./codec";
@@ -206,7 +207,7 @@ export async function deriveTreehouseCatalogCutoff(input: TreehouseCatalogCutoff
     const bytes = canonicalBytesForCarrierTerm(["list", [binary("lattice-treehouse-recovery-cutoff-v1"), binary(snapshot.replica),
       ["list", ops.map((op) => recordTerm(op))], ["list", rejected.map((op) => recordTerm(op, true))]]]);
     return { ok: true, cutoff: { replica: snapshot.replica, frontier, logDigest: await canonicalHash(bytes) }, canonicalBytes: bytes, ops, rejected };
-  } catch { return invalid; }
+  } catch (e) { diag("cutoff:derive:catch(209)", e); return invalid; }
 }
 
 async function inspectFrame(raw: unknown, replica: string, accepted: boolean): Promise<
@@ -218,13 +219,13 @@ async function inspectFrame(raw: unknown, replica: string, accepted: boolean): P
   if (author.length !== 32) return accepted ? "invalid" : "unsupported";
   let portable: boolean;
   try { const body = term(raw.body, 64), cap = term(raw.cap, 64); portable = body && cap; }
-  catch (error) { return error instanceof UnsupportedCutoff ? "unsupported" : accepted ? "invalid" : "unsupported"; }
+  catch (error) { diag("cutoff:term:catch(221)", error); return error instanceof UnsupportedCutoff ? "unsupported" : accepted ? "invalid" : "unsupported"; }
   let bytes: Uint8Array;
   try { bytes = canonicalBytesForCarrierOp(raw); }
-  catch { return accepted ? "invalid" : "unsupported"; }
+  catch (e) { diag("cutoff:canonicalBytes:catch(224)", e); return accepted ? "invalid" : "unsupported"; }
   const hashMatches = await canonicalHash(bytes) === raw.id;
   let signatureMatches = false;
-  try { signatureMatches = sig.length === 64 && verifyEd25519(sig, bytes, author); } catch { /* invalid signature is retained evidence */ }
+  try { signatureMatches = sig.length === 64 && verifyEd25519(sig, bytes, author); } catch (e) { diag("cutoff:verifyEd25519:catch(227)", e); /* invalid signature is retained evidence */ }
   if ((hashMatches && signatureMatches) !== accepted) return "invalid";
   // Check representable authenticity before a portability refusal can hide it.
   portable = portable && ["command", "authority", "inbox", "tombstone"].includes(raw.kind) &&

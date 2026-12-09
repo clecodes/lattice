@@ -1,3 +1,4 @@
+import {diag} from "./diag";
 import {parseCatalogArtifactJson} from "./treehouse_catalog_json";
 import {portableUint64Scalar} from "./uint64";
 import {verifyEd25519} from "./signature";
@@ -112,7 +113,7 @@ export async function prepareTreehouseCatalogInstallation(input: {
     const next: InstalledTreehouseCatalogTrustV1 = {version: 1, review: value.review, histories: [history.raw],
       catalogs: [], rotations: [], cutoffProofs: [], accepted: null, blocked: null};
     return issue("propose", value.store.expected, next, null, true, ids, [selected.id], [], []);
-  } catch (error) { return rejection(error); }
+  } catch (error) { diag("trust:prepare:catch", error); return rejection(error); }
 }
 
 /**
@@ -130,7 +131,7 @@ export async function evaluateTreehouseCatalogTrust(input: {
     try {
       original = copyCatalogInput(ownValue(input, "installed"), "snapshot");
       if (!stateValid(original)) fail("trust_recovery_required");
-    } catch { fail("trust_recovery_required"); }
+    } catch (e) { diag("trust:eval:saved_copy_or_valid_catch(133)", e); fail("trust_recovery_required"); }
     // Capture both origins synchronously. Incoming cloning errors must not hide
     // saved corruption, nor may callers mutate a page while saved validation awaits.
     let candidate: Pick<typeof input, "expected" | "incoming"> | undefined, candidateError: unknown;
@@ -138,13 +139,13 @@ export async function evaluateTreehouseCatalogTrust(input: {
       const origins = {expected: ownValue(input, "expected"), incoming: ownValue(input, "incoming")};
       try { candidate = copyCatalogInput(origins, "incoming"); }
       catch (error) { throw error instanceof CatalogInputResourceError ? candidateResourceRefusal(origins) : error; }
-    } catch (error) { candidateError = error; }
+    } catch (error) { diag("trust:eval:candidate_catch(141)", error); candidateError = error; }
     const checked = await evaluateSnapshot({installed: original, expected: {trustRevision: 0, historyGeneration: 0},
       incoming: {catalogs: [], rotations: [], histories: [], cutoffProofs: []}}, true);
-    if (checked.kind === "reject") fail("trust_recovery_required");
+    if (checked.kind === "reject") { diag("trust:eval:firstpass_reject(144)", undefined, JSON.stringify({reason: checked.reason, detail: checked.detail})); fail("trust_recovery_required"); }
     if (candidate === undefined) throw candidateError;
     return await evaluateSnapshot({installed: original, ...candidate}, false);
-  } catch (error) { return rejection(error); }
+  } catch (error) { diag("trust:eval:outer_catch(147)", error); return rejection(error); }
 }
 
 // One graph/proof algorithm for both origins. The first pass has no incoming
@@ -380,6 +381,7 @@ async function evaluateSnapshot(value: {
   } catch (error) {
     if (!originalOnly && frozen !== undefined) return issue("retain_blocked", frozen.expected, frozen.next, frozen.next.blocked!.reason,
       frozen.replacement, frozen.bootstrapIds, frozen.next.blocked!.bindings, [], []);
+    diag("trust:snapshot:catch(380)", error, `originalOnly=${originalOnly}`);
     return rejection(error);
   }
 }
@@ -397,7 +399,7 @@ const encoder = new TextEncoder();
 const decisions = new WeakMap<object, {routes: VerifiedTreehouseCatalogRoute[]; blocked: TreehouseCatalogTrustReason | null}>();
 const detail = (ids: string[] = [], coreReason: string | null = null, pendingProofIds: string[] = []): TreehouseCatalogRefusalDetail => ({ids: sorted(ids), coreReason, pendingProofIds: sorted(pendingProofIds)});
 class Refusal extends Error { constructor(readonly reason: TreehouseCatalogTrustReason, readonly info = detail()) { super(reason); } }
-function fail(reason: TreehouseCatalogTrustReason, ids: string[] = []): never { throw new Refusal(reason, detail(ids)); }
+function fail(reason: TreehouseCatalogTrustReason, ids: string[] = []): never { diag("trust:fail:" + reason, new Error("fail " + reason)); throw new Refusal(reason, detail(ids)); }
 function rejection(error: unknown): TreehouseCatalogTrustDecision {
   return error instanceof Refusal ? {kind: "reject", reason: error.reason, detail: error.info} : {kind: "reject", reason: "malformed_catalog", detail: detail()};
 }
@@ -448,7 +450,7 @@ function candidateResourceRefusal(origins: {expected: unknown; incoming: unknown
     if (!safe(catalogCount) || !safe(rotationCount)) return new Refusal("malformed_catalog");
     if (catalogCount + rotationCount > 32) return new Refusal("control_history_limit");
     return new Refusal("invalid_verified_history");
-  } catch { return new Refusal("malformed_catalog"); }
+  } catch (e) { diag("trust:candidateResourceRefusal:catch(451)", e); return new Refusal("malformed_catalog"); }
 }
 function copyInput<T>(input: T): T {
   return copyCatalogInput(input);
@@ -622,7 +624,7 @@ async function observeHistory(raw: TreehouseCatalogRawHistory): Promise<Observed
   const cutoff = await deriveTreehouseCatalogCutoff(raw);
   if (!cutoff.ok) fail(cutoff.reason);
   let frames: CarrierOpFrame[];
-  try { frames = raw.frames.map(decodeCarrierOpFrame); } catch { fail("unsupported_cutoff"); }
+  try { frames = raw.frames.map(decodeCarrierOpFrame); } catch (e) { diag("trust:decodeFrames:catch(625)", e); fail("unsupported_cutoff"); }
   const product = family === "space" ? "Treehouse.Space" : "Treehouse.Thread";
   const schema = family === "space" ? treehouseSpaceSchema : treehouseThreadSchema;
   const ops = carrierOpsToSemanticOps(frames, {}, treehouseCommandDecoders(product));
@@ -653,7 +655,7 @@ async function authenticatedRawHeader(value: unknown, replica: string): Promise<
     const bytes = canonicalBytesForCarrierOp(frame, catalogRawObservationMaxDepth), key = canonicalBase64Bytes(frame.author,32), sig = canonicalBase64Bytes(frame.sig,64);
     if (key === null || sig === null || await canonicalHash(bytes) !== frame.id || !verifyEd25519(sig,bytes,key)) return null;
     return {id: frame.id, deps: frame.deps};
-  } catch { return null; }
+  } catch (e) { diag("trust:catch_null(656)", e); return null; }
 }
 async function validateRejectedHistories(histories: Iterable<TreehouseCatalogRawHistory>): Promise<void> {
   let unsupported = false;

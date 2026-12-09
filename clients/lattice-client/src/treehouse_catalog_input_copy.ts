@@ -1,6 +1,7 @@
+import {diag} from "./diag";
 import {CATALOG_RAW_NODE_LIMIT, CATALOG_RAW_STRING_LIMIT, CATALOG_RAW_EVIDENCE_DEPTH_LIMIT} from "./treehouse_catalog_raw_bounds";
 
-function malformed(): never { throw new Error("malformed_catalog"); }
+function malformed(): never { const e = new Error("malformed_catalog"); diag("input_copy:malformed", e); throw e; }
 export class CatalogInputResourceError extends Error {}
 
 // Small summaries fit a small integer; larger summaries use a single bigint.
@@ -90,7 +91,7 @@ interface Frame {
 }
 interface Budget { nodes: number; bytes: number; failure?: CatalogInputResourceError; }
 function exhaust(budget: Budget): never {
-  const error = new CatalogInputResourceError(); budget.failure = error; throw error;
+  const error = new CatalogInputResourceError(); diag("input_copy:exhaust", error, JSON.stringify({n: budget.nodes, b: budget.bytes})); budget.failure = error; throw error;
 }
 class CaptureFrame implements Frame {
   values: Iterator<unknown>;
@@ -119,6 +120,7 @@ function* children(value: object, frame: Frame, budget: Budget | undefined, memo
   let keys: (string | symbol)[];
   try { keys = Reflect.ownKeys(value); }
   catch (error) {
+    diag("input_copy:ownKeys:catch(121)", error);
     if (!array || !(error instanceof RangeError)) throw error;
     // Preserve the operator-approved engine-ceiling exception. This early
     // capture failure is not reclassified as a later resource observation.
@@ -166,6 +168,7 @@ export function copyCatalogInput<T>(input: T, evidenceBounds?: EvidenceRoot): T 
   const budget: Budget | undefined = evidenceBounds !== undefined ? {nodes: 0, bytes: 0} : undefined;
   try { return capture(input, evidenceBounds, budget); }
   catch (error) {
+    diag("input_copy:copyCatalogInput:catch(168)", error);
     // Caller metadata may throw an error from another capture. Only this
     // walk's own measured overflow can change the owner's refusal priority.
     if (error instanceof CatalogInputResourceError && error !== budget?.failure) malformed();

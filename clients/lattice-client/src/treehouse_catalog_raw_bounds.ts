@@ -1,3 +1,4 @@
+import {diag} from "./diag";
 import { canonicalUint64Scalar } from "./uint64";
 // Raw observation is wider than wire admission (64 generic composites), so a
 // signed depth-65 refusal can still be authenticated. Neither result is authority.
@@ -29,21 +30,21 @@ function withinJsonBounds(frame: unknown, maxDepth: number): boolean {
     while (pending.length > 0) {
       const current = pending[pending.length - 1]!, next = current.values.next();
       if (next.done) { if (current.owner !== undefined) active.delete(current.owner); pending.pop(); continue; }
-      if (++nodes > CATALOG_RAW_NODE_LIMIT) return false;
+      if (++nodes > CATALOG_RAW_NODE_LIMIT) { diag("raw_bounds:nodes", undefined, String(nodes)); return false; }
       const value = next.value;
       if (typeof value === "string") {
-        if (/[\uD800-\uDFFF]/u.test(value) || value.length > MAX_STRING_BYTES - bytes) return false;
+        if (/[\uD800-\uDFFF]/u.test(value) || value.length > MAX_STRING_BYTES - bytes) { diag("raw_bounds:str_surrogate_or_len", undefined, `len=${value.length} bytes=${bytes}`); return false; }
         bytes += encoder.encode(value).length;
-        if (bytes > MAX_STRING_BYTES) return false;
+        if (bytes > MAX_STRING_BYTES) { diag("raw_bounds:bytes_over", undefined, `bytes=${bytes} maxDepth=${maxDepth}`); return false; }
       } else if (value !== null && typeof value === "object") {
-        if (pending.length > maxDepth || active.has(value)) return false;
+        if (pending.length > maxDepth || active.has(value)) { diag("raw_bounds:depth_or_cycle", undefined, `pending=${pending.length} maxDepth=${maxDepth}`); return false; }
         active.add(value);
         pending.push({values: Array.isArray(value) ? value.values() : fields(value), owner: value});
       }
-      else if (value !== null && typeof value !== "number" && typeof value !== "boolean") return false;
+      else if (value !== null && typeof value !== "number" && typeof value !== "boolean") { diag("raw_bounds:bad_type", undefined, typeof value); return false; }
     }
     return true;
-  } catch { return false; }
+  } catch (e) { diag("raw_bounds:withinJsonBounds:catch", e); return false; }
 }
 
 // Histories are public JSON-shaped values. Three wrappers precede accepted
@@ -89,5 +90,5 @@ export function withinCatalogRawObservationBounds(frame: unknown): boolean {
       }
     }
     return true;
-  } catch { return false; }
+  } catch (e) { diag("raw_bounds:observation:catch", e); return false; }
 }
