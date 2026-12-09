@@ -39,8 +39,8 @@ defmodule Lattice.Registry do
 
   Every op this module authors goes through `Lattice.Op.authored/6`, so a payload, query or
   result naming an atom outside the closed wire vocabulary is refused with
-  `{:error, :unknown_atom}` before anything is signed (a peer would refuse the frame and
-  strand its descendants).
+  `{:error, :unknown_atom}` (or a lease above 2^53-1 with `{:error, :unportable_integer}`)
+  before anything is signed (a peer would refuse the frame and strand its descendants).
   """
 
   use GenServer
@@ -66,7 +66,8 @@ defmodule Lattice.Registry do
 
   @doc """
   Permanently tombstone `{realm, replica}` (an op; blocks rematerialization). Returns
-  `{:error, :unknown_atom}` if the op would name an atom outside the wire vocabulary.
+  `{:error, :unknown_atom}` if the op would name an atom outside the wire vocabulary
+  (`{:error, :unportable_integer}` for a lease above 2^53-1).
   """
   def tombstone(realm, replica), do: GenServer.call(@name, {:tombstone, {realm, replica}})
 
@@ -88,7 +89,7 @@ defmodule Lattice.Registry do
   @doc """
   Durably send `payload` from one realm to another (delivered on materialize). Returns
   `{:error, :unknown_atom}`, appending nothing, if `payload` names an atom outside the wire
-  vocabulary.
+  vocabulary (`{:error, :unportable_integer}` for a lease above 2^53-1).
   """
   def deliver(from_realm, to_realm, replica, payload) do
     GenServer.call(@name, {:deliver, from_realm, to_realm, replica, payload})
@@ -101,7 +102,8 @@ defmodule Lattice.Registry do
 
   @doc """
   Issue a durable call; returns a `Lattice.Promise`, or `{:error, :unknown_atom}` (nothing
-  appended) if `query` names an atom outside the wire vocabulary.
+  appended) if `query` names an atom outside the wire vocabulary
+  (`{:error, :unportable_integer}` for a lease above 2^53-1).
   """
   def call(from_realm, to_realm, replica, query) do
     GenServer.call(@name, {:call, from_realm, to_realm, replica, query})

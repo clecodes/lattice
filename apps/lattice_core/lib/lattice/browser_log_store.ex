@@ -7,7 +7,8 @@ defmodule Lattice.BrowserLogStore do
 
   @doc """
   The JSON-safe snapshot of a log, or `{:error, :unknown_atom}` when any op in it (accepted
-  or quarantined) names an atom outside the closed wire vocabulary. A snapshot restores
+  or quarantined) names an atom outside the closed wire vocabulary (`{:error,
+  :unportable_integer}` when one carries a lease above 2^53-1). A snapshot restores
   through `restore_payload/1`, which refuses such a name, so it is never embedded.
   """
   @spec dump_payload(Log.t()) :: {:ok, map()} | {:error, :unknown_atom | :unportable_integer}

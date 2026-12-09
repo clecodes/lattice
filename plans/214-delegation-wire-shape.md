@@ -48,6 +48,17 @@ Unchanged: body and cap integers keep their uint64 range; raw observations and s
   BEAM in both batch orders, the authoring refusal, and a control that body integers keep uint64.
   Five of its seven tests fail on `main`.
 
+## Residuals
+
+- A path-backed carrier log that already holds a lease above 2^53-1 (Plan 149 allowed it) can no
+  longer be served: `Holder` pull pages refuse with `unportable_integer`, the same way an off-list
+  atom does. Nothing has been deployed and no production path authors such a lease.
+- JSON number spelling (`3.0`, `1e3`) still diverges, wire-wide and before this change: row 286.
+- At `CatalogTrust` scan, a catalog history frame with a high lease or a non-canonical
+  `author`/`sig` now fails `decode_op` and classifies as unsupported rather than invalid. For the
+  high lease the public verdict is unchanged (`entry-high-lease-profile` peer fixture still gives
+  reject / `invalid_verified_history`); the base64 case was not probed separately.
+
 ## Row 212 finding (not implemented)
 
 A first cut applied one 2^53-1 limit to every op-frame integer, as the 2026-10-30 ruling asked.

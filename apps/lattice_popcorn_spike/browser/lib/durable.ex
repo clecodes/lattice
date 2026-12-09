@@ -51,7 +51,8 @@ defmodule LatticeBrowser.Durable do
   @doc """
   The storage capsule for the trusted host, or `{:error, :unknown_atom}` when the log holds
   an op naming an atom outside the closed wire vocabulary (a legacy log): the snapshot would
-  not restore, so it is refused rather than embedded.
+  not restore, so it is refused rather than embedded. A lease above 2^53-1 refuses the same way
+  with `{:error, :unportable_integer}`.
   """
   @spec capsule(map()) :: {:ok, map()} | {:error, :unknown_atom | :unportable_integer}
   def capsule(state) do
@@ -136,7 +137,8 @@ defmodule LatticeBrowser.Durable do
 
   @doc """
   The log's op frames for upload, or `{:error, :unknown_atom}` when any op names an atom
-  outside the closed wire vocabulary (the server would refuse the frame).
+  outside the closed wire vocabulary (the server would refuse the frame), or
+  `{:error, :unportable_integer}` for a lease above 2^53-1.
   """
   @spec upload(map()) :: {:ok, [map()]} | {:error, :unknown_atom | :unportable_integer}
   def upload(%{log: nil}), do: {:ok, []}
@@ -146,8 +148,11 @@ defmodule LatticeBrowser.Durable do
     |> Log.topo_ops()
     |> Enum.reduce_while({:ok, []}, fn op, {:ok, acc} ->
       case Wire.encode_op_checked(op) do
-        {:ok, frame} -> {:cont, {:ok, [frame | acc]}}
-        {:error, reason} = error when reason in [:unknown_atom, :unportable_integer] -> {:halt, error}
+        {:ok, frame} ->
+          {:cont, {:ok, [frame | acc]}}
+
+        {:error, reason} = error when reason in [:unknown_atom, :unportable_integer] ->
+          {:halt, error}
       end
     end)
     |> case do

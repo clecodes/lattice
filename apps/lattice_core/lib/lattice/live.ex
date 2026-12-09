@@ -77,7 +77,8 @@ defmodule Lattice.Live do
   additional `Lattice.CapStore` revocation is defense-in-depth that also blocks a
   *direct* `Lattice.Gateway.call` bypassing `authorize/2`. Returns the updated log, or
   `{:error, :unknown_atom}` (nothing signed, nothing revoked) if the revoke op would name an
-  atom outside the closed wire vocabulary.
+  atom outside the closed wire vocabulary (`{:error, :unportable_integer}` for a lease above
+  2^53-1).
   """
   @spec revoke(Log.t(), Identity.t(), String.t(), String.t()) ::
           {:ok, Log.t()} | {:error, :unknown_atom | :unportable_integer}

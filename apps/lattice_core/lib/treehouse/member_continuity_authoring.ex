@@ -77,7 +77,8 @@ defmodule Treehouse.MemberContinuityAuthoring do
   Measure the exact ordinary one-push envelope, including its actual signature bytes.
 
   The measurement uses the checked frame encode, so an atom name outside the closed wire
-  vocabulary refuses with `{:error, :unknown_atom}`. Review and assembly both run it on the
+  vocabulary refuses with `{:error, :unknown_atom}` and a lease above 2^53-1 with
+  `{:error, :unportable_integer}`. Review and assembly both run it on the
   unsigned candidate, so the refusal comes before a signature is ever requested.
   """
   @spec envelope_status(Op.t()) ::
