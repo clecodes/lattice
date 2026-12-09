@@ -748,5 +748,14 @@ defmodule LatticeCarrierServer.Operator.ReleaseRuntimeTest do
     }
   end
 
+  test "a malformed release binding closes the listener instead of crashing" do
+    for bad <- [:invalid, {:only_owner}, nil] do
+      assert {:error, :release_closed} =
+               Listener.Transport.listen(%{socket_opts: [{:release_bind, bad}, port: 0]})
+    end
+
+    assert {:error, :release_closed} = Listener.Transport.listen(%{socket_opts: [port: 0]})
+  end
+
   defp nonce(value), do: Base.url_encode64(:crypto.hash(:sha256, value), padding: false)
 end

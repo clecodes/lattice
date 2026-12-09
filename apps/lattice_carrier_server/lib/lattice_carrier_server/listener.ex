@@ -126,7 +126,7 @@ defmodule LatticeCarrierServer.Listener.Transport do
       {{:release_bind, {owner, instance}}, rest} ->
         listen_bound(owner, instance, %{opts | socket_opts: rest})
 
-      nil ->
+      _unbound_or_malformed ->
         {:error, :release_closed}
     end
   end
