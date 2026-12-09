@@ -9,6 +9,7 @@ import { copyText } from "../../ui/clipboard";
 import { Composer } from "../../ui/Composer";
 import { MessageList } from "../../ui/MessageList";
 import { MessageSheet } from "../../ui/MessageSheet";
+import { createLatePublisher, detailsRoute, heldLate } from "../../ui/message_details_view";
 import { sheetFor, sheetItems } from "../../ui/message_sheet";
 import { createOpenMarks } from "../../ui/thread_view";
 import type { ConfirmedItem } from "../../ui/message_sheet";
@@ -134,6 +135,17 @@ export default function ThreadScreen(): React.JSX.Element {
 
   const copy = useCallback((text: string) => void copyText(text).catch(() => setError(messageCopy.copyFailed)), [setError]);
   const openInfo = useCallback(() => router.push({ pathname: "/thread-info/[replica]", params: { replica } }), [replica]);
+  // Row 702: the merged late-arrival flag (the projection's, or the one held since open) is what the list shows,
+  // so that is what the details route is given, with the replica it reads its own timeline from.
+  // The details screen decides from the live projection and the captions this screen holds, published here while
+  // it is open: under the current session only, for this route's replica only, and only ids seen under that session.
+  const latePublisher = useRef(createLatePublisher()).current;
+  const published = latePublisher.take(session, replica, timeline);
+  useEffect(() => (session ? heldLate.hold(session, replica, published) : undefined), [session, replica, published]);
+  const openDetails = useCallback(
+    (m: MessageView) => router.push(detailsRoute(replica, m.id, m.arrivedLate || marks.arrivedLate.has(m.id))),
+    [replica, marks],
+  );
   const headerRight = useCallback(
     () =>
       timeline ? (
@@ -188,6 +200,7 @@ export default function ThreadScreen(): React.JSX.Element {
         onClose={() => setSheetId(null)}
         onEdit={(m) => setEditing({ id: m.id, ref: m.ref, text: m.text })}
         onCopy={(m) => copy(m.text)}
+        onDetails={openDetails}
         onConfirmed={confirmed}
       />
     </KeyboardAvoidingView>

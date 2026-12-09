@@ -211,7 +211,7 @@ unchanged after Save or Cancel, and edit keystrokes are never saved as a draft. 
 the sheet as its accessibility action ("Message actions", `activate` on iOS, `longpress` on
 Android) with a hint, and the backdrop is hidden from screen readers; VoiceOver itself was not run.
 Not yet in the sheet at M1b.3: Copy (added at M1b.5)
-and Details (no Message details screen yet). At the largest text size the confirmation sentence scrolls inside the card.
+and Details (added at row 702, partial: see Message details). At the largest text size the confirmation sentence scrolls inside the card.
 
 M1b.4 as built: on open, a divider with its count ("3 unread", read out as "3 unread from here")
 sits above the first unread id, after that message's day separator, and ends an author run. It
@@ -232,7 +232,8 @@ counted", the judge's reason, and a "Copy text" button beside it; Copy text is a
 accessibility action on the bubble, whose label includes the reason. The long-press sheet now
 offers Copy first for every message with text (Copy only on a not-counted message, or once the
 thread no longer takes changes from this key), so no bubble is selectable; the screen reader hears
-"Copied". Details is still not in the sheet (no Message details screen).
+"Copied". Details was added at row 702: it is offered for every message, removed and not counted included,
+and opens the partial Message details screen.
 
 M1b.6 as built: in an archived thread a banner, "Archived. No new messages.", replaces the composer for
 every key, the moderator included, and comes before any reason about this key (removed, revoked); it
@@ -250,6 +251,19 @@ Info label is capped at 1.5x text size so it does not push the title out of the 
 
 **Message details.** Author name and key check, first-seen time labelled as "first on this
 phone", delivery, standing, edit history count, and "Verify" which opens the op in Verify.
+
+*As built (row 702): partial.* The screen ships without the Verify action (here and in the navigation at the
+top), without delivery, and with an edited flag (Yes or No) rather than an edit-history count; all three are
+deferred to row 715, which also covers dependency ids and the remover's identity. It shows the author's name
+and key check, the message id, counted or not counted with the judge's reason, edited, who removed it by role
+only, and one sentence on why the post is where it is. There are no timestamps of any kind, so the
+"first on this phone" time is not shown either: posts are ordered by the group's shared rule, not by time. A
+post the thread captions "Arrived later" says it was unread and sorted above a post this phone had already
+marked (the positional rule over the read marker, not an arrival time and not a claim that the post was on
+screen). A post of mine the group does not count says it is listed after the counted posts. The screen takes the
+replica, the message id and that merged flag as route parameters, and keeps the flag only when the projection
+flags the post or the open thread screen on that replica still holds its caption, so a route flag alone never
+claims a late arrival. Core tests cover the view logic; the route file is not render-tested.
 
 **Thread info.** Title, message and op counts, size against the rollover thresholds (4,000
 ops, 8 MiB), Archive (moderator), Continue in a new thread (moderator and admin abilities).

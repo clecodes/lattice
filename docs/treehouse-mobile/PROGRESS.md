@@ -29,7 +29,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Milestone | M1 closing review fixes landed at Core (custody no longer falls back to memory; re-sync, recovery Export, removed phase, audit relay comparison and grant matching corrected). M1b.1 to M1b.7 done at Simulator against a loopback relay with a Node second participant: Threads tab, thread screen, edit and delete, arrived-later and unread (M1b.1 to M1b.4); refusal states with Copy text back (M1b.5), archived thread and Thread info (M1b.6), and the Group tab with Relay, Safety, My key, Export to a file and Verify & audit (M1b.7). M1a complete (M1a.8 CI job written; its first hosted run, 45828628753, failed at `npm ci` with ERESOLVE, fixed on 2026-11-30 by pinning react-dom to Expo SDK 58's 19.3.0; the hosted rerun is not recorded in this file). M1 exit check run at Simulator tier on 2026-11-30 against the public demo relay, with its Sim comparison open, so not passed against the written exit criterion ("results equal to Sim", 06): phone as demo-founder, the branch's browser starter as demo-neighbor, an offline period by Pause sync, edit and delete from the phone, all equal to a lattice-client `observeTreehouse` pull of the relay; phone, browser and observer share that materializer, so the judge, order and winning text were not checked independently; browser-side edit not exercised. M1 is NOT done overall. Remaining: a green hosted `Treehouse mobile core` run; the named-tests audit across 03 was not redone; the read marker still marks the whole timeline on open |
 | Highest evidence tier reached | Simulator |
 | Works today | M1 exit (2026-11-30): with the demo origin unset the dev build ran against the public demo relay `wss://lattice-demo-wss.fly.dev` as demo-founder and conversed with the browser starter (demo-neighbor) both ways and through a Pause sync period; the phone's edit and delete reached the browser; all equal to a lattice-client pull of the relay that shares its materializer with the app (`docs/treehouse-mobile/evidence/m1_exit_comparison.txt`). Earlier runs, on the iPhone 17 Pro simulator (iOS 26.5) with the dev build pointed at a loopback relay (`EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN=http://127.0.0.1:4100`): the app launches into the tabs; Threads lists the thread and pushes `thread/[replica]` (a colon-bearing replica id survives as a route param); a post goes "On relay" and the relay's own ids grow; backgrounding closes the app's relay sockets and foregrounding reopens them and posts again; after force-quit and relaunch both posts are present and still on the relay; self-check passes (custody, sqlite row round-trip, crypto); the `SqliteReplicaStore` check passes 6/6 on expo-sqlite. Since M1b.5 to M1b.7 (durable screenshots in `docs/treehouse-mobile/evidence/`): after the admin revokes this key's post grant (second participant `--revoke founder`), a post signed while paused shows Not counted with the judge's reason and Copy text, and the composer is replaced by the reason naming the admin (`m1b5_cannot_post_bar.png`); the long-press sheet's Copy puts the text on the clipboard (`m1b5_sheet_copy.png`); a moderator archive from Thread info or from the other side replaces the composer with "Archived. No new messages." for both roles, with no manual sync (`m1b6_founder_archived_banner.png`, `m1b6_neighbor_live_banner.png`), and the Threads tab moves it under Archived threads; the Group tab shows summary, Relay (hosting sentence, address, per-route connection, Sync now, Pause sync switch), Safety, My key and Export; Verify & audit lists the revoked grant and the not-counted op with `revoked_capability` (`m1b7_audit_revoked_not_counted.png`); Export writes `Documents/treehouse-space-<id>.frames.json` and opens the share sheet; ops authored by the other side while the app was backgrounded arrived on foreground with no relaunch (scratchpad screenshot only); a tampered Thread frame gives history_invalid with Export and Re-sync, and re-sync comes back Live in `_r1` with the old store untouched (`m1b7_history_invalid_recovery.png`); the demo bar's role switcher works (the role resets to the first demo role on relaunch; its label read "Founder" then and reads "Started this group" since the closing round, not seen on a device). Since M1b.1 to M1b.4 (durable screenshots in `docs/treehouse-mobile/evidence/`): a second participant's post raises a row's unread count with no manual sync and opening the thread clears it; three posts made with sync paused show "Saved on this phone", survive a force-relaunch with the draft, and go "On relay" on resume; edit shows "edited" with the draft kept, delete shows the placeholder, a moderator Remove shows its placeholder; a post from the other participant while this phone was paused sorts above this phone's later posts with "Arrived later", is counted on the Threads row and sits under an "N unread" divider; screens show names as You, petname or key check, never the realm; dark mode and large or accessibility text sizes were checked on the Threads tab and the thread screen, with the exceptions listed under Known gaps ("Not seen on a device"). After the review round, a 14-message backlog plus three new posts opened under a "3 unread" divider with no false "Arrived later" caption and the row cleared on return (`docs/treehouse-mobile/evidence/m1b_review_divider_no_false_caption.png`). The history_invalid notice after a tampered frame, Export and re-sync into a fresh `_r1` store have a durable screenshot from the M1b.7 rerun (`docs/treehouse-mobile/evidence/m1b7_history_invalid_recovery.png`); the stage 1 screenshots of the same are gone. Core: carry-over of the M0 snapshot outbox (a failed carry-over is history_invalid), the M1a.7 review fixes (not yet on a device), gated merges only through the session, lifecycle binding, `useReadModel` over `useSyncExternalStore`, the read models against Sim vectors and the judge, the command pipeline, the demo fence (release bundle holds no demo strings) |
-| Does not work today | The People tab, the admin's Invite screens, revoke and the Person screen (row 624) ran on a simulator only in the M2 exit run of 2026-11-30, as the demo-founder role; Person Save and Clear never ran on a device; people management (remove, make moderator, transfer admin) is built at Core only (row 638) and was never seen on a simulator or device; Continue in a new thread, rollover and the successor link are absent (G-2); Message details is not in the sheet; Copy gives no visible acknowledgement (screen reader only); the lapsed-grant and removed-from-group refusal lines and the `lapsed`/`not_usable` audit states have no fixture and ran in Core only; the demo role is not persisted across launches; the custody fix (no memory fallback, `key_unavailable` instead of a new key) is Core only, since dev builds use demo keys and no release build ran on a device; VoiceOver itself never ran (only the accessibility tree was read); carry-over never ran on a device; building the judged view costs about 5 s at 4,000 ops in Node (quadratic, Hermes not measured); a phone's own key on the public demo relay (G-1: the phone side is Core only against a local demo-admission relay, row 632); the CI job has no green hosted run yet (its first run failed at `npm ci`); lint is not configured |
+| Does not work today | The People tab, the admin's Invite screens, revoke and the Person screen (row 624) ran on a simulator only in the M2 exit run of 2026-11-30, as the demo-founder role; Person Save and Clear never ran on a device; people management (remove, make moderator, transfer admin) is built at Core only (row 638) and was never seen on a simulator or device; Continue in a new thread, rollover and the successor link are absent (G-2); Message details is partial (no Verify, delivery or edit-history count, row 715); Copy gives no visible acknowledgement (screen reader only); the lapsed-grant and removed-from-group refusal lines and the `lapsed`/`not_usable` audit states have no fixture and ran in Core only; the demo role is not persisted across launches; the custody fix (no memory fallback, `key_unavailable` instead of a new key) is Core only, since dev builds use demo keys and no release build ran on a device; VoiceOver itself never ran (only the accessibility tree was read); carry-over never ran on a device; building the judged view costs about 5 s at 4,000 ops in Node (quadratic, Hermes not measured); a phone's own key on the public demo relay (G-1: the phone side is Core only against a local demo-admission relay, row 632); the CI job has no green hosted run yet (its first run failed at `npm ci`); lint is not configured |
 
 ## Status board
 
@@ -125,7 +125,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Android SecureStore can answer null for a key it cannot decrypt | `expo-secure-store`'s Android module (`SecureStoreModule.kt`) returns null and removes the entry when a value cannot be decrypted (after a reinstall or backup restore), so the app would create a new key there. iOS answers null only for errSecItemNotFound. Android is M4 | M4 |
 | Re-sync reopens a leftover fresh store | since the closing round the re-sync pointer is saved only after the fresh store opens with verified history; a fresh `_r{n}` file left by a failed attempt is reopened, not replaced (nothing is deleted), so a damaged leftover keeps re-sync failing | 04 |
 | Removed versus re-invited uses the judge's order (ceremony state now routes the launch) | since M2.1 the saved joiner ceremony step decides the launch stage and the join screen, but `SessionStatus` still infers `joining` from the Space; `session_status.ts` calls a key joining when an honored, unrevoked invitation sorts after its last honored removal in the judge's canonical order (an app display rule over the judge's order, not a protocol fact); a saved ceremony state replaces it in M2 | M2 |
-| Details not in the message sheet | there is no Message details screen | M2 |
+| Message details is partial | Details is in the sheet (row 702) and opens a screen without the Verify action, delivery, an edit-history count, dependency ids or the remover's identity; the route file is not render-tested | row 715 |
 | Copy has no visible acknowledgement | only the screen reader hears "Copied" | M3 |
 | Demo role not persisted across launches | the app comes back as the first demo role (labelled "Started this group" since the closing round, "Founder" before) after a relaunch (dev only) | M1b |
 | Expo patch versions behind SDK 58.1 | `npx expo install --check` (2026-11-30, after the ERESOLVE fix) asks for expo ~58.1.0, expo-file-system ~58.0.15 and expo-router ~58.0.33; react and react-dom are not flagged. Not changed in the CI fix, because moving expo needs a dev-build rebuild and a simulator rerun | M1b |
@@ -199,6 +199,64 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 ## Log
 
 Newest first.
+
+### 2026-12-08 · fix(treehouse-mobile): row 702 review round 3: Details' late caption is per session and live
+
+Details now decides the late-arrival sentence from the live thread only: the projection's flag, or a caption the
+thread screen holds under the current app session (`heldLate` is keyed by session object, then replica). The
+route's `late` parameter is still passed but no longer decides, so a marker write that lands after Details opened
+can still show the caption; the details screen subscribes to the store (`useSyncExternalStore`). The thread screen
+publishes through `createLatePublisher`, which starts over on a session or replica change and publishes nothing
+until it has the route replica's timeline; a post of mine is never captioned. The late-copy test now checks the
+sentence's words (fails with the old "already shown"). Known gap, not changed here: the thread bubble's own
+`OpenMarks` still keeps captions across a session switch (follow-up). The re-render of the mounted screens is not
+render-tested. Ran: `tsc --noEmit` (exit 0) and `npm run test:core` (exit 0; 443 of 443 pass). No Simulator run.
+Tier: Core.
+
+### 2026-12-08 · fix(treehouse-mobile): row 702 review round 2: Details takes the late caption from the thread screen
+
+The late-arrival sentence no longer re-derives the caption from the current timeline (`lateClaimHolds` is gone):
+it dropped a genuine caption once the posts below stopped counting, and it accepted `late=1` for two counted posts
+under an empty read marker. The thread screen now publishes the arrived-later ids it holds (`heldLate`, one entry
+per open screen, released on unmount), and Details keeps the route's flag only when the projection flags the post
+or that hold has it. A not-counted post of mine says it is listed after the counted posts. The thread screen
+pushes `detailsRoute(...)`, which a Core test checks names the details route for that message; the JSX wiring of
+`onDetails` is still not render-tested. A session-backed test checks that a timeline carries its own replica, the key both sides of the hold use. Ran: `tsc --noEmit` (exit 0) and `npm run test:core` (exit 0; 440 of 440 pass). No Simulator
+run. Tier: Core.
+
+### 2026-12-07 · fix(treehouse-mobile): row 702 review round 1: Message details guards and wording
+
+`messageIn` reads only the timelines' own keys, so a route replica such as `constructor` shows the missing-message
+state instead of throwing. A post edited and then deleted says Edited: Yes (from its lineage; the bubble's badge
+is dropped on removal). The late-arrival flag from the route is kept only when the post is counted and a counted
+post sorts below it in the same thread and the post is not mine (`lateClaimHolds`, a structural check; the screen
+reaches it only through `messageDetailsFor`, which Core tests drive from the route parameters), and its sentence now says the
+phone had "already marked" that post, not "shown" it, since the read marker marks the whole timeline. The
+sheet's pick dispatch moved into `runPick` (`message_sheet.ts`), which the component calls and a Core test drives
+with spies. The details screen sets the platform monospace font and a "Thread" back title (not seen on a
+device). The snapshot's
+"Does not work today" row no longer says Details is absent. Ran: `tsc --noEmit` (exit 0) and `npm run test:core`
+(exit 0; 438 of 438 pass). No Simulator run. Tier: Core.
+
+### 2026-12-07 · fix(treehouse-mobile): row 702 review: drop out-of-scope _layout entry, unused string, cast, stale comments
+
+The route entry for `thread/details` in `_layout.tsx` is withdrawn (that file is outside row 702's scope; the
+screen sets its title inline), the unused `notCounted` string and the `ConfirmedItem` cast are gone, and the
+sheet comments and test names say "Copy and Details". Withdrawing the `_layout` entry also dropped the route's
+pre-mounted title and its "Thread" back title (round 1 sets the back title inline; pre-mounting is a follow-up).
+Tier: Core (no run recorded for this commit on its own).
+
+### 2026-12-07 · feat(treehouse-mobile): a partial Message details sheet explains where a post sits and why (row 702)
+
+Details is now in the long-press sheet for every message (removed and not counted included) and opens
+`thread/details`, which takes the replica, the message id and the thread's merged late-arrival flag as
+parameters and reads only that replica's timeline. Pure logic in `src/ui/message_details_view.ts`: author name
+and key check, message id, counted or not counted with the judge's reason, edited flag, removal by role, and one
+sentence on why the post is there. No timestamps. The late-arrival sentence avoids the word "read" (the strings
+test forbids it): "It was unread and sorted above a post this phone had already shown." Partial by design:
+no Verify action, delivery, edit-history count, dependency ids or remover identity (row 715). Ran: `tsc
+--noEmit` and `npm run test:core` (exit 0; 435 of 435 pass). The route file and the sheet's render are
+not render-tested (no harness); no Simulator run. Tier: Core.
 
 ### 2026-12-06 · fix(treehouse-mobile): member management review round 3, one handover at a time and moves after the saves (row 638)
 
