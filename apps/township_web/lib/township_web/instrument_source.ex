@@ -16,7 +16,7 @@ defmodule TownshipWeb.InstrumentSource do
   Load the configured instrument source.
 
   With no options, returns the result verified once at application start
-  (`TownshipWeb.InstrumentSource.Cache`), or loads directly when the cache is not running. Any
+  (`TownshipWeb.InstrumentSource.Cache`), or loads directly only when no result has ever been stored. Any
   explicit option (`source:`, `bundle_dir:`) bypasses the cache and loads directly.
   """
   @spec load(keyword()) :: {:ok, payload()} | {:error, load_error()}

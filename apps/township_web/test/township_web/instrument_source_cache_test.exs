@@ -23,8 +23,13 @@ defmodule TownshipWeb.InstrumentSourceCacheTest do
       assert html_response(conn, 200) =~ "Township"
     end
 
-    # Fixed behaviour: at most the one load made when the cache started.
-    assert TownshipWeb.CountingSource.count() <= 1
+    # The one load happened at application start, before the counting source was installed.
+    assert TownshipWeb.CountingSource.count() == 0
+  end
+
+  test "repeated load/0 calls never reach the source" do
+    for _ <- 1..10, do: assert({:ok, _} = TownshipWeb.InstrumentSource.load())
+    assert TownshipWeb.CountingSource.count() == 0
   end
 
   test "an error result is loaded once and reused across requests", %{conn: conn} do
@@ -79,8 +84,20 @@ defmodule TownshipWeb.InstrumentSourceCacheTest do
              TownshipWeb.InstrumentSource.load()
   end
 
-  test "with the cache process absent, load/0 still returns a result" do
+  test "a stopped cache keeps serving the last verified result without reloading" do
     :ok = Supervisor.terminate_child(TownshipWeb.Supervisor, TownshipWeb.InstrumentSource.Cache)
+
+    on_exit(fn ->
+      Supervisor.restart_child(TownshipWeb.Supervisor, TownshipWeb.InstrumentSource.Cache)
+    end)
+
+    for _ <- 1..10, do: assert({:ok, _payload} = TownshipWeb.InstrumentSource.load())
+    assert TownshipWeb.CountingSource.count() == 0
+  end
+
+  test "with no stored result at all, load/0 still returns a result" do
+    :ok = Supervisor.terminate_child(TownshipWeb.Supervisor, TownshipWeb.InstrumentSource.Cache)
+    TownshipWeb.InstrumentSource.Cache.clear()
 
     on_exit(fn ->
       Supervisor.restart_child(TownshipWeb.Supervisor, TownshipWeb.InstrumentSource.Cache)
