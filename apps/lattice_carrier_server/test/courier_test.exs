@@ -485,6 +485,31 @@ defmodule LatticeCarrierServer.CourierTest do
     assert file_snapshot(path) == before
   end
 
+  @tag :tmp_dir
+  test "the courier refuses an operation over the relay size limit", context do
+    {holder, path, author} = holder(context, relay_realms: ["author"])
+    assert :ok = Holder.prove_durability(holder)
+    assert {:ok, snapshot} = Holder.courier_snapshot(holder)
+    op = oversized_op(author)
+    assert {:ok, size} = LatticeCarrierServer.RelayBounds.encoded_size(op)
+    assert size > LatticeCarrierServer.RelayBounds.max_op_bytes()
+    before = File.read!(path)
+
+    assert {:error, :op_too_large} = Holder.courier(holder, op, reviewed(snapshot, op))
+    assert File.read!(path) == before
+    assert Holder.op_ids(holder) == []
+  end
+
+  defp oversized_op(author) do
+    build = &Op.new(author, @replica, [], :command, {:post, String.duplicate("x", &1)})
+
+    Enum.find_value(60_000..64_000//200, fn n ->
+      op = build.(n)
+      {:ok, size} = LatticeCarrierServer.RelayBounds.encoded_size(op)
+      if size > LatticeCarrierServer.RelayBounds.max_op_bytes(), do: op
+    end)
+  end
+
   defp holder(context, options \\ []) do
     path = Path.join(context.tmp_dir, "matter.log")
     {initial, options} = Keyword.pop(options, :initial_log, Log.new(@replica))

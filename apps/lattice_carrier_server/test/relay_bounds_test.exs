@@ -1,9 +1,12 @@
 defmodule LatticeCarrierServer.RelayBoundsTest do
   use ExUnit.Case, async: false
 
-  alias Lattice.Carrier.{WebSocket, Wire}
+  import ExUnit.CaptureLog
+
+  alias Lattice.Carrier.{Session, Telemetry, WebSocket, Wire}
   alias Lattice.{Identity, Log, Op}
-  alias LatticeCarrierServer.Holder
+  alias Lattice.Transport.WebSocket.Client
+  alias LatticeCarrierServer.{Holder, RelayBounds}
 
   @replica "replica:carrier-server:relay-bounds"
   @frame_budget 64_000
@@ -15,7 +18,7 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
     server_identity = Identity.from_seed("town-node", "relay-bounds-server-#{suffix}")
     relay_identity = Identity.from_seed("resident", "relay-bounds-client-#{suffix}")
     base = Op.new(author, @replica, [], :command, {:post, "base"})
-    big = sized_op(relay_identity, [base.id], 63_900)
+    big = sized_op(relay_identity, [base.id], 63_900, 63_892)
     tail = Op.new(relay_identity, @replica, [big.id], :command, {:post, "tail"})
     path = Path.join(tmp_dir, "matter.log")
     instance = {:relay_bounds, suffix}
@@ -68,6 +71,389 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
     assert :ok = WebSocket.close(fresh)
   end
 
+  test "the limit is derived from the page budget, the envelope and a full-length cursor" do
+    assert RelayBounds.max_op_bytes() == 63_450
+    assert RelayBounds.max_served_op_bytes() == 63_713
+    assert RelayBounds.emitted_cursor_bytes() == 249
+  end
+
+  test "the largest admitted operation and a full-length cursor fill one page exactly" do
+    identity = Identity.from_seed("resident", "relay-bounds-exact-#{System.unique_integer()}")
+    limit = RelayBounds.max_op_bytes()
+    op = exact_op(identity, limit)
+
+    assert encoded_size(op) == limit
+    assert :ok = RelayBounds.admit_op(op)
+
+    assert {:ok, frame} = Wire.encode_op_checked(op)
+    cursor = %{"pad" => String.duplicate("c", 512 - byte_size(~s({"pad":""})))}
+    assert byte_size(Jason.encode!(cursor)) == 512
+    reply = %{"type" => "ops", "ops" => [frame], "next_cursor" => cursor}
+    assert byte_size(Jason.encode!(reply)) == @frame_budget
+
+    over = sized_op(identity, [], limit + 12, limit + 1)
+    assert encoded_size(over) > limit
+    assert {:error, :op_too_large} = RelayBounds.admit_op(over)
+  end
+
+  @tag :tmp_dir
+  test "an emitted cursor never exceeds the reserved size", %{tmp_dir: tmp_dir} do
+    ctx = boot(tmp_dir, "cursor")
+    identity = ctx.relay_identity
+
+    ops =
+      for n <- 1..3 do
+        sized_op(identity, [ctx.base.id], 40_000, 39_000, "page #{n}")
+      end
+
+    for op <- ops, do: assert({:ok, _} = Holder.relay(ctx.holder, identity.realm_id, op))
+
+    pages = drain_pull_pages(ctx.holder, nil, [])
+    assert length(pages) > 1
+
+    for %{"next_cursor" => cursor} <- pages do
+      assert byte_size(Jason.encode!(cursor)) <= RelayBounds.emitted_cursor_bytes()
+      assert byte_size(Jason.encode!(cursor)) <= 512
+    end
+  end
+
+  @tag :tmp_dir
+  test "an operation over the limit is refused as malformed and nothing is stored", %{
+    tmp_dir: tmp_dir
+  } do
+    ctx = boot(tmp_dir, "malformed")
+    attach_refused()
+    before = File.read!(ctx.path)
+    big = sized_op(ctx.relay_identity, [ctx.base.id], 63_900, 63_800)
+    small = Op.new(ctx.relay_identity, @replica, [ctx.base.id], :command, {:post, "small"})
+
+    client = authenticated_client(ctx)
+    assert "malformed" = relay_reason(client, big)
+    assert File.read!(ctx.path) == before
+    assert_receive {:relay_refused, %{reason: :op_too_large, side: :server}}, 1_000
+
+    assert "relay_result" = relay_reason(client, small)
+    assert :ok = Client.close(client)
+  end
+
+  @tag :tmp_dir
+  test "the limit is measured on the server's own encoding", %{tmp_dir: tmp_dir} do
+    ctx = boot(tmp_dir, "direct")
+    big = sized_op(ctx.relay_identity, [ctx.base.id], 63_900, 63_800)
+
+    assert {:error, :op_too_large} = Holder.relay(ctx.holder, ctx.relay_identity.realm_id, big)
+  end
+
+  @tag :tmp_dir
+  test "a bad-signature operation over the limit is refused and not quarantined", %{
+    tmp_dir: tmp_dir
+  } do
+    ctx = boot(tmp_dir, "forged")
+    big = sized_op(ctx.relay_identity, [ctx.base.id], 63_900, 63_800)
+    forged = %{big | sig: :binary.copy(<<0>>, byte_size(big.sig))}
+    before = File.read!(ctx.path)
+
+    client = authenticated_client(ctx)
+    assert "malformed" = relay_reason(client, forged)
+    assert :ok = Client.close(client)
+    assert File.read!(ctx.path) == before
+    assert {:ok, %Log{quarantine: []}} = Log.restore(ctx.path)
+  end
+
+  @tag :tmp_dir
+  test "a relay-enabled holder with an unservable stored operation starts, reports it, serves reads and refuses relays",
+       %{tmp_dir: tmp_dir} do
+    suffix = System.unique_integer([:positive])
+    identity = Identity.from_seed("resident", "relay-bounds-stored-#{suffix}")
+    author = Identity.from_seed("author", "relay-bounds-stored-author-#{suffix}")
+    base = Op.new(author, @replica, [], :command, {:post, "base"})
+    huge = sized_op(identity, [base.id], 63_900, 63_800)
+    path = Path.join(tmp_dir, "stored.log")
+    assert :ok = @replica |> Log.new() |> Log.append!(base) |> Log.append!(huge) |> Log.dump(path)
+    parent = self()
+    handler = {__MODULE__, make_ref()}
+
+    assert :ok =
+             Telemetry.attach(
+               handler,
+               [:lattice, :carrier, :stored_op_too_large],
+               fn _event, measurements, _meta, parent ->
+                 send(parent, {:stored, measurements})
+               end,
+               parent
+             )
+
+    on_exit(fn -> Telemetry.detach(handler) end)
+
+    log =
+      capture_log(fn ->
+        ctx = boot(tmp_dir, "stored", path: path, identity: identity, base: base)
+        send(parent, {:ctx, ctx})
+      end)
+
+    assert_receive {:ctx, ctx}
+    assert_receive {:stored, %{count: 1}}, 1_000
+    assert log =~ inspect(ctx.instance)
+    assert log =~ huge.id
+    assert :ok = Holder.ready?(ctx.holder)
+    assert {:ok, %{"ids" => ids}} = Holder.read_page(ctx.holder, :frontier, [], nil)
+    assert huge.id in ids
+
+    small = Op.new(identity, @replica, [base.id], :command, {:post, "small"})
+    assert {:error, :stored_op_too_large} = Holder.relay(ctx.holder, identity.realm_id, small)
+
+    client = authenticated_client(ctx)
+    assert "read_only" = relay_reason(client, small)
+    assert :ok = Client.close(client)
+  end
+
+  @tag :tmp_dir
+  test "a stored operation over the admission limit that still fits a page is logged and does not block relays",
+       %{tmp_dir: tmp_dir} do
+    suffix = System.unique_integer([:positive])
+    identity = Identity.from_seed("resident", "relay-bounds-legacy-#{suffix}")
+    author = Identity.from_seed("author", "relay-bounds-legacy-author-#{suffix}")
+    base = Op.new(author, @replica, [], :command, {:post, "base"})
+    legacy = sized_op(identity, [base.id], 63_650, 63_600)
+    assert encoded_size(legacy) > RelayBounds.max_op_bytes()
+    assert encoded_size(legacy) <= RelayBounds.max_served_op_bytes()
+    path = Path.join(tmp_dir, "legacy.log")
+
+    assert :ok =
+             @replica |> Log.new() |> Log.append!(base) |> Log.append!(legacy) |> Log.dump(path)
+
+    parent = self()
+
+    log =
+      capture_log([level: :warning], fn ->
+        send(parent, {:ctx, boot(tmp_dir, "legacy", path: path, identity: identity, base: base)})
+      end)
+
+    assert_receive {:ctx, ctx}
+    assert log =~ legacy.id
+    small = Op.new(identity, @replica, [base.id], :command, {:post, "small"})
+    assert {:ok, %{accepted: [_]}} = Holder.relay(ctx.holder, identity.realm_id, small)
+  end
+
+  @tag :tmp_dir
+  test "the entry cap refuses the relay that would pass it and reads keep working", %{
+    tmp_dir: tmp_dir
+  } do
+    put_limits(max_log_entries: 2)
+    ctx = boot(tmp_dir, "entries")
+    realm = ctx.relay_identity.realm_id
+    first = Op.new(ctx.relay_identity, @replica, [ctx.base.id], :command, {:post, "first"})
+    second = Op.new(ctx.relay_identity, @replica, [ctx.base.id], :command, {:post, "second"})
+
+    assert {:ok, %{accepted: [_]}} = Holder.relay(ctx.holder, realm, first)
+    before = File.read!(ctx.path)
+    assert {:error, :log_entries_cap} = Holder.relay(ctx.holder, realm, second)
+    assert File.read!(ctx.path) == before
+
+    client = authenticated_client(ctx)
+    assert "read_only" = relay_reason(client, second)
+    assert :ok = Client.close(client)
+
+    assert {:ok, %{"ops" => ops}} = Holder.read_page(ctx.holder, :pull, [], nil)
+    assert length(ops) == 2
+    assert {:ok, %{accepted: []}} = Holder.relay(ctx.holder, realm, first)
+  end
+
+  @tag :tmp_dir
+  test "the byte cap is checked on the exact candidate", %{tmp_dir: tmp_dir} do
+    ctx = boot(tmp_dir, "bytes")
+    realm = ctx.relay_identity.realm_id
+    small = Op.new(ctx.relay_identity, @replica, [ctx.base.id], :command, {:post, "s"})
+    large = Op.new(ctx.relay_identity, @replica, [ctx.base.id], :command, {:post, "large body"})
+    {:ok, current} = Log.restore(ctx.path)
+    cap = byte_size(Log.dump_bytes(Log.append!(current, small)))
+    assert byte_size(Log.dump_bytes(Log.append!(current, large))) > cap
+    put_limits(max_log_bytes: cap)
+
+    assert {:error, :log_bytes_cap} = Holder.relay(ctx.holder, realm, large)
+    assert {:ok, %{accepted: [_]}} = Holder.relay(ctx.holder, realm, small)
+    assert File.stat!(ctx.path).size <= cap
+  end
+
+  @tag :tmp_dir
+  test "the quarantine cap refuses new evidence and still accepts valid operations", %{
+    tmp_dir: tmp_dir
+  } do
+    put_limits(max_quarantine_entries: 1)
+    ctx = boot(tmp_dir, "quarantine")
+    realm = ctx.relay_identity.realm_id
+
+    forge = fn text ->
+      op = Op.new(ctx.relay_identity, @replica, [ctx.base.id], :command, {:post, text})
+      %{op | sig: :binary.copy(<<0>>, byte_size(op.sig))}
+    end
+
+    one = forge.("one")
+    two = forge.("two")
+
+    assert {:ok, %{quarantined: [{_, :bad_signature}]}} = Holder.relay(ctx.holder, realm, one)
+
+    client = authenticated_client(ctx)
+    assert "malformed" = relay_reason(client, two)
+    assert :ok = Client.close(client)
+
+    assert {:ok, %{quarantined: [{_, :already_quarantined}]}} =
+             Holder.relay(ctx.holder, realm, one)
+
+    good = Op.new(ctx.relay_identity, @replica, [ctx.base.id], :command, {:post, "good"})
+    assert {:ok, %{accepted: [_]}} = Holder.relay(ctx.holder, realm, good)
+
+    assert {:ok, %Log{quarantine: [_]} = restored} = Log.restore(ctx.path)
+    assert Map.has_key?(restored.ops, good.id)
+  end
+
+  test "configuration lowers a limit and cannot raise it" do
+    defaults = RelayBounds.limits()
+    put_limits(max_log_entries: 10, max_log_bytes: defaults.max_log_bytes * 2)
+    limits = RelayBounds.limits()
+    assert limits.max_log_entries == 10
+    assert limits.max_log_bytes == defaults.max_log_bytes
+
+    for invalid <- [-1, "7", 1.5, nil, :x] do
+      put_limits(max_log_entries: invalid, max_quarantine_entries: invalid)
+      assert RelayBounds.limits() == defaults
+    end
+
+    put_limits([])
+    assert RelayBounds.limits() == defaults
+  end
+
+  @doc false
+  def handle_telemetry([:lattice, :carrier, :stored_op_too_large], measurements, _meta, parent),
+    do: send(parent, {:stored, measurements})
+
+  def handle_telemetry([:lattice, :carrier, :relay_refused], _measurements, meta, parent),
+    do: send(parent, {:relay_refused, meta})
+
+  defp put_limits(limits) do
+    previous = Application.get_env(:lattice_carrier_server, :relay_limits, :missing)
+    Application.put_env(:lattice_carrier_server, :relay_limits, limits)
+
+    on_exit(fn ->
+      if previous == :missing,
+        do: Application.delete_env(:lattice_carrier_server, :relay_limits),
+        else: Application.put_env(:lattice_carrier_server, :relay_limits, previous)
+    end)
+  end
+
+  defp attach_refused do
+    parent = self()
+    handler = {__MODULE__, make_ref()}
+
+    assert :ok =
+             Telemetry.attach(
+               handler,
+               [:lattice, :carrier, :relay_refused],
+               &__MODULE__.handle_telemetry/4,
+               parent
+             )
+
+    on_exit(fn -> Telemetry.detach(handler) end)
+  end
+
+  defp boot(tmp_dir, name, opts \\ []) do
+    suffix = System.unique_integer([:positive])
+    author = Identity.from_seed("author", "relay-bounds-#{name}-author-#{suffix}")
+    server_identity = Identity.from_seed("town-node", "relay-bounds-#{name}-server-#{suffix}")
+
+    relay_identity =
+      Keyword.get(opts, :identity) ||
+        Identity.from_seed("resident", "relay-bounds-#{name}-client-#{suffix}")
+
+    base =
+      Keyword.get(opts, :base) || Op.new(author, @replica, [], :command, {:post, "base"})
+
+    path = Keyword.get(opts, :path) || Path.join(tmp_dir, "#{name}.log")
+
+    if not File.exists?(path),
+      do: assert(:ok = @replica |> Log.new() |> Log.append!(base) |> Log.dump(path))
+
+    instance = {:relay_bounds, name, suffix}
+
+    start_supervised!(
+      {LatticeCarrierServer,
+       instance: instance,
+       identity: server_identity,
+       trusted_peers: %{relay_identity.realm_id => relay_identity.pub},
+       relay_realms: [relay_identity.realm_id],
+       source: {:path, path},
+       listener: [ip: {127, 0, 0, 1}, port: 0]}
+    )
+
+    %{
+      instance: instance,
+      holder: Holder.via(instance),
+      path: path,
+      base: base,
+      relay_identity: relay_identity,
+      server_identity: server_identity
+    }
+  end
+
+  defp authenticated_client(ctx) do
+    assert {:ok, client} =
+             Client.connect(
+               hostname: "127.0.0.1",
+               port: LatticeCarrierServer.port(ctx.instance),
+               path: "/carrier"
+             )
+
+    assert {:ok, frame} = Client.recv_envelope(client)
+    assert {:ok, nonce} = Session.verify_nonce_frame(frame, expected_wire_version: Wire.version())
+
+    challenge =
+      ctx.relay_identity.realm_id
+      |> Session.challenge(@replica,
+        server_nonce: nonce,
+        wire_version: Wire.version(),
+        session_version: Session.session_version()
+      )
+      |> Session.sign_challenge(ctx.relay_identity)
+
+    assert :ok = Client.send_envelope(client, challenge)
+    assert {:ok, %{"type" => "carrier_hello"}} = Client.recv_envelope(client)
+    client
+  end
+
+  # The wire reply of one relay frame: the error reason, or the reply type.
+  defp relay_reason(client, op) do
+    frame = Wire.encode_op(op)
+    assert :ok = Client.send_envelope(client, %{type: "relay", op: frame})
+
+    case Client.recv_envelope(client) do
+      {:ok, %{"type" => "error", "reason" => reason}} -> reason
+      {:ok, %{"type" => type}} -> type
+    end
+  end
+
+  # An operation whose server-side encoding is exactly `target` bytes.
+  defp exact_op(identity, target) do
+    base = largest_padding(&padded(identity, [], &1, "x"), 0, target, target)
+
+    candidates =
+      for n <- (base - 4)..(base + 4), n > 0, do: padded(identity, [], n, "x")
+
+    Enum.find(candidates, &(encoded_size(&1) == target)) ||
+      flunk("no padding reaches #{target}: #{inspect(Enum.map(candidates, &encoded_size/1))}")
+  end
+
+  defp padded(identity, deps, n, tag),
+    do: Op.new(identity, @replica, deps, :command, {:post, tag <> String.duplicate("x", n)})
+
+  # An operation encoding to between `low` and `target` bytes.
+  defp sized_op(identity, deps, target, low, tag \\ "") do
+    build = &padded(identity, deps, &1, tag)
+    op = build.(largest_padding(build, 0, target, target))
+    assert encoded_size(op) <= target
+    assert encoded_size(op) >= low
+    op
+  end
+
   defp reconnect(opts) do
     assert {:ok, connection} = WebSocket.connect(opts)
     connection
@@ -81,19 +467,6 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
       %{"next_cursor" => next} -> drain_pull_pages(holder, next, [reply | pages])
       _terminal -> Enum.reverse([reply | pages])
     end
-  end
-
-  # The largest padded operation whose server-side encoding is at most `target`
-  # bytes. The body is encoded, so size is not linear in the padding.
-  defp sized_op(identity, deps, target) do
-    build = fn n ->
-      Op.new(identity, @replica, deps, :command, {:post, String.duplicate("x", n)})
-    end
-
-    op = build.(largest_padding(build, 0, target, target))
-    assert encoded_size(op) <= target
-    assert encoded_size(op) > target - 8
-    op
   end
 
   defp largest_padding(_build, low, high, _target) when low >= high, do: low

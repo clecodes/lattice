@@ -4,6 +4,7 @@ defmodule LatticeCarrierServer.RelayBudgetTest do
   alias Lattice.Carrier.Session
   alias Lattice.{Identity, Log, Op}
   alias Lattice.Transport.WebSocket.Client
+  alias LatticeCarrierServer.RelayBudget
 
   @replica "replica:carrier-server:relay-budget"
 
@@ -37,6 +38,73 @@ defmodule LatticeCarrierServer.RelayBudgetTest do
     assert :ok = Client.close(second)
 
     assert Enum.count(reasons, &(&1 == "rate_limited")) >= 30
+  end
+
+  test "two realms on one instance have separate budgets" do
+    instance = {:budget, System.unique_integer([:positive])}
+    drain(instance, "realm-a")
+    assert {:error, :rate_limited} = RelayBudget.take(instance, "realm-a")
+    assert :ok = RelayBudget.take(instance, "realm-b")
+  end
+
+  test "one realm on two instances has separate budgets" do
+    suffix = System.unique_integer([:positive])
+    drain({:budget, suffix, 1}, "realm-a")
+    assert {:error, :rate_limited} = RelayBudget.take({:budget, suffix, 1}, "realm-a")
+    assert :ok = RelayBudget.take({:budget, suffix, 2}, "realm-a")
+  end
+
+  test "concurrent takes never grant more than the burst" do
+    instance = {:budget, System.unique_integer([:positive])}
+
+    granted =
+      1..400
+      |> Enum.map(fn _ -> Task.async(fn -> RelayBudget.take(instance, "realm-a") end) end)
+      |> Task.await_many(10_000)
+      |> Enum.count(&(&1 == :ok))
+
+    # 120 burst plus whatever refills while the tasks run.
+    assert granted >= 100
+    assert granted <= 125
+  end
+
+  test "a drained budget refills" do
+    instance = {:budget, System.unique_integer([:positive])}
+    drain(instance, "realm-a")
+    assert {:error, :rate_limited} = RelayBudget.take(instance, "realm-a")
+    assert :ok = eventually(fn -> RelayBudget.take(instance, "realm-a") end, 40)
+  end
+
+  test "an idle row is swept and the budget is full again" do
+    instance = {:budget, System.unique_integer([:positive])}
+    drain(instance, "realm-a")
+    assert {:error, :rate_limited} = RelayBudget.take(instance, "realm-a")
+    assert RelayBudget.sweep(RelayBudget.now()) == 0
+    assert {:error, :rate_limited} = RelayBudget.take(instance, "realm-a")
+    assert RelayBudget.sweep(RelayBudget.now() + 11_000) >= 1
+
+    for _ <- 1..120, do: assert(:ok = RelayBudget.take(instance, "realm-a"))
+  end
+
+  defp drain(instance, realm) do
+    # Take at one fixed instant so no refill is credited while draining.
+    now = RelayBudget.now()
+    for _ <- 1..120, do: assert(:ok = RelayBudget.take(instance, realm, now))
+    assert {:error, :rate_limited} = RelayBudget.take(instance, realm, now)
+  end
+
+  defp eventually(fun, attempts) do
+    case fun.() do
+      :ok ->
+        :ok
+
+      error when attempts > 0 ->
+        Process.sleep(25)
+        eventually(fun, attempts - 1)
+
+      error ->
+        error
+    end
   end
 
   defp burst(client, count) do

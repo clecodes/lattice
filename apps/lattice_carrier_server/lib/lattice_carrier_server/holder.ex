@@ -13,9 +13,11 @@ defmodule LatticeCarrierServer.Holder do
 
   use GenServer
 
-  alias Lattice.Carrier.Wire
+  require Logger
+
+  alias Lattice.Carrier.{Telemetry, Wire}
   alias Lattice.{Identity, Log, Op, Sync}
-  alias LatticeCarrierServer.{DemoAdmission, Durability, Secret}
+  alias LatticeCarrierServer.{DemoAdmission, Durability, RelayBounds, Secret}
 
   @frontier_limit 64
   @default_persistence_timeout_ms 4_000
@@ -23,8 +25,8 @@ defmodule LatticeCarrierServer.Holder do
   alias LatticeCarrierServer.Operator.ReleaseGate
 
   @relay_call_slack_ms 750
-  @read_frame_budget 64_000
-  @cursor_byte_budget 512
+  @read_frame_budget RelayBounds.page_budget()
+  @cursor_byte_budget RelayBounds.cursor_budget()
 
   @type courier_snapshot_token :: %{
           owner: ReleaseGate.owner(),
@@ -181,6 +183,7 @@ defmodule LatticeCarrierServer.Holder do
          source: source,
          durability: durability,
          persistence_fenced: false,
+         relay_blocked: stored_op_report(log, relay_realms, Keyword.get(opts, :release_route)),
          courier_durability_proven: match?({:path, _}, source) and relay_realms != [],
          state_reporter: Keyword.get(opts, :state_reporter),
          relay_realms: MapSet.new(relay_realms),
@@ -316,6 +319,7 @@ defmodule LatticeCarrierServer.Holder do
     with :ok <- courier_open(state),
          {:ok, current} <- snapshot_token(state),
          :ok <- match_review(token, current, op),
+         :ok <- RelayBounds.admit_op(op),
          {:ok, candidate, report, outcome} <- courier_candidate(state.log, op),
          :ok <- courier_write_proven(state, outcome),
          {:ok, digest} <- courier_digest(candidate),
@@ -451,18 +455,88 @@ defmodule LatticeCarrierServer.Holder do
   defp relay_owned(_realm, _op, _admission, %{persistence_fenced: true} = state),
     do: {:reply, {:error, :persistence_ambiguous}, state}
 
+  defp relay_owned(_realm, _op, _admission, %{relay_blocked: true} = state),
+    do: {:reply, {:error, :stored_op_too_large}, state}
+
   defp relay_owned(peer_realm, op, admission, state) do
     cond do
       DemoAdmission.scoped?(elem(state.release_key, 1)) ->
         relay_scoped(peer_realm, op, admission, state)
 
       MapSet.member?(state.relay_realms, peer_realm) ->
-        {log, report} = Sync.deliver(state.log, [op])
-        persist_relay(log, report, state)
+        with :ok <- RelayBounds.admit_op(op),
+             {log, report} = Sync.deliver(state.log, [op]),
+             :ok <- RelayBounds.candidate_check(state.log, log) do
+          persist_relay(log, report, state)
+        else
+          {:error, reason} -> relay_refused(reason, peer_realm, state)
+        end
 
       true ->
         {:reply, {:error, :read_only}, state}
     end
+  end
+
+  defp relay_refused(reason, peer_realm, state) do
+    realm =
+      if not MapSet.member?(state.relay_realms, peer_realm) and is_binary(peer_realm) and
+           String.starts_with?(peer_realm, DemoAdmission.prefix()),
+         do: "demo-key",
+         else: peer_realm
+
+    Telemetry.execute(
+      [:lattice, :carrier, :relay_refused],
+      %{},
+      %{reason: reason, peer_realm: realm, side: :server}
+    )
+
+    {:reply, {:error, reason}, state}
+  end
+
+  # Measured once at start for a relay-enabled holder. An operation too large
+  # to share a page with an emitted cursor blocks relays (reads stay served);
+  # one only over the admission limit is reported and still served.
+  defp stored_op_report(_log, [], _route), do: false
+
+  defp stored_op_report(log, _relay_realms, route) do
+    sizes =
+      for {id, op} <- log.ops, {:ok, size} <- [RelayBounds.encoded_size(op)], do: {id, size}
+
+    unservable =
+      Enum.filter(sizes, fn {_id, size} -> size > RelayBounds.max_served_op_bytes() end)
+
+    oversized = Enum.filter(sizes, fn {_id, size} -> size > RelayBounds.max_op_bytes() end)
+
+    cond do
+      unservable != [] ->
+        Logger.error(
+          "relay refused: instance #{inspect(route)} stores #{length(unservable)} " <>
+            "operation(s) that cannot be served in a page: #{describe_ops(unservable)}"
+        )
+
+        Telemetry.execute(
+          [:lattice, :carrier, :stored_op_too_large],
+          %{count: length(unservable)},
+          %{instance: route}
+        )
+
+        true
+
+      oversized != [] ->
+        Logger.warning(
+          "instance #{inspect(route)} stores #{length(oversized)} operation(s) over the " <>
+            "relay admission limit that still fit a page: #{describe_ops(oversized)}"
+        )
+
+        false
+
+      true ->
+        false
+    end
+  end
+
+  defp describe_ops(ops) do
+    ops |> Enum.take(5) |> Enum.map_join(", ", fn {id, size} -> "#{id} (#{size} bytes)" end)
   end
 
   # Demo admission (row 621, demo scaffolding) covers this instance. Every realm
@@ -491,9 +565,11 @@ defmodule LatticeCarrierServer.Holder do
              session_admission,
              {before, map_size(state.log.ops) + length(state.log.quarantine)}
            ),
+         :ok <- bounds(RelayBounds.admit_op(op)),
          {log, report} = Sync.deliver(state.log, [op]),
          :ok <-
-           admitted_candidate(instance, manifest?, peer_realm, admission, before, log, state.log) do
+           admitted_candidate(instance, manifest?, peer_realm, admission, before, log, state.log),
+         :ok <- bounds(RelayBounds.candidate_check(state.log, log)) do
       case persist_relay(log, report, state) do
         {:reply, {:ok, report}, _next} = persisted when not manifest? ->
           charge_growth(peer_realm, admission, before, state.source)
@@ -504,11 +580,17 @@ defmodule LatticeCarrierServer.Holder do
           result
       end
     else
+      {:error, {:relay_bounds, reason}} ->
+        relay_refused(reason, peer_realm, state)
+
       {:error, reason} ->
         DemoAdmission.telemetry(:relay, reason)
         {:reply, {:error, :read_only}, state}
     end
   end
+
+  defp bounds(:ok), do: :ok
+  defp bounds({:error, reason}), do: {:error, {:relay_bounds, reason}}
 
   # An admitted relay is also checked against the exact bytes it would persist,
   # so one op can never carry the log past the admitted cutoff or its row past
