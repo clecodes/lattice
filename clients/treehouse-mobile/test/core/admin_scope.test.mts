@@ -505,12 +505,17 @@ test("a closed saga, or a replaced ceremony's realm, never takes an invitation w
     // The issue waits, as custody or the relay would, while another screen replaces the ceremony.
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const issuing = new Promise<void>((r) => (started = r));
     (t.s.session as unknown as { issueInvitation: () => Promise<unknown> }).issueInvitation = async () => {
+      started();
       await gate;
       return ok({ invitationId: "inv-late", threads: [], reused: false });
     };
     const pending = t.admin.createInvitation(t.recipient);
-    if (closeFirst) t.admin.close();
+    // Closed while issuance awaits, not before the queued step starts (CodeRabbit, PR #285).
+    await issuing;
+    if (closeFirst) void t.admin.close();
     const other = createAdminCeremony({ session: t.s.session, local: t.local, routes: t.s.routes });
     assert.ok((await other.cancel(t.recipient)).ok);
     assert.ok((await other.scanRequest(t.request(t.recipient), { joinerRealm: "m-other" })).ok);
@@ -528,15 +533,87 @@ test("a closed saga, or a replaced ceremony's realm, never takes an invitation w
   assert.ok((await u.admin.scanRequest(u.request(u.recipient))).ok);
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
+  let started!: () => void;
+  const issuing = new Promise<void>((r) => (started = r));
   (u.s.session as unknown as { issueInvitation: () => Promise<unknown> }).issueInvitation = async () => {
+    started();
     await gate;
     return ok({ invitationId: "inv-late", threads: [], reused: false });
   };
   const pending = u.admin.createInvitation(u.recipient);
-  u.admin.close();
+  await issuing;
+  void u.admin.close();
   release();
   assert.deepEqual(await pending, { ok: false, reason: "not_open" });
   assert.equal(u.local.ceremonies()[0]!.step, "request_scanned");
+});
+
+test("steps queued before close() never run, and close() settles after the running step (Codex, PR #285)", async () => {
+  const { ok } = await import("../../src/session/outcomes");
+  const t = await setup();
+  assert.ok((await t.admin.scanRequest(t.request(t.recipient), { petname: "Before" })).ok);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let started!: () => void;
+  const issuing = new Promise<void>((r) => (started = r));
+  let issued = 0;
+  (t.s.session as unknown as { issueInvitation: () => Promise<unknown> }).issueInvitation = async () => {
+    issued++;
+    started();
+    await gate;
+    return ok({ invitationId: "inv-late", threads: [], reused: false });
+  };
+  const running = t.admin.createInvitation(t.recipient);
+  await issuing;
+  // Queued behind the running step: a second issue (which would sign), a rename, a rescan with another realm, and a
+  // cancel (which deletes).
+  const reissued = t.admin.createInvitation(t.recipient);
+  const renamed = t.admin.name(t.recipient, "After");
+  const rescanned = t.admin.scanRequest(t.request(t.recipient), { joinerRealm: "m-queued" });
+  const cancelled = t.admin.cancel(t.recipient);
+  let drained = false;
+  const closing = t.admin.close().then(() => (drained = true));
+  await Promise.resolve();
+  assert.equal(drained, false, "close() waits for the running step");
+  release();
+  await closing;
+  for (const queued of [running, reissued, renamed, rescanned, cancelled]) assert.deepEqual(await queued, { ok: false, reason: "not_open" });
+  assert.equal(issued, 1, "the queued issue never reached custody");
+  const saved = t.local.ceremonies().find((c) => c.recipient === t.recipient)!;
+  assert.ok(saved, "the cancel queued before close() deleted nothing");
+  assert.equal(saved.step, "request_scanned");
+  assert.equal(saved.petname, "Before");
+  assert.equal(saved.joinerRealm === "m-queued", false);
+  assert.equal(saved.invitationId, undefined);
+});
+
+test("a replacement saga's steps wait until the closed saga's running step has finished (Codex, PR #285)", async () => {
+  const { createAdminCeremony } = await import("../../src/session/ceremony/admin_saga");
+  const t = await setup();
+  assert.ok((await t.admin.scanRequest(t.request(t.recipient))).ok);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let started!: () => void;
+  const naming = new Promise<void>((r) => (started = r));
+  const original = t.s.session.setPetname.bind(t.s.session);
+  (t.s.session as unknown as { setPetname: typeof original }).setPetname = async (...args) => {
+    started();
+    await gate;
+    return original(...args);
+  };
+  const running = t.admin.name(t.recipient, "Late");
+  await naming;
+  const next = createAdminCeremony({ session: t.s.session, local: t.local, routes: t.s.routes, after: t.admin.close() });
+  (t.s.session as unknown as { setPetname: typeof original }).setPetname = original;
+  let cancelled = false;
+  const cancel = next.cancel(t.recipient).then((o) => ((cancelled = true), o));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(cancelled, false, "the new saga's step is queued behind the old saga's drain");
+  release();
+  assert.deepEqual(await running, { ok: false, reason: "not_open" }, "closed while naming: the record is not written");
+  assert.ok((await cancel).ok);
+  assert.equal(t.local.ceremonies().some((c) => c.recipient === t.recipient), false, "the new saga's cancel ran after, and stands");
+  await next.close();
 });
 
 test("the offer is never handed out after this phone's admit (row 671 iii)", async () => {

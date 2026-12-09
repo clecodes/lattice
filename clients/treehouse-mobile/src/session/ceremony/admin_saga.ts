@@ -51,6 +51,11 @@ export interface AdminPorts {
   local: LocalStore;
   /** The route book this phone dials: the offer's routes are taken from it. */
   routes(): RouteConfig;
+  /**
+   * The previous saga's `close()` (row 670 review): this saga's steps and `resume` start only once it has drained,
+   * so a write the closed saga had in flight lands before this one reads a record.
+   */
+  after?: Promise<void>;
 }
 
 export interface AdminCeremonyView {
@@ -109,8 +114,11 @@ export interface AdminCeremony {
    * deleted and nothing is signed. One already revoked is not signed again. Refused `not_open` once the admit is saved.
    */
   revoke(recipient: string): Promise<Outcome<{ revokeId: string | null }, CeremonyRefusal>>;
-  /** Stops listening to the session. */
-  close(): void;
+  /**
+   * Stops listening to the session and refuses every step not yet started (`not_open`). Resolves once the step
+   * already running, if any, has finished; it writes nothing after this call.
+   */
+  close(): Promise<void>;
 }
 
 export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
@@ -118,7 +126,8 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
   const listeners = new Set<(views: AdminCeremonyView[]) => void>();
   const refusals = new Map<string, CeremonyRefusal>();
   let running = 0;
-  let chain: Promise<unknown> = Promise.resolve();
+  // Queued behind the previous saga's drain, so its last write lands before this saga's first read.
+  let chain: Promise<unknown> = ports.after ?? Promise.resolve();
   let current: AdminCeremonyView[] = [];
   let currentKey = "";
   let closed = false;
@@ -224,6 +233,20 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
   const realmOf = (c: CeremonyRecord): string => c.joinerRealm ?? defaultJoinerRealm(c.recipient);
 
   /**
+   * Every record write goes through here (row 670 review): `closed` is checked with no await between the check
+   * and the store call, so a step that was awaiting custody or the relay when close() ran writes nothing.
+   */
+  async function write(sc: AdminScope, recipient: string, value: CeremonyRecord | null): Promise<CeremonyRefusal | null> {
+    if (closed) return "not_open";
+    try {
+      await local.saveCeremony(adminCeremonyId(sc, recipient), value);
+      return null;
+    } catch {
+      return "storage_failed";
+    }
+  }
+
+  /**
    * Updates a record that still exists; a record deleted meanwhile (Cancel, Revoke) is never written back, and a
    * closed saga writes nothing (row 671). With `from` (the record a step read before it awaited), a record whose
    * realm changed since (a replacement another screen started) is not written either: its offer would name the
@@ -240,12 +263,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
     const base = record(sc, recipient);
     if (!base) return "not_open";
     if (from && realmOf(base) !== realmOf(from)) return "not_open";
-    try {
-      await local.saveCeremony(adminCeremonyId(sc, recipient), { ...base, ...extra, step: next });
-      return null;
-    } catch {
-      return "storage_failed";
-    }
+    return write(sc, recipient, { ...base, ...extra, step: next });
   }
 
   /**
@@ -258,6 +276,8 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
   ): Promise<Outcome<T, CeremonyRefusal>> {
     let named = recipient;
     const task = async (): Promise<Outcome<T, CeremonyRefusal>> => {
+      // Queued before close() and started after it: refused, so it never reads or writes (row 670 review).
+      if (closed) return refuse("not_open");
       running++;
       publish();
       // The scope is fixed for the whole step: a switch of key or Space meanwhile never redirects its writes.
@@ -302,14 +322,8 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
    * replacement instead of returning the dead one.
    */
   async function release(sc: AdminScope, recipient: string, rec: CeremonyRecord): Promise<CeremonyRefusal | null> {
-    if (closed) return "not_open";
     const { invitationId: _id, threads: _threads, offer: _offer, acceptance: _acceptance, admitId: _admit, grantIds: _grants, ...kept } = rec;
-    try {
-      await local.saveCeremony(adminCeremonyId(sc, recipient), { ...kept, step: "request_scanned" });
-      return null;
-    } catch {
-      return "storage_failed";
-    }
+    return write(sc, recipient, { ...kept, step: "request_scanned" });
   }
   const DEAD_INVITATION: ReadonlySet<CeremonyRefusal> = new Set<CeremonyRefusal>(["stale_scope", "revoked"]);
 
@@ -335,16 +349,25 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
       return () => listeners.delete(listener);
     },
     async resume() {
+      await ports.after?.catch(() => undefined);
+      if (closed) return;
       refusals.clear();
       publish();
     },
     close() {
-      closed = true;
-      unsubscribeDesk();
-      unsubscribeThreads();
-      unsubscribeGrants();
-      unsubscribeScope();
-      listeners.clear();
+      if (!closed) {
+        closed = true;
+        unsubscribeDesk();
+        unsubscribeThreads();
+        unsubscribeGrants();
+        unsubscribeScope();
+        listeners.clear();
+      }
+      // Every queued step after the running one refuses at once, so this settles when that one finishes.
+      return chain.then(
+        () => undefined,
+        () => undefined,
+      );
     },
     scanRequest: (text, rawOpts = {}) =>
       run(null, async (sc, who) => {
@@ -378,19 +401,16 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
           // one whose admitted invitation can no longer let them finish (removed, or stale): it would never advance
           // (row 624 review round 2). Its spent invitation is not revoked.
           const petname = opts.petname ?? prior?.petname;
-          try {
-            await local.saveCeremony(adminCeremonyId(sc, recipient), {
-              side: "admin",
-              step: "request_scanned",
-              recipient,
-              space: sc.space,
-              admin: sc.admin,
-              joinerRealm,
-              ...(petname ? { petname } : {}),
-            });
-          } catch {
-            return refuse("storage_failed");
-          }
+          const failed = await write(sc, recipient, {
+            side: "admin",
+            step: "request_scanned",
+            recipient,
+            space: sc.space,
+            admin: sc.admin,
+            joinerRealm,
+            ...(petname ? { petname } : {}),
+          });
+          if (failed) return refuse(failed);
         } else if (joinerRealm !== savedRealm || (opts.petname && opts.petname !== prior.petname)) {
           // One open ceremony per recipient, and the realm goes into its offer: a different realm is saved only
           // before the invitation (and its offer text) is; after that it refuses, so the returned realm is
@@ -410,11 +430,8 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         const named = await session.setPetname(recipient, name || null);
         if (!named.ok) return refuse(named.reason);
         const { petname: _old, ...rest } = rec;
-        try {
-          await local.saveCeremony(adminCeremonyId(sc, recipient), name ? { ...rest, petname: name } : rest);
-        } catch {
-          return refuse("storage_failed");
-        }
+        const failed = await write(sc, recipient, name ? { ...rest, petname: name } : rest);
+        if (failed) return refuse(failed);
         return ok(null);
       }),
     createInvitation: (recipient) =>
@@ -561,11 +578,8 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
           rec.step === "request_scanned"
             ? held !== null && held.admitId === null && usable(held.invitationId)
             : !atOrAfter(ADMIN_STEPS, rec.step as AdminStep, "admission_saved") && usable(rec.invitationId);
-        try {
-          await local.saveCeremony(adminCeremonyId(sc, recipient), null);
-        } catch {
-          return refuse("storage_failed");
-        }
+        const failed = await write(sc, recipient, null);
+        if (failed) return refuse(failed);
         refusals.delete(`${scopeKey(sc)}|${recipient}`);
         return ok({ revokeOffered });
       }),
@@ -587,11 +601,8 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
           if (revoked.ok) revokeId = revoked.value.id;
           else if (revoked.reason !== "already_revoked") return refuse(ceremonyRefusal(revoked.reason));
         }
-        try {
-          await local.saveCeremony(adminCeremonyId(sc, recipient), null);
-        } catch {
-          return refuse("storage_failed");
-        }
+        const failed = await write(sc, recipient, null);
+        if (failed) return refuse(failed);
         refusals.delete(`${scopeKey(sc)}|${recipient}`);
         return ok({ revokeId });
       }),

@@ -200,6 +200,18 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-09 · fix(treehouse-mobile): rows 670-673 review: a closed admin saga runs nothing queued and writes nothing late
+
+From the Codex and CodeRabbit reviews of PR #285. A step queued before `close()` and started after it refuses
+`not_open` at entry, so it neither signs nor writes; every ceremony record write (save, release, scan, name, cancel,
+revoke) goes through one `write` that checks `closed` with no await before the store call, so a step awaiting
+custody or the relay when the saga closed writes nothing. `close()` now returns a promise that settles once the
+running step finishes, and `SessionProvider` passes it to the replacement saga as `after`: its steps and `resume`
+queue behind that drain (not awaited by the provider, whose previous session closes next). The closed-saga tests
+now close while issuance awaits (a handshake); two new Core tests pin the entry refusal (a queued issue never
+reaches custody), `close()` settling after the running step, and the replacement waiting. Each guard removed alone
+fails one test. Ran: `tsc --noEmit` (exit 0), `npm run test:core` (555 of 555 pass). Tier: Core.
+
 ### 2026-12-06 · fix(treehouse-mobile): admin ceremony, revoke and Person follow-ups (rows 670 to 673)
 
 - Row 670: the admin ceremony's Done view refreshes when the Space lists a Thread this phone already held,
