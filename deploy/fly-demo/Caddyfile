@@ -170,10 +170,10 @@
     root * /data/demo_ecosystem
     file_server
   }
-  handle /demo-seed/founder {
+  handle /demo-seed/steward {
     header Cache-Control "no-store"
     header Content-Type "application/json"
-    rewrite * /founder.json
+    rewrite * /steward.json
     root * /data/demo_ecosystem/public_seeds
     file_server
   }
@@ -190,6 +190,11 @@
     rewrite * /observer.json
     root * /data/demo_ecosystem/public_seeds
     file_server
+  }
+  # Any other seed path is an explicit 404: it must never fall through to the SPA block below.
+  handle /demo-seed/* {
+    header Cache-Control "no-store"
+    respond 404
   }
 
   # Browser Starter static SPA (Treehouse + Township + Toolshed)

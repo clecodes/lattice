@@ -7,7 +7,8 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
 
   use ExUnit.Case, async: false
 
-  alias Lattice.{Authority, Log, Op}
+  alias Lattice.{Authority, Identity, Log, Op, Sync}
+  alias Lattice.Carrier.WebSocket
   alias Lattice.Authority.Delegation
   alias LatticeCarrierServer.DemoSlotFixture, as: Slots
 
@@ -15,6 +16,7 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
   @moduletag timeout: 240_000
 
   @prepare Path.expand("../../../scripts/demo_ecosystem_prepare.exs", __DIR__)
+  @pilot Path.expand("../priv/pilot_node.exs", __DIR__)
 
   @key_fields ["pubkey", "peer_pubkey", "expectedPeerPubkey"]
 
@@ -213,6 +215,61 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     refute File.exists?(Path.join(old, "public_seeds"))
   end
 
+  test "a relay booted on a fresh fixture takes one honored op per instance from steward and neighbor and refuses the observer's relay",
+       %{tmp_dir: dir} do
+    fixture = prepare!(Path.join(dir, "relay"))
+    summary = fixture |> Path.join("demo-endpoints.json") |> File.read!() |> Jason.decode!()
+    steward = identity_of(fixture, "participant_steward", "demo-steward")
+    neighbor = identity_of(fixture, "participant_neighbor", "demo-neighbor")
+    observer = identity_of(fixture, "participant_observer", "demo-observer")
+
+    node = Slots.spawn_node([@pilot, Path.join(fixture, "manifest.json")])
+    endpoints = Map.new(summary["endpoints"], &{&1["name"], &1})
+    thread_replica = endpoints["treehouse_thread"]["replica"]
+
+    # Neighbor holds no delegation on the Space, so it has nothing to relay there.
+    plan = [
+      {"treehouse_space", steward, {:create_thread, [thread_replica, "Steward thread"]}},
+      {"treehouse_thread", steward, {:post, ["steward post"]}},
+      {"treehouse_thread", neighbor, {:post, ["neighbor post"]}},
+      {"township_matter", steward, {:set_summary, ["steward summary"]}},
+      {"township_matter", neighbor, {:post, ["neighbor post"]}},
+      {"toolshed_shed", steward, {:post_bulletin, ["steward bulletin"]}},
+      {"toolshed_shed", neighbor, {:vouch_in, ["demo-guest"]}},
+      {"toolshed_tool", steward, {:note_condition, ["steward note"]}},
+      {"toolshed_tool", neighbor, {:note_condition, ["neighbor note"]}}
+    ]
+
+    for {name, who, body} <- plan do
+      log = pull_log(endpoints[name], who)
+      cap = Enum.find(delegations_of(log, who.pub), &MapSet.member?(&1.ops, elem(body, 0)))
+      assert cap, "#{name} has no delegation for #{elem(body, 0)}"
+
+      op = Op.new(who, log.replica, Enum.sort(Log.frontier(log)), :command, body, cap: cap.id)
+      conn = connect(endpoints[name], who)
+
+      assert {:ok, %{accepted: [id], quarantined: [], rejected: [], pending: []}, conn} =
+               WebSocket.relay(conn, op)
+
+      assert id == op.id
+      :ok = WebSocket.close(conn)
+
+      {_, mod} = Enum.find(@logs, &(elem(&1, 0) == name))
+      judged = Authority.analyze(mod, pull_log(endpoints[name], observer))
+      refute op.id in judged.quarantine, "#{name} did not honor the op"
+    end
+
+    # The observer is a trusted peer but not a relay realm.
+    for {name, _mod} <- @logs do
+      log = pull_log(endpoints[name], observer)
+      op = Op.new(observer, log.replica, Enum.sort(Log.frontier(log)), :command, {:post, ["x"]})
+      conn = connect(endpoints[name], observer)
+      assert {:error, {:peer_error, "read_only"}} = WebSocket.relay(conn, op)
+    end
+
+    Slots.stop(node)
+  end
+
   # --- helpers ------------------------------------------------------------------------------
 
   defp prepare!(dir, extra \\ []) do
@@ -272,6 +329,56 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
       env: env,
       stderr_to_stdout: true
     )
+  end
+
+  defp identity_of(fixture, file, realm) do
+    seed =
+      [fixture, "identities", "#{file}.seed"]
+      |> Path.join()
+      |> File.read!()
+      |> String.trim()
+      |> Base.decode16!(case: :lower)
+
+    {pub, priv} = :crypto.generate_key(:eddsa, :ed25519, seed)
+    %Identity{realm_id: realm, pub: pub, priv: priv}
+  end
+
+  defp connect(endpoint, who) do
+    uri = URI.parse(endpoint["ws_url"])
+
+    {:ok, conn} =
+      WebSocket.connect(
+        hostname: uri.host,
+        port: uri.port,
+        path: uri.path,
+        identity: who,
+        realm: who.realm_id,
+        peer_realm: endpoint["peer_realm"],
+        peer_pubkey: Base.decode64!(endpoint["peer_pubkey"]),
+        replica: endpoint["replica"]
+      )
+
+    conn
+  end
+
+  defp pull_log(endpoint, who) do
+    conn = connect(endpoint, who)
+    {:ok, ops, conn} = WebSocket.pull(conn, MapSet.new())
+    :ok = WebSocket.close(conn)
+    {log, %{pending: []}} = Sync.deliver(Log.new(endpoint["replica"]), ops)
+    log
+  end
+
+  defp delegations_of(log, pub) do
+    log
+    |> Log.topo_ops()
+    |> Enum.flat_map(fn
+      %Op{kind: :authority, body: {:genesis, %Delegation{} = d, _}} -> [d]
+      %Op{kind: :authority, body: {:grant, %Delegation{} = d}} -> [d]
+      %Op{kind: :authority, body: {:transfer, _role, %Delegation{} = d, _}} -> [d]
+      _ -> []
+    end)
+    |> Enum.filter(&(&1.audience == pub))
   end
 
   defp marker(dir), do: dir |> Path.join(".prepared.json") |> File.read!() |> Jason.decode!()
