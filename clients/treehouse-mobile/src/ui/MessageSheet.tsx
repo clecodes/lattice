@@ -3,7 +3,7 @@ import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { MessageView } from "../session/projections/thread_timeline";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { confirmationFor, confirmationLeft, sheetItemLabel } from "./message_sheet";
+import { confirmationFor, confirmationLeft, pickKind, runPick, sheetItemLabel } from "./message_sheet";
 import type { ConfirmedItem, SheetItem } from "./message_sheet";
 import { actions, removedPlaceholder } from "./strings";
 import type { Palette } from "./theme";
@@ -19,11 +19,13 @@ interface Props {
   onEdit(message: MessageView): void;
   /** M1b.5: copies the message's text; the sheet closes at once. */
   onCopy(message: MessageView): void;
+  /** Row 702: opens Message details; the sheet closes at once and never enters a confirmation. */
+  onDetails(message: MessageView): void;
   /** Runs a confirmed delete or remove; resolves when the session has answered. */
   onConfirmed(item: ConfirmedItem, message: MessageView): Promise<void>;
 }
 
-export function MessageSheet({ open: live, colors: c, onClose, onEdit, onCopy, onConfirmed }: Props): React.JSX.Element {
+export function MessageSheet({ open: live, colors: c, onClose, onEdit, onCopy, onDetails, onConfirmed }: Props): React.JSX.Element {
   const bottom = useSafeAreaInsets().bottom;
   // The Modal fades out after `live` goes null; the last sheet stays drawn for the fade instead of an empty card.
   const last = useRef(live);
@@ -47,17 +49,8 @@ export function MessageSheet({ open: live, colors: c, onClose, onEdit, onCopy, o
 
   const pick = (item: SheetItem) => {
     if (!open) return;
-    if (item === "copy") {
-      onCopy(open.message);
-      onClose();
-      return;
-    }
-    if (item === "edit") {
-      onEdit(open.message);
-      onClose();
-      return;
-    }
-    setConfirming(item);
+    const confirmItem = runPick(item, open.message, { onCopy, onEdit, onDetails, onClose });
+    if (confirmItem) setConfirming(confirmItem);
   };
   const confirm = async () => {
     if (!open || !confirming || busy) return;
@@ -113,7 +106,7 @@ export function MessageSheet({ open: live, colors: c, onClose, onEdit, onCopy, o
                   onPress={() => pick(item)}
                   style={({ pressed }) => [styles.item, { borderTopColor: c.border, opacity: pressed ? 0.6 : 1 }]}
                 >
-                  <Text style={[styles.itemText, { color: item === "copy" || item === "edit" ? c.text : c.error }]}>{sheetItemLabel[item]}</Text>
+                  <Text style={[styles.itemText, { color: pickKind(item) === "confirm" ? c.error : c.text }]}>{sheetItemLabel[item]}</Text>
                 </Pressable>
               ))}
               <Pressable

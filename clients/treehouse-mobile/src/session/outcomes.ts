@@ -35,6 +35,11 @@ export const JUDGE_REASONS = [
   "role_not_granted",
   "stale_holder",
   "wrong_replica",
+  // Row 638: the judge's authority reasons for a role transfer and a grant revocation (lattice-client authority.ts).
+  "transfer_not_holder",
+  "double_transfer",
+  "invalid_transfer",
+  "unauthorized_revoke",
 ] as const;
 
 export type JudgeReason = (typeof JUDGE_REASONS)[number];
@@ -58,6 +63,7 @@ export type PostRefusal =
   | "storage_failed"
   | "history_invalid"
   | "identity_mismatch"
+  | "removed"
   | QuarantineReason;
 
 /** Text checks shared by post and edit, made before anything is signed. */
@@ -73,6 +79,8 @@ export type ThreadCommandRefusal =
   | "storage_failed"
   | "history_invalid"
   | "identity_mismatch"
+  /** Row 638: this key was removed from the group (SessionStatus phase removed); nothing is signed. */
+  | "removed"
   | QuarantineReason;
 
 export type EditRefusal = ThreadCommandRefusal | TextRefusal;
@@ -85,6 +93,51 @@ export type ArchiveRefusal = ThreadCommandRefusal;
  * for either), and `no_space` when no Space is held.
  */
 export type RevokeRefusal = ThreadCommandRefusal | "already_revoked" | "already_admitted" | "no_space";
+
+/**
+ * removeMember (M2.5, admin holder): the signed-command reasons, and refusals decided before any signature:
+ * `no_space`; `self`; `not_a_member` (not in the roster and never removed by this key); `is_root` (the Space root);
+ * `holds_role` (admin or moderator in the Space or a held Thread); `grant_not_revocable` (a live grant of theirs
+ * that this key neither issued nor roots); `grant_has_dependents` (a live grant of theirs is the parent of another
+ * key's live grant, which a revocation would take away too).
+ */
+export type RemoveMemberRefusal =
+  | ThreadCommandRefusal
+  | "no_space"
+  | "self"
+  | "not_a_member"
+  | "is_root"
+  | "holds_role"
+  | "grant_not_revocable"
+  | "grant_has_dependents"
+  /** Review round 1: a Thread the Space references is not held with frames, so its grants can't be seen. */
+  | "thread_not_available"
+  /** Review round 1: held history kept changing while custody signed; nothing was saved. */
+  | "history_changed"
+  /**
+   * Review round 2: part of the removal was saved, then held history changed again (a grant of theirs merged while
+   * the frames were saved) and the rest could not be finished. The Person screen offers nothing for a pending
+   * removal, so finishing it is a follow-up (PROGRESS Known gaps).
+   */
+  | "removal_incomplete";
+
+/**
+ * changeModerator and transferAdmin (M2.5): the signed-command reasons and the target checks made before signing.
+ * Review round 2: the checks run again after signing; `history_changed` when the replicas to move kept changing.
+ */
+export type RoleTransferRefusal =
+  | ThreadCommandRefusal
+  | "no_space"
+  | "self"
+  | "not_a_member"
+  | "already_holds_role"
+  | "thread_not_available"
+  | "history_changed"
+  /**
+   * Review round 3: part of the handover was saved, then held history changed again (a Thread merged while the
+   * frames were saved, say) and the rest could not be finished within the signing rounds.
+   */
+  | "transfer_incomplete";
 
 /** Device-local commands (petname, draft, read marker). `not_open` before the session has opened. */
 export type LocalRefusal = "storage_failed" | "not_open";
@@ -102,6 +155,8 @@ export type AnyCommandRefusal =
   | RemoveRefusal
   | ArchiveRefusal
   | RevokeRefusal
+  | RemoveMemberRefusal
+  | RoleTransferRefusal
   | LocalRefusal
   | LinkRefusal
   | ExportRefusal;
@@ -165,6 +220,9 @@ export const CEREMONY_REFUSALS = [
   "invalid_local_realm",
   "wrong_replica",
   "no_capability",
+  // Row 638: a former role holder is refused before anything is signed; a removed key signs nothing.
+  "not_holder",
+  "removed",
   "identity_unavailable",
   "identity_mismatch",
   "history_invalid",

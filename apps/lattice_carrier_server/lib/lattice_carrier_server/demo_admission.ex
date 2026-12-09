@@ -54,12 +54,20 @@ defmodule LatticeCarrierServer.DemoAdmission do
     * While admission is enabled, every relay on a scoped instance, whatever
       its realm, is refused `read_only` once the log file is at least 8 MiB
       or holds at least 2,000 entries (served operations plus structurally
-      quarantined ones). This check runs before the write only, so a
-      manifest realm may pass the ceiling by one op's durable growth.
+      quarantined ones). On the shared Treehouse logs this check runs
+      before the write only, so a manifest realm may pass the ceiling by
+      one op's durable growth.
 
   Demo slot instances (`LatticeCarrierServer.DemoSlots`, row 623) are scoped
-  too, so each slot log carries the same ceiling, cutoff and per-row budget;
-  a slot's claimant dials as its manifest-realm class (`"demo-slot-root"`).
+  too, but carry lower per-slot limits (row 642, `limits_for/1`): a 512 KiB
+  / 500-entry ceiling and a 256 KiB / 250-entry admitted cutoff, each the
+  smaller of the slot limit and the shared limit above, with the cutoff
+  re-clamped to half the ceiling. On a slot the ceiling is a hard cap for
+  every realm: the slot root (`"demo-slot-root"`, its manifest-realm class)
+  is also checked against the exact candidate before the write
+  (`root_candidate_check/2`), so a relay never carries a slot log past its
+  ceiling; claim creation and slot restore are checked by `DemoSlots`. The
+  per-row budget stays global, so the 576 KiB worst case per row holds.
 
   Both log bounds are measured from the log itself, so they survive restarts;
   once one is reached the reset is an operator snapshot restore or wipe. The
@@ -201,8 +209,9 @@ defmodule LatticeCarrierServer.DemoAdmission do
   after expiry, or an owner restart) is `:expired`. A demo realm's success
   carries that admission, so the growth is charged to that row only
   (`charge/3`); a manifest realm's success carries `nil`. This is the check
-  on the current log; an admitted relay must then also pass
-  `candidate_check/4` on the candidate it would persist.
+  on the current log against `limits_for(instance)`; an admitted relay must
+  then also pass `candidate_check/5`, and a slot root `root_candidate_check/2`,
+  on the candidate it would persist.
   """
   @spec relay_check(
           term(),
@@ -214,7 +223,7 @@ defmodule LatticeCarrierServer.DemoAdmission do
           {:ok, integer() | nil}
           | {:error, :admitted_cutoff | :ceiling | :expired | :key_budget | :not_admitted}
   def relay_check(instance, realm, manifest_relay?, session_admission, {log_bytes, op_count}) do
-    limits = limits()
+    limits = limits_for(instance)
 
     cond do
       limits == nil ->
@@ -255,17 +264,19 @@ defmodule LatticeCarrierServer.DemoAdmission do
   `relay_check/5` passed and before anything is written. `after_bytes` is the
   exact size of the candidate's dump and `after_ops` its served plus
   quarantined entries. The candidate may reach but never pass the admitted
-  cutoff, and the row's charged growth plus `after_bytes - before_bytes` may
-  reach but never pass the key budget; the row must still be `admission`.
+  cutoff of `limits_for(instance)`, and the row's charged growth plus
+  `after_bytes - before_bytes` may reach but never pass the key budget; the
+  row must still be `admission`.
   """
   @spec candidate_check(
+          term(),
           term(),
           integer(),
           non_neg_integer(),
           {non_neg_integer(), non_neg_integer()}
         ) :: :ok | {:error, :admitted_cutoff | :expired | :key_budget | :not_admitted}
-  def candidate_check(realm, admission, before_bytes, {after_bytes, after_ops}) do
-    limits = limits()
+  def candidate_check(instance, realm, admission, before_bytes, {after_bytes, after_ops}) do
+    limits = limits_for(instance)
 
     cond do
       limits == nil ->
@@ -286,6 +297,30 @@ defmodule LatticeCarrierServer.DemoAdmission do
         end
     end
   end
+
+  @doc """
+  Decide a manifest-realm relay against the candidate log it would persist
+  (row 642). On a demo slot the candidate may reach but never pass the slot
+  ceiling, so the slot root's log is hard-capped; missing limits fail closed
+  (`:not_admitted`). Every other instance returns `:ok`: the shared Treehouse
+  logs keep their pre-write-only ceiling.
+  """
+  @spec root_candidate_check(term(), {non_neg_integer(), non_neg_integer()}) ::
+          :ok | {:error, :ceiling | :not_admitted}
+  def root_candidate_check({:demo_slot, _n} = instance, {after_bytes, after_ops}) do
+    case limits_for(instance) do
+      nil ->
+        {:error, :not_admitted}
+
+      limits when after_bytes > limits.ceiling_bytes or after_ops > limits.ceiling_ops ->
+        {:error, :ceiling}
+
+      _limits ->
+        :ok
+    end
+  end
+
+  def root_candidate_check(_instance, _candidate), do: :ok
 
   @doc """
   Charge accepted durable growth to the exact row a relay was checked against.
@@ -338,6 +373,29 @@ defmodule LatticeCarrierServer.DemoAdmission do
       _other -> nil
     end
   end
+
+  @slot_keys [:ceiling_bytes, :ceiling_ops, :admitted_cutoff_bytes, :admitted_cutoff_ops]
+
+  @doc """
+  The effective log limits for one instance. A demo slot (row 642) takes the
+  per-field minimum of the shared limits and `DemoSlots.log_limits/0`, with
+  the admitted cutoff re-clamped to half the ceiling; it is nil when either
+  is missing or invalid, so the slot fails closed. Any other instance gets
+  the shared `limits/0`.
+  """
+  @spec limits_for(term()) :: map() | nil
+  def limits_for({:demo_slot, _n}) do
+    with %{} = shared <- limits(),
+         %{} = slot <- DemoSlots.log_limits() do
+      shared
+      |> Map.merge(Map.take(slot, @slot_keys), fn _key, a, b -> min(a, b) end)
+      |> DemoSlots.clamp_cutoff()
+    else
+      _missing -> nil
+    end
+  end
+
+  def limits_for(_instance), do: limits()
 
   @doc false
   @spec now() :: integer()

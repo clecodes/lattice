@@ -32,6 +32,7 @@ jobs:
       treehouse: ${{ steps.classify.outputs.treehouse }}
       legacy: ${{ steps.classify.outputs.legacy }}
       mobile: ${{ steps.classify.outputs.mobile }}
+      starter: ${{ steps.classify.outputs.starter }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -45,9 +46,9 @@ jobs:
           HEAD: ${{ github.sha }}
         run: |
           set -euo pipefail
-          core=false; township=false; treehouse=false; legacy=false; mobile=false; docs=false
+          core=false; township=false; treehouse=false; legacy=false; mobile=false; starter=false; docs=false
           if [ "$EVENT" = "workflow_dispatch" ] || [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            core=true; township=true; treehouse=true; legacy=true; mobile=true
+            core=true; township=true; treehouse=true; legacy=true; mobile=true; starter=true
           else
             # Run the diff before classifying so a failure exits here under set -e and fails the job
             # (fail closed) instead of leaving every output false inside a process substitution.
@@ -55,9 +56,11 @@ jobs:
             git diff --no-renames --name-only "$BASE" "$HEAD" > "$RUNNER_TEMP/changed-paths.txt"
             while IFS= read -r path; do
               case "$path" in
-                clients/township-tauri-shell/*|apps/township_web/*|apps/township_bench/*|scripts/township_*|scripts/android-pilot/*|playwright.township*.config.mjs) township=true ;;
+                # The Fly image copies apps/township_web and builds its production assets, so it runs the image job too.
+                apps/township_web/*) township=true; starter=true ;;
+                clients/township-tauri-shell/*|apps/township_bench/*|scripts/township_*|scripts/android-pilot/*|playwright.township*.config.mjs) township=true ;;
                 # Shell kit (plan 186): Treehouse and Treehouse Mobile consume it; a further consumer adds its flag here.
-                clients/lattice-shell-kit/*) treehouse=true; mobile=true ;;
+                clients/lattice-shell-kit/*) treehouse=true; mobile=true; starter=true ;;
                 # The mobile local relay reuses this Tauri fixture to write its empty path logs.
                 clients/treehouse-tauri-shell/test/support/treehouse_enrollment_fixture.exs) treehouse=true; mobile=true ;;
                 clients/treehouse-tauri-shell/*|tools/android-witness-validator/*|scripts/treehouse_*) treehouse=true ;;
@@ -77,9 +80,9 @@ jobs:
             done < "$RUNNER_TEMP/changed-paths.txt"
           fi
           # Any path outside the product-only prefixes runs everything (fail closed).
-          if [ "$core" = true ]; then township=true; treehouse=true; legacy=true; mobile=true; fi
-          for k in core township treehouse legacy mobile; do echo "$k=${!k}" >> "$GITHUB_OUTPUT"; done
-          echo "core=$core township=$township treehouse=$treehouse legacy=$legacy mobile=$mobile docs=$docs"
+          if [ "$core" = true ]; then township=true; treehouse=true; legacy=true; mobile=true; starter=true; fi
+          for k in core township treehouse legacy mobile starter; do echo "$k=${!k}" >> "$GITHUB_OUTPUT"; done
+          echo "core=$core township=$township treehouse=$treehouse legacy=$legacy mobile=$mobile starter=$starter docs=$docs"
 
   verify:
     name: Verify flagship artifact
@@ -1993,10 +1996,85 @@ jobs:
             exit 1
           fi
 
+  browser_starter:
+    # Plan 685: typecheck, build and test the browser starter, then build the Fly demo image (no push,
+    # no login, no secrets). A broken starter or an unbuildable image cannot merge.
+    name: Browser starter and demo image
+    needs: changes
+    if: needs.changes.outputs.starter == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            clients/lattice-client/package-lock.json
+            clients/lattice-shell-kit/package-lock.json
+            clients/lattice-browser-starter/package-lock.json
+      - name: Install Node dependencies
+        run: |
+          npm --prefix clients/lattice-client ci
+          npm --prefix clients/lattice-client run build
+          npm --prefix clients/lattice-shell-kit ci
+          npm --prefix clients/lattice-browser-starter ci
+      - name: Typecheck and build the starter
+        working-directory: clients/lattice-browser-starter
+        run: npm run build
+      - name: Starter tests
+        working-directory: clients/lattice-browser-starter
+        run: npm test
+      - name: Fly image Dockerfile resolution regression
+        run: node --test scripts/tests/fly_image_dockerfile.mjs
+      - name: Build the Fly demo image
+        # Build what fly.toml's [build] section names, so CI and Fly cannot drift apart. A real TOML
+        # parser reads the table; invalid TOML, a [build] key this step does not reproduce, a missing or
+        # non-string value, or a Dockerfile that is not a regular file under deploy/ (which the changes
+        # job routes to core, so a change to it alone runs this job) fails closed rather than defaulting.
+        # Each option is one --name=value argument, so docker cannot read a path as a flag or stdin.
+        run: |
+          set -euo pipefail
+          options="$(python3 - <<'PY'
+          import os, sys, tomllib
+          with open("fly.toml", "rb") as handle:
+              config = tomllib.load(handle)
+          build = config.get("build")
+          if not isinstance(build, dict):
+              sys.exit("fly.toml has no [build] table")
+          extra = sorted(set(build) - {"dockerfile", "build-target"})
+          if extra:
+              sys.exit(f"fly.toml [build] sets keys this build does not reproduce: {extra}")
+          def one_line(key):
+              value = build[key]
+              if not isinstance(value, str) or value == "" or "\n" in value:
+                  sys.exit(f"fly.toml [build] {key} is not a one-line string")
+              return value
+          if "dockerfile" not in build:
+              sys.exit("fly.toml [build] dockerfile is missing")
+          value = one_line("dockerfile")
+          path = os.path.relpath(os.path.realpath(value), os.path.realpath("."))
+          if os.path.normpath(value) != path or not path.startswith("deploy/") or path.endswith(".md") or not os.path.isfile(path):
+              sys.exit(f"fly.toml [build] dockerfile names no regular non-.md file under deploy/: {value!r}")
+          print(f"--file=./{path}")
+          if "build-target" in build:
+              print(f"--target={one_line('build-target')}")
+          PY
+          )"
+          build_options=()
+          while IFS= read -r option; do build_options+=("$option"); done <<< "$options"
+          docker build "${build_options[@]}" -t lattice-demo:ci .
+
   required:
     name: Required checks
     if: always()
-    needs: [changes, verify, unit, treehouse_native, treehouse_mobile, treehouse_mobile_progress, packaged_macos, treehouse_packaged_macos, treehouse_packaged_macos_enrollment, treehouse_offline_enrollment_macos, carrier_release, treehouse_android_preview, treehouse_android_launch, android_pilot_contract, android_pilot_verify]
+    needs: [changes, verify, unit, treehouse_native, treehouse_mobile, treehouse_mobile_progress, browser_starter, packaged_macos, treehouse_packaged_macos, treehouse_packaged_macos_enrollment, treehouse_offline_enrollment_macos, carrier_release, treehouse_android_preview, treehouse_android_launch, android_pilot_contract, android_pilot_verify]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:

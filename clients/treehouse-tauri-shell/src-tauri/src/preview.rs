@@ -808,6 +808,35 @@ impl PreviewStore {
         );
         Ok((alias, binding, record))
     }
+    // Hash of the bound per-Thread public key for a pending Thread intent with setup, if bound.
+    // The binding is derived from the record's identity public key, so the key store is read once,
+    // by `sign`'s final check; storage failures are returned as themselves, not as a refusal.
+    fn pending_thread_root(
+        &self,
+        record: &Record,
+        identity: &[u8],
+    ) -> Result<Option<String>, String> {
+        let Some(intent) = record
+            .intent
+            .as_ref()
+            .filter(|intent| intent.kind == "thread" && intent.setup.is_some())
+        else {
+            return Ok(None);
+        };
+        if !canonical_token(&intent.nonce) {
+            return Err("invalid_thread_nonce".into());
+        }
+        let alias = thread_key_alias(&URL_SAFE_NO_PAD.encode(identity), &intent.nonce);
+        let binding = format!(
+            "treehouse:preview:child:{:x}",
+            Sha256::digest(alias.as_bytes())
+        );
+        let Some(public) = self.db.kv_get(&binding).map_err(storage_error)? else {
+            return Ok(None);
+        };
+        let bytes = BASE64.decode(public).map_err(|_| "thread_key_mismatch")?;
+        Ok(Some(URL_SAFE_NO_PAD.encode(Sha256::digest(&bytes))))
+    }
     pub fn initialize_thread(&mut self, nonce: &str) -> Result<String, String> {
         self.identity_lock.lock_exclusive().map_err(storage_error)?;
         let result = (|| {
@@ -963,6 +992,9 @@ impl PreviewStore {
             return Err("signing_limit".into());
         }
         let (_, r) = self.captured()?;
+        if !recognized_identity_signing_payload(&bytes, &r, &|key| self.pending_thread_root(&r, key))? {
+            return Err("unrecognized_signing_payload".into());
+        }
         let key = self.loaded_key()?.ok_or("identity_unavailable")?;
         if r.public_key.as_deref() != Some(BASE64.encode(key.verifying_key().as_bytes()).as_str()) {
             return Err("identity_mismatch".into());
@@ -1286,19 +1318,155 @@ impl PreviewStore {
     }
 }
 
-// Match the canonical domain, replica and signer prefix; this is not an Authority evaluator.
-fn thread_signing_prefix(bytes: &[u8], replica: &str, key: &[u8; 32]) -> bool {
-    fn binary(out: &mut Vec<u8>, value: &[u8]) {
-        match value.len() {
-            0..=23 => out.push(0x40 | value.len() as u8),
-            24..=255 => out.extend([0x58, value.len() as u8]),
-            _ => {
-                out.push(0x59);
-                out.extend((value.len() as u16).to_be_bytes());
+/// Canonical byte-string header plus bytes, as `Lattice.Canonical` encodes a binary.
+fn cbor_binary(out: &mut Vec<u8>, value: &[u8]) {
+    match value.len() {
+        0..=23 => out.push(0x40 | value.len() as u8),
+        24..=255 => out.extend([0x58, value.len() as u8]),
+        _ => {
+            out.push(0x59);
+            out.extend((value.len() as u16).to_be_bytes());
+        }
+    }
+    out.extend(value);
+}
+
+/// Payloads the identity key signs that bind no replica: the carrier session transcript and the
+/// Treehouse invitation acceptance. Each is a canonical array header, then the tag as a binary.
+const TREEHOUSE_IDENTITY_UNBOUND_PAYLOADS: [(u8, &str); 2] = [
+    (0x89, "carrier-session-v2"),
+    (0x85, "treehouse-invitation-acceptance-v1"),
+];
+/// Payloads that name a replica and a signer after the tag: ops and delegations.
+const TREEHOUSE_IDENTITY_BOUND_PAYLOADS: [(u8, &str); 3] = [
+    (0x87, "lattice-op-v2"),
+    (0x88, "lattice-delegation-v2"),
+    (0x89, "lattice-delegation-v3"),
+];
+
+fn cbor_binary_at<'a>(bytes: &'a [u8], at: &mut usize) -> Option<&'a [u8]> {
+    let head = *bytes.get(*at)?;
+    let (len, used) = match head {
+        0x40..=0x57 => ((head & 0x1f) as usize, 1),
+        0x58 => (*bytes.get(*at + 1)? as usize, 2),
+        0x59 => (
+            u16::from_be_bytes([*bytes.get(*at + 1)?, *bytes.get(*at + 2)?]) as usize,
+            3,
+        ),
+        _ => return None,
+    };
+    let start = *at + used;
+    let value = bytes.get(start..start.checked_add(len)?)?;
+    *at = start + len;
+    Some(value)
+}
+
+/// The replicas this install may sign ops or delegations for: every held profile, plus the replica
+/// a pending creation intent is about to mint, always in its rooted form (every TypeScript builder
+/// binds the root before signing, so the bare nonce name is never signed). A Space intent is the
+/// bounded form under this identity key. A Thread intent with setup is the bounded form rooted at
+/// the bound Thread key's hash (`thread_root`, read from the store's binding only when needed);
+/// without setup it is the legacy `#root:` form under this identity key.
+///
+/// Held profiles are whatever `commit` accepted; native code does not check that a held Space
+/// references a held Thread (ledger row 714 owns per-flow native signing).
+fn identity_known_replica(
+    replica: &str,
+    record: &Record,
+    key: &[u8],
+    thread_root: &dyn Fn(&[u8]) -> Result<Option<String>, String>,
+) -> Result<bool, String> {
+    if record.profiles.iter().any(|p| p.replica == replica) {
+        return Ok(true);
+    }
+    let Some(intent) = record.intent.as_ref() else { return Ok(false) };
+    let name = match intent.kind.as_str() {
+        "space" | "thread" => format!("replica:treehouse:{}:{}", intent.kind, intent.nonce),
+        _ => return Ok(false),
+    };
+    let identity_root = URL_SAFE_NO_PAD.encode(Sha256::digest(key));
+    let expected = match (intent.kind.as_str(), intent.setup.is_some()) {
+        // The bounded grammar requires a canonical nonce; a merely legal intent token is refused.
+        // A record holds at most one Space, so a Space intent beside a held Space can never
+        // complete; only a record without a Space may sign for the intent's replica.
+        ("space", _)
+            if canonical_token(&intent.nonce)
+                && !record.profiles.iter().any(|p| p.product == "Treehouse.Space") =>
+        {
+            format!("{name}{BOUNDED_MARK}{identity_root}")
+        }
+        ("space", _) => return Ok(false),
+        ("thread", true) => {
+            if !replica.starts_with(&format!("{name}{BOUNDED_MARK}")) {
+                return Ok(false);
+            }
+            match thread_root(key)? {
+                Some(root) => format!("{name}{BOUNDED_MARK}{root}"),
+                None => return Ok(false),
             }
         }
-        out.extend(value);
+        _ => format!("{name}#root:{identity_root}"),
+    };
+    Ok(replica == expected)
+}
+
+/// Allow only recognized Lattice payloads; ops and delegations must also name this identity key as
+/// signer and a replica this install holds. Fixed domain tags, not an Authority evaluator.
+fn recognized_identity_signing_payload(
+    bytes: &[u8],
+    record: &Record,
+    thread_root: &dyn Fn(&[u8]) -> Result<Option<String>, String>,
+) -> Result<bool, String> {
+    let encoded_prefix = |array: u8, tag: &str| {
+        let mut prefix = vec![array];
+        cbor_binary(&mut prefix, tag.as_bytes());
+        prefix
+    };
+    if TREEHOUSE_IDENTITY_UNBOUND_PAYLOADS
+        .iter()
+        .any(|(array, tag)| {
+            let prefix = encoded_prefix(*array, tag);
+            bytes.len() > prefix.len() && bytes.starts_with(&prefix)
+        })
+    {
+        return Ok(true);
     }
+    let Some(key) = record
+        .public_key
+        .as_deref()
+        .and_then(|k| BASE64.decode(k).ok())
+        .filter(|k| k.len() == 32)
+    else {
+        return Ok(false);
+    };
+    for (array, tag) in TREEHOUSE_IDENTITY_BOUND_PAYLOADS {
+        let prefix = encoded_prefix(array, tag);
+        if !bytes.starts_with(&prefix) {
+            continue;
+        }
+        let mut at = prefix.len();
+        let Some(replica) = cbor_binary_at(bytes, &mut at).and_then(|r| std::str::from_utf8(r).ok())
+        else {
+            return Ok(false);
+        };
+        // The signer field must be complete and followed by more of the payload, and the tag,
+        // replica and signer must use canonical (minimal) headers.
+        if cbor_binary_at(bytes, &mut at) != Some(key.as_slice()) || bytes.len() <= at {
+            return Ok(false);
+        }
+        let mut canonical = prefix;
+        cbor_binary(&mut canonical, replica.as_bytes());
+        cbor_binary(&mut canonical, &key);
+        if canonical.len() != at || !bytes.starts_with(&canonical) {
+            return Ok(false);
+        }
+        return identity_known_replica(replica, record, &key, thread_root);
+    }
+    Ok(false)
+}
+
+// Match the canonical domain, replica and signer prefix; this is not an Authority evaluator.
+fn thread_signing_prefix(bytes: &[u8], replica: &str, key: &[u8; 32]) -> bool {
     [
         (0x87, "lattice-op-v2"),
         (0x88, "lattice-delegation-v2"),
@@ -1307,9 +1475,9 @@ fn thread_signing_prefix(bytes: &[u8], replica: &str, key: &[u8; 32]) -> bool {
     .iter()
     .any(|(array, tag)| {
         let mut prefix = vec![*array];
-        binary(&mut prefix, tag.as_bytes());
-        binary(&mut prefix, replica.as_bytes());
-        binary(&mut prefix, key);
+        cbor_binary(&mut prefix, tag.as_bytes());
+        cbor_binary(&mut prefix, replica.as_bytes());
+        cbor_binary(&mut prefix, key);
         bytes.len() > prefix.len() && bytes.starts_with(&prefix)
     })
 }

@@ -4,6 +4,11 @@ Lattice is a greenfield proof of concept for a least-authority process plane on 
 
 The core thesis is simple: a tab gets zero implicit authority. It cannot use raw node membership, raw pids, registered names, RPC, or cookie possession as authorization. A tab can only use a capability issued to that tab, for a specific target and operation, while the gateway enforces ownership, expiry, revocation, use limits, topology rules, and audit logging.
 
+## Treehouse demo (start here)
+
+To see two participants chat through a local relay, follow [docs/treehouse_demo_quickstart.md](docs/treehouse_demo_quickstart.md).
+It uses `scripts/treehouse_demo_up.sh` and two browser profiles or private windows on one host over loopback.
+
 ## What This POC Proves
 
 - A runnable umbrella project with `lattice_core`, `lattice_server`, and `lattice_demo`.

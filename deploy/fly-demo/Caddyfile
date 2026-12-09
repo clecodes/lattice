@@ -8,8 +8,10 @@
   handle /livez {
     reverse_proxy 127.0.0.1:4200
   }
+  # Readiness is for the operator, from inside the machine (entrypoint.sh, `fly ssh console`).
+  # The probe is not cached per request and takes the relay persistence lock, so it is not public.
   handle /readyz {
-    reverse_proxy 127.0.0.1:4200
+    respond 404
   }
 
   # Demo admission (row 621, demo scaffolding). Off unless DEMO_ADMISSION=1.

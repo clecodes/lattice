@@ -95,10 +95,10 @@ export function RelayCopyCard({ session, colors: c, addresses }: RelayCopyProps)
     const outcome = await once((s) => s.sendHeldCopyToRelay(approved));
     if (outcome === null) return;
     setPhase("idle");
-    const unroutedAtCheck = check?.unrouted.length ?? 0;
     setCheck(null);
     if (!outcome.ok) {
-      setLine(relayCopyRefusalLine(outcome.reason, unroutedAtCheck));
+      // The send's own check's unrouted count, not the displayed check's (row 681).
+      setLine(relayCopyRefusalLine(outcome.reason, "unrouted" in outcome ? outcome.unrouted : 0));
       return;
     }
     const sent = outcome.value.routes.reduce((n, r) => n + r.offered, 0);

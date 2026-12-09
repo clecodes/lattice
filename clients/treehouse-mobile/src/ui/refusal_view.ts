@@ -1,6 +1,6 @@
 import type { SessionPhase } from "../session/projections/session_status";
 import type { MessageView, PostRefusalReason, ThreadTimeline } from "../session/projections/thread_timeline";
-import { cannotPostCopy, phaseCopy, refusalCopy, thread as threadCopy } from "./strings";
+import { cannotPostCopy, message as messageCopy, phaseCopy, refusalCopy, thread as threadCopy } from "./strings";
 
 // Refusal states on the Thread screen (04, M1b.5). Pure: no react, react-native or expo, so Core tests run
 // them. Whether this key may post, and why not, is the timeline's `postRefusal` (the judge's answer); whether
@@ -41,8 +41,14 @@ export function threadFooter({ timeline, phase }: { timeline: Pick<ThreadTimelin
   return line === null ? { kind: "composer" } : { kind: "cannot_post", line };
 }
 
-/** The reason line under a not-counted message of mine, or null for a counted one. */
-export function notCountedLine(m: MessageView): string | null {
+/**
+ * The reason line under a not-counted message of mine, or null for a counted one. Row 638: while this key is removed
+ * from the group, a post of mine the judge refuses as revoked_capability gets a line stating both facts, the revoked
+ * posting and the removal, without linking them or saying which came first (review round 1: neither the cause nor
+ * the arrival order is in the evidence; the grant may have been revoked separately, before the removal).
+ */
+export function notCountedLine(m: MessageView, phase: SessionPhase): string | null {
   if (m.standing !== "not_counted") return null;
+  if (phase === "removed" && m.mine && m.notCountedReason === "revoked_capability") return messageCopy.notCountedRemoved;
   return refusalCopy[m.notCountedReason ?? "quarantined"];
 }

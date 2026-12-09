@@ -20,6 +20,7 @@ import {
 import type { CarrierOpFrame, CarrierOpSigner, TreehouseOfferThread, TreehouseProduct } from "@treetopdevs/lattice-client";
 import { ceremonyRefusal, ok, quarantineReason, refuse } from "../outcomes";
 import type { CeremonyRefusal, Outcome } from "../outcomes";
+import { holderRefusal } from "./pipeline";
 import type { CommandContext } from "./pipeline";
 
 // Enrollment commands (M2.2): the session's half of the invitation ceremony. Each one checks ability, authors
@@ -161,6 +162,8 @@ export async function issueInvitation(
   const space = spaceOf(ctx);
   if (space === null) return refuse("no_capability");
   if (!routed.includes(space.replica)) return refuse("routes_not_configured");
+  // Row 638: a former admin is refused before the reuse below, so it is never told an invitation was reused.
+  if (holderRefusal(ctx, space.replica, "issue_invitation") !== null) return refuse("not_holder");
   if (memberCapability(space.frames, ctx.myKey()!, space.replica, { product: SPACE, command: "issue_invitation" }) === null)
     return refuse("no_capability");
   const threads = threadFrames(ctx);
@@ -222,6 +225,7 @@ export async function admitAndGrant(
   if (signer === null) return refuse("identity_unavailable");
   const space = spaceOf(ctx);
   if (space === null) return refuse("no_capability");
+  if (holderRefusal(ctx, space.replica, "admit_member") !== null) return refuse("not_holder");
   if (memberCapability(space.frames, ctx.myKey()!, space.replica, { product: SPACE, command: "admit_member" }) === null)
     return refuse("no_capability");
   const review = reviewTreehouseInvitation({
