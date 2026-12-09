@@ -81,9 +81,8 @@ test("repeating offer, acceptance or admit changes nothing durable", async () =>
   const durable = () => hash([joinerDisks.local.snapshot, [...joinerDisks.replicas.replicas], adminDisks.local.snapshot, [...adminDisks.replicas.replicas]]);
   const before = durable();
   const signsBefore = run.admin.signs.count;
-  const offer = await run.admin.ceremony.offer(recipient);
-  assert.ok(offer.ok);
-  assert.equal(hash(offer.value), hash(run.artifacts.offer), "the same offer text");
+  // Row 671: once this phone's admit is saved, the spent invitation's offer is never handed out again.
+  assert.deepEqual(await run.admin.ceremony.offer(recipient), { ok: false, reason: "not_open" });
   const acceptance = await run.joiner.ceremony.acceptance();
   assert.ok(acceptance.ok);
   assert.equal(hash(acceptance.value), hash(run.artifacts.acceptance), "the same acceptance text");
@@ -92,8 +91,9 @@ test("repeating offer, acceptance or admit changes nothing durable", async () =>
   // Straight through the session too: lattice-client skips the parts already held.
   const again = await run.admin.session.admitAndGrant(acceptance.value);
   assert.deepEqual(again, { ok: true, value: { admit: null, grants: [] } });
+  // Row 670: a spent invitation is never handed out as a new one, and none is minted.
   const reissued = await run.admin.session.issueInvitation(recipient, env.relay.routes.map((r) => r.replica));
-  assert.ok(reissued.ok && reissued.value.reused, "a held invitation is reused, never minted again");
+  assert.deepEqual(reissued, { ok: false, reason: "already_admitted" });
   assert.equal(run.admin.signs.count, signsBefore, "nothing was signed");
   assert.equal(durable(), before, "no durable byte changed");
   const seen = await observeRelay(env, recipient);

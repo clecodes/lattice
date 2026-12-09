@@ -89,9 +89,10 @@ export type RemoveRefusal = ThreadCommandRefusal;
 export type ArchiveRefusal = ThreadCommandRefusal;
 /**
  * revokeInvitation (M2.4, admin): the signed-command reasons, `already_revoked` when the held Space already counts a
- * revoke of that invitation (nothing is signed), and `no_space` when no Space is held.
+ * revoke of that invitation and `already_admitted` when it counts an honored admit of it (row 672; nothing is signed
+ * for either), and `no_space` when no Space is held.
  */
-export type RevokeRefusal = ThreadCommandRefusal | "already_revoked" | "no_space";
+export type RevokeRefusal = ThreadCommandRefusal | "already_revoked" | "already_admitted" | "no_space";
 
 /**
  * removeMember (M2.5, admin holder): the signed-command reasons, and refusals decided before any signature:
@@ -206,6 +207,7 @@ export const CEREMONY_REFUSALS = [
   "invitation_not_found",
   "invitation_not_honored",
   "member_removed",
+  "already_admitted",
   "grant_revoked",
   "grant_expired",
   "invalid_acceptance",

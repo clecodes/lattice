@@ -21,13 +21,15 @@ interface World {
   inviters: string[];
   /** The Thread's grants as the audit read model shows them (id and state). */
   grants: { id: string; state: string }[];
-  /** The held Thread replicas, as the Threads read model lists them. */
+  /** The judged Space's Thread refs, as the group summary lists them. */
   threads: string[];
+  /** Thread replicas this phone holds that the Space does not list (yet): the Threads read model lists the union. */
+  held: string[];
 }
 
 async function scripted(initial: Partial<World>) {
   const { ok } = await import("../../src/session/outcomes");
-  let world: World = { space: SPACE_A, me: null, members: [], outstanding: [], admitted: [], facts: {}, inviters: [], grants: [], threads: [], ...initial };
+  let world: World = { space: SPACE_A, me: null, members: [], outstanding: [], admitted: [], facts: {}, inviters: [], grants: [], threads: [], held: [], ...initial };
   const calls = { issue: [] as string[], revoke: [] as string[] };
   // The desk keeps its identity while its inputs do, as the real read model does, so a subscription on it fires
   // only when the invitations change.
@@ -38,13 +40,13 @@ async function scripted(initial: Partial<World>) {
     return desk.value;
   };
   const build = () => ({
-    group: world.space ? { replica: world.space } : null,
+    group: world.space ? { replica: world.space, threads: world.threads } : null,
     roster: {
       members: [...(world.me ? [world.me] : []), ...world.members].map((pubkey) => ({ pubkey, isMe: pubkey === world.me, petname: null })),
     },
     invitations: invitationsOf(),
     // The saga's waits read the Space route's state since #267 (a refused route is relay_refused): live here.
-    threads: { threads: world.threads.map((replica) => ({ replica })) },
+    threads: { threads: [...new Set([...world.threads, ...world.held])].map((replica) => ({ replica })) },
     audit: { replicas: [{ replica: "replica:treehouse:thread:t1", product: "Treehouse.Thread", grants: world.grants }] },
     link: { configured: true, routes: world.space ? [{ replica: world.space, connection: "live" }] : [] },
     abilities: {
@@ -430,4 +432,213 @@ test("a revoked Thread grant alone marks an admitted invitation stale (row 667)"
   t.s.set({ grants: [{ id: "g1", state: "revoked" }] });
   off();
   assert.deepEqual(seen, [true], "the grant change alone republished the stale view");
+});
+
+test("Done refreshes when the Space adds a Thread this phone already holds (row 670)", async () => {
+  // The Thread is held (and routed) before the Space lists it, so the Threads read model's union does not change:
+  // only the judged Space's Thread refs do.
+  const T = "replica:treehouse:thread:held-first";
+  const t = await setup({ held: [T] });
+  await admitted(t, t.recipient);
+  t.s.world().facts[t.recipient]!.admissionOnRelay = true;
+  assert.deepEqual(await t.admin.waitAdmissionOnRelay(t.recipient), { ok: true, value: true });
+  assert.equal(t.admin.state()[0]!.invitationStale, false);
+  const seen: boolean[] = [];
+  const off = t.admin.subscribe((views) => seen.push(views[0]!.invitationStale));
+  delete t.s.world().facts[t.recipient];
+  t.s.set({ threads: [T] });
+  off();
+  assert.deepEqual(seen, [true], "the Space's new Thread ref alone republished the stale view");
+  assert.equal(t.admin.state()[0]!.invitationStale, true);
+});
+
+test("a grant-stale ceremony refuses a restart grant_revoked and changes nothing (row 670)", async () => {
+  for (const step of ["admission_saved", "admission_on_relay"]) {
+    const t = await setup({ grants: [{ id: "g1", state: "usable" }] });
+    const invitationId = await t.toOffer(t.recipient);
+    Object.assign(t.s.world().facts[t.recipient]!, { threads: ["replica:treehouse:thread:t1"], grantIds: ["g1"] });
+    assert.ok((await t.admin.scanAcceptance(t.acceptance(t.recipient, invitationId), t.recipient)).ok);
+    t.s.world().facts[t.recipient]!.admitId = "admit-1";
+    t.s.set({ admitted: [invitationId], outstanding: [], members: [t.recipient] });
+    assert.ok((await t.admin.admit(t.recipient)).ok);
+    if (step === "admission_on_relay") {
+      t.s.world().facts[t.recipient]!.admissionOnRelay = true;
+      assert.deepEqual(await t.admin.waitAdmissionOnRelay(t.recipient), { ok: true, value: true });
+    }
+    // A posting grant the invitation covers is revoked after the admission: the invitation is spent, not dead.
+    t.s.world().facts[t.recipient]!.grantIds = [];
+    t.s.set({ grants: [{ id: "g1", state: "revoked" }] });
+    assert.equal(t.admin.state()[0]!.invitationStale, true, step);
+    const named: string[] = [];
+    (t.s.session as unknown as { setPetname: (k: string, n: string) => Promise<unknown> }).setPetname = async (_k, n) => {
+      named.push(n);
+      const { ok } = await import("../../src/session/outcomes");
+      return ok(null);
+    };
+    const before = JSON.stringify(t.local.ceremonies());
+    assert.deepEqual(await t.admin.scanRequest(t.request(t.recipient), { petname: "Again" }), { ok: false, reason: "grant_revoked" }, step);
+    assert.equal(JSON.stringify(t.local.ceremonies()), before, `${step}: the record is unchanged`);
+    assert.deepEqual(named, [], `${step}: no petname saved`);
+    assert.deepEqual(t.s.calls.issue, [t.recipient], `${step}: no second invitation`);
+    assert.deepEqual(t.s.calls.revoke, []);
+  }
+});
+
+test("a revoked invitation at invitation_saved is released, as a dead one is (row 671 i)", async () => {
+  const t = await setup();
+  assert.ok((await t.admin.scanRequest(t.request(t.recipient))).ok);
+  const created = await t.admin.createInvitation(t.recipient);
+  assert.ok(created.ok);
+  t.s.set({ outstanding: [{ id: created.value.invitationId, recipient: t.recipient, revoked: true }] });
+  assert.deepEqual(await t.admin.waitOnRelay(t.recipient), { ok: false, reason: "revoked" });
+  const view = t.admin.state()[0]!;
+  assert.equal(view.step, "request_scanned");
+  assert.equal(view.invitationId, null);
+});
+
+test("a closed saga, or a replaced ceremony's realm, never takes an invitation written by an earlier step (row 671 ii)", async () => {
+  const { createAdminCeremony } = await import("../../src/session/ceremony/admin_saga");
+  const { ok } = await import("../../src/session/outcomes");
+  for (const closeFirst of [true, false]) {
+    const t = await setup();
+    assert.ok((await t.admin.scanRequest(t.request(t.recipient))).ok);
+    // The issue waits, as custody or the relay would, while another screen replaces the ceremony.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const issuing = new Promise<void>((r) => (started = r));
+    (t.s.session as unknown as { issueInvitation: () => Promise<unknown> }).issueInvitation = async () => {
+      started();
+      await gate;
+      return ok({ invitationId: "inv-late", threads: [], reused: false });
+    };
+    const pending = t.admin.createInvitation(t.recipient);
+    // Closed while issuance awaits, not before the queued step starts (CodeRabbit, PR #285).
+    await issuing;
+    if (closeFirst) void t.admin.close();
+    const other = createAdminCeremony({ session: t.s.session, local: t.local, routes: t.s.routes });
+    assert.ok((await other.cancel(t.recipient)).ok);
+    assert.ok((await other.scanRequest(t.request(t.recipient), { joinerRealm: "m-other" })).ok);
+    release();
+    assert.deepEqual(await pending, { ok: false, reason: "not_open" }, `closed first: ${closeFirst}`);
+    const saved = t.local.ceremonies().find((c) => c.recipient === t.recipient)!;
+    assert.equal(saved.step, "request_scanned", `closed first: ${closeFirst}`);
+    assert.equal(saved.invitationId, undefined);
+    assert.equal(saved.offer, undefined, "no offer naming the old realm");
+    assert.equal(saved.joinerRealm, "m-other");
+    other.close();
+  }
+  // Closed with the same realm: still nothing is written.
+  const u = await setup();
+  assert.ok((await u.admin.scanRequest(u.request(u.recipient))).ok);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let started!: () => void;
+  const issuing = new Promise<void>((r) => (started = r));
+  (u.s.session as unknown as { issueInvitation: () => Promise<unknown> }).issueInvitation = async () => {
+    started();
+    await gate;
+    return ok({ invitationId: "inv-late", threads: [], reused: false });
+  };
+  const pending = u.admin.createInvitation(u.recipient);
+  await issuing;
+  void u.admin.close();
+  release();
+  assert.deepEqual(await pending, { ok: false, reason: "not_open" });
+  assert.equal(u.local.ceremonies()[0]!.step, "request_scanned");
+});
+
+test("steps queued before close() never run, and close() settles after the running step (Codex, PR #285)", async () => {
+  const { ok } = await import("../../src/session/outcomes");
+  const t = await setup();
+  assert.ok((await t.admin.scanRequest(t.request(t.recipient), { petname: "Before" })).ok);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let started!: () => void;
+  const issuing = new Promise<void>((r) => (started = r));
+  let issued = 0;
+  (t.s.session as unknown as { issueInvitation: () => Promise<unknown> }).issueInvitation = async () => {
+    issued++;
+    started();
+    await gate;
+    return ok({ invitationId: "inv-late", threads: [], reused: false });
+  };
+  const running = t.admin.createInvitation(t.recipient);
+  await issuing;
+  // Queued behind the running step: a second issue (which would sign), a rename, a rescan with another realm, and a
+  // cancel (which deletes).
+  const reissued = t.admin.createInvitation(t.recipient);
+  const renamed = t.admin.name(t.recipient, "After");
+  const rescanned = t.admin.scanRequest(t.request(t.recipient), { joinerRealm: "m-queued" });
+  const cancelled = t.admin.cancel(t.recipient);
+  let drained = false;
+  const closing = t.admin.close().then(() => (drained = true));
+  await Promise.resolve();
+  assert.equal(drained, false, "close() waits for the running step");
+  release();
+  await closing;
+  for (const queued of [running, reissued, renamed, rescanned, cancelled]) assert.deepEqual(await queued, { ok: false, reason: "not_open" });
+  assert.equal(issued, 1, "the queued issue never reached custody");
+  const saved = t.local.ceremonies().find((c) => c.recipient === t.recipient)!;
+  assert.ok(saved, "the cancel queued before close() deleted nothing");
+  assert.equal(saved.step, "request_scanned");
+  assert.equal(saved.petname, "Before");
+  assert.equal(saved.joinerRealm === "m-queued", false);
+  assert.equal(saved.invitationId, undefined);
+});
+
+test("a replacement saga's steps wait until the closed saga's running step has finished (Codex, PR #285)", async () => {
+  const { createAdminCeremony } = await import("../../src/session/ceremony/admin_saga");
+  const t = await setup();
+  assert.ok((await t.admin.scanRequest(t.request(t.recipient))).ok);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let started!: () => void;
+  const naming = new Promise<void>((r) => (started = r));
+  const original = t.s.session.setPetname.bind(t.s.session);
+  (t.s.session as unknown as { setPetname: typeof original }).setPetname = async (...args) => {
+    started();
+    await gate;
+    return original(...args);
+  };
+  const running = t.admin.name(t.recipient, "Late");
+  await naming;
+  const next = createAdminCeremony({ session: t.s.session, local: t.local, routes: t.s.routes, after: t.admin.close() });
+  (t.s.session as unknown as { setPetname: typeof original }).setPetname = original;
+  let cancelled = false;
+  const cancel = next.cancel(t.recipient).then((o) => ((cancelled = true), o));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(cancelled, false, "the new saga's step is queued behind the old saga's drain");
+  release();
+  assert.deepEqual(await running, { ok: false, reason: "not_open" }, "closed while naming: the record is not written");
+  assert.ok((await cancel).ok);
+  assert.equal(t.local.ceremonies().some((c) => c.recipient === t.recipient), false, "the new saga's cancel ran after, and stands");
+  await next.close();
+});
+
+test("the offer is never handed out after this phone's admit (row 671 iii)", async () => {
+  const t = await setup();
+  await admitted(t, t.recipient);
+  assert.deepEqual(await t.admin.offer(t.recipient), { ok: false, reason: "not_open" }, "admission_saved");
+  t.s.world().facts[t.recipient]!.admissionOnRelay = true;
+  assert.deepEqual(await t.admin.waitAdmissionOnRelay(t.recipient), { ok: true, value: true });
+  assert.deepEqual(await t.admin.offer(t.recipient), { ok: false, reason: "not_open" }, "admission_on_relay");
+});
+
+test("a revoke that lands while offer_shown is saved stops the offer (row 671 iv)", async () => {
+  const t = await setup();
+  assert.ok((await t.admin.scanRequest(t.request(t.recipient))).ok);
+  const created = await t.admin.createInvitation(t.recipient);
+  assert.ok(created.ok);
+  const id = created.value.invitationId;
+  t.s.world().facts[t.recipient]!.invitationOnRelay = true;
+  assert.deepEqual(await t.admin.waitOnRelay(t.recipient), { ok: true, value: true });
+  t.s.set({ outstanding: [{ id, recipient: t.recipient, revoked: false }] });
+  const inner = t.local.saveCeremony.bind(t.local);
+  t.local.saveCeremony = async (cid, rec) => {
+    await inner(cid, rec);
+    // A pull merges another admin phone's revoke while the step is saved.
+    if (rec?.step === "offer_shown") t.s.set({ outstanding: [{ id, recipient: t.recipient, revoked: true }] });
+  };
+  assert.deepEqual(await t.admin.offer(t.recipient), { ok: false, reason: "revoked" });
 });

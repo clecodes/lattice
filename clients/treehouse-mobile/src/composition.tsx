@@ -94,8 +94,8 @@ function appDeps(store: LocalStore): AppSessionDeps {
 }
 
 /** The admin's Invite ceremony over an app session (M2.4): the offer's routes are the ones this phone dials. */
-function adminOpener(store: LocalStore): (app: AppSession) => ReturnType<typeof createAdminCeremony> {
-  return (app) => createAdminCeremony({ session: app.session, local: store, routes: () => app.routeConfig });
+function adminOpener(store: LocalStore): (app: AppSession, after?: Promise<void>) => ReturnType<typeof createAdminCeremony> {
+  return (app, after) => createAdminCeremony({ session: app.session, local: store, routes: () => app.routeConfig, after });
 }
 
 /** The manifest's Treehouse routes; `dialled` is the demo manifest's product test (its validation uses the same one). */

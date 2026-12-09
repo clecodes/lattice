@@ -200,6 +200,40 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-09 · fix(treehouse-mobile): rows 670-673 review: a closed admin saga runs nothing queued and writes nothing late
+
+From the Codex and CodeRabbit reviews of PR #285. A step queued before `close()` and started after it refuses
+`not_open` at entry, so it neither signs nor writes; every ceremony record write (save, release, scan, name, cancel,
+revoke) goes through one `write` that checks `closed` with no await before the store call, so a step awaiting
+custody or the relay when the saga closed writes nothing. `close()` now returns a promise that settles once the
+running step finishes, and `SessionProvider` passes it to the replacement saga as `after`: its steps and `resume`
+queue behind that drain (not awaited by the provider, whose previous session closes next). The closed-saga tests
+now close while issuance awaits (a handshake); two new Core tests pin the entry refusal (a queued issue never
+reaches custody), `close()` settling after the running step, and the replacement waiting. Each guard removed alone
+fails one test. Ran: `tsc --noEmit` (exit 0), `npm run test:core` (555 of 555 pass). Tier: Core.
+
+### 2026-12-06 · fix(treehouse-mobile): admin ceremony, revoke and Person follow-ups (rows 670 to 673)
+
+- Row 670: the admin ceremony's Done view refreshes when the Space lists a Thread this phone already held,
+  because it keys on the Space's own Thread refs (a new `threads` field on the group summary). A rescan of a
+  ceremony whose posting grant was revoked after admission refuses `grant_revoked` and changes nothing, and
+  `issueInvitation` refuses `already_admitted` instead of handing back a spent invitation.
+- Row 671: four offer and invitation races in the admin saga are closed. A revoked invitation at
+  `invitation_saved` is released; a closed saga, or a step whose record's realm changed meanwhile, writes
+  nothing; the offer is refused after this phone's admit; `offer()` checks the invitation again after saving
+  `offer_shown`. The `ceremony_saga` test that expected an offer after the admit and reuse of the spent
+  invitation now expects `not_open` and `already_admitted`.
+- Row 672: `revokeInvitation` refuses `already_admitted`, with nothing signed, when the held Space counts an
+  honored admit of the invitation. The Revoke confirmation says the offer stops working once the revoke reaches
+  the relay, and that an admission by another admin that gets there first still counts. Still open: an admit
+  that arrives while custody signs the revoke is not refused (closing it needs a change to the shared command
+  pipeline).
+- Row 673: the Person screen's name field and its Save and Clear buttons are disabled while a petname write is
+  pending (a `petnameField` helper in `people_view.ts`), so the saved name's sync no longer replaces text typed
+  meanwhile. The helper is tested; the screen race itself cannot render in Core and did not run on a simulator.
+- Ran: each row's new test failed on main first, then passed. `npm run typecheck` clean; `npm run test:core`
+  438/438 (main: 429/429). Tier: Core.
+
 ### 2026-12-08 · docs(research): row 701 review round 3 (probe assertions tightened, report claims narrowed; no product change)
 
 `test/support/founder_loss_probe.mts`: loss is checked through the sign function captured before loss (no

@@ -125,7 +125,8 @@ export interface TreehouseSession {
   archiveThread(thread: string): Promise<Outcome<{ id: string }, ArchiveRefusal>>;
   /**
    * Revoke an invitation in the held Space (M2.4, admin holder). `no_space` when no Space frame is held;
-   * `already_revoked`, with nothing signed, when the held Space already counts a revoke of it.
+   * `already_revoked`, with nothing signed, when the held Space already counts a revoke of it; `already_admitted`,
+   * with nothing signed, when it counts an honored admit of it (row 672).
    */
   revokeInvitation(invitationId: string): Promise<Outcome<{ id: string }, RevokeRefusal>>;
   /**

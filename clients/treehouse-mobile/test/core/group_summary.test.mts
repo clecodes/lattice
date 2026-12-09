@@ -31,6 +31,8 @@ test("group summary, roster and roles equal Sim for treehouse_space_membership a
       assert.equal(summary.admin, adminKey, `${name}: admin holder`);
       assert.equal(summary.moderator, moderatorKey, `${name}: moderator holder`);
       assert.equal(summary.threadSlots.used, state.threads.length, `${name}: slots used`);
+      // Row 670: the Space's own Thread refs, in its order (the admin ceremony keys its stale check on them).
+      assert.deepEqual(summary.threads, state.threads.map((t) => t.replica), `${name}: thread refs`);
       const expectedRoles = [
         ...(me === adminKey ? ["admin"] : []),
         ...(me === moderatorKey ? ["moderator"] : []),

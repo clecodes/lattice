@@ -107,3 +107,34 @@ export function peopleScreen(
     outstanding,
   };
 }
+
+/** The Person screen's name field (row 673): the text shown, and whether a Save is still writing it. */
+export interface PetnameField {
+  draft: string;
+  pending: boolean;
+}
+
+export type PetnameFieldEvent =
+  | { type: "type"; text: string }
+  /** The name the LocalStore holds for this person now (its sync effect). */
+  | { type: "synced"; petname: string | null }
+  | { type: "save_started" }
+  /** `saved` is the text the LocalStore kept ("" when cleared), or undefined when the write failed. */
+  | { type: "save_finished"; saved: string | undefined };
+
+/**
+ * Typing is not taken while a Save is pending, so the saved name's sync (which lands during that write) can never
+ * replace text typed meanwhile. The screen also shows the field as not editable then.
+ */
+export function petnameField(state: PetnameField, event: PetnameFieldEvent): PetnameField {
+  switch (event.type) {
+    case "type":
+      return state.pending ? state : { ...state, draft: event.text };
+    case "synced":
+      return { ...state, draft: event.petname ?? "" };
+    case "save_started":
+      return { ...state, pending: true };
+    case "save_finished":
+      return { draft: event.saved ?? state.draft, pending: false };
+  }
+}

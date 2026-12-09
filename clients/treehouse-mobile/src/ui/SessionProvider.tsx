@@ -42,7 +42,8 @@ export interface Connected {
    * Builds the admin's Invite ceremony over an app session (M2.4): its LocalStore and its route book. Called again
    * whenever the app session changes (a role switch, a re-sync, the joiner's Open). Null: no Invite on this build.
    */
-  openAdmin: ((app: AppSession) => AdminCeremony) | null;
+  /** `after` is the previous ceremony's close(): the new one's steps wait for it to drain (row 670 review). */
+  openAdmin: ((app: AppSession, after?: Promise<void>) => AdminCeremony) | null;
   /**
    * Row 641: Start a group, offered only by the demo's own-key composition on a demo relay with slots. Null in a
    * release build and in every other connect path.
@@ -176,8 +177,10 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
     setApp(next);
     // The Invite ceremony follows the app session: rebuilt over the new one, never left on a closed one.
     if (previous !== next || adminRef.current === null) {
-      adminRef.current?.close();
-      const built = next && openAdminRef.current ? openAdminRef.current(next) : null;
+      // Not awaited: the old ceremony's running step may wait on the previous session, closed below. The new one
+      // queues its steps behind that drain instead, so it never reads a record the old one is still writing.
+      const drained = adminRef.current?.close();
+      const built = next && openAdminRef.current ? openAdminRef.current(next, drained) : null;
       adminRef.current = built;
       setAdmin(built);
       if (built) void built.resume();
