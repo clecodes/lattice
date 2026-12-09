@@ -36,6 +36,13 @@ fn seed(byte: u8) -> [u8; 32] {
 fn public(seed: [u8; 32]) -> String {
     BASE64.encode(SigningKey::from_bytes(&seed).verifying_key().as_bytes())
 }
+/// A payload with an allowed unbound prefix (carrier-session-v2) and one extra byte.
+fn allowed_bytes() -> Vec<u8> {
+    let mut bytes = vec![0x89, 0x52];
+    bytes.extend(b"carrier-session-v2");
+    bytes.push(1);
+    bytes
+}
 fn intent(kind: &str, name: &str) -> Value {
     json!({"version":2,"product":"treehouse","revision":1,"publicKey":null,"profiles":[],"active":null,"intent":{"kind":kind,"name":name,"nonce":"a".repeat(43)},"clearedDrafts":{},"relay":null})
 }
@@ -108,11 +115,12 @@ fn the_commit_that_persists_the_seed_key_succeeds_and_survives_reopen() {
     assert_eq!(opened.key_status, "available");
     assert_eq!(opened.public_key, Some(public(seed(9))));
     assert_eq!(opened.record, Some(done.to_string()));
-    let signature = store.sign(&BASE64.encode(b"treehouse")).unwrap();
+    let signed = allowed_bytes();
+    let signature = store.sign(&BASE64.encode(&signed)).unwrap();
     let signature = Signature::from_slice(&BASE64.decode(signature).unwrap()).unwrap();
     SigningKey::from_bytes(&seed(9))
         .verifying_key()
-        .verify(b"treehouse", &signature)
+        .verify(&signed, &signature)
         .unwrap();
 }
 
@@ -157,7 +165,7 @@ fn two_directories_with_two_seeds_hold_different_keys() {
     drop(second);
     let wrong = PreviewStore::at_directory_dev(b.path(), seed(1)).unwrap();
     assert_eq!(wrong.open().unwrap().key_status, "mismatch");
-    assert_eq!(wrong.sign("YWJj"), Err("identity_mismatch".to_string()));
+    assert_eq!(wrong.sign(&BASE64.encode(allowed_bytes())), Err("identity_mismatch".to_string()));
 }
 
 #[test]
@@ -168,7 +176,7 @@ fn a_seeded_store_never_mints_a_key_without_an_intent() {
     assert!(store.initialize().is_err());
     assert_eq!(store.open().unwrap().public_key, None);
     // Signing before any identity is persisted is refused, not served by the fixed key.
-    assert_eq!(store.sign("YWJj"), Err("identity_unavailable".to_string()));
+    assert_eq!(store.sign(&BASE64.encode(allowed_bytes())), Err("identity_unavailable".to_string()));
     assert_eq!(keys.saves.load(Ordering::SeqCst), 0);
 }
 
@@ -186,7 +194,7 @@ fn trace_records_command_names_only() {
     assert!(store
         .commit(1, &with_key(pending, &key).to_string())
         .unwrap());
-    store.sign(&BASE64.encode(b"payload-text")).unwrap();
+    store.sign(&BASE64.encode(allowed_bytes())).unwrap();
     let text = std::fs::read_to_string(&trace).unwrap();
     assert_eq!(
         text.lines().collect::<Vec<_>>(),

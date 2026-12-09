@@ -161,7 +161,8 @@ defmodule LatticeCarrierServer.Holder do
   def init(opts) do
     identity = opts |> Keyword.fetch!(:identity) |> unwrap_identity()
     source = Keyword.fetch!(opts, :source)
-    relay_realms = Keyword.fetch!(opts, :relay_realms)
+    # Direct callers may pass any enumerable; the startup proofs match on a list.
+    relay_realms = opts |> Keyword.fetch!(:relay_realms) |> Enum.to_list()
     durability = Keyword.get(opts, :durability) || Durability.Posix
 
     owner = Keyword.get(opts, :release_owner)
@@ -169,7 +170,7 @@ defmodule LatticeCarrierServer.Holder do
 
     with {:ok, lease} <- startup_lease(owner, key),
          {:ok, log} <- load_source(source),
-         :ok <- rehearse_durability(source, relay_realms, durability),
+         :ok <- rehearse_durability(source, relay_realms, log, durability),
          :ok <- startup_complete(owner, lease, key) do
       {:ok,
        %{
@@ -752,19 +753,29 @@ defmodule LatticeCarrierServer.Holder do
   # serialization/IO, not a cryptographic replay on every participant relay.
   # Read at most the expected dump length plus one byte, including corrupt files.
   defp disk_matches(path, log) do
+    case compare_disk(path, log) do
+      :ok -> :ok
+      {:error, _reason} -> {:error, :disk_history_diverged}
+    end
+  end
+
+  # `:file.open/2` takes the binary path as raw bytes, so a valid filesystem
+  # path that is not UTF-8 is compared rather than raised on.
+  defp compare_disk(path, log) do
     expected = Log.dump_bytes(log)
 
-    with {:ok, file} <- :file.open(String.to_charlist(path), [:read, :binary, :raw]) do
+    with {:ok, file} <- :file.open(path, [:read, :binary, :raw]) do
       try do
         case :file.read(file, byte_size(expected) + 1) do
           {:ok, ^expected} -> :ok
-          _ -> {:error, :disk_history_diverged}
+          {:error, reason} -> {:error, {:unreadable, reason}}
+          _other -> {:error, :mismatch}
         end
       after
         :file.close(file)
       end
     else
-      {:error, _} -> {:error, :disk_history_diverged}
+      {:error, reason} -> {:error, {:unreadable, reason}}
     end
   end
 
@@ -898,20 +909,40 @@ defmodule LatticeCarrierServer.Holder do
   end
 
   # Only relay-enabled path holders persist, so only they must prove the
-  # durability sequence before serving.
-  defp rehearse_durability({:path, path}, [_realm | _realms], durability) do
+  # durability sequence before serving. Every relay compares the file with
+  # `Log.dump_bytes/1` of the in-memory log, so a file that does not
+  # re-serialize to its own bytes would boot ready and refuse every write;
+  # refuse that boot instead. The comparison runs under the same target lock
+  # as the rehearsal so no writer can change the file between the two.
+  defp rehearse_durability({:path, path}, [_realm | _realms], log, durability) do
     case Durability.with_target_lock(
            path,
-           fn -> Durability.rehearse_target(durability, path) end,
+           fn ->
+             with :ok <- verify_round_trip(path, log) do
+               Durability.rehearse_target(durability, path)
+             end
+           end,
            retries: 3
          ) do
       :ok -> :ok
+      {:error, {__MODULE__, :disk_encoding_drift}} -> {:error, :disk_encoding_drift}
       {:error, {Durability, :target_lock_aborted}} -> {:error, :target_lock_unavailable}
       {:error, reason} -> {:error, {:durability_unsupported, reason}}
     end
   end
 
-  defp rehearse_durability(_source, _relay_realms, _durability), do: :ok
+  defp rehearse_durability(_source, _relay_realms, _log, _durability), do: :ok
+
+  # A file the service cannot read is a durability failure, not drift. Drift is
+  # tagged with this module so an adapter error of the same name stays a
+  # durability failure.
+  defp verify_round_trip(path, log) do
+    case compare_disk(path, log) do
+      :ok -> :ok
+      {:error, :mismatch} -> {:error, {__MODULE__, :disk_encoding_drift}}
+      {:error, {:unreadable, reason}} -> {:error, reason}
+    end
+  end
 
   defp availability(log) do
     frontier = log |> Log.frontier() |> Enum.sort()

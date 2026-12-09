@@ -60,6 +60,11 @@ export const message = {
   edited: "edited",
   arrivedLate: "Arrived later",
   notCounted: "Not counted",
+  /**
+   * Row 638: under my not-counted post (revoked_capability) while this key is removed. It states the two facts without
+   * linking them or naming who revoked: the starter can revoke too, and the revocation may predate the removal.
+   */
+  notCountedRemoved: "Not counted. Your posting was taken back, and you are no longer in the group.",
   firstSeen: "First on this phone",
   copyText: "Copy text",
   /** M1b.5: the not-counted bubble's Copy text, as a button and as the bubble's screen-reader action. */
@@ -326,13 +331,24 @@ export const people = {
   save: "Save",
   clear: "Clear",
   saved: "Saved on this phone",
+  // Row 638: the Person screen's member actions and their confirmations. Each confirmation says what can't be
+  // undone. A removal does not stop the relay from accepting their key or serving them the group (relay admission
+  // is unchanged, 05 G-1(c)), so the copy never says they stop receiving messages.
+  removeMember: "Remove from group",
+  removeMemberConfirm: "Remove",
+  makeModerator: "Make moderator",
+  makeModeratorConfirm: "Make moderator",
+  transferAdmin: "Transfer admin",
+  transferAdminConfirm: "Transfer admin",
+  actionDone: "Saved on this phone. It reaches the group when it reaches the relay.",
   confirmRemoveMember: (name: string | number) =>
     `Remove ${name} from the group? Their posts already on this phone keep counting. Any this phone has not received yet, and any they make later, stop counting for everyone. ` +
     `This can't be undone in this app: it can't admit their key again. They keep everything already on their phone, ` +
     `and the relay may still let their key connect.`,
-  confirmMakeModerator: (name: string | number) => `Make ${name} the moderator? The current moderator loses that role.`,
+  confirmMakeModerator: (name: string | number) =>
+    `Make ${name} the moderator of the group and of every thread on this phone? You stop being moderator. This can't be undone by you: only ${name} can hand it back.`,
   confirmTransferAdmin: (name: string | number) =>
-    `Make ${name} the admin? You stop being admin. This can only be reversed by ${name}.`,
+    `Make ${name} the admin? You stop being admin and can no longer invite or remove people. This can't be undone by you: only ${name} can hand it back.`,
 } as const;
 
 /** Recovery offers on the problem screens (04): export, and re-sync from the relay into a fresh store. */
@@ -380,6 +396,7 @@ export const cannotPostCopy: Record<PostRefusalReason, string> = {
   not_holder: "Posting here needs a role that has moved to someone else. Ask the admin.",
   identity_unavailable: "This phone's key can't be opened right now. Unlock the phone and open Treehouse again.",
   "archived thread": thread.archived,
+  removed: phaseCopy.removed,
 };
 
 /** Every refusal any command or ability can give. */
@@ -422,6 +439,23 @@ export const refusalCopy: Record<AllRefusalReasons, string> = {
   stale_holder: "That role has moved to someone else.",
   wrong_replica: "That belongs to another thread or group.",
   quarantined: "The group's rules would not count this.",
+  // Row 638: a removed key, member actions and role handovers.
+  removed: "You were removed from this group, so this phone signs nothing in it.",
+  transfer_not_holder: "That role had already moved to someone else.",
+  double_transfer: "That role was handed on twice at once. Only one handover counts.",
+  invalid_transfer: "That role handover is not valid.",
+  unauthorized_revoke: "Only the person who gave that access, or the group's starter, can take it back.",
+  self: "You can't do that to yourself.",
+  not_a_member: "That key is not in this group.",
+  is_root: "The person who started this group can't be removed.",
+  holds_role: "Hand their admin or moderator role to someone else first.",
+  grant_not_revocable: "Someone else gave this person access, so only they or the group's starter can take it back.",
+  grant_has_dependents: "This person passed access on to someone else. Removing them would take that away too, and this app can't do that yet.",
+  already_holds_role: "They already have that role.",
+  thread_not_available: "A thread in this group is not on this phone yet. Sync and try again.",
+  history_changed: "The group changed while this phone was signing. Nothing was saved. Try again.",
+  removal_incomplete: "The group changed while this phone was saving the removal. Part of it is saved, and access they were given meanwhile may still count.",
+  transfer_incomplete: "The group changed while this phone was saving the handover. Part of it is saved. Try again to finish it.",
 };
 
 /** 04 Onboarding: key creation failed. No fallback to a weaker key; Retry only. */
@@ -486,6 +520,8 @@ export const joinFlow = {
   open: "Open",
   tryAgain: "Try again",
   startOver: "Start over",
+  unknownStepBody: "This phone saved an invitation state that this version of the app does not recognise. Discard it to start the join again.",
+  discardSaved: "Discard saved invitation",
 } as const;
 
 /** The admin's Invite ceremony (04 Invite ceremony, M2.4), text hand-offs (Paste, Share, Copy). */
@@ -573,6 +609,8 @@ export const ceremonyRefusalCopy: Record<CeremonyRefusal, string> = {
   invalid_local_realm: "The offer's relay name for this phone is not valid.",
   wrong_replica: "That belongs to a different group.",
   no_capability: "This phone can't do this in this group.",
+  not_holder: "Only the current admin can do this. That role has moved to someone else.",
+  removed: "You were removed from this group, so this phone signs nothing in it.",
   identity_unavailable: "This phone's key is not available right now.",
   identity_mismatch: "The key on this phone doesn't match the saved group. Nothing was signed.",
   history_invalid: HISTORY_INVALID,

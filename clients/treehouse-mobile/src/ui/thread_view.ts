@@ -1,3 +1,4 @@
+import type { SessionPhase } from "../session/projections/session_status";
 import type { Delivery, MessageView, ThreadTimeline } from "../session/projections/thread_timeline";
 import { notCountedLine } from "./refusal_view";
 import { deliveryLabel, message as messageCopy, removedPlaceholder, thread as threadCopy } from "./strings";
@@ -20,6 +21,8 @@ export type TimelineItem =
       authorName: string;
       /** Everything the bubble shows, in words, for the screen reader. */
       accessibilityLabel: string;
+      /** The reason line under my not-counted message (refusal_view notCountedLine), or null. */
+      reasonLine: string | null;
     };
 
 /** A day bucket for a first-seen time: a stable key and the separator's words. */
@@ -36,6 +39,8 @@ export function timelineItems(
   nameOf: (pubkey: string) => string,
   dayOf: DayOf,
   marks: OpenMarks = NO_MARKS,
+  /** Row 638: the session phase, so a post refused by this key's removal says so. */
+  phase: SessionPhase = "member",
 ): TimelineItem[] {
   if (!timeline) return [];
   const divider = marks.divider;
@@ -71,7 +76,8 @@ export function timelineItems(
       arrivedLate,
       showAuthor: m.author !== previousAuthor,
       authorName,
-      accessibilityLabel: bubbleLabel(m, authorName, arrivedLate),
+      accessibilityLabel: bubbleLabel(m, authorName, arrivedLate, phase),
+      reasonLine: notCountedLine(m, phase),
     });
     previousAuthor = m.author;
   }
@@ -79,7 +85,7 @@ export function timelineItems(
 }
 
 /** The words a bubble shows: its text or placeholder, then each state. */
-export function bubbleLabel(m: MessageView, authorName: string, arrivedLate: boolean = m.arrivedLate): string {
+export function bubbleLabel(m: MessageView, authorName: string, arrivedLate: boolean = m.arrivedLate, phase: SessionPhase = "member"): string {
   return [
     authorName,
     m.removed ? removedPlaceholder[m.removed] : m.text,
@@ -87,7 +93,7 @@ export function bubbleLabel(m: MessageView, authorName: string, arrivedLate: boo
     arrivedLate ? messageCopy.arrivedLate : null,
     m.standing === "not_counted" ? messageCopy.notCounted : null,
     // M1b.5: the judge's reason, as the not-counted bubble shows it.
-    notCountedLine(m),
+    notCountedLine(m, phase),
     m.delivery ? deliveryLabel[m.delivery] : null,
   ]
     .filter((part): part is string => part !== null && part !== "")
