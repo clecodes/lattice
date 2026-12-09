@@ -16,6 +16,8 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
 
   @prepare Path.expand("../../../scripts/demo_ecosystem_prepare.exs", __DIR__)
 
+  @key_fields ["pubkey", "peer_pubkey", "expectedPeerPubkey"]
+
   @logs [
     {"treehouse_space", Treehouse.Space},
     {"treehouse_thread", Treehouse.Thread},
@@ -68,9 +70,10 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     fixture = prepare!(Path.join(dir, "paths"))
     summary = fixture |> Path.join("demo-endpoints.json") |> File.read!() |> Jason.decode!()
 
+    # A base64 key can begin with "/", so the public key fields are exempt by name.
     refute Enum.any?(keys_and_strings(summary), fn
              {:key, k} -> k in ["manifest_path", "seed_file"]
-             {:string, s} -> String.starts_with?(s, "/") or String.contains?(s, fixture)
+             {:string, k, s} -> k not in @key_fields and path_like?(s, fixture)
            end)
   end
 
@@ -83,6 +86,131 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
       for {name, mod} <- @logs, intruder_honored?(fixture, name, mod), do: name
 
     assert honored == [], "intruder genesis was honored on #{inspect(honored)}"
+  end
+
+  test "the fixture has no founder seed and the root is in no export and no peer list", %{
+    tmp_dir: dir
+  } do
+    fixture = prepare!(Path.join(dir, "rootless"), ["--export-demo-seeds"])
+    root_pub = pub_of(Path.join([fixture, "identities", "root.seed"]))
+
+    refute File.exists?(Path.join([fixture, "identities", "participant_founder.seed"]))
+    refute File.exists?(Path.join([fixture, "public_seeds", "founder.json"]))
+
+    assert Enum.sort(
+             Enum.map(
+               Path.wildcard(Path.join([fixture, "public_seeds", "*.json"])),
+               &Path.basename/1
+             )
+           ) ==
+             ["neighbor.json", "observer.json", "steward.json"]
+
+    assert Enum.all?(roots(fixture), &(&1 == root_pub))
+
+    manifest = fixture |> Path.join("manifest.json") |> File.read!() |> Jason.decode!()
+
+    listed =
+      for inst <- manifest["instances"],
+          peer <- inst["trusted_peers"],
+          do: Base.decode64!(peer["pubkey"])
+
+    refute root_pub in listed
+    refute Enum.any?(manifest["instances"], &("demo-root" in &1["relay_realms"]))
+
+    summary = fixture |> Path.join("demo-endpoints.json") |> File.read!() |> Jason.decode!()
+    assert Base.decode64!(summary["participants"]["root"]["pubkey"]) == root_pub
+
+    assert Enum.sort(Map.keys(summary["participants"])) == [
+             "neighbor",
+             "observer",
+             "root",
+             "steward"
+           ]
+  end
+
+  test "every seeded op is honored and each persona holds the designed ops and roles", %{
+    tmp_dir: dir
+  } do
+    fixture = prepare!(Path.join(dir, "grants"))
+    steward = pub_of(Path.join([fixture, "identities", "participant_steward.seed"]))
+    neighbor = pub_of(Path.join([fixture, "identities", "participant_neighbor.seed"]))
+    observer = pub_of(Path.join([fixture, "identities", "participant_observer.seed"]))
+
+    table = %{
+      "treehouse_space" =>
+        {[:admin, :moderator],
+         ~w(admit_member create_thread issue_invitation remove_member revoke_invitation), []},
+      "treehouse_thread" =>
+        {[:moderator], ~w(archive_thread author_edit author_tombstone post),
+         ~w(author_edit author_tombstone post)},
+      "township_matter" => {[:clerk], ~w(close_matter post reopen_matter set_summary), ~w(post)},
+      "toolshed_shed" =>
+        {[:steward], ~w(list_tool post_bulletin vouch_in), ~w(list_tool vouch_in)},
+      "toolshed_tool" =>
+        {[:custody], ~w(custody_transfer describe note_condition), ~w(describe note_condition)}
+    }
+
+    for {name, mod} <- @logs do
+      {:ok, log} = Log.restore(Path.join([fixture, "logs", "#{name}.log"]))
+      analysis = Authority.analyze(mod, log)
+      {roles, steward_ops, neighbor_ops} = Map.fetch!(table, name)
+
+      assert MapSet.size(analysis.quarantine) == 0, "#{name} quarantined a seeded op"
+      assert Authority.root(log) != steward
+
+      for role <- roles do
+        assert analysis.holders[role] == steward, "#{name} #{role} is not held by the steward"
+      end
+
+      assert live_ops(log, steward) == steward_ops, "#{name} steward ops"
+      assert live_ops(log, neighbor) == neighbor_ops, "#{name} neighbor ops"
+      assert live_ops(log, observer) == [], "#{name} observer ops"
+    end
+  end
+
+  test "--derive-keys repeats keys and is refused with export or a public origin", %{tmp_dir: dir} do
+    a = prepare!(Path.join(dir, "da"), ["--derive-keys"])
+    b = prepare!(Path.join(dir, "db"), ["--derive-keys"])
+    assert peer_pubkeys(a) == peer_pubkeys(b)
+    assert roots(a) == roots(b)
+    assert marker(a)["keys"] == "derived"
+
+    refusals = [
+      {"flag-export", ["--derive-keys", "--export-demo-seeds"], []},
+      {"flag-origin", ["--derive-keys", "--public-origin", "https://demo.example"], []},
+      {"env-export", ["--derive-keys"], [{"DEMO_EXPORT_SEEDS", "1"}]},
+      {"env-origin", ["--derive-keys"], [{"DEMO_PUBLIC_ORIGIN", "https://demo.example"}]}
+    ]
+
+    for {label, args, env} <- refusals do
+      target = Path.join(dir, "refused-#{label}")
+      {_out, status} = run(["--dir", target, "--base-port", "#{free_port()}"] ++ args, env)
+      assert status != 0, label
+      refute File.exists?(target), "#{label} wrote files"
+    end
+  end
+
+  test "export and a public origin are refused on a fixture not tagged random", %{tmp_dir: dir} do
+    derived = prepare!(Path.join(dir, "derived"), ["--derive-keys"])
+    before_bytes = snapshot(derived)
+
+    for extra <- [["--export-demo-seeds"], ["--public-origin", "https://demo.example"]] do
+      {_out, status} = run(["--dir", derived] ++ extra, [])
+      assert status != 0
+    end
+
+    assert snapshot(derived) == before_bytes
+    refute File.exists?(Path.join(derived, "public_seeds"))
+
+    old = prepare!(Path.join(dir, "old"))
+    port = marker(old)["base_port"]
+    File.write!(Path.join(old, ".prepared.json"), Jason.encode!(%{"base_port" => port}))
+    before_old = snapshot(old)
+
+    {_out, status} = run(["--dir", old, "--export-demo-seeds"], [])
+    assert status != 0
+    assert snapshot(old) == before_old
+    refute File.exists?(Path.join(old, "public_seeds"))
   end
 
   # --- helpers ------------------------------------------------------------------------------
@@ -125,12 +253,59 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     end
   end
 
-  defp keys_and_strings(map) when is_map(map),
-    do: Enum.flat_map(map, fn {k, v} -> [{:key, k} | keys_and_strings(v)] end)
+  defp keys_and_strings(value, key \\ nil)
 
-  defp keys_and_strings(list) when is_list(list), do: Enum.flat_map(list, &keys_and_strings/1)
-  defp keys_and_strings(s) when is_binary(s), do: [{:string, s}]
-  defp keys_and_strings(_), do: []
+  defp keys_and_strings(map, _key) when is_map(map),
+    do: Enum.flat_map(map, fn {k, v} -> [{:key, k} | keys_and_strings(v, k)] end)
+
+  defp keys_and_strings(list, key) when is_list(list),
+    do: Enum.flat_map(list, &keys_and_strings(&1, key))
+
+  defp keys_and_strings(s, key) when is_binary(s), do: [{:string, key, s}]
+  defp keys_and_strings(_, _key), do: []
+
+  defp path_like?(s, fixture), do: String.starts_with?(s, "/") or String.contains?(s, fixture)
+
+  defp run(args, env) do
+    System.cmd(Slots.elixir_bin(), Slots.code_path_args() ++ [@prepare | args],
+      cd: Slots.repo_root(),
+      env: env,
+      stderr_to_stdout: true
+    )
+  end
+
+  defp marker(dir), do: dir |> Path.join(".prepared.json") |> File.read!() |> Jason.decode!()
+
+  defp pub_of(seed_file) do
+    seed = seed_file |> File.read!() |> String.trim() |> Base.decode16!(case: :lower)
+    {pub, _priv} = :crypto.generate_key(:eddsa, :ed25519, seed)
+    pub
+  end
+
+  # The sorted op names of every delegation in `log` whose audience is `pub`.
+  defp live_ops(log, pub) do
+    log
+    |> Log.topo_ops()
+    |> Enum.flat_map(fn
+      %Op{kind: :authority, body: {:genesis, %Delegation{} = d, _}} -> [d]
+      %Op{kind: :authority, body: {:grant, %Delegation{} = d}} -> [d]
+      %Op{kind: :authority, body: {:transfer, _role, %Delegation{} = d, _}} -> [d]
+      _ -> []
+    end)
+    |> Enum.filter(&(&1.audience == pub))
+    |> Enum.flat_map(&MapSet.to_list(&1.ops))
+    |> Enum.map(&Atom.to_string/1)
+    |> Enum.uniq()
+    |> Enum.sort()
+  end
+
+  defp snapshot(dir) do
+    for path <- Path.wildcard(Path.join(dir, "**/*"), match_dot: true),
+        File.regular?(path),
+        into: %{} do
+      {Path.relative_to(path, dir), File.read!(path)}
+    end
+  end
 
   defp free_port do
     {:ok, socket} = :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true])

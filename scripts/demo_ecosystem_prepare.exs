@@ -8,10 +8,15 @@
 #
 # Usage:
 #   mix run scripts/demo_ecosystem_prepare.exs [--dir <path>] [--reset] [--base-port <port>]
+#       [--public-origin <url>] [--export-demo-seeds] [--derive-keys]
 #
 # Security / honesty note:
-#   Demo-only local fixture. Plaintext loopback relay, static route config, deterministic
-#   demo seeds stored in 0600 files under the output directory. Not a production deployment.
+#   Demo-only fixture. Static route config; every seed is stored in a 0600 file under the output
+#   directory. Keys are random per fixture. The root (the key that signs genesis in every log) and
+#   the five carrier server keys are never published. Only the three non-root personas (steward,
+#   neighbor, observer) are exported by --export-demo-seeds, and each acts through a grant or role
+#   the root delegated. --derive-keys makes every key a hash of a public string (repeatable local
+#   fixtures only); it refuses to combine with --export-demo-seeds or --public-origin.
 
 alias Lattice.{Authority, Identity, Log, Op}
 alias Lattice.Authority.Delegation
@@ -24,21 +29,36 @@ defmodule DemoEcosystemPrepare do
   @default_base_port 4200
   @marker ".prepared.json"
   @fixture_entries ["manifest.json", "demo-endpoints.json", "identities", "logs"]
+  @log_names [
+    {"treehouse_space", Treehouse.Space},
+    {"treehouse_thread", Treehouse.Thread},
+    {"township_matter", Township.Matter},
+    {"toolshed_shed", Toolshed.Shed},
+    {"toolshed_tool", Toolshed.Tool}
+  ]
+  @personas ["steward", "neighbor", "observer"]
 
   def run(argv) do
     opts = parse_args(argv)
     dir = Path.expand(opts.dir)
 
+    # The judge decodes product terms by their modules, so load them before any log is restored.
+    for {_name, mod} <- @log_names, do: Code.ensure_loaded!(mod)
+
+    # Refused before anything is deleted or written.
+    refuse_derived_publication!(opts)
+
     if opts.reset and File.exists?(dir) do
       reset!(dir)
     end
 
-    case prepared_base_port(dir) do
-      {:ok, prepared_port} when opts.base_port in [nil, prepared_port] ->
+    case prepared_marker(dir) do
+      {:ok, prepared_port, marker} when opts.base_port in [nil, prepared_port] ->
+        require_random_keys!(marker, opts)
         IO.puts("Demo ecosystem already prepared at #{dir} (pass --reset to regenerate).")
         refresh_publication(dir, prepared_port, opts.public_origin, opts.export_demo_seeds)
 
-      {:ok, prepared_port} ->
+      {:ok, prepared_port, _marker} ->
         Mix.raise(
           "#{dir} is prepared for base port #{prepared_port}, not #{opts.base_port}. " <>
             "Pass --reset with --base-port #{opts.base_port} to regenerate it " <>
@@ -56,9 +76,50 @@ defmodule DemoEcosystemPrepare do
           dir,
           opts.base_port || @default_base_port,
           opts.public_origin,
-          opts.export_demo_seeds
+          opts.export_demo_seeds,
+          if(opts.derive_keys, do: :derived, else: :random)
         )
     end
+  end
+
+  # A local abort: it works under plain `elixir`, where Mix may not be loaded.
+  defp abort(message) do
+    IO.puts(:stderr, "demo_ecosystem_prepare: " <> message)
+    System.halt(1)
+  end
+
+  defp publication_requested?(opts) do
+    opts.export_demo_seeds or System.get_env("DEMO_EXPORT_SEEDS") == "1" or
+      opts.public_origin not in [nil, ""] or
+      System.get_env("DEMO_PUBLIC_ORIGIN") not in [nil, ""]
+  end
+
+  # Derived keys are public arithmetic: they can never sit behind a published seed or a public host.
+  defp refuse_derived_publication!(%{derive_keys: true} = opts) do
+    if publication_requested?(opts) do
+      abort(
+        "--derive-keys makes every key computable from public constants, so it cannot be " <>
+          "combined with --export-demo-seeds, DEMO_EXPORT_SEEDS=1, --public-origin or " <>
+          "DEMO_PUBLIC_ORIGIN. Nothing was written."
+      )
+    end
+
+    :ok
+  end
+
+  defp refuse_derived_publication!(_opts), do: :ok
+
+  # An existing fixture serves a public origin or exports seeds only when its marker says its keys
+  # were random: a derived fixture, an old marker and an adopted volume all lack that.
+  defp require_random_keys!(marker, opts) do
+    if publication_requested?(opts) and marker["keys"] != "random" do
+      abort(
+        "the prepared fixture was not generated with random keys, so it cannot export seeds " <>
+          "or serve a public origin. Pass --reset to regenerate it. Nothing was written."
+      )
+    end
+
+    :ok
   end
 
   # --reset deletes recursively, so it only ever deletes a directory this script recognizes as its
@@ -84,10 +145,10 @@ defmodule DemoEcosystemPrepare do
 
   # The marker is written last, after every output, so its presence means the fixture is whole.
   # It records the base port because the relay manifest and every route file embed it.
-  defp prepared_base_port(dir) do
+  defp prepared_marker(dir) do
     with {:ok, json} <- File.read(Path.join(dir, @marker)),
-         {:ok, %{"base_port" => port}} when is_integer(port) <- Jason.decode(json) do
-      {:ok, port}
+         {:ok, %{"base_port" => port} = marker} when is_integer(port) <- Jason.decode(json) do
+      {:ok, port, marker}
     else
       _ ->
         if Enum.any?(@fixture_entries, &File.exists?(Path.join(dir, &1))),
@@ -104,7 +165,8 @@ defmodule DemoEcosystemPrepare do
           reset: :boolean,
           base_port: :integer,
           public_origin: :string,
-          export_demo_seeds: :boolean
+          export_demo_seeds: :boolean,
+          derive_keys: :boolean
         ]
       )
 
@@ -118,11 +180,12 @@ defmodule DemoEcosystemPrepare do
       base_port: Keyword.get(parsed, :base_port),
       public_origin: Keyword.get(parsed, :public_origin, System.get_env("DEMO_PUBLIC_ORIGIN")),
       export_demo_seeds:
-        Keyword.get(parsed, :export_demo_seeds, System.get_env("DEMO_EXPORT_SEEDS") == "1")
+        Keyword.get(parsed, :export_demo_seeds, System.get_env("DEMO_EXPORT_SEEDS") == "1"),
+      derive_keys: Keyword.get(parsed, :derive_keys, false)
     }
   end
 
-  defp prepare_fresh(dir, base_port, public_origin, export_demo_seeds) do
+  defp prepare_fresh(dir, base_port, public_origin, export_demo_seeds, keys) do
     identities_dir = Path.join(dir, "identities")
     logs_dir = Path.join(dir, "logs")
 
@@ -132,23 +195,26 @@ defmodule DemoEcosystemPrepare do
     File.chmod!(identities_dir, 0o700)
     File.chmod!(logs_dir, 0o700)
 
-    # 1. Deterministic demo participant identities (stored in 0600 seed files).
-    founder = write_identity(identities_dir, "participant_founder", "demo-founder")
-    neighbor = write_identity(identities_dir, "participant_neighbor", "demo-neighbor")
-    observer = write_identity(identities_dir, "participant_observer", "demo-observer")
+    # 1. Identities (stored in 0600 seed files). The root signs genesis in every log and is never
+    #    published; the three personas are the only keys a seed export may carry.
+    root = write_identity(identities_dir, "root", "demo-root", keys)
+    steward = write_identity(identities_dir, "participant_steward", "demo-steward", keys)
+    neighbor = write_identity(identities_dir, "participant_neighbor", "demo-neighbor", keys)
+    observer = write_identity(identities_dir, "participant_observer", "demo-observer", keys)
 
     trusted_peers = [
-      %{"realm" => founder.realm_id, "pubkey" => Base.encode64(founder.pub)},
+      %{"realm" => steward.realm_id, "pubkey" => Base.encode64(steward.pub)},
       %{"realm" => neighbor.realm_id, "pubkey" => Base.encode64(neighbor.pub)},
       %{"realm" => observer.realm_id, "pubkey" => Base.encode64(observer.pub)}
     ]
 
-    relay_realms = [founder.realm_id, neighbor.realm_id]
+    relay_realms = [steward.realm_id, neighbor.realm_id]
 
-    # 2. Build initial signed logs for all three products.
-    {space_log, thread_log} = build_treehouse_logs(founder, neighbor)
-    matter_log = build_township_log(founder, neighbor)
-    {shed_log, tool_log} = build_toolshed_logs(founder, neighbor)
+    # 2. Build initial signed logs for all three products. The root authors them and hands each
+    #    role to the steward as the last op of that log.
+    {space_log, thread_log} = build_treehouse_logs(root, steward, neighbor)
+    matter_log = build_township_log(root, steward, neighbor)
+    {shed_log, tool_log} = build_toolshed_logs(root, steward, neighbor)
 
     specs = [
       %{
@@ -195,7 +261,7 @@ defmodule DemoEcosystemPrepare do
 
     instances_with_meta =
       Enum.map(specs, fn spec ->
-        carrier_id = write_identity(identities_dir, "carrier_#{spec.name}", spec.realm)
+        carrier_id = write_identity(identities_dir, "carrier_#{spec.name}", spec.realm, keys)
         log_path = Path.join(logs_dir, "#{spec.name}.log")
         :ok = Log.dump(spec.log, log_path)
         File.chmod!(log_path, 0o600)
@@ -244,12 +310,19 @@ defmodule DemoEcosystemPrepare do
       write_publication!(
         dir,
         base_port,
-        {founder, neighbor, observer},
+        {steward, neighbor, observer},
+        %{"realm" => root.realm_id, "pubkey" => Base.encode64(root.pub)},
         endpoints,
         export_demo_seeds
       )
 
-    File.write!(Path.join(dir, @marker), Jason.encode!(%{"base_port" => base_port}) <> "\n")
+    marker = %{
+      "base_port" => base_port,
+      "keys" => if(keys == :derived, do: "derived", else: "random"),
+      "reset_token" => nil
+    }
+
+    File.write!(Path.join(dir, @marker), Jason.encode!(marker) <> "\n")
 
     IO.puts("Prepared unified demo ecosystem in #{dir}")
     IO.puts("  manifest:  #{manifest_path}")
@@ -277,19 +350,27 @@ defmodule DemoEcosystemPrepare do
     missing_seeds? =
       export_demo_seeds and
         not Enum.all?(
-          ["founder", "neighbor", "observer"],
+          @personas,
           &File.exists?(Path.join([dir, "public_seeds", "#{&1}.json"]))
         )
 
     if endpoints != summary["endpoints"] or missing_seeds? do
       identities_dir = Path.join(dir, "identities")
 
-      participants =
-        {read_identity(identities_dir, "participant_founder", "demo-founder"),
+      personas =
+        {read_identity(identities_dir, "participant_steward", "demo-steward"),
          read_identity(identities_dir, "participant_neighbor", "demo-neighbor"),
          read_identity(identities_dir, "participant_observer", "demo-observer")}
 
-      write_publication!(dir, base_port, participants, endpoints, export_demo_seeds)
+      write_publication!(
+        dir,
+        base_port,
+        personas,
+        summary["participants"]["root"],
+        endpoints,
+        export_demo_seeds
+      )
+
       IO.puts("Refreshed the endpoint and seed files in #{dir}; logs and identities kept.")
     end
 
@@ -301,12 +382,14 @@ defmodule DemoEcosystemPrepare do
   defp write_publication!(
          dir,
          base_port,
-         {founder, neighbor, observer},
+         {steward, neighbor, observer},
+         root_entry,
          endpoints,
          export_demo_seeds
        ) do
     identities_dir = Path.join(dir, "identities")
-    manifest_path = Path.join(dir, "manifest.json")
+
+    if export_demo_seeds, do: refuse_exported_root!(dir, [steward, neighbor, observer])
 
     treehouse_routes =
       endpoints
@@ -324,34 +407,22 @@ defmodule DemoEcosystemPrepare do
       "mode" => "assisted_local_demo",
       "notice" =>
         "Local plaintext loopback demo relay with static routes. No catalog replacement trust, no E2EE.",
-      "manifest_path" => manifest_path,
       "health" => %{
         "livez" => "http://127.0.0.1:#{base_port}/livez",
         "readyz" => "http://127.0.0.1:#{base_port}/readyz"
       },
       "participants" => %{
-        "founder" => %{
-          "realm" => founder.realm_id,
-          "pubkey" => Base.encode64(founder.pub),
-          "seed_file" => Path.join(identities_dir, "participant_founder.seed")
-        },
-        "neighbor" => %{
-          "realm" => neighbor.realm_id,
-          "pubkey" => Base.encode64(neighbor.pub),
-          "seed_file" => Path.join(identities_dir, "participant_neighbor.seed")
-        },
-        "observer" => %{
-          "realm" => observer.realm_id,
-          "pubkey" => Base.encode64(observer.pub),
-          "seed_file" => Path.join(identities_dir, "participant_observer.seed")
-        }
+        "steward" => persona_entry(steward),
+        "neighbor" => persona_entry(neighbor),
+        "observer" => persona_entry(observer),
+        "root" => root_entry
       },
       "endpoints" => endpoints,
       "treehouse_routes" => treehouse_routes
     }
 
     # Ready-to-paste static route configs for Treehouse EnrollmentPanel (parseRouteList shape)
-    for role <- [founder, neighbor] do
+    for role <- [steward, neighbor] do
       route_config = %{
         "localRealm" => role.realm_id,
         "routes" => treehouse_routes
@@ -367,7 +438,7 @@ defmodule DemoEcosystemPrepare do
     # Ready-to-import Township Tauri pairing configs (relay submission mode)
     township_ep = Enum.find(endpoints, &(&1["name"] == "township_matter"))
 
-    for role <- [founder, neighbor] do
+    for role <- [steward, neighbor] do
       pairing = %{
         "url" => township_ep["ws_url"],
         "localRealm" => role.realm_id,
@@ -395,7 +466,7 @@ defmodule DemoEcosystemPrepare do
       File.chmod!(public_seeds_dir, 0o755)
 
       for {role_name, id} <- [
-            {"founder", founder},
+            {"steward", steward},
             {"neighbor", neighbor},
             {"observer", observer}
           ] do
@@ -432,6 +503,23 @@ defmodule DemoEcosystemPrepare do
     endpoints_path
   end
 
+  defp persona_entry(id), do: %{"realm" => id.realm_id, "pubkey" => Base.encode64(id.pub)}
+
+  # No exported seed may be the root of any replica: a published root key is the whole fixture.
+  defp refuse_exported_root!(dir, personas) do
+    roots =
+      for {name, _mod} <- @log_names do
+        {:ok, log} = Log.restore(Path.join([dir, "logs", "#{name}.log"]))
+        Authority.root(log)
+      end
+
+    if Enum.any?(personas, &(&1.pub in roots)) do
+      abort("a persona key is the root of a demo replica; its seed will not be exported.")
+    end
+
+    :ok
+  end
+
   defp public_ws_url(nil, _name, port), do: "ws://127.0.0.1:#{port}/carrier"
   defp public_ws_url("", _name, port), do: "ws://127.0.0.1:#{port}/carrier"
 
@@ -456,8 +544,13 @@ defmodule DemoEcosystemPrepare do
   defp maybe_put_reporter(map, nil), do: map
   defp maybe_put_reporter(map, reporter), do: Map.put(map, "state_reporter", reporter)
 
-  defp write_identity(dir, filename, realm) do
-    seed = :crypto.hash(:sha256, "lattice-demo-ecosystem:v1:#{filename}:#{realm}")
+  defp write_identity(dir, filename, realm, keys) do
+    seed =
+      case keys do
+        :derived -> :crypto.hash(:sha256, "lattice-demo-ecosystem:v2:#{filename}:#{realm}")
+        :random -> :crypto.strong_rand_bytes(32)
+      end
+
     path = Path.join(dir, "#{filename}.seed")
     File.write!(path, Base.encode16(seed, case: :lower) <> "\n")
     File.chmod!(path, 0o600)
@@ -482,12 +575,13 @@ defmodule DemoEcosystemPrepare do
     |> Base.url_encode64(padding: false)
   end
 
-  defp build_treehouse_logs(founder, neighbor) do
+  defp build_treehouse_logs(root, steward, neighbor) do
     space_nonce = canonical_nonce("treehouse-space")
 
+    # The creation binds the Space id to the root's key.
     {:ok, creation} =
       Space.prepare_bounded_creation(
-        founder,
+        root,
         "replica:treehouse:space:#{space_nonce}",
         "Canopy Demo Space"
       )
@@ -503,20 +597,20 @@ defmodule DemoEcosystemPrepare do
     thread_nonce = canonical_nonce("treehouse-thread")
 
     thread_replica =
-      Authority.bind_replica("replica:treehouse:thread:#{thread_nonce}", founder.pub)
+      Authority.bind_replica("replica:treehouse:thread:#{thread_nonce}", root.pub)
 
     thread_cap =
-      Lattice.Authority.Delegation.genesis(founder, thread_replica,
+      Lattice.Authority.Delegation.genesis(root, thread_replica,
         ops: [:create_thread, :post, :author_edit, :author_tombstone, :archive_thread],
         roles: [:moderator]
       )
 
-    thread_genesis = Op.new(founder, thread_replica, [], :authority, {:genesis, thread_cap, %{}})
+    thread_genesis = Op.new(root, thread_replica, [], :authority, {:genesis, thread_cap, %{}})
     thread = Log.append!(Log.new(thread_replica), thread_genesis)
 
     create_thread =
       Op.new(
-        founder,
+        root,
         thread_replica,
         Log.frontier(thread),
         :command,
@@ -527,16 +621,16 @@ defmodule DemoEcosystemPrepare do
     thread = Log.append!(thread, create_thread)
 
     member_grant =
-      attenuate(founder, thread_cap, neighbor.pub, ops: [:post, :author_edit, :author_tombstone])
+      attenuate(root, thread_cap, neighbor.pub, ops: [:post, :author_edit, :author_tombstone])
 
     grant_op =
-      Op.new(founder, thread_replica, Log.frontier(thread), :authority, {:grant, member_grant})
+      Op.new(root, thread_replica, Log.frontier(thread), :authority, {:grant, member_grant})
 
     thread = Log.append!(thread, grant_op)
 
     welcome =
       Op.new(
-        founder,
+        root,
         thread_replica,
         Log.frontier(thread),
         :command,
@@ -546,9 +640,15 @@ defmodule DemoEcosystemPrepare do
 
     thread = Log.append!(thread, welcome)
 
+    # Hand the moderator role on last: the root can no longer author role-gated ops after this.
+    thread =
+      transfer_role(thread, root, thread_cap, steward, :moderator,
+        ops: [:post, :author_edit, :author_tombstone, :archive_thread]
+      )
+
     ref_op =
       Op.new(
-        founder,
+        root,
         space.replica,
         Log.frontier(space),
         :command,
@@ -560,7 +660,7 @@ defmodule DemoEcosystemPrepare do
 
     invite_op =
       Op.new(
-        founder,
+        root,
         space.replica,
         Log.frontier(space),
         :command,
@@ -573,7 +673,7 @@ defmodule DemoEcosystemPrepare do
 
     admit_op =
       Op.new(
-        founder,
+        root,
         space.replica,
         Log.frontier(space),
         :command,
@@ -583,14 +683,51 @@ defmodule DemoEcosystemPrepare do
 
     space = Log.append!(space, admit_op)
 
+    # The steward is a member like the neighbor, then holds admin and moderator by transfer.
+    steward_invite =
+      Op.new(
+        root,
+        space.replica,
+        Log.frontier(space),
+        :command,
+        {:issue_invitation, [Base.encode64(steward.pub), [thread_replica]]},
+        cap: space_cap.id
+      )
+
+    space = Log.append!(space, steward_invite)
+    steward_acceptance = Invitation.accept(steward, space.replica, steward_invite)
+
+    space =
+      append_op(
+        space,
+        root,
+        :command,
+        {:admit_member,
+         [steward_invite.id, Base.encode64(steward.pub), "member", steward_acceptance]},
+        space_cap.id
+      )
+
+    space =
+      space
+      |> transfer_role(root, space_cap, steward, :admin,
+        ops: [
+          :create_thread,
+          :issue_invitation,
+          :revoke_invitation,
+          :admit_member,
+          :remove_member
+        ]
+      )
+      |> transfer_role(root, space_cap, steward, :moderator, ops: [])
+
     {space, thread}
   end
 
-  defp build_township_log(founder, neighbor) do
-    replica = "replica:township:demo:bridge-repair"
+  defp build_township_log(root, steward, neighbor) do
+    replica = Authority.bind_replica("replica:township:demo:bridge-repair", root.pub)
 
     root_cap =
-      Delegation.genesis(founder, replica,
+      Delegation.genesis(root, replica,
         ops: [
           :set_title,
           :set_summary,
@@ -603,36 +740,36 @@ defmodule DemoEcosystemPrepare do
         roles: [:clerk]
       )
 
-    genesis = Op.new(founder, replica, [], :authority, {:genesis, root_cap, %{}})
+    genesis = Op.new(root, replica, [], :authority, {:genesis, root_cap, %{}})
     log = Log.append!(Log.new(replica), genesis)
 
     resident_grant =
-      attenuate(founder, root_cap, neighbor.pub, ops: [:post])
+      attenuate(root, root_cap, neighbor.pub, ops: [:post])
 
     log =
       log
       |> append_op(
-        founder,
+        root,
         :command,
         {:set_title, ["Maple Creek Footbridge Repair"]},
         root_cap.id
       )
       |> append_op(
-        founder,
+        root,
         :command,
         {:set_summary, ["Community deliberation on timber vs. steel deck options."]},
         root_cap.id
       )
-      |> append_op(founder, :command, {:admit, [founder.realm_id]}, root_cap.id)
-      |> append_op(founder, :command, {:admit, [neighbor.realm_id]}, root_cap.id)
+      |> append_op(root, :command, {:admit, [steward.realm_id]}, root_cap.id)
+      |> append_op(root, :command, {:admit, [neighbor.realm_id]}, root_cap.id)
       |> then(fn l ->
         Log.append!(
           l,
-          Op.new(founder, replica, Log.frontier(l), :authority, {:grant, resident_grant})
+          Op.new(root, replica, Log.frontier(l), :authority, {:grant, resident_grant})
         )
       end)
       |> append_op(
-        founder,
+        root,
         :command,
         {:post, ["Opening the matter for neighborhood review."]},
         root_cap.id
@@ -644,64 +781,75 @@ defmodule DemoEcosystemPrepare do
         resident_grant.id
       )
 
+    log =
+      transfer_role(log, root, root_cap, steward, :clerk,
+        ops: [:set_summary, :post, :close_matter, :reopen_matter]
+      )
+
     _ = Lattice.state(Matter, log)
     log
   end
 
-  defp build_toolshed_logs(founder, neighbor) do
-    shed_replica = "replica:shed:maple-block-demo"
-    tool_replica = "replica:tool:tile-saw-demo"
+  defp build_toolshed_logs(root, steward, neighbor) do
+    shed_replica = Authority.bind_replica("replica:shed:maple-block-demo", root.pub)
+    tool_replica = Authority.bind_replica("replica:tool:tile-saw-demo", root.pub)
 
     shed_cap =
-      Delegation.genesis(founder, shed_replica,
+      Delegation.genesis(root, shed_replica,
         ops: [:set_name, :vouch_in, :drop_neighbor, :list_tool, :delist_tool, :post_bulletin],
         roles: [:steward]
       )
 
     shed_invite =
-      attenuate(founder, shed_cap, neighbor.pub,
+      attenuate(root, shed_cap, neighbor.pub,
         ops: [:vouch_in, :list_tool],
         expires_epoch: 10
       )
 
     shed =
       Log.new(shed_replica)
-      |> Log.append!(Op.new(founder, shed_replica, [], :authority, {:genesis, shed_cap, %{}}))
-      |> append_op(founder, :command, {:set_name, ["Maple Block Demo Toolshed"]}, shed_cap.id)
-      |> append_op(founder, :command, {:vouch_in, [founder.realm_id]}, shed_cap.id)
+      |> Log.append!(Op.new(root, shed_replica, [], :authority, {:genesis, shed_cap, %{}}))
+      |> append_op(root, :command, {:set_name, ["Maple Block Demo Toolshed"]}, shed_cap.id)
+      |> append_op(root, :command, {:vouch_in, [steward.realm_id]}, shed_cap.id)
       |> then(fn l ->
         Log.append!(
           l,
-          Op.new(founder, shed_replica, Log.frontier(l), :authority, {:grant, shed_invite})
+          Op.new(root, shed_replica, Log.frontier(l), :authority, {:grant, shed_invite})
         )
       end)
       |> append_op(neighbor, :command, {:vouch_in, [neighbor.realm_id]}, shed_invite.id)
-      |> append_op(founder, :command, {:list_tool, [tool_replica]}, shed_cap.id)
+      |> append_op(root, :command, {:list_tool, [tool_replica]}, shed_cap.id)
+      |> transfer_role(root, shed_cap, steward, :steward,
+        ops: [:vouch_in, :list_tool, :post_bulletin]
+      )
 
     tool_cap =
-      Lattice.Authority.Delegation.genesis(founder, tool_replica,
+      Lattice.Authority.Delegation.genesis(root, tool_replica,
         ops: [:describe, :note_condition, :custody_transfer],
         roles: [:custody]
       )
 
     tool_grant =
-      attenuate(founder, tool_cap, neighbor.pub, ops: [:describe, :note_condition])
+      attenuate(root, tool_cap, neighbor.pub, ops: [:describe, :note_condition])
 
     tool =
       Log.new(tool_replica)
-      |> Log.append!(Op.new(founder, tool_replica, [], :authority, {:genesis, tool_cap, %{}}))
+      |> Log.append!(Op.new(root, tool_replica, [], :authority, {:genesis, tool_cap, %{}}))
       |> then(fn l ->
         Log.append!(
           l,
-          Op.new(founder, tool_replica, Log.frontier(l), :authority, {:grant, tool_grant})
+          Op.new(root, tool_replica, Log.frontier(l), :authority, {:grant, tool_grant})
         )
       end)
-      |> append_op(founder, :command, {:describe, ["Tile saw, 7in wet blade"]}, tool_cap.id)
+      |> append_op(root, :command, {:describe, ["Tile saw, 7in wet blade"]}, tool_cap.id)
       |> append_op(
-        founder,
+        root,
         :command,
         {:note_condition, ["New blade fitted; ready to lend."]},
         tool_cap.id
+      )
+      |> transfer_role(root, tool_cap, steward, :custody,
+        ops: [:describe, :note_condition, :custody_transfer]
       )
 
     _ = Lattice.state(Shed, shed)
@@ -711,6 +859,22 @@ defmodule DemoEcosystemPrepare do
 
   defp attenuate(issuer, %Delegation{} = parent, audience_pub, opts) do
     Delegation.new(issuer, parent.replica, audience_pub, Keyword.put(opts, :parent_id, parent.id))
+  end
+
+  # The root's last op in a log for `role`: a transfer to `holder` with fewer ops than the root's
+  # genesis delegation, parented on it.
+  defp transfer_role(log, root, %Delegation{} = genesis_cap, holder, role, opts) do
+    delegation =
+      Delegation.new(root, log.replica, holder.pub,
+        ops: Keyword.fetch!(opts, :ops),
+        roles: [role],
+        parent_id: genesis_cap.id
+      )
+
+    Log.append!(
+      log,
+      Op.new(root, log.replica, Log.frontier(log), :authority, {:transfer, role, delegation, 0})
+    )
   end
 
   defp append_op(log, identity, kind, body, cap_id) do
