@@ -2,6 +2,8 @@ defmodule TownshipWeb.InstrumentSourceCacheTest do
   # Overrides process-global source config.
   use TownshipWeb.ConnCase, async: false
 
+  import Phoenix.LiveViewTest
+
   setup do
     previous = Application.fetch_env!(:township_web, :instrument_source)
     TownshipWeb.CountingSource.reset()
@@ -10,6 +12,8 @@ defmodule TownshipWeb.InstrumentSourceCacheTest do
     on_exit(fn ->
       Application.put_env(:township_web, :instrument_source, previous)
       TownshipWeb.CountingSource.clear()
+      # Restore the cache to the real source so later tests see the real bundle.
+      TownshipWeb.InstrumentSource.refresh()
     end)
   end
 
@@ -21,5 +25,68 @@ defmodule TownshipWeb.InstrumentSourceCacheTest do
 
     # Fixed behaviour: at most the one load made when the cache started.
     assert TownshipWeb.CountingSource.count() <= 1
+  end
+
+  test "an error result is loaded once and reused across requests", %{conn: conn} do
+    TownshipWeb.CountingSource.fail_with(["audit.json mismatch"])
+
+    assert {:error, {:bundle_unverified, ["audit.json mismatch"]}} =
+             TownshipWeb.InstrumentSource.refresh()
+
+    assert TownshipWeb.CountingSource.count() == 1
+
+    for _ <- 1..10 do
+      {:ok, view, _html} = live(get(conn, "/township"), "/township")
+      assert has_element?(view, "#instrument-unavailable", "Instrument unavailable")
+    end
+
+    assert TownshipWeb.CountingSource.count() == 1
+  end
+
+  test "refresh causes exactly one more load and the page shows the new result", %{conn: conn} do
+    TownshipWeb.CountingSource.fail_with(["first"])
+    TownshipWeb.InstrumentSource.refresh()
+    assert TownshipWeb.CountingSource.count() == 1
+
+    {:ok, view, _html} = live(get(conn, "/township"), "/township")
+    assert has_element?(view, "#instrument-unavailable")
+
+    TownshipWeb.CountingSource.delegate()
+    assert {:ok, _payload} = TownshipWeb.InstrumentSource.refresh()
+    assert TownshipWeb.CountingSource.count() == 2
+
+    {:ok, view, _html} = live(get(conn, "/township"), "/township")
+    refute has_element?(view, "#instrument-unavailable")
+    assert TownshipWeb.CountingSource.count() == 2
+  end
+
+  test "explicit options bypass the stored result" do
+    TownshipWeb.CountingSource.fail_with(["cached error"])
+    TownshipWeb.InstrumentSource.refresh()
+    assert TownshipWeb.CountingSource.count() == 1
+
+    bundle_dir = Application.fetch_env!(:township_web, :bundle_dir)
+
+    assert {:ok, _payload} =
+             TownshipWeb.InstrumentSource.load(
+               source: TownshipWeb.InstrumentSource.Bundle,
+               bundle_dir: bundle_dir
+             )
+
+    assert TownshipWeb.CountingSource.count() == 1
+
+    assert {:error, {:bundle_unverified, ["cached error"]}} =
+             TownshipWeb.InstrumentSource.load()
+  end
+
+  test "with the cache process absent, load/0 still returns a result" do
+    :ok = Supervisor.terminate_child(TownshipWeb.Supervisor, TownshipWeb.InstrumentSource.Cache)
+
+    on_exit(fn ->
+      Supervisor.restart_child(TownshipWeb.Supervisor, TownshipWeb.InstrumentSource.Cache)
+    end)
+
+    assert {:ok, _payload} = TownshipWeb.InstrumentSource.load()
+    assert TownshipWeb.CountingSource.count() == 1
   end
 end

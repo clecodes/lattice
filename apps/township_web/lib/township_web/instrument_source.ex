@@ -12,9 +12,32 @@ defmodule TownshipWeb.InstrumentSource do
 
   @callback load(keyword()) :: {:ok, payload()} | {:error, load_error()}
 
-  @doc "Load the configured instrument source with optional source-specific overrides."
+  @doc """
+  Load the configured instrument source.
+
+  With no options, returns the result verified once at application start
+  (`TownshipWeb.InstrumentSource.Cache`), or loads directly when the cache is not running. Any
+  explicit option (`source:`, `bundle_dir:`) bypasses the cache and loads directly.
+  """
   @spec load(keyword()) :: {:ok, payload()} | {:error, load_error()}
-  def load(opts \\ []) do
+  def load(opts \\ [])
+
+  def load([]) do
+    case TownshipWeb.InstrumentSource.Cache.fetch() do
+      :unavailable -> load_uncached([])
+      result -> result
+    end
+  end
+
+  def load(opts), do: load_uncached(opts)
+
+  @doc "Reload the cached result from the configured source. Not for request paths."
+  @spec refresh() :: {:ok, payload()} | {:error, load_error()}
+  def refresh, do: TownshipWeb.InstrumentSource.Cache.refresh()
+
+  @doc false
+  @spec load_uncached(keyword()) :: {:ok, payload()} | {:error, load_error()}
+  def load_uncached(opts) do
     {source, opts} =
       Keyword.pop_lazy(opts, :source, fn ->
         Application.fetch_env!(:township_web, :instrument_source)
