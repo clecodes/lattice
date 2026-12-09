@@ -6,7 +6,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { authorCarrierDelegation, authorCarrierOp, canonicalBase64Bytes, canonicalBytesForCarrierTerm, verifyCarrierOp } from "./codec";
 import { base64ToBytes, carrierDelegationsFromFrames, carrierOpsToSemanticOps, decodeCarrierOpFrame } from "./carrier";
 import { canonicalOrder, index } from "./dag";
-import { compareUtf8 } from "./op";
+import { compareUtf8, normalizeDeps } from "./op";
 import { frontier } from "./sync";
 import { materialize } from "./materialize";
 import { bindTownshipReplica, authorTownshipGenesis } from "./township";
@@ -71,7 +71,7 @@ export async function prepareTreehouseBoundedSpaceCreation(input) {
             body[1][0][0] === "atom" && body[1][0][1] === "genesis";
     };
     if (retained.some((frame) => structuralGenesis(frame) && frame.id !== genesis.id && !pins.has(frame.id)) ||
-        ops.some((op) => op.kind === "command" && op.command === "create_space" && op.deps.length === 1 && op.deps[0] === genesis.id && op.id !== created.id)) {
+        ops.some((op) => op.kind === "command" && op.command === "create_space" && normalizeDeps(op.deps).length === 1 && normalizeDeps(op.deps)[0] === genesis.id && op.id !== created.id)) {
         throw new Error("different_initialization");
     }
     return { replica: genesis.replica, profile: "bounded_root_only", status: treehouseSpaceInitialization(ops),

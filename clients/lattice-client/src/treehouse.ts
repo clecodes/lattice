@@ -4,7 +4,7 @@ import type { CarrierOpSigner } from "./codec";
 import { base64ToBytes, canonicalTerm, carrierDelegationsFromFrames, carrierOpsToSemanticOps, decodeCarrierCommandJudgeFrame } from "./carrier";
 import type { CarrierDelegation, CarrierOpFrame, CarrierTerm, CommandDecoder, CommandDecoderMap, DecodedTerm, Payload } from "./carrier";
 import type { CommandEffect, Op } from "./op";
-import { compareUtf8, effectViews } from "./op";
+import { compareUtf8, effectViews, normalizeDeps } from "./op";
 import type { ReplicaSchema } from "./schema";
 import { gatedBy } from "./schema";
 import type { CommandOpStatus, CommandOpStatusContext } from "./policy";
@@ -148,12 +148,17 @@ export async function treehouseCatalogBootstrapsFromFrames(input: {
   } catch { return invalid; }
 }
 
+function sameSingleDep(deps: readonly string[], id: string): boolean {
+  const normalized = normalizeDeps(deps);
+  return normalized.length === 1 && normalized[0] === id;
+}
+
 /** Observe retained semantic history; decoding must have used the Space product. */
 export function treehouseSpaceInitialization(ops: Op[]): TreehouseInitialization {
   const projection = materialize(treehouseSpaceSchema, ops);
   const honored = ops.filter((op) => !projection.quarantineReasons.has(op.id));
   const roots = new Set(honored.filter((op) => op.kind === "authority" && op.authority?.type === "genesis").map((op) => op.id));
-  if (honored.some((op) => op.kind === "command" && op.command === "create_space" && op.deps.length === 1 && roots.has(op.deps[0]!))) return "ready";
+  if (honored.some((op) => op.kind === "command" && op.command === "create_space" && normalizeDeps(op.deps).length === 1 && roots.has(normalizeDeps(op.deps)[0]!))) return "ready";
   return roots.size === 0 ? "uninitialized" : "incomplete";
 }
 
@@ -177,7 +182,7 @@ export async function prepareTreehouseSpaceCreation(input: {
   if (retained.some((frame) => frame.deps.some((id) => !ids.has(id)))) throw new Error("incomplete_retained_history");
   const ops = carrierOpsToSemanticOps(retained, {}, treehouseCommandDecoders("Treehouse.Space"));
   if (ops.some((op) => (op.kind === "authority" && op.authority?.type === "genesis" && op.id !== genesis.id) ||
-    (op.kind === "command" && op.command === "create_space" && op.deps.length === 1 && op.deps[0] === genesis.id && op.id !== name.id))) throw new Error("different_initialization");
+    (op.kind === "command" && op.command === "create_space" && sameSingleDep(op.deps, genesis.id) && op.id !== name.id))) throw new Error("different_initialization");
   return { replica: genesis.replica, profile: "legacy_root_only", status: treehouseSpaceInitialization(ops), pending: [genesis, name].filter((frame) => !ids.has(frame.id)) };
 }
 

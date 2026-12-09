@@ -494,8 +494,11 @@ defmodule Treehouse.Space do
 
     ready? =
       Enum.any?(honored, fn
-        %Op{kind: :command, body: {:create_space, [_]}, deps: [id]} -> id in roots
-        _ -> false
+        %Op{kind: :command, body: {:create_space, [_]}, deps: deps} ->
+          match?([_], Op.normalize_deps(deps)) and hd(Op.normalize_deps(deps)) in roots
+
+        _ ->
+          false
       end)
 
     cond do
@@ -514,7 +517,7 @@ defmodule Treehouse.Space do
         id != genesis.id and not MapSet.member?(exempt, id)
 
       {id, %Op{kind: :command, body: {:create_space, [_]}, deps: deps}} ->
-        deps == [genesis.id] and id != name_op.id
+        Op.normalize_deps(deps) == [genesis.id] and id != name_op.id
 
       _ ->
         false
