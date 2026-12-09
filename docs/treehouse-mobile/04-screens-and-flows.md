@@ -316,7 +316,9 @@ ops, 8 MiB), Archive (moderator), Continue in a new thread (moderator and admin 
   Nothing new is signed. It can only send what this phone has: anything that reached the relay but never
   reached this phone is not in it. The relay's operator can read everything this phone sends and can withhold
   it." The last sentence is the Plan 177 D1 rule. The confirm button is "Send copy". The result is "Sent N. The
-  relay now holds everything this phone holds." or a stop line:
+  relay now lists everything this phone held when the copy started. Its operator can still withhold any of
+  it." (row 681: the relay's advertise is checked against the ids held at the start, and an advertised id
+  is not a promise to serve it) or a stop line:
   - `read_only`, nothing accepted: "The relay took nothing from this phone. This phone's key may not be listed
     for sending, its share may be used up, or the relay may be full. Its operator can say which." (One relay
     reason covers all three.)
