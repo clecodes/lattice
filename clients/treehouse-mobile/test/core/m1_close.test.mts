@@ -69,8 +69,10 @@ test("a removed key gets no composer and signs nothing, even while its Thread gr
     assert.deepEqual(threadFooter({ timeline, phase: models.status.phase }), { kind: "cannot_post", line: phaseCopy.removed });
     for (const command of ["post", "author_edit", "author_tombstone", "moderator_tombstone", "archive_thread"])
       assert.equal(models.abilities.replicas[group.thread.replica]?.[command]?.allowed ?? false, false, `${command} is not offered`);
+    for (const command of ["post", "archive_thread"])
+      assert.deepEqual(models.abilities.replicas[group.thread.replica]?.[command], { allowed: false, reason: "removed" }, `${command} is refused removed`);
     const posted = await phone.session.postMessage(group.thread.replica, "after the removal");
-    assert.equal(posted.ok, false);
+    assert.deepEqual(posted, { ok: false, reason: "removed" }, "row 638: the removal's own reason, not no_capability");
     assert.equal(phone.signs.count, 0, "nothing was signed");
     assert.equal(phone.threadProfile().outbox.length, 0);
     const screen = read("src/app/thread/[replica].tsx");
@@ -109,7 +111,7 @@ test("a revoke that lands while a post is being signed is judged before the post
       return inner.sign(bytes);
     },
   };
-  const outcome = await postMessage({ custody, store, myKey: () => member.pubkey, nudge: () => undefined }, group.thread.replica, "signed during a revoke");
+  const outcome = await postMessage({ custody, store, myKey: () => member.pubkey, nudge: () => undefined, ability: () => null }, group.thread.replica, "signed during a revoke");
   assert.ok(merged);
   assert.deepEqual(outcome, { ok: false, reason: "revoked_capability" });
   assert.equal(store.profile(group.thread.replica)!.outbox.length, 0, "the doomed post is not saved");

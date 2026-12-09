@@ -330,12 +330,31 @@ defmodule Lattice.Log do
     with :ok <- ensure_dump_vocabulary(),
          {:ok, bin} <- File.read(path),
          {:ok, term} <- safe_binary_to_term(bin),
-         {:lattice_log_dump_v1, %__MODULE__{} = log} <- term do
-      {:ok, upgrade_structs(log)}
+         # `Map.new/2` in `upgrade_structs/1` would silently coerce a list or set,
+         # and the accessors assume a set of references and a quarantine list.
+         {:lattice_log_dump_v1,
+          %__MODULE__{ops: ops, referenced: %MapSet{}, quarantine: quarantine} = log}
+         when is_map(ops) and not is_struct(ops) and is_list(quarantine) <- term,
+         # `is_list/1` accepts an improper list such as `[nil | :bad]`.
+         true <- proper_list?(quarantine) do
+      upgrade_restored(log)
     else
       {:error, _} = err -> err
       _ -> {:error, :corrupt_dump}
     end
+  end
+
+  defp proper_list?([_ | tail]), do: proper_list?(tail)
+  defp proper_list?([]), do: true
+  defp proper_list?(_), do: false
+
+  # A term-valid dump with the wrong shape must not crash the caller. The
+  # rescue covers only the upgrade of decoded content, so a bad argument still
+  # raises rather than being reported as a damaged file.
+  defp upgrade_restored(log) do
+    {:ok, upgrade_structs(log)}
+  rescue
+    _ -> {:error, :corrupt_dump}
   end
 
   @doc """

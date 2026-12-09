@@ -66,12 +66,15 @@ defmodule Lattice2.CrdtPropertyTest do
   property "OrSet.merge is commutative, associative, idempotent" do
     check all(a <- or_set_gen(), b <- or_set_gen(), c <- or_set_gen()) do
       assert OrSet.value(OrSet.merge(a, b)) == OrSet.value(OrSet.merge(b, a))
+      assert OrSet.merge(a, b) == OrSet.merge(b, a)
 
       left = OrSet.merge(OrSet.merge(a, b), c)
       right = OrSet.merge(a, OrSet.merge(b, c))
       assert OrSet.value(left) == OrSet.value(right)
+      assert left == right
 
       assert OrSet.value(OrSet.merge(a, a)) == OrSet.value(a)
+      assert OrSet.merge(a, a) == a
     end
   end
 
@@ -90,33 +93,117 @@ defmodule Lattice2.CrdtPropertyTest do
 
   # --- CausalList ----------------------------------------------------------
 
-  # Mirrors the real-system invariant: an element's id is a content hash, so the
-  # same id always carries the same value (no conflicting-id merges can occur).
-  defp causal_list_gen do
-    gen all(
-          inserts <-
-            list_of({integer(0..30), string(:alphanumeric, max_length: 4)}, max_length: 10)
-        ) do
-      Enum.reduce(inserts, CausalList.new(), fn {height, value}, acc ->
-        id = content_id(height, value)
-        CausalList.insert(acc, id, value, {height, id})
-      end)
-    end
+  # Ids come from a small shared pool so independently generated lists insert,
+  # edit and tombstone the same elements (concurrent edits and deletes collide).
+  # Each pool id carries one fixed value and sort key, mirroring the real-system
+  # invariant that an id is a content hash of its insert. Edit tags are
+  # `{height, edit_op_id}` with a tiny height range, so concurrent edits of one id
+  # often race on height. The edit body is a fixed function of the edit op id (an
+  # op id determines its body in the real system) whose order disagrees with the op
+  # id order, so a merge that broke height ties by body rather than op id fails.
+  # Edits and deletes may target any pool id, including one this list has not
+  # inserted (a delete or edit delivered before its insert).
+  @pool for k <- 0..3, do: {"e#{k}", "v#{k}", {rem(k * 3, 4), "e#{k}"}}
+  # Edit op id -> body; body order ("x" < "y" < "z") disagrees with op id order.
+  @edit_bodies %{"op-a" => "y", "op-b" => "z", "op-c" => "x"}
+
+  defp pool_entry(k), do: Enum.at(@pool, k)
+
+  defp list_steps_gen, do: list_of(list_step(), max_length: 14)
+
+  defp list_step do
+    k = integer(0..3)
+
+    one_of([
+      tuple({constant(:insert), k}),
+      tuple({constant(:edit), k, integer(0..3), member_of(Map.keys(@edit_bodies))}),
+      tuple({constant(:delete), k})
+    ])
   end
 
-  defp content_id(height, value),
-    do: Base.encode16(:erlang.term_to_binary({height, value}, [:deterministic]))
+  defp build_list(steps) do
+    Enum.reduce(steps, CausalList.new(), fn
+      {:insert, k}, acc ->
+        {id, value, sort_key} = pool_entry(k)
+        CausalList.insert(acc, id, value, sort_key)
 
-  property "CausalList.merge is commutative, associative, idempotent" do
-    check all(a <- causal_list_gen(), b <- causal_list_gen(), c <- causal_list_gen()) do
+      {:edit, k, height, edit_id}, acc ->
+        {id, _value, _sort_key} = pool_entry(k)
+        CausalList.edit(acc, id, Map.fetch!(@edit_bodies, edit_id), {height, edit_id})
+
+      {:delete, k}, acc ->
+        {id, _value, _sort_key} = pool_entry(k)
+        CausalList.delete(acc, id)
+    end)
+  end
+
+  # Independent model of the list a set of steps denotes: inserted, never-deleted
+  # ids in `{sort_key, id}` order, each showing the body of its greatest
+  # `{height, edit_op_id}` edit or else its inserted value.
+  defp model_value(steps) do
+    deleted = for {:delete, k} <- steps, into: MapSet.new(), do: k
+    inserted = for {:insert, k} <- steps, not MapSet.member?(deleted, k), uniq: true, do: k
+
+    inserted
+    |> Enum.map(&{&1, pool_entry(&1)})
+    |> Enum.sort_by(fn {_k, {id, _value, sort_key}} -> {sort_key, id} end)
+    |> Enum.map(fn {k, {_id, value, _sort_key}} ->
+      case for({:edit, ^k, height, edit_id} <- steps, do: {height, edit_id}) do
+        [] -> value
+        tags -> Map.fetch!(@edit_bodies, tags |> Enum.max() |> elem(1))
+      end
+    end)
+  end
+
+  property "CausalList.merge is commutative, associative, idempotent (whole structure)" do
+    check all(sa <- list_steps_gen(), sb <- list_steps_gen(), sc <- list_steps_gen()) do
+      [a, b, c] = Enum.map([sa, sb, sc], &build_list/1)
+
       assert CausalList.value(CausalList.merge(a, b)) == CausalList.value(CausalList.merge(b, a))
+      assert CausalList.merge(a, b) == CausalList.merge(b, a)
 
       left = CausalList.merge(CausalList.merge(a, b), c)
       right = CausalList.merge(a, CausalList.merge(b, c))
       assert CausalList.value(left) == CausalList.value(right)
+      assert left == right
 
       assert CausalList.value(CausalList.merge(a, a)) == CausalList.value(a)
+      assert CausalList.merge(a, a) == a
     end
+  end
+
+  property "CausalList value and merge match the model of the union of edits, deletes and inserts" do
+    check all(sa <- list_steps_gen(), sb <- list_steps_gen()) do
+      assert CausalList.value(build_list(sa)) == model_value(sa)
+
+      assert CausalList.value(CausalList.merge(build_list(sa), build_list(sb))) ==
+               model_value(sa ++ sb)
+    end
+  end
+
+  test "CausalList breaks an equal-height edit race by edit op id, not by body" do
+    base = CausalList.insert(CausalList.new(), "p", "original", {0, "p"})
+    left = CausalList.edit(base, "p", "z", {1, "op-a"})
+    right = CausalList.edit(base, "p", "a", {1, "op-z"})
+
+    assert CausalList.value(CausalList.merge(left, right)) == ["a"]
+    assert CausalList.value(CausalList.merge(right, left)) == ["a"]
+  end
+
+  test "CausalList edit, delete and delete-before-insert take effect across a merge" do
+    base = CausalList.insert(CausalList.new(), "p", "original", {0, "p"})
+    edited = CausalList.edit(base, "p", "edited", {1, "edited"})
+    deleted = CausalList.delete(base, "p")
+
+    assert CausalList.value(CausalList.merge(base, edited)) == ["edited"]
+    assert CausalList.value(CausalList.merge(base, deleted)) == []
+    assert CausalList.value(CausalList.merge(edited, deleted)) == []
+
+    tombstone_first =
+      CausalList.new() |> CausalList.delete("p") |> CausalList.insert("p", "late", {0, "p"})
+
+    assert CausalList.value(tombstone_first) == []
+    assert CausalList.value(CausalList.merge(CausalList.new(), tombstone_first)) == []
   end
 
   property "CausalList orders by sort key (causal height) regardless of insert order" do

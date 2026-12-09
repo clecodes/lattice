@@ -98,9 +98,10 @@ function adminOpener(store: LocalStore): (app: AppSession) => ReturnType<typeof 
   return (app) => createAdminCeremony({ session: app.session, local: store, routes: () => app.routeConfig });
 }
 
-function routesOf(manifest: DemoManifest): AppRoute[] {
+/** The manifest's Treehouse routes; `dialled` is the demo manifest's product test (its validation uses the same one). */
+function routesOf(manifest: DemoManifest, dialled: (product: string) => boolean): AppRoute[] {
   return manifest.endpoints
-    .filter((ep) => ep.product === "Treehouse.Space" || ep.product === "Treehouse.Thread")
+    .filter((ep) => dialled(ep.product))
     .map((ep) => ({
       replica: ep.replica,
       product: ep.product as AppRoute["product"],
@@ -262,7 +263,7 @@ async function connect(origin: string, role: string): Promise<Connected> {
     if (local === failed) local = null;
   });
   const store = await local;
-  const app = await openAppSession(appDeps(store), { identity, routes: routesOf(manifest) });
+  const app = await openAppSession(appDeps(store), { identity, routes: routesOf(manifest, demo.manifest.isTreehouseRouteProduct) });
   return {
     identity,
     app,
@@ -271,7 +272,7 @@ async function connect(origin: string, role: string): Promise<Connected> {
     // The demo roles share one LocalStore: the saga reads only the ceremonies of the Space and key it holds now,
     // and the People tab and the Invite screen show them only to a key that can invite.
     openAdmin: adminOpener(store),
-    detail: `Mode: ${manifest.mode} · Routes: ${routesOf(manifest).length}${__DEV__ ? ` · store ${app.epoch}` : ""}`,
+    detail: `Mode: ${manifest.mode} · Routes: ${routesOf(manifest, demo.manifest.isTreehouseRouteProduct).length}${__DEV__ ? ` · store ${app.epoch}` : ""}`,
   };
 }
 

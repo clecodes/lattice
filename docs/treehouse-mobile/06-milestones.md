@@ -87,6 +87,13 @@ Is this them? with a name, Admit, the roster, the Person screen, Revoke of a sec
 joiner's key reached the relay manifest through the relay script at start (G-1 scaffolding), QR was not used,
 and the read-only observer shares lattice-client's judge with the app; no `Lattice.Sim` comparison ran.
 
+As built (row 638, M2.5 at Core only): `removeMember`, `changeModerator` and `transferAdmin` are session commands
+with typed refusals made before any signature; the Person screen offers them behind confirmations that say what
+can't be undone; the removed phase refuses `removed` and shows a removal line under the posts it uncounted. The
+references are the Sim vectors (`treehouse_space_roles`, `treehouse_space_membership`) and an observer pull over
+the local BEAM relay with two admitted phones (`people_two_phones.test.mts`, `npm run demo:people`). The gate is
+Simulator, and nothing in row 638 ran on a simulator, so M2.5 is not done.
+
 Exit: a fresh install with its own key joins a Group on a local relay through the app alone
 and posts. Doing the same on the public demo relay additionally needs M2.0.
 
