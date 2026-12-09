@@ -5,11 +5,14 @@
 // itself a violation, so an unusual layout cannot pass by being skipped.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SECRET_JOB = { file: "flagship.yml", job: "android_pilot" };
+// The guard must lead with the main-ref clause (after an optional !cancelled()) and join the rest with &&, so
+// an `|| github.event_name == 'pull_request'` widening cannot ride along.
+const MAIN_GUARD = /^ {4}if:\s*(?:\$\{\{\s*)?(?:!cancelled\(\)\s*&&\s*)?github\.ref == 'refs\/heads\/main'\s*(?:&&|\}\}|$)/;
 
 /** @param {{file: string, text: string}[]} workflows @returns {{file: string, rule: string, detail: string}[]} */
 export function secretBoundaryViolations(workflows) {
@@ -41,6 +44,8 @@ export function secretBoundaryViolations(workflows) {
       for (const m of line.matchAll(/secrets\.([A-Za-z0-9_]+)/g)) {
         if (m[1] !== "GITHUB_TOKEN" && (allowedJob === null || owner[i] !== allowedJob)) add("secret", `${m[1]} at ${at}`);
       }
+      // Indirect reads the dot form misses: bracket access, whole-context dumps, and inherited secrets.
+      if (/secrets\s*\[|toJSON\s*\(\s*secrets|secrets\s*:\s*inherit/.test(line) && (allowedJob === null || owner[i] !== allowedJob)) add("secret", `indirect secrets access at ${at}`);
       if (/pull_request_target/.test(line)) add("pull_request_target", at);
       const uses = /^\s*(?:-\s+)?uses:\s*(\S+)/.exec(line);
       if (uses && !uses[1].startsWith("./") && !/@[0-9a-f]{40}$/.test(uses[1].replace(/["']/g, ""))) add("uses", `${uses[1]} at ${at}`);
@@ -50,7 +55,7 @@ export function secretBoundaryViolations(workflows) {
       if (start === -1) add("main_only", `job ${allowedJob} not found`);
       else {
         const guard = lines.find((line, i) => owner[i] === allowedJob && /^ {4}if:/.test(line));
-        if (!guard || !guard.includes("github.ref == 'refs/heads/main'")) add("main_only", `job ${allowedJob} if: lacks the main-ref requirement`);
+        if (!guard || !MAIN_GUARD.test(guard)) add("main_only", `job ${allowedJob} if: lacks the main-ref requirement`);
       }
     }
   }
@@ -78,7 +83,8 @@ const rules = (text, file = "flagship.yml") => secretBoundaryViolations([{ file,
 
 test("the real workflows keep the secret boundary", () => {
   const dir = join(fileURLToPath(new URL("../..", import.meta.url)), ".github/workflows");
-  const files = ["flagship.yml", "formal.yml", "popcorn-spike.yml"];
+  const files = readdirSync(dir).filter((f) => f.endsWith(".yml") || f.endsWith(".yaml"));
+  assert.ok(files.length > 0, "no workflow files found");
   const workflows = files.map((file) => ({ file, text: readFileSync(join(dir, file), "utf8") }));
   assert.deepEqual(secretBoundaryViolations(workflows), []);
 });
@@ -118,4 +124,19 @@ test("an unreadable layout is reported", () => {
   assert.deepEqual(rules("name: x\non: push\n", "formal.yml"), ["layout"]);
   assert.deepEqual(rules(GOOD.replace("    steps:\n      - uses", "\tsteps:\n      - uses")), ["layout"]);
   assert.deepEqual(rules(GOOD.replace("  build:\n", "  \"build\":\n")), ["layout"]);
+});
+
+test("a main-ref guard widened with || is reported", () => {
+  const bad = GOOD.replace("${{ github.ref == 'refs/heads/main' }}", "${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}");
+  assert.deepEqual(rules(bad), ["main_only"]);
+  assert.deepEqual(rules(GOOD.replace("${{ github.ref", "${{ !cancelled() && github.ref")), []);
+});
+
+test("indirect secret access outside the pilot job is reported", () => {
+  const bracket = GOOD.replace('echo "${{ secrets.GITHUB_TOKEN }}"', 'echo "${{ secrets[\'SIGNING_KEY\'] }}"');
+  assert.deepEqual(rules(bracket), ["secret"]);
+  const dump = GOOD.replace('echo "${{ secrets.GITHUB_TOKEN }}"', 'echo "${{ toJSON(secrets) }}"');
+  assert.deepEqual(rules(dump), ["secret"]);
+  const inherit = GOOD.replace("  build:\n    runs-on", "  build:\n    secrets: inherit\n    runs-on");
+  assert.deepEqual(rules(inherit), ["secret"]);
 });
