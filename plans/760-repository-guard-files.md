@@ -5,7 +5,8 @@ Written 2026-12-09 against `origin/main` @ `b15c7c6b`. Security review 2026-12-0
 
 ## Status
 
-TODO. One pull request. It edits `.github/workflows`, so a second independent review is required
+IN PROGRESS (PR #311). The Design section below is as built, not as first written: the first
+version scanned workflow text and did not survive review (decision D-1007). One pull request. It edits `.github/workflows`, so a second independent review is required
 (rule 3). The `CODEOWNERS` file is not in this plan: it waits on the operator naming an owner
 account that agents cannot act as (D-1002). The signing job split is row 783 (D-1006).
 
@@ -42,26 +43,30 @@ fails when a workflow breaks one of the five rules under Design.
 
 ## Design
 
-`scripts/tests/workflow_secret_boundary.mjs` holds one pure function that takes a list of
-`{file, text}` and returns a list of violations, and a `node --test` suite that calls it. The
-function works on the text: under the top-level `jobs:` key a job starts at a line of exactly two
-spaces, a name and a colon, and runs to the next such line. Comment lines are skipped. A workflow
-whose layout the function cannot read (no `jobs:` key, a tab, a job name it cannot match) is
-itself a violation, so an unusual layout cannot pass by being skipped. Rules:
+`scripts/tests/workflow_secret_boundary.mjs` parses every file in `.github/workflows` with the
+YAML parser in Ruby's standard library (through `spawnSync`; Ruby is on the hosted Ubuntu runner)
+and checks the parsed documents with one pure function that returns a list of violations. A file
+the parser refuses, or one with no `jobs` mapping, is itself a violation. If `ruby` is missing
+the test fails. Rules:
 
 1. The `environment` key appears only on the job `android_pilot` in `flagship.yml`.
-2. Every `secrets.<NAME>` reference other than `secrets.GITHUB_TOKEN` is inside that job.
-3. That job's `if:` requires `github.ref == 'refs/heads/main'`.
+2. No expression outside that job reads the `secrets` context, other than `GITHUB_TOKEN`, and no
+   other job passes `secrets:` to a reusable workflow.
+3. That job's `if:` is a chain of `&&` tests, one of which is
+   `github.ref == 'refs/heads/main'`. Any other shape is reported, on purpose.
 4. No workflow has a `pull_request_target` trigger.
 5. Every `uses:` that is not a local path names a 40-character commit SHA.
 
-The suite has two halves. The first runs the function on the three real workflow files and
-expects no violations. The second runs it on small workflow texts written in the test, one per
-rule, each breaking exactly that rule, and expects exactly that violation; one more case gives it
-a layout it cannot read. The second half is
-what shows the check can fail; without it the suite would pass on any tree.
+The suite has two halves. The first runs the function on the real workflow files and expects no
+violations. The second runs it on small workflow texts written in the test, each breaking exactly
+one rule, and expects exactly that violation. It also holds harmless text that must not trip the
+check. The second half is what shows the check can fail.
 
-If a new workflow legitimately needs a secret, the rule list in this file is the place to change,
+The test is a tripwire for accidental or careless changes. It is not a defence against an author
+who sets out to defeat it: that author can edit the test in the same pull request. Review of
+workflow changes (a ruleset on `main` and `CODEOWNERS`, row 790) is the control for that.
+
+If a new workflow legitimately needs a secret, the rule list in the test is the place to change,
 in a pull request that says so.
 
 ## Commands you will need
@@ -128,7 +133,7 @@ passes.
 
 - A real workflow breaks one of the five rules today. Report which, and do not weaken the rule.
 - The step cannot be added without changing a job's `needs`, `if:` or the `required` job.
-- The check cannot be written without a new npm dependency.
+- The check cannot be written without a new npm dependency or a parser the runner lacks.
 
 ## Maintenance notes
 

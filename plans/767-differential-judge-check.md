@@ -82,9 +82,9 @@ Every replica module has `__lattice_fields__/0` (`core/lib/lattice/replica.ex:15
 Workflows. `.github/workflows/` has `flagship.yml` (the required checks), `formal.yml` and
 `popcorn-spike.yml`; none has a `schedule` trigger. Row 760 adds a contract test,
 `scripts/tests/workflow_secret_boundary.mjs`, which is not on `origin/main` at `b15c7c6b`. It
-reads every workflow as text and refuses an action not pinned to a 40-character commit SHA,
-the word `secrets` or the key `environment` outside one job, tabs, anchors, aliases, tags,
-backslash escapes in double quotes, and job headers that are not plain names at two spaces.
+parses every workflow and refuses an action not pinned to a 40-character commit SHA, a read of
+the `secrets` context or an `environment` key outside one job, and a `pull_request_target`
+trigger. Keep to the plain YAML style of `flagship.yml`.
 `client/dist/test/support/` is tracked (102 files) and `flagship.yml:361` fails when a fresh
 build differs from the committed `dist/`. CI runs `mix credo --strict` (`flagship.yml:630`).
 
@@ -213,8 +213,8 @@ cron line in double quotes) and `workflow_dispatch`; no `pull_request` and no `p
 with `contents: read` permission and `timeout-minutes: 30`. Copy the steps, SHAs and versions
 from the `unit` job of `flagship.yml` (lines 222 to 285): checkout, set up BEAM, install Hex
 and Rebar, set up Node 22, cache, `mix deps.get`, `npm ci` in `clients/lattice-client`. The
-last step runs `MIX_ENV=test mix run --no-start scripts/judge_differential.exs`. Never write
-the word `secrets` in the file, comments included, or start a plain value with `!`, `&`, `*`.
+last step runs `MIX_ENV=test mix run --no-start scripts/judge_differential.exs`. The file reads
+no secret and names no environment.
 
 ## Commands you will need
 
@@ -363,7 +363,7 @@ Stop and report to the coordinator, without working around it, when:
   conformance failure on honest input and it outranks this plan.
 - The run cannot be kept under 15 minutes here without dropping a class or a depth Step 5 needs.
 - After two rounds of Step 5 a review case is still not reported and you cannot say why.
-- The contract test refuses a `schedule` trigger however it is written.
+- The contract test refuses the new workflow file for a reason other than the rules above.
 - Any step would put the detail of a disagreement into a committed file or a public log.
 
 ## Maintenance notes
