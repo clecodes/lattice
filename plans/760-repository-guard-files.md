@@ -33,14 +33,21 @@ fails when a workflow breaks one of the five rules under Design.
   `android_pilot` job (`:1822-1824`, `:1872`, `:1883-1884`). The job's `if:` at `:1773` requires
   `github.ref == 'refs/heads/main'`.
 - Existing workflow tests live in `scripts/tests/` and run as steps at `flagship.yml:358-360`
-  (`node --test scripts/tests/required_job_results.mjs`, `client_dist_guard.mjs`). Read
-  `required_job_results.mjs` to see how this repo loads and inspects a workflow file, and do it
-  the same way.
+  (`node --test scripts/tests/required_job_results.mjs`, `client_dist_guard.mjs`).
+- The repository has no YAML parser (root `package.json` has three dev dependencies, none of them
+  one). `scripts/tests/fly_image_dockerfile.mjs` reads `flagship.yml` as text and cuts out the
+  part it needs; do the same.
+- Every `uses:` in the three workflows already names a 40-character commit SHA, and neither
+  `formal.yml` nor `popcorn-spike.yml` names a secret or an environment.
 
 ## Design
 
-`scripts/tests/workflow_secret_boundary.mjs` exports one pure function that takes the parsed
-workflows and returns a list of violations, and a `node --test` suite that calls it. Rules:
+`scripts/tests/workflow_secret_boundary.mjs` holds one pure function that takes a list of
+`{file, text}` and returns a list of violations, and a `node --test` suite that calls it. The
+function works on the text: under the top-level `jobs:` key a job starts at a line of exactly two
+spaces, a name and a colon, and runs to the next such line. Comment lines are skipped. A workflow
+whose layout the function cannot read (no `jobs:` key, a tab, a job name it cannot match) is
+itself a violation, so an unusual layout cannot pass by being skipped. Rules:
 
 1. The `environment` key appears only on the job `android_pilot` in `flagship.yml`.
 2. Every `secrets.<NAME>` reference other than `secrets.GITHUB_TOKEN` is inside that job.
@@ -49,8 +56,9 @@ workflows and returns a list of violations, and a `node --test` suite that calls
 5. Every `uses:` that is not a local path names a 40-character commit SHA.
 
 The suite has two halves. The first runs the function on the three real workflow files and
-expects no violations. The second runs it on small workflow objects built in the test, one per
-rule, each breaking exactly that rule, and expects exactly that violation. The second half is
+expects no violations. The second runs it on small workflow texts written in the test, one per
+rule, each breaking exactly that rule, and expects exactly that violation; one more case gives it
+a layout it cannot read. The second half is
 what shows the check can fail; without it the suite would pass on any tree.
 
 If a new workflow legitimately needs a secret, the rule list in this file is the place to change,
@@ -110,7 +118,8 @@ passes.
 
 - `git check-ignore .deja .playwright-mcp` prints both paths and exits 0.
 - `node --test scripts/tests/workflow_secret_boundary.mjs` passes: the real workflows have no
-  violations and each of the five negative cases reports its one violation.
+  violations, each of the five negative cases reports its one violation, and the unreadable layout
+  is reported.
 - `node --test scripts/tests/required_job_results.mjs` and `client_dist_guard.mjs` pass.
 - `git diff --stat origin/main...HEAD` lists exactly the three files in Scope, and the
   `flagship.yml` diff is one added step. `git status --short` is empty.
@@ -119,7 +128,7 @@ passes.
 
 - A real workflow breaks one of the five rules today. Report which, and do not weaken the rule.
 - The step cannot be added without changing a job's `needs`, `if:` or the `required` job.
-- Loading the workflows needs a new npm dependency.
+- The check cannot be written without a new npm dependency.
 
 ## Maintenance notes
 

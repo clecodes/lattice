@@ -95,8 +95,8 @@ Write it as designed. Use `flagship.yml` as the model for the checkout step
 ### Step 3: Check it
 
 - `node --test scripts/tests/workflow_secret_boundary.mjs` passes with the new file present.
-- Parse the file with the same loader that test uses and confirm the three jobs, the three
-  triggers and the `paths` list contain every lockfile from Current state.
+- Confirm by reading the file that it has the three jobs and the three triggers, and with
+  `git ls-files` that every tracked lockfile from Current state is in the `paths` list.
 - The path filter includes the workflow file, so the pull request for this plan starts the
   workflow. The hosted run is the real check; the coordinator reads it after the pull request
   opens.
