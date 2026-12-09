@@ -8,8 +8,8 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
   use ExUnit.Case, async: false
 
   alias Lattice.{Authority, Identity, Log, Op, Sync}
-  alias Lattice.Carrier.WebSocket
   alias Lattice.Authority.Delegation
+  alias Lattice.Carrier.WebSocket
   alias LatticeCarrierServer.DemoSlotFixture, as: Slots
 
   @moduletag :tmp_dir
@@ -268,6 +268,44 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     end
 
     Slots.stop(node)
+  end
+
+  test "a published fixture refreshes to three exports and an origin, then repeats byte for byte",
+       %{
+         tmp_dir: dir
+       } do
+    fixture = prepare!(Path.join(dir, "refresh"))
+    refute File.exists?(Path.join(fixture, "public_seeds"))
+
+    args = ["--dir", fixture, "--export-demo-seeds", "--public-origin", "https://demo.example"]
+    {out, status} = run(args, [])
+    assert status == 0, out
+
+    exports = Path.wildcard(Path.join([fixture, "public_seeds", "*.json"]))
+
+    assert Enum.map(exports, &Path.basename/1) |> Enum.sort() ==
+             ["neighbor.json", "observer.json", "steward.json"]
+
+    summary = fixture |> Path.join("demo-endpoints.json") |> File.read!() |> Jason.decode!()
+    assert is_map(summary["participants"]["root"])
+
+    assert Enum.all?(
+             summary["endpoints"],
+             &String.starts_with?(&1["ws_url"], "wss://demo.example/")
+           )
+
+    refute Enum.any?(keys_and_strings(summary), fn
+             {:key, k} -> k in ["manifest_path", "seed_file"]
+             {:string, k, s} -> k not in @key_fields and path_like?(s, fixture)
+           end)
+
+    root_pub = pub_of(Path.join([fixture, "identities", "root.seed"]))
+    assert Enum.all?(roots(fixture), &(&1 == root_pub))
+
+    settled = snapshot(fixture)
+    {out, status} = run(args, [])
+    assert status == 0, out
+    assert snapshot(fixture) == settled
   end
 
   # --- helpers ------------------------------------------------------------------------------

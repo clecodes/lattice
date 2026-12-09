@@ -38,9 +38,11 @@ Each identity can be open in one tab at a time while the browser provides Indexe
 
 The fixture directory records the relay base port it was prepared for. To move the relay, pass `--reset --base-port <port>` to `scripts/demo_ecosystem_relay.sh` (this discards the demo logs); a different `--base-port` without `--reset` is refused.
 
+Every fixture key is random. The root (the key that signs genesis in every log) and the five server keys are never served; the steward, neighbor and observer act through grants and roles the root delegated. `--derive-keys` (repeatable local keys that are a hash of a public string) is for local fixtures only and refuses `--export-demo-seeds` and a public origin.
+
 ### Optional: Connect the Native Treehouse Desktop App
 
-While the relay is running, launch a Treehouse desktop demo instance wired to the exact same `steward` or `neighbor` identity and routes. Every fixture key is random: the root (the key that signs genesis in every log) and the five server keys are never served, and the steward, neighbor and observer act through grants and roles the root delegated. `--derive-keys` (repeatable local keys that are a hash of a public string) is for local fixtures only and refuses `--export-demo-seeds` and a public origin:
+While the relay is running, launch a Treehouse desktop demo instance wired to the exact same `steward` or `neighbor` identity and routes:
 
 ```sh
 scripts/demo_ecosystem_treehouse.sh steward
