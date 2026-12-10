@@ -18,6 +18,14 @@ export declare function resolveContinuationProfileFromFrames(input: {
     replica: string;
     frames: readonly unknown[];
 }): Promise<ContinuationProfileObservation>;
+/**
+ * Row 336: the same observation over the command-judge frame reader, for a Space/Thread judge
+ * entry point that admits high-uint64 command arguments. Not exported from the package index.
+ */
+export declare function resolveContinuationProfileFromJudgedFrames(input: {
+    replica: string;
+    frames: readonly unknown[];
+}): Promise<ContinuationProfileObservation>;
 export type ContinuationPinsObservation = {
     ok: true;
     pins: {
@@ -115,8 +123,10 @@ export type WitnessedSuccessionReviewResult = {
 /**
  * Decide which role-holder writes are honored from their causal position.
  * Multi-write histories without complete authority evidence remain fail-closed.
+ * `ancCache` memoizes causal ancestor sets keyed by op id; it is valid only for this `byId`,
+ * so a caller may share it with other judging of the same op set but never across snapshots.
  */
-export declare function analyzeAuthority(schema: ReplicaSchema, ops: Op[], included: ReadonlySet<string>, order: readonly string[], byId: ReadonlyMap<string, Op>, expectedReplica?: string | undefined): AuthorityAnalysis;
+export declare function analyzeAuthority(schema: ReplicaSchema, ops: Op[], included: ReadonlySet<string>, order: readonly string[], byId: ReadonlyMap<string, Op>, expectedReplica?: string | undefined, ancCache?: Map<string, Set<string>>): AuthorityAnalysis;
 export type ContinuationFamily = "legacy" | "unsupported" | "space" | "thread";
 /** Reserved only within the exact Treehouse Space/Thread namespace. */
 export declare function continuationFamily(replica: string | undefined): ContinuationFamily;

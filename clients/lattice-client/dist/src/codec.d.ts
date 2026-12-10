@@ -60,8 +60,14 @@ export interface AuthorCarrierOpInput {
 /**
  * Encode the signed/hashable core of a BEAM carrier op frame using the same
  * narrow CBOR-shaped subset as `Lattice.Canonical.op_payload/1`.
+ *
+ * The body and the cap each get their own `maxTermDepth` container budget, as in
+ * `Lattice.Carrier.Wire.decode_op/1`; a deeper term throws `malformed carrier term depth`.
+ * `depthBudget` widens that budget only where a caller authenticates frames beyond wire
+ * admission on purpose: catalog raw observation (depth 65, `treehouse_catalog_raw_bounds.ts`)
+ * and test fixtures that sign over-deep frames. Wire paths must not pass it.
  */
-export declare function canonicalBytesForCarrierOp(frame: CarrierOpFrame): Uint8Array;
+export declare function canonicalBytesForCarrierOp(frame: CarrierOpFrame, depthBudget?: number): Uint8Array;
 /** Hash canonical signed bytes to the Lattice op id format. */
 export declare function canonicalHash(bytes: Uint8Array): Promise<string>;
 export declare function verifyCarrierOpHash(frame: CarrierOpFrame): Promise<boolean>;
@@ -72,7 +78,7 @@ export declare function verifyCarrierOp(frame: CarrierOpFrame, verifier: Verifie
  * ignores malformed shapes (the decoders own those), except that an atom term's arity and
  * name type are checked here: the BEAM refuses the whole batch for a malformed atom term.
  */
-export declare function assertWireVocabularyTerm(term: unknown): void;
+export declare function assertWireVocabularyTerm(term: unknown, depth?: number): void;
 export declare function authorCarrierOp(input: AuthorCarrierOpInput): Promise<CarrierOpFrame>;
 export declare function canonicalBytesForCarrierDelegation(delegation: CarrierDelegationCore): Uint8Array;
 /** Canonical policy-id preimage shared with `Lattice.Authority.SuccessionCertificate`. */
@@ -102,6 +108,7 @@ export declare function canonicalCarrierTerm(term: CarrierTerm): CarrierTerm;
  * bytes. Grammar only; the wire vocabulary stays with `assertWireVocabularyTerm`.
  */
 export declare function carrierTermFromCanonicalBytes(input: Uint8Array): CarrierTerm;
+export declare const maxTermDepth = 64;
 /** Decode canonical standard Base64, refusing malformed text or an unexpected byte length. */
 export declare function canonicalBase64Bytes(value: unknown, length?: number): Uint8Array | null;
 /**

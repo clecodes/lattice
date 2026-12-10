@@ -4,6 +4,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   authorCarrierOp,
+  canonicalBytesForCarrierOp,
+  canonicalBytesForCarrierTerm,
   carrierChallenge,
   carrierDelegationsFromFrames,
   carrierOpsToSemanticOps,
@@ -16,6 +18,7 @@ import {
   townshipCarrierCommandNames,
   toRequest,
   toSend,
+  verifyCarrierOp,
   verifyCarrierOpHash,
 } from "../src/index";
 import { WIRE_REPORT_REASONS, WIRE_VOCABULARY, isWireVocabularyName } from "../src/wire_vocabulary";
@@ -1182,6 +1185,150 @@ try {
 }
 check("decodeCarrierOpFrame refuses a malformed atom term", malformedRefusal.test(malformedDecodeFailure), true);
 
+// Rows 211/215: ordinary admission budgets 64 nested containers for the body and, separately,
+// for the cap (BEAM `@max_decode_depth`). A scalar leaf under 64 containers is admitted; entering
+// a 65th container is refused on descent, and a hostile term never reaches a stack overflow.
+type DepthTag = "list" | "tuple" | "mapset" | "map-value" | "map-key";
+function nestChain(tag: DepthTag, count: number, leaf: CarrierTerm = ["nil"]): CarrierTerm {
+  let term: CarrierTerm = leaf;
+  for (let i = 0; i < count; i++) {
+    if (tag === "map-value") term = ["map", [[["atom", "post"], term]]] as CarrierTerm;
+    else if (tag === "map-key") term = ["map", [[term, ["nil"]]]] as CarrierTerm;
+    else term = [tag, [term]] as CarrierTerm;
+  }
+  return term;
+}
+const depthFrame = (id: string, set: (frame: object) => void): CarrierOpFrame => badAtomFrame(`depth-${id}`, set);
+const argBody = (inner: CarrierTerm): CarrierTerm =>
+  ["tuple", [["atom", "post"], ["list", [inner]]]] as CarrierTerm;
+const strictDecodeOutcome = (frame: unknown): string => {
+  try {
+    decodeCarrierOpFrame(frame);
+    return "admit";
+  } catch (error) {
+    return error instanceof Error && malformedRefusal.test(error.message) ? "refuse" : `other:${String(error)}`;
+  }
+};
+for (const tag of ["list", "tuple", "mapset", "map-value", "map-key"] as DepthTag[]) {
+  // Body: tuple + list consume 2, so 62 nested containers is the deepest admitted.
+  check(`depth ${tag} body 64 admitted`,
+    strictDecodeOutcome(depthFrame(`${tag}-b64`, (f) => Reflect.set(f, "body", argBody(nestChain(tag, 62))))), "admit");
+  check(`depth ${tag} body 65 refused`,
+    strictDecodeOutcome(depthFrame(`${tag}-b65`, (f) => Reflect.set(f, "body", argBody(nestChain(tag, 63))))), "refuse");
+  check(`depth ${tag} cap 64 admitted`,
+    strictDecodeOutcome(depthFrame(`${tag}-c64`, (f) => Reflect.set(f, "cap", nestChain(tag, 64)))), "admit");
+  check(`depth ${tag} cap 65 refused`,
+    strictDecodeOutcome(depthFrame(`${tag}-c65`, (f) => Reflect.set(f, "cap", nestChain(tag, 65)))), "refuse");
+}
+const deepGood = depthFrame("batch-good", (f) => Reflect.set(f, "body", argBody(nestChain("list", 62))));
+const deepBad = depthFrame("batch-bad", (f) => Reflect.set(f, "body", argBody(nestChain("list", 63))));
+check("depth 64 direct ingest yields one op per frame",
+  carrierOpsToSemanticOps([deepGood, listedCommandFrame], vector.realmByPubkey).length, 2);
+refusedMalformed("depth 65 refuses the valid sibling (bad first)", [deepBad, listedCommandFrame]);
+refusedMalformed("depth 65 refuses the valid sibling (bad last)", [listedCommandFrame, deepBad]);
+// Delegation terms and scalar leaves consume no depth.
+check("scalar leaf under 64 containers admitted",
+  strictDecodeOutcome(depthFrame("scalar", (f) => Reflect.set(f, "cap", nestChain("list", 64, ["int", 5])))), "admit");
+// Genesis and witnessed-beacon bodies are split by hand in decodeCarrierBody; pin their boundary.
+const genesisBody = (k: number): CarrierTerm =>
+  ["tuple", [["atom", "genesis"], ["nil"], ["map", [[["atom", "post"], nestChain("list", k)]]]]] as CarrierTerm;
+const beaconBody = (k: number): CarrierTerm =>
+  ["tuple", [["atom", "beacon"], nestChain("list", k), ["map", [[["atom", "post"], ["nil"]]]]]] as CarrierTerm;
+const authorityDepthFrame = (id: string, body: CarrierTerm) =>
+  depthFrame(id, (f) => { Reflect.set(f, "kind", "authority"); Reflect.set(f, "body", body); });
+check("genesis policy value at depth 64 admitted", strictDecodeOutcome(authorityDepthFrame("g64", genesisBody(62))), "admit");
+check("genesis policy value at depth 65 refused", strictDecodeOutcome(authorityDepthFrame("g65", genesisBody(63))), "refuse");
+check("beacon claim at depth 64 admitted", strictDecodeOutcome(authorityDepthFrame("k64", beaconBody(63))), "admit");
+check("beacon claim at depth 65 refused", strictDecodeOutcome(authorityDepthFrame("k65", beaconBody(64))), "refuse");
+// A hostile chain must refuse cleanly rather than overflow the stack, at every entry point.
+for (const depth of [10_000, 200_000]) {
+  const hostile = depthFrame(`hostile-${depth}`, (f) => Reflect.set(f, "body", argBody(nestChain("list", depth))));
+  const hostileCap = depthFrame(`hostile-cap-${depth}`, (f) => Reflect.set(f, "cap", nestChain("map-value", depth)));
+  for (const [label, frame] of [["body", hostile], ["cap", hostileCap]] as [string, CarrierOpFrame][]) {
+    for (const [entry, run] of [
+      ["decodeCarrierOpFrame", () => decodeCarrierOpFrame(frame)],
+      ["carrierOpsToSemanticOps", () => carrierOpsToSemanticOps([frame], vector.realmByPubkey)],
+    ] as [string, () => unknown][]) {
+      let outcome = "admitted";
+      try { run(); } catch (error) {
+        outcome = error instanceof RangeError ? "RangeError" : malformedRefusal.test(String(error)) ? "refused" : String(error);
+      }
+      check(`${depth}-deep ${label} refuses cleanly via ${entry}`, outcome, "refused");
+    }
+  }
+  let delegationsThrew = false;
+  try { carrierDelegationsFromFrames([hostile]); } catch { delegationsThrew = true; }
+  check(`${depth}-deep body does not throw from carrierDelegationsFromFrames`, delegationsThrew, false);
+}
+// Row 286: the encoder spends the same budget, so a hand-built frame that was never decoded
+// refuses on descent with a typed error from every encode entry point, never a RangeError.
+const encodeOutcome = (run: () => unknown): string => {
+  try { run(); return "encoded"; } catch (error) {
+    if (error instanceof RangeError) return "RangeError";
+    return error instanceof Error && /malformed carrier term depth/.test(error.message) ? "refused" : `other:${String(error)}`;
+  }
+};
+const neverVerifies = { verify: async () => true };
+for (const tag of ["list", "tuple", "mapset", "map-value", "map-key"] as DepthTag[]) {
+  const ok = depthFrame(`enc-${tag}-64`, (f) => Reflect.set(f, "body", argBody(nestChain(tag, 62))));
+  const deep = depthFrame(`enc-${tag}-65`, (f) => Reflect.set(f, "body", argBody(nestChain(tag, 63))));
+  const okCap = depthFrame(`enc-${tag}-c64`, (f) => Reflect.set(f, "cap", nestChain(tag, 64)));
+  const deepCap = depthFrame(`enc-${tag}-c65`, (f) => Reflect.set(f, "cap", nestChain(tag, 65)));
+  check(`encode ${tag} body 64 admitted`, encodeOutcome(() => canonicalBytesForCarrierOp(ok)), "encoded");
+  check(`encode ${tag} body 65 refused`, encodeOutcome(() => canonicalBytesForCarrierOp(deep)), "refused");
+  check(`encode ${tag} cap 64 admitted`, encodeOutcome(() => canonicalBytesForCarrierOp(okCap)), "encoded");
+  check(`encode ${tag} cap 65 refused`, encodeOutcome(() => canonicalBytesForCarrierOp(deepCap)), "refused");
+  check(`encode ${tag} term 64 admitted`, encodeOutcome(() => canonicalBytesForCarrierTerm(nestChain(tag, 64))), "encoded");
+  check(`encode ${tag} term 65 refused`, encodeOutcome(() => canonicalBytesForCarrierTerm(nestChain(tag, 65))), "refused");
+}
+check("encode scalar leaf under 64 containers admitted",
+  encodeOutcome(() => canonicalBytesForCarrierTerm(nestChain("list", 64, ["int", 5]))), "encoded");
+for (const depth of [10_000, 200_000]) {
+  const hostile = depthFrame(`enc-hostile-${depth}`, (f) => Reflect.set(f, "body", argBody(nestChain("list", depth))));
+  const hostileCap = depthFrame(`enc-hostile-cap-${depth}`, (f) => Reflect.set(f, "cap", nestChain("map-value", depth)));
+  for (const [label, frame] of [["body", hostile], ["cap", hostileCap]] as [string, CarrierOpFrame][]) {
+    check(`${depth}-deep ${label} refuses cleanly via canonicalBytesForCarrierOp`,
+      encodeOutcome(() => canonicalBytesForCarrierOp(frame)), "refused");
+    let verifyOutcome = "resolved";
+    try { await verifyCarrierOp(frame, neverVerifies); } catch (error) {
+      verifyOutcome = error instanceof RangeError ? "RangeError"
+        : /malformed carrier term depth/.test(String(error)) ? "refused" : String(error);
+    }
+    check(`${depth}-deep ${label} refuses cleanly via verifyCarrierOp`, verifyOutcome, "refused");
+    let hashOutcome = "resolved";
+    try { await verifyCarrierOpHash(frame); } catch (error) {
+      hashOutcome = error instanceof RangeError ? "RangeError"
+        : /malformed carrier term depth/.test(String(error)) ? "refused" : String(error);
+    }
+    check(`${depth}-deep ${label} refuses cleanly via verifyCarrierOpHash`, hashOutcome, "refused");
+  }
+}
+// Row 286 decision: the delegation collector keeps stopping, not throwing, past depth 64. The JSON
+// frame store reloads frames without decoding them (`createJsonCarrierFrameStore`), so throwing here
+// would let one corrupt stored frame block cap selection for every other frame. A delegation below
+// the budget is still found next to an over-deep sibling, and one above it is not.
+{
+  const delegation = carrierDelegationsFromFrames(vector.clientBaseCarrierOps)[0]!;
+  const buried = (count: number): CarrierTerm => nestChain("list", count, ["delegation", delegation] as CarrierTerm);
+  const deepSibling = depthFrame("collector-deep", (f) => Reflect.set(f, "body", nestChain("list", 200_000)));
+  const at64 = depthFrame("collector-64", (f) => Reflect.set(f, "body", buried(64)));
+  const at65 = depthFrame("collector-65", (f) => Reflect.set(f, "body", buried(65)));
+  check("collector finds a delegation under 64 containers beside an over-deep frame",
+    carrierDelegationsFromFrames([deepSibling, at64]).map((found) => found.id), [delegation.id]);
+  check("collector does not reach a delegation under 65 containers",
+    carrierDelegationsFromFrames([at65]).length, 0);
+}
+
+// Row 211: only canonical decimal text is an integer; the BEAM decoder refuses the same strings.
+for (const text of ["007", "+1", "-0", "00", "01", "-1", " 1", "1_0", "0x1", ""]) {
+  check(`non-canonical integer ${JSON.stringify(text)} refused in argument position`,
+    strictDecodeOutcome(depthFrame(`int-${text}`, (f) => Reflect.set(f, "body", argBody(["int", text] as CarrierTerm)))), "refuse");
+}
+for (const value of ["0", "9007199254740991", 5]) {
+  check(`canonical integer ${JSON.stringify(value)} admitted in argument position`,
+    strictDecodeOutcome(depthFrame(`int-ok-${value}`, (f) => Reflect.set(f, "body", argBody(["int", value] as CarrierTerm)))), "admit");
+}
+
 function committedFrameNames(path: string, names: Set<string>): void {
   const visit = (value: unknown): void => {
     if (Array.isArray(value)) {
@@ -1267,6 +1414,17 @@ check(
   carrierOpsToSemanticOps([listedAuthored], {}).map((op) => op.id),
   [listedAuthored.id],
 );
+let deepAuthoring = "";
+try {
+  await authorCarrierOp({ ...authoringInput("admin"), body: nestChain("list", 65) });
+  deepAuthoring = "signed";
+} catch (error) {
+  deepAuthoring = error instanceof Error ? error.message : String(error);
+}
+check("authorCarrierOp refuses a depth-65 body before signing", malformedRefusal.test(deepAuthoring), true);
+check("authorCarrierOp signs a depth-64 body",
+  (await authorCarrierOp({ ...authoringInput("admin"), body: nestChain("list", 64) })).id.length > 0, true);
+
 const uncheckedAuthored = await authorCarrierOpUnchecked(authoringInput(offList));
 check("the test-only unchecked author still signs a hash-valid frame", await verifyCarrierOpHash(uncheckedAuthored), true);
 refused("a signed frame with an off-list name is still refused at ingest", [uncheckedAuthored]);

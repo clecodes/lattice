@@ -4,12 +4,13 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { prepareTreehouseBoundedSpaceCreation, prepareTreehouseSpaceCreation, treehouseSpaceFamily, treehouseContinuationPin, authorTreehouseContinuationPin, reviewTreehouseCatalogBindingPayload, authorTreehouseCatalogBootstrap, resolveContinuationProfileFromFrames, resolveContinuationPinsFromFrames, treehouseCatalogBootstrapsFromFrames, } from "../src/index";
+import { prepareTreehouseBoundedSpaceCreation, prepareTreehouseSpaceCreation, treehouseSpaceFamily, treehouseContinuationPin, authorTreehouseContinuationPin, reviewTreehouseCatalogBindingPayload, authorTreehouseCatalogBootstrap, authorTreehouseCommand, verifyCarrierOp, resolveContinuationProfileFromFrames, resolveContinuationPinsFromFrames, treehouseCatalogBootstrapsFromFrames, } from "../src/index";
 import { authorCarrierDelegation, authorCarrierOp, canonicalBytesForCarrierTerm } from "../src/codec";
 import { carrierDelegationsFromFrames } from "../src/carrier";
 import { continuationProfileToCarrierTerm } from "../src/continuation";
 import { canonicalOrder, carrierOpsToSemanticOps, index } from "../src/index";
-import { treehouseCommandDecoders } from "../src/treehouse";
+import { treehouseCommandDecoders, treehouseSpaceSchema } from "../src/treehouse";
+import { materialize } from "../src/materialize";
 import { authorTownshipGenesis, authorTownshipRevocation, bindTownshipReplica } from "../src/township";
 import { catalogBootstrapToCarrierTerm } from "../src/treehouse_catalog_codec";
 const here = dirname(fileURLToPath(import.meta.url));
@@ -116,6 +117,54 @@ for (const change of [{ catalogKey: bootstrapRecord.spaceRoot }, { serviceKey: b
     await rejects(() => authorTreehouseCatalogBootstrap({ ...bootstrapInput, record: { ...bootstrapRecord, ...change } }), "binding_key_reuse");
 }
 await rejects(() => authorTreehouseCatalogBootstrap({ ...bootstrapInput, frames: [...withPin, bootstrap] }), "catalog_bootstrap_exists");
+// Row 318: a bootstrap whose signed push envelope would exceed 64,000 bytes refuses before any signature.
+{
+    const bin = (value) => ["bin", Buffer.from(value).toString("base64")];
+    const wide = [...withPin];
+    for (let n = 1; n <= 1_500; n++) {
+        wide.push(await authorCarrierOp({ replica: vector.replica, signer: root, deps: [pin.id], kind: "command", cap: ["nil"],
+            body: ["tuple", [["atom", "create_thread"], ["list", [bin(`t${n}`), bin("t")]]]] }));
+    }
+    let signatures = 0;
+    const counted = { publicKey: root.publicKey, sign: (bytes) => { signatures++; return root.sign(bytes); } };
+    await rejects(() => authorTreehouseCatalogBootstrap({ ...bootstrapInput, frames: wide, signer: counted }), "catalog_command_too_large");
+    assert.equal(signatures, 0);
+}
+// Review round 3 (row 350): the placeholder assumes a 64-byte signature, so the signed frame is verified and remeasured.
+// An oversized or wrong signature from a caller signer never leaves, even though the semantic judge ignores signatures.
+{
+    const oversized = { publicKey: root.publicKey, sign: () => new Uint8Array(50_000) };
+    await rejects(() => authorTreehouseCatalogBootstrap({ ...bootstrapInput, signer: oversized }), "invalid_signer_signature");
+    const zeroed = { publicKey: root.publicKey, sign: () => new Uint8Array(64) };
+    await rejects(() => authorTreehouseCatalogBootstrap({ ...bootstrapInput, signer: zeroed }), "invalid_signer_signature");
+}
+// Review round 2 (row 350): a retained root genesis with a malformed oversized delegation id, sorted before the valid
+// genesis, is measured per capability and skipped; the bootstrap that fits is still authored and honored.
+{
+    const validCap = (await authorTreehouseCatalogBootstrap(bootstrapInput)).cap;
+    let widened = null, badId = "";
+    for (let n = 1; n <= 500 && widened === null; n++) {
+        const delegation = await authorCarrierDelegation({ replica: vector.replica, signer: root, audiencePubkey: root.publicKey,
+            parentId: null, ops: ["catalog_bootstrap_v1"], roles: ["admin"], live: true });
+        const bad = await authorCarrierOp({ replica: vector.replica, signer: root, deps: [], kind: "authority", cap: ["nil"],
+            body: ["tuple", [["atom", "genesis"], ["delegation", { ...delegation, id: "a".repeat(50_000) + n }], ["map", []]]] });
+        const frames = [...withPin, bad];
+        const ops = carrierOpsToSemanticOps(frames, {}, treehouseCommandDecoders("Treehouse.Space"));
+        const order = canonicalOrder(ops, index(ops));
+        const valid = ops.find((op) => op.kind === "authority" && op.authority?.type === "genesis" &&
+            op.authority.delegation.ops.includes("catalog_bootstrap_v1") && op.authority.delegation.id.length < 100);
+        if (order.indexOf(bad.id) < order.indexOf(valid.id)) {
+            widened = frames;
+            badId = bad.id;
+        }
+    }
+    assert.notEqual(widened, null);
+    const frame = await authorTreehouseCatalogBootstrap({ ...bootstrapInput, frames: widened });
+    assert.deepEqual(frame.cap, validCap);
+    const ops = carrierOpsToSemanticOps([...widened, frame], {}, treehouseCommandDecoders("Treehouse.Space"));
+    assert.equal(ops.some((op) => op.id === badId), true);
+    assert.equal(materialize(treehouseSpaceSchema, ops).quarantineReasons.has(frame.id), false);
+}
 // The capability is chosen in canonical order, so a second root admin genesis cannot make the bytes depend on array order.
 const extra = await authorTownshipGenesis({ replica: vector.replica, signer: root, ops: ["create_space"], roles: ["admin"], policies: {} });
 const first = await authorTreehouseCatalogBootstrap({ ...bootstrapInput, frames: [...withPin, extra] });
@@ -144,6 +193,29 @@ for (const retained of [withPin, [...withPin, bootstrap]]) {
 const rival = await authorTownshipGenesis({ replica: vector.replica, signer: root, ops: ["create_space"], roles: ["admin"], policies: {} });
 await rejects(() => prepareTreehouseBoundedSpaceCreation({ replica: vector.nonce_replica, name: vector.name, signer: root,
     retained: [...withPin, rival] }), "different_initialization");
+// Plan 717: a rival create_space whose stored deps repeat the genesis id is the same op (same id,
+// still valid) and is still a competing creation.
+{
+    const rivalCreate = await authorTreehouseCommand({ product: "Treehouse.Space", replica: creation.pending[0].replica, deps: [creation.pending[0].id],
+        signer: root, capId: carrierDelegationsFromFrames([creation.pending[0]])[0].id, command: { command: "create_space", name: "Other" } });
+    const repeated = { ...rivalCreate, deps: [...rivalCreate.deps, rivalCreate.deps[0]] };
+    assert.equal(repeated.id, rivalCreate.id);
+    assert.equal((await verifyCarrierOp(repeated, { verify: async (pub, bytes, sig) => ed25519.verify(sig, bytes, Buffer.from(pub, "base64")) })).valid, true);
+    for (const copy of [rivalCreate, repeated]) {
+        await rejects(() => prepareTreehouseBoundedSpaceCreation({ replica: vector.nonce_replica, name: vector.name, signer: root,
+            retained: [...withPin, copy] }), "different_initialization");
+    }
+    // A create_space of another arity is not a rival creation, on either copy, as in the BEAM.
+    const noArgument = await authorCarrierOp({ replica: rivalCreate.replica, deps: rivalCreate.deps, signer: root, kind: "command", cap: rivalCreate.cap,
+        body: ["tuple", [["atom", "create_space"], ["list", []]]] });
+    const without = await prepareTreehouseBoundedSpaceCreation({ replica: vector.nonce_replica, name: vector.name, signer: root, retained: withPin });
+    for (const copy of [noArgument, { ...noArgument, deps: [...noArgument.deps, noArgument.deps[0]] }]) {
+        assert.equal(copy.id, noArgument.id);
+        const again = await prepareTreehouseBoundedSpaceCreation({ replica: vector.nonce_replica, name: vector.name, signer: root, retained: [...withPin, copy] });
+        assert.equal(again.status, without.status);
+        assert.deepEqual(again.pending.map((frame) => frame.id), without.pending.map((frame) => frame.id));
+    }
+}
 // PR review: a revoked root capability yields no bootstrap; an op that would quarantine never leaves.
 const revocation = await authorTownshipRevocation({ replica: vector.replica, deps: [pin.id], signer: root, delegationId: carrierDelegationsFromFrames([creation.pending[0]])[0].id });
 await rejects(() => authorTreehouseCatalogBootstrap({ ...bootstrapInput, frames: [...withPin, revocation] }), "bootstrap_not_honored");

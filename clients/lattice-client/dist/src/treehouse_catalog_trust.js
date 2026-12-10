@@ -1,7 +1,8 @@
 import { parseCatalogArtifactJson } from "./treehouse_catalog_json";
 import { portableUint64Scalar } from "./uint64";
 import { verifyEd25519 } from "./signature";
-import { withinCatalogRawObservationBounds, withinCatalogRawHistoriesBounds, withinCatalogRawEvidenceBounds } from "./treehouse_catalog_raw_bounds";
+import { catalogRawObservationMaxDepth, withinCatalogRawObservationBounds, withinCatalogRawHistoriesBounds, withinCatalogRawEvidenceBounds } from "./treehouse_catalog_raw_bounds";
+import { copyCatalogInput, CatalogInputResourceError } from "./treehouse_catalog_input_copy";
 // This module proposes decisions over an adapter-owned complete snapshot. It
 // performs no I/O, proves no CAS/freshness/readiness, and never issues a durable
 // installation receipt. The expected token is reflected for the trusted adapter
@@ -16,7 +17,11 @@ import { materialize } from "./materialize";
 import { treehouseCatalogBootstrapsFromFrames, treehouseCommandDecoders, treehouseSpaceSchema, treehouseThreadSchema } from "./treehouse";
 import { deriveTreehouseCatalogCutoff } from "./treehouse_catalog_cutoff";
 import { catalogEnvelopeFromCarrierTerm, catalogRotationEnvelopeFromCarrierTerm, catalogInventoryId, catalogRotationId, catalogServiceRealm, normalizeCatalogBootstrap, normalizeCatalogCutoff, transportCatalogId, verifyCatalogEnvelope, verifyCatalogRotationEnvelope, canonicalBytesForCatalogRotation } from "./treehouse_catalog_codec";
-/** Pure preparation only. The trusted adapter, not this caller flag, proves fresh storage. */
+/**
+ * Pure preparation only. The trusted adapter, not this caller flag, proves fresh storage.
+ * Input values and metadata responses must stay stable during synchronous capture.
+ * Changes after this call returns its Promise do not affect the captured input.
+ */
 export async function prepareTreehouseCatalogInstallation(input) {
     try {
         const value = copyInput(input);
@@ -52,14 +57,19 @@ export async function prepareTreehouseCatalogInstallation(input) {
         return rejection(error);
     }
 }
-/** Pure authenticated decision over a caller-supplied current retained store snapshot. */
+/**
+ * Pure authenticated decision over a caller-supplied current retained store snapshot.
+ * Input values and metadata responses must stay stable during synchronous capture.
+ * Callbacks that mutate the input during capture are unsupported and may cause refusal.
+ * Changes after this call returns its Promise do not affect the captured input.
+ */
 export async function evaluateTreehouseCatalogTrust(input) {
     try {
         if (!closed(input, ["installed", "expected", "incoming"]))
             fail("malformed_catalog");
         let original;
         try {
-            original = copyInput(ownValue(input, "installed"));
+            original = copyCatalogInput(ownValue(input, "installed"), "snapshot");
             if (!stateValid(original))
                 fail("trust_recovery_required");
         }
@@ -70,7 +80,13 @@ export async function evaluateTreehouseCatalogTrust(input) {
         // saved corruption, nor may callers mutate a page while saved validation awaits.
         let candidate, candidateError;
         try {
-            candidate = copyInput({ expected: ownValue(input, "expected"), incoming: ownValue(input, "incoming") });
+            const origins = { expected: ownValue(input, "expected"), incoming: ownValue(input, "incoming") };
+            try {
+                candidate = copyCatalogInput(origins, "incoming");
+            }
+            catch (error) {
+                throw error instanceof CatalogInputResourceError ? candidateResourceRefusal(origins) : error;
+            }
         }
         catch (error) {
             candidateError = error;
@@ -160,12 +176,16 @@ async function evaluateSnapshot(value, originalOnly) {
             frozen = { next: structuredClone(next), expected: value.expected, replacement, bootstrapIds };
         const catalogs = new Map(), rotations = new Map();
         const retainedCatalogIds = new Set(original.catalogs.map((row) => row.id));
-        for (const saved of original.catalogs)
-            addCatalog(catalogs, saved.json, bootstrap, original.review.bootstrapId, saved.id);
+        // Preflight the whole catalog collection before duplicate-signature checks.
+        // A later scope/shape fault cannot be hidden by an earlier signed-id conflict.
+        const parsedCatalogs = [
+            ...original.catalogs.map((saved) => catalogNode(saved.json, bootstrap, original.review.bootstrapId, saved.id)),
+            ...value.incoming.catalogs.map((json) => catalogNode(json, bootstrap, original.review.bootstrapId)),
+        ];
+        for (const node of parsedCatalogs)
+            addCatalog(catalogs, node);
         for (const saved of original.rotations)
             addRotation(rotations, saved.json, bootstrap, original.review.bootstrapId, saved.id);
-        for (const json of value.incoming.catalogs)
-            addCatalog(catalogs, json, bootstrap, original.review.bootstrapId);
         for (const json of value.incoming.rotations)
             addRotation(rotations, json, bootstrap, original.review.bootstrapId);
         const acceptedCatalogIds = new Set(), acceptedBindingIds = new Set();
@@ -207,7 +227,7 @@ async function evaluateSnapshot(value, originalOnly) {
                 fail("trust_pending", [id]);
             visiting.add(id);
             const r = node.envelope.rotation, parent = bindingFor(r.parent);
-            if (r.newCatalogKey === bootstrap.serviceKey || r.generation !== parent.generation + 1 || !safe(parent.generation + 1))
+            if (r.newCatalogKey === parent.key || r.newCatalogKey === bootstrap.serviceKey || r.generation !== parent.generation + 1 || !safe(parent.generation + 1))
                 fail("invalid_catalog_transition", [id]);
             if (!verifyCatalogRotationEnvelope(node.envelope, parent.key)) {
                 // Distinguish old signer authorization from possession under the new key.
@@ -315,7 +335,7 @@ async function evaluateSnapshot(value, originalOnly) {
             next.blocked = block("catalog_fork", heads, forks, [], [], pendingIds);
         // Pending signed nodes are retained but their unproven entries reserve no route.
         const routesUsed = new Map();
-        for (const node of catalogs.values())
+        for (const node of [...catalogs.values()].sort(byId))
             if (node.pending.length === 0)
                 for (const entry of node.envelope.catalog.entries) {
                     const previous = routesUsed.get(entry.route);
@@ -372,8 +392,15 @@ async function evaluateSnapshot(value, originalOnly) {
         return issue(equal(next, original) ? "unchanged" : "propose", value.expected, next, reason, replacement, bootstrapIds, heads, catalogHeads, routes);
     }
     catch (error) {
-        if (!originalOnly && frozen !== undefined)
-            return issue("retain_blocked", frozen.expected, frozen.next, frozen.next.blocked.reason, frozen.replacement, frozen.bootstrapIds, frozen.next.blocked.bindings, [], []);
+        if (!originalOnly && frozen !== undefined) {
+            const decision = issue("retain_blocked", frozen.expected, frozen.next, frozen.next.blocked.reason, frozen.replacement, frozen.bootstrapIds, frozen.next.blocked.bindings, [], []);
+            // Row 614: a sticky checkpoint becomes saved state, so it must pass the
+            // same original-only replay; otherwise the candidate refusal stands.
+            const reopened = await evaluateSnapshot({ installed: frozen.next, expected: { trustRevision: 0, historyGeneration: 0 },
+                incoming: { catalogs: [], rotations: [], histories: [], cutoffProofs: [] } }, true);
+            if (reopened.kind !== "reject")
+                return decision;
+        }
         return rejection(error);
     }
 }
@@ -424,38 +451,46 @@ function ownValue(value, key) {
         fail("malformed_catalog");
     return descriptor.value;
 }
-function copyInput(input) {
-    const pending = [{ value: input, leave: false }];
-    const active = new Set(), finished = new Set();
-    while (pending.length > 0) {
-        const { value, leave } = pending.pop();
-        if (leave && typeof value === "object" && value !== null) {
-            active.delete(value);
-            finished.add(value);
+// Used only after a proven resource refusal, while still synchronous. Read
+// bounded outer shape facts without getters; retain no caller data for later use.
+function shallowOwnData(value, names) {
+    if (value === null || typeof value !== "object" || Array.isArray(value))
+        return null;
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null)
+        return null;
+    const result = Object.create(null);
+    let count = 0;
+    for (const key in value) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, key);
+        if (descriptor === undefined || !descriptor.enumerable)
             continue;
-        }
-        if (value === null || typeof value === "string" || typeof value === "boolean" || typeof value === "number")
-            continue;
-        if (typeof value !== "object" || active.has(value))
-            fail("malformed_catalog");
-        if (finished.has(value))
-            continue;
-        active.add(value);
-        pending.push({ value, leave: true });
-        if (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)
-            fail("malformed_catalog");
-        for (const key of Reflect.ownKeys(value)) {
-            if (Array.isArray(value) && key === "length")
-                continue;
-            if (typeof key !== "string")
-                fail("malformed_catalog");
-            const descriptor = Object.getOwnPropertyDescriptor(value, key);
-            if (!Object.hasOwn(descriptor, "value"))
-                fail("malformed_catalog");
-            pending.push({ value: descriptor.value, leave: false });
-        }
+        if (++count > names.length || !names.includes(key) || !Object.hasOwn(descriptor, "value"))
+            return null;
+        result[key] = descriptor.value;
     }
-    return structuredClone(input);
+    return count === names.length ? result : null;
+}
+function candidateResourceRefusal(origins) {
+    try {
+        const token = shallowOwnData(origins.expected, ["trustRevision", "historyGeneration"]);
+        const page = shallowOwnData(origins.incoming, ["catalogs", "rotations", "histories", "cutoffProofs"]);
+        if (!tokenValid(token) || page === null || !Object.values(page).every(Array.isArray))
+            return new Refusal("malformed_catalog");
+        const catalogCount = Object.getOwnPropertyDescriptor(page.catalogs, "length")?.value;
+        const rotationCount = Object.getOwnPropertyDescriptor(page.rotations, "length")?.value;
+        if (!safe(catalogCount) || !safe(rotationCount))
+            return new Refusal("malformed_catalog");
+        if (catalogCount + rotationCount > 32)
+            return new Refusal("control_history_limit");
+        return new Refusal("invalid_verified_history");
+    }
+    catch {
+        return new Refusal("malformed_catalog");
+    }
+}
+function copyInput(input) {
+    return copyCatalogInput(input);
 }
 const safe = (n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 const text = (v) => typeof v === "string" && v.length > 0 && new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(encoder.encode(v)) === v;
@@ -574,6 +609,8 @@ async function validateStoredBlock(state, derived, catalogs, bindings, histories
         return false;
     };
     const independentBindings = saved.bindings.length > 1 && saved.bindings.every((a, i) => saved.bindings.slice(i + 1).every((b) => !bindingAncestor(a, b) && !bindingAncestor(b, a)));
+    if (saved.bindings.length > 1 && !independentBindings)
+        fail("trust_recovery_required");
     const catalogConflict = (a, b) => {
         const ca = catalogs.get(a).envelope.catalog, cb = catalogs.get(b).envelope.catalog;
         if (ca.binding !== cb.binding)
@@ -589,7 +626,7 @@ async function validateStoredBlock(state, derived, catalogs, bindings, histories
         if (!independentBindings || saved.bindings.length <= 2 || saved.bootstrapIds.length > 0)
             fail("trust_recovery_required");
     }
-    else if (!independentBindings && saved.catalogs.length === 0 && saved.bootstrapIds.length === 0)
+    else if (saved.bindings.length > 2 || (saved.catalogs.length === 0 && saved.bootstrapIds.length === 0 && !independentBindings))
         fail("trust_recovery_required");
 }
 async function validateBootstrapWitnesses(state, histories) {
@@ -712,7 +749,7 @@ async function authenticatedRawHeader(value, replica) {
             !withinCatalogRawObservationBounds(value))
             return null;
         const frame = value;
-        const bytes = canonicalBytesForCarrierOp(frame), key = canonicalBase64Bytes(frame.author, 32), sig = canonicalBase64Bytes(frame.sig, 64);
+        const bytes = canonicalBytesForCarrierOp(frame, catalogRawObservationMaxDepth), key = canonicalBase64Bytes(frame.author, 32), sig = canonicalBase64Bytes(frame.sig, 64);
         if (key === null || sig === null || await canonicalHash(bytes) !== frame.id || !verifyEd25519(sig, bytes, key))
             return null;
         return { id: frame.id, deps: frame.deps };
@@ -800,7 +837,7 @@ async function mergeHistories(saved, incoming) {
     return observed;
 }
 // Compare the signed payload and signature while retaining the first raw values.
-function fingerprint(f) { return `${f.id}:${hash(canonicalBytesForCarrierOp(f))}:${f.sig}`; }
+function fingerprint(f) { return `${f.id}:${hash(canonicalBytesForCarrierOp(f, catalogRawObservationMaxDepth))}:${f.sig}`; }
 function hash(bytes) {
     const digest = sha256(bytes);
     let binary = "";
@@ -834,16 +871,20 @@ function parseCatalog(json) {
         fail("malformed_catalog");
     return value;
 }
-function addCatalog(map, json, bootstrap, bootstrapId, savedId) {
+function catalogNode(json, bootstrap, bootstrapId, savedId) {
     const envelope = parseCatalog(json), id = transportCatalogId(envelope.catalog);
     if (savedId !== undefined && savedId !== id)
         fail("trust_recovery_required");
     if (envelope.catalog.space !== bootstrap.space || envelope.catalog.bootstrap !== bootstrapId)
         fail("wrong_catalog_scope", [id]);
-    if (!map.has(id))
-        map.set(id, { id, json, envelope, authenticated: false, pending: [] });
-    else if (map.get(id).envelope.signature !== envelope.signature)
-        fail("invalid_catalog_signature", [id]);
+    return { id, json, envelope, authenticated: false, pending: [] };
+}
+function addCatalog(map, node) {
+    const previous = map.get(node.id);
+    if (previous === undefined)
+        map.set(node.id, node);
+    else if (previous.envelope.signature !== node.envelope.signature)
+        fail("invalid_catalog_signature", [node.id]);
 }
 function addRotation(map, json, bootstrap, bootstrapId, savedId) {
     const envelope = catalogRotationEnvelopeFromCarrierTerm(parseJson(json));

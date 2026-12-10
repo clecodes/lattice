@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Round 7 Execution Decisions</title>
+<style>
+:root{--bg:#fbfaf7;--fg:#1d1c1a;--muted:#6b6660;--line:#e3dfd7;--accent:#2d5f8a;--card:#ffffff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15161a;--fg:#ebe8e2;--muted:#9a958c;--line:#2d2f36;--accent:#7fb1dd;--card:#1d1f25}}
+:root[data-theme="dark"]{--bg:#15161a;--fg:#ebe8e2;--muted:#9a958c;--line:#2d2f36;--accent:#7fb1dd;--card:#1d1f25}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif}
+main{max-width:880px;margin:0 auto;padding:32px 16px}
+h1{font-size:28px;margin:0 0 4px}
+h2.group{font-size:20px;margin:32px 0 12px}
+p.lead{color:var(--muted);margin:0 0 24px}
+section.d{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 20px;margin:0 0 14px}
+section.d h2{font-size:17px;margin:0 0 6px}
+section.d h2 span{color:var(--accent);font-variant-numeric:tabular-nums;margin-right:8px}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0 0}
+dt{color:var(--muted)}dd{margin:0}
+a{color:var(--accent)}
+code{font-size:14px;background:var(--line);padding:1px 5px;border-radius:4px}
+.table-wrap{overflow-x:auto;margin:12px 0 24px}
+table{border-collapse:collapse;width:100%;min-width:560px}
+td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top;font-size:15px}
+</style>
+</head>
+<body>
+<main>
+<h1>Round 7 Execution Decisions</h1>
+<p class="lead">Decisions made under delegation while executing the Round 7 plans (rows 685 to 713 in <a href="README.md">plans/README.md</a>). The run started on 2026-12-07 from <code>origin/main</code> at <code>f22b3a17</code>. Numbers are R7-01 upward so they cannot collide with the D-numbers in <a href="decisions-2026-10-17-backlog-run.html">the backlog run ledger</a>. Newest entries are at the bottom.</p>
+
+<p>Execution status of each row (state, pull request) lives only in <a href="README.md">plans/README.md</a>, the canonical ledger. This file records decisions, not progress.</p>
+
+<h2 class="group">Run setup, 2026-12-07</h2>
+
+<section class="d" id="r7-01"><h2><span>R7-01</span> Reviewers are Codex Sol 6.2 high and Antigravity Gemini 4 Neon medium</h2><dl>
+<dt>Decision</dt><dd>Each slice gets both reviews on its diff before the first push, and again after fixes, for at most two rounds. Codex runs as <code>codex exec -m gpt-6.2-sol -c model_reasoning_effort=high --sandbox read-only</code>.</dd>
+<dt>Why</dt><dd>The operator asked for Sol 6.2 high for this run. The older standing note says Sol 6.1; the newer instruction wins for this run only. A one-line smoke test of the 6.2 model passed.</dd>
+<dt>Where</dt><dd>Helper scripts and review outputs are in <code>~/.claude/improve-run-2026-12-07/</code>.</dd>
+</dl></section>
+
+<section class="d" id="r7-02"><h2><span>R7-02</span> One slice at a time, one workflow per slice</h2><dl>
+<dt>Decision</dt><dd>Each plan runs through one workflow: executor, independent check of the done criteria, two reviewers, fixes, final gates and push. The coordinator picks the next plan between workflows.</dd>
+<dt>Why</dt><dd>The machine's load average was about 477 at the start. Parallel builds would slow every slice and make timing-sensitive tests unreliable.</dd>
+</dl></section>
+
+<section class="d" id="r7-03"><h2><span>R7-03</span> Order: 690 first, then 687, then the drifted and CI plans</h2><dl>
+<dt>Decision</dt><dd>Start with plan 690 (TypeScript judge stack overflow, P1). Next is 687 (desktop signing allowlist, P1). Plans 686 and 689 are refreshed against the new main before they run. The CI chain 685, 688, 692 follows.</dd>
+<dt>Why</dt><dd>690 and 687 have an empty drift check, cheap local gates and no overlap with another live track. Main moved from <code>88d406b6</code> to <code>f22b3a17</code> and changed <code>holder.ex</code>, <code>demo_slots.ex</code>, <code>demo_admission.ex</code>, the runbook and <code>rehearse.sh</code>, which plans 686 and 689 cite.</dd>
+</dl></section>
+
+<section class="d" id="r7-04"><h2><span>R7-04</span> The coordinator creates each worktree from the latest main</h2><dl>
+<dt>Decision</dt><dd>Each slice works in <code>/Users/nicholas/develop/lattice-wt-&lt;row&gt;</code> on branch <code>claude/&lt;row&gt;-&lt;slug&gt;</code>, created from <code>origin/main</code>. The executor asserts the merge base before it starts.</dd>
+<dt>Why</dt><dd>The main checkout is on another track's branch and far behind main, so an automatic worktree from it would start from the wrong commit.</dd>
+</dl></section>
+
+<section class="d" id="r7-05"><h2><span>R7-05</span> This run opens pull requests and does not merge them</h2><dl>
+<dt>Decision</dt><dd>A slice's pull request opens after local gates and both reviews. The coordinator fixes CI failures and review comments. Merging stays with the operator.</dd>
+<dt>Why</dt><dd>The request covered commit, pull request, fixes and reviews, not merge. The scheduled merge monitor is disabled and this run does not re-enable it.</dd>
+<dt>Effect</dt><dd>Plans 688 and 692 depend on 685 being merged, so the CI chain waits on a merge.</dd>
+</dl></section>
+
+<section class="d" id="r7-06"><h2><span>R7-06</span> Models: Sonnet executes, Opus verifies and fixes review findings</h2><dl>
+<dt>Decision</dt><dd>The executor and close-out agents run on Sonnet. The independent verifier and the review-fix agent run on Opus. The verifier does not see the executor's report.</dd>
+<dt>Why</dt><dd>The plans were written for a weaker executor. Judgement about whether the result is right is where the stronger model matters.</dd>
+</dl></section>
+
+<section class="d" id="r7-07"><h2><span>R7-07</span> Ledger edits happen only on the plans branch</h2><dl>
+<dt>Decision</dt><dd>Slice agents never edit <code>plans/</code>. They return decisions and follow-up rows as data. A row becomes IN PROGRESS when its pull request opens and DONE only after merge.</dd>
+<dt>Why</dt><dd>It keeps slice branches free of ledger conflicts, and earlier runs showed the review bot flags a DONE status written before the merge.</dd>
+</dl></section>
+
+<section class="d" id="r7-08"><h2><span>R7-08</span> Rows 703 and 709 keep their scope after row 642 merged</h2><dl>
+<dt>Decision</dt><dd>Row 703 (abuse bounds on the demo relay) stays P1 and still blocks row 643. Its line citations were replaced with a pointer to the runbook. Row 709's citation moved to <code>holder.ex:570</code>.</dd>
+<dt>Why</dt><dd>Row 642 added per-slot ceilings and wrote down what one abuser can still do: hold all 16 slots within about three hours and cut off joiners on every slot in about a minute. That is the gap row 703 names, so the row is still needed.</dd>
+</dl></section>
+
+<h2 class="group">Review of the plans, 2026-12-07</h2>
+
+<section class="d" id="r7-09"><h2><span>R7-09</span> Plan 687 binds replica and signer, and says plainly what it does not close</h2><dl>
+<dt>Decision</dt><dd>The desktop signing guard checks the domain tag for every payload and, for ops and delegations, also the replica and signer fields. The plan no longer says it removes the signing oracle. Row 714 (P1, design) covers per-flow native signing.</dd>
+<dt>Why</dt><dd>The review bot on PR #290 was right: ops and delegations are on the allowlist, so a tag check alone still signs a delegation the webview invents. The webview legitimately authors those payloads today, so the full fix is a redesign, not a patch.</dd>
+</dl></section>
+
+<section class="d" id="r7-10"><h2><span>R7-10</span> Ten other plan corrections from the PR #290 review were accepted</h2><dl>
+<dt>Decision</dt><dd>All were checked against the code and fixed in the plan files: 686 (pass each scenario's container to the readiness helper), 688 (commit the classifier script executable), 689 (forward the new option through <code>lattice_carrier_server.ex</code>), 692 (the negative export sets <code>EXPO_PUBLIC_TREEHOUSE_DEMO=1</code>), 693 (validate <code>endpoints[].ws_url</code> by hostname), 694 (count signature calls, no timing ratio), 695 (answer <code>rate_limited</code>; client backoff is row 716), 696 (the probe's build output is in scope), 699 (use the browser starter's two roles when there is no Simulator), 702 (show only fields the timeline item carries; the rest is row 715).</dd>
+<dt>Why</dt><dd>Each finding described a step that would have failed or hit its own stop condition during execution.</dd>
+</dl></section>
+
+<section class="d" id="r7-11"><h2><span>R7-11</span> Plan 691 is rejected; the judges are fixed instead</h2><dl>
+<dt>Decision</dt><dd>Plan 691 (refuse reordered or duplicated <code>deps</code> at admission) is marked REJECTED in the ledger. Row 717 makes the Treehouse judges compare normalized dependency lists, in Elixir and TypeScript.</dd>
+<dt>Why</dt><dd>Accepting raw duplicate or reordered <code>deps</code> is a recorded decision: commits 05dcd883 and c17eedaa added a parity vector (<code>township_beacon_witnessed_raw_duplicate_deps.json</code>) and a test that such an op stays authenticated after wire decoding, and 3f9ea77a added a test that a re-encoded held op is an idempotent duplicate. Refusing at admission would break those pins, fail restore of a persisted log, and make retained client profiles throw. The real divergence is in the judges that compare the raw list, and that is where it is fixed.</dd>
+</dl></section>
+
+<section class="d" id="r7-12"><h2><span>R7-12</span> A subscribe that times out is not caught in plan 695</h2><dl>
+<dt>Decision</dt><dd>Plan 695 catches Holder timeouts for reads, session context and state reports, but not for <code>subscribe</code> or <code>unsubscribe</code>. Those keep today's behaviour: the socket handler exits and the client reconnects.</dd>
+<dt>Why</dt><dd>A timed-out subscribe can still run in the Holder. The Holder then records an outstanding notification for a socket whose <code>subscribed?</code> flag is false, and a retried subscribe keeps that entry, so no later hint is sent. Closing the socket drops the monitored subscriber and gives a clean retry. It matches the existing close handling and needs no new reconciliation code.</dd>
+</dl></section>
+
+<section class="d" id="r7-13"><h2><span>R7-13</span> Plan 700 stays unwitnessed; plan 701 builds its own witnessed fixture</h2><dl>
+<dt>Decision</dt><dd>Plan 700 keeps one admin and no witnesses. Plan 701 no longer depends on it. Its optional probe builds a witnessed group from the lattice-client authoring functions, and any commit under the mobile package adds a <code>PROGRESS.md</code> line and passes the progress check.</dd>
+<dt>Why</dt><dd>No builder under <code>clients/treehouse-mobile/test/support</code> creates witnesses or a continuation pin, so adding them to 700 would be new work in a P2 test-support plan. A session refusal for the removed member's post is accepted in 700, because the Thread grant can stay live and the judge may honor a signed post.</dd>
+</dl></section>
+
+<section class="d" id="r7-14"><h2><span>R7-14</span> Plan 702 shows only what the timeline item carries, and drops the Verify link</h2><dl>
+<dt>Decision</dt><dd>The details sheet says the projection's positional rule in plain words ("unread and sorted above a post this phone had already shown"), takes the merged <code>arrivedLate</code> flag from the thread list item, and has no arrival-based wording and no Verify action. Row 715 now also carries a per-message audit link.</dd>
+<dt>Why</dt><dd><code>arrivedLate</code> is computed from the read set, not arrival time, and the thread screen keeps the caption in <code>openMarks</code> after marking the thread read. <code>audit.tsx</code> is per replica, so a per-message Verify needs a new view.</dd>
+</dl></section>
+
+<section class="d" id="r7-15"><h2><span>R7-15</span> Generic "run everything" review comments were declined</h2><dl>
+<dt>Decision</dt><dd>Plans 690, 694, 696 and 697 keep their targeted gates. Formatting checks were added where the language has one: <code>mix format --check-formatted</code> for Elixir. TypeScript plans use typecheck, since the repo has no TypeScript formatter gate.</dd>
+<dt>Why</dt><dd>Repository-wide suites take very long on this machine, and CI runs the full suite on the pull request. Each plan already names the gates that cover its change.</dd>
+</dl></section>
+
+<section class="d" id="r7-16"><h2><span>R7-16</span> Plan 687 keeps its signer and replica binding and points the rest to row 714</h2><dl>
+<dt>Decision</dt><dd>The reviewer's call for per-grant authorization of delegation bodies is not added to plan 687. The plan already binds tag, replica and signer for op and delegation payloads, and states that a compromised webview can still sign a well-formed one inside the install's own Space.</dd>
+<dt>Why</dt><dd>Closing that needs native commands that build each payload from typed arguments. That is a design row (714), not a patch to an allowlist.</dd>
+</dl></section>
+
+<h2 class="group">Slice 690, 2026-12-07</h2>
+
+<section class="d" id="r7-17"><h2><span>R7-17</span> Plan 690's review-driven additions are accepted; the pull request stays a draft until a third round confirms them</h2><dl>
+<dt>Decision</dt><dd>PR #291 keeps three things the plan did not list: <code>depth()</code> is also iterative, a dependency cycle throws a new <code>DagCycleError</code>, and <code>materialize</code> clears the shared cache before reduction. It is a draft until Codex Sol 6.2 and Neon review the last fix commit.</dd>
+<dt>Why</dt><dd>All three came from reviewer findings that were reproduced with a failing test first, and all stay inside the plan's files. <code>depth()</code> overflowed on the same 4,000-op chain, so fixing only <code>ancestors</code> would have left the thread unreadable. The last fixes had been seen by no reviewer, and <code>authority.ts</code> is under the second-review rule.</dd>
+<dt>Deferred</dt><dd>Rows 718 (OR-set reducer cache), 719 (bind the cache to its op set) and 720 (cycle refusal in <code>canonicalOrder</code>). The oldest-first cubic walk stays with row 657.</dd>
+</dl></section>
+
+<section class="d" id="r7-18"><h2><span>R7-18</span> Row 690 review stops after four rounds; the last two findings are declined</h2><dl>
+<dt>Decision</dt><dd>PR #291 is marked ready at <code>2db0fa76</code>. Round 3 (Codex: 4 P2, Neon: pass) was fixed with tests. Round 4 (Codex only) raised two more P2 items about dependency lists that are a typed array, an array with a replaced iterator, or an array whose <code>map</code> was deleted. Those are declined.</dd>
+<dt>Why</dt><dd>Ops reach the judge through the frame decoder, which requires <code>deps</code> to be a plain array (<code>carrier.ts:1987</code>), so those shapes cannot arrive from a relay or a stored frame. Matching the old recursive code bit for bit on objects only a caller inside the process can build is not worth more rounds. Each round so far found a narrower case than the last.</dd>
+<dt>Not claimed</dt><dd>Identical behaviour to the old code for dependency lists that are not plain arrays.</dd>
+</dl></section>
+
+<h2 class="group">Plan corrections, 2026-12-07 (later rounds on PR #290)</h2>
+
+<section class="d" id="r7-19"><h2><span>R7-19</span> Fenced-holder recovery leaves plan 689 and becomes design row 721</h2><dl>
+<dt>Decision</dt><dd>Plan 689 keeps two steps: <code>Log.restore/1</code> returns an error on a damaged dump, and boot refuses a log that does not re-serialize to its own bytes. The step that made a fenced holder exit is removed. Row 721 (P1, design) owns recovery.</dd>
+<dt>Why</dt><dd>The step was gated on the instance having no release owner. The audit's reading was wrong: every server started with a manifest, including the public demo, has a release gate and an owner, so the option would never have been set where it matters. Whether a restarted holder could write again also depends on the gate's write latch, which the plan had not examined.</dd>
+</dl></section>
+
+<section class="d" id="r7-20"><h2><span>R7-20</span> Review rounds on the plans branch: fix what would make a plan fail, record the rest</h2><dl>
+<dt>Decision</dt><dd>After the third push to PR #290, a bot finding is fixed in the plan only if following the plan literally would fail or mislead. Other points are declined in one reply or recorded on an existing row. One decline was reversed (plan 693's blank Join screen after a failed reconnect) when a second reviewer showed the mechanism.</dd>
+<dt>Why</dt><dd>Each push draws a new round, and the rounds were finding narrower cases each time. The plans are checked again when each one is executed.</dd>
+</dl></section>
+
+<h2 class="group">Slice 687, 2026-12-07</h2>
+
+<section class="d" id="r7-21"><h2><span>R7-21</span> Slice 687: the signing guard is stricter than the plan, and the committed-profile gap is recorded, not patched</h2><dl>
+<dt>Decision</dt><dd>Draft PR #292 keeps four things beyond the plan's text: a pending intent signs only for its exact rooted replica (never the bare nonce name), the bound prefix must use minimal CBOR headers, the signer is checked before the replica, and a key-store failure on an in-scope payload is reported as itself. A Thread profile the webview has committed stays signable; the test <code>committed_thread_profile_is_in_scope_without_a_space_reference</code> documents that and must flip when row 714 lands.</dd>
+<dt>Why</dt><dd>Each addition came from a reviewer finding checked against the TypeScript builders, which always bind the root before asking for a signature. A native "Space references Thread" check would not close the committed-profile gap, because native commit does not verify frame signatures and the held Space can sign a reference to any Thread.</dd>
+<dt>Not claimed</dt><dd>A full local <code>cargo test --locked</code>: the BEAM-peer tests fail in the worktree on a Mix dependency error (row 722). Hosted CI, including the packaged macOS jobs, is the gate.</dd>
+</dl></section>
+
+<section class="d" id="r7-22"><h2><span>R7-22</span> The slice workflow's closing step failed on a network error; the coordinator pushed and opened the PR</h2><dl>
+<dt>Decision</dt><dd>The four round-two Codex findings (all P3) had no fix pass in the workflow, so one Opus agent fixed them in the same worktree (<code>d7770fe2</code>) before a confirming review.</dd>
+<dt>Why</dt><dd>The workflow runs two review rounds and fixes only after the first. Leaving the bare-name acceptance in would have contradicted the plan's rooted-replica rule.</dd>
+</dl></section>
+
+<h2 class="group">Slice 686, 2026-12-07</h2>
+
+<section class="d" id="r7-23"><h2><span>R7-23</span> Slice 686 ran alongside the 687 review, and its runbook gained readiness gates the plan did not list</h2><dl>
+<dt>Decision</dt><dd>Slice 686 started while the 687 confirming review was still running, an exception to R7-02. Draft PR #293 keeps review-driven additions inside the plan's three files: rehearsal scenario C1 asserts the <code>/readyz</code> route change and then excludes it from its config diff; the runbook checks public <code>/readyz</code> for a 404; snapshot restore and wipe require an in-VM 204 before uncordoning.</dd>
+<dt>Why</dt><dd>686 touches only the demo's Caddy config, rehearsal script and runbook, so it does not compete with 687's cargo builds. Removing public readiness had silently removed the readiness gate from the restore and wipe procedures; the gates put it back from inside the machine.</dd>
+<dt>Not claimed</dt><dd>Nothing is live until an operator deploys the image (row 724). Rolling back to the pinned old image reopens public <code>/readyz</code>.</dd>
+</dl></section>
+
+<section class="d" id="r7-24"><h2><span>R7-24</span> Row 686 review stops after four rounds; the boot-wait watchdog is replaced, two findings are declined</h2><dl>
+<dt>Decision</dt><dd>PR #293 ends at <code>789b0d98</code>. Round 3's fix bounded the in-container readiness probe with a background watchdog; round 4 showed the watchdog could overrun its deadline and leak timer processes, so it is replaced by a foreground-polled bound (TERM, then KILL after 2 s). Every destructive or readiness-gating <code>fly ssh console</code> command in the runbook is pinned with <code>--machine</code>. Declined: a 404 for <code>/readyz/</code> with a trailing slash, and an extra public-route check on the old image in scenario R6.</dd>
+<dt>Why</dt><dd>The trailing-slash path is served by Caddy's file server and never reaches the carrier probe, so it leaks nothing. The plan allows exactly one public <code>/readyz</code> check in the script, and scenario C1 already asserts the old route's handler. Each round's fix was adding script complexity, so the last fix was verified by a stub harness and a full rehearsal on the final head instead of a fifth review.</dd>
+<dt>Not claimed</dt><dd>A fifth review of the round-4 fix. Bash 5 was not available locally; the construction was tested on bash 3.2 only.</dd>
+</dl></section>
+
+<section class="d" id="r7-25"><h2><span>R7-25</span> Row 687 review stops after four rounds; a pending Space intent signs only on a record with no Space</h2><dl>
+<dt>Decision</dt><dd>PR #292 ends at <code>b7b742c8</code>. Round 4 (Codex; agy passed) found two ways a pending Space intent could still obtain a signature: a nonce that is a legal token but not canonical, and a leftover intent beside an already held Space. The guard now honours a Space intent only when its nonce is canonical and the record holds no Space profile. The weak missing-key test in <code>storage_lifecycle.rs</code> now signs an allowed payload and asserts <code>identity_unavailable</code>.</dd>
+<dt>Why</dt><dd>The store holds at most one Space, so an intent beside a held Space can never complete; the real creation flow always runs on a record with no profiles. <code>storage_lifecycle.rs</code> is outside the plan's file list, but the guard had made its one assertion vacuous.</dd>
+<dt>Not claimed</dt><dd>A fifth review round; the new second-intent test was not observed failing with the fix removed. Formatting was not checked locally (no rustfmt for the pinned toolchain).</dd>
+</dl></section>
+
+<h2 class="group">Parallel wave, 2026-12-07</h2>
+
+<section class="d" id="r7-26"><h2><span>R7-26</span> Slices run in parallel: six at once, chosen so their files do not overlap</h2><dl>
+<dt>Decision</dt><dd>This replaces R7-02 (one slice at a time). The operator asked for more subagents to move through the list in parallel. Running now, each in its own worktree from <code>f22b3a17</code>: 685 (CI browser starter and image), 689 (relay write liveness), 693 (mobile lifecycle guards), 694 (delegation validation), 695 (carrier challenge close and <code>unavailable</code>, steps 1 and 2 only), 699 (quickstart and launcher). Next wave, when these free up: 697, 700, 702, then 688 and 692 once 685 is merged.</dd>
+<dt>Why</dt><dd>Machine load fell from above 600 to about 55, which was the reason for R7-02. The six touch different files; the one near-overlap is 689 and 695 in the carrier server, so 695 is told to stay out of <code>holder.ex</code> and <code>holder_test.exs</code>.</dd>
+<dt>Held back</dt><dd>698 (edits the Treehouse shell that PR #292 is changing), 696 and 701 (design and spike rows that end in a document), 164 (runs last), and rows without a plan file.</dd>
+</dl></section>
+
+<section class="d" id="r7-27"><h2><span>R7-27</span> Row 685 review stops after four rounds; the fourth round's five findings are declined</h2><dl>
+<dt>Decision</dt><dd>PR #294 ends at <code>1d91f9a1</code>. Round 3's findings about which Dockerfile CI builds were fixed (regular file under <code>deploy/</code>, <code>build-target</code> honoured, unknown <code>[build]</code> keys refused). Round 4 raised five more cases and all are declined.</dd>
+<dt>Why</dt><dd>Each round-4 case needs a maintainer to restructure the repository first: a NUL byte inside <code>build-target</code>, a symlinked <code>fly.toml</code>, a build input renamed to <code>.md</code>, <code>dist</code> removed from <code>.dockerignore</code>, or <code>|| true</code> added to the build step. None is reachable from the current tree, and the step already carries more parsing than the plan intended. The plan's purpose, that a broken starter or image fails CI, is met.</dd>
+<dt>Deferred</dt><dd>A pre-existing classifier quirk: a docs filename containing a quote is classified as core (it runs more jobs, not fewer). Not filed as a row.</dd>
+</dl></section>
+<section class="d" id="r7-28"><h2><span>R7-28</span> Row 689 leaves <code>runtime.ex</code> alone; the preflight gap is row 727</h2><dl>
+<dt>Decision</dt><dd>PR #295 (draft, <code>671174a7</code>) changes only <code>holder.ex</code>, <code>log.ex</code> and their tests. Both reviewers asked twice for the same byte check in <code>Runtime.preflight_instance</code>. It is filed as row 727 and not patched here.</dd>
+<dt>Why</dt><dd>The plan's scope excludes <code>runtime.ex</code>, and the holder already refuses the log, so the change fails closed. What is left is that the operator incarnation marker advances before the refusal. That is a separate, small change with its own test.</dd>
+<dt>Also recorded</dt><dd>Two fixes were made by inspection with no test: the non-UTF-8 path in the boot comparison (APFS rejects such names) and the unreadable-file case (reachable only by a race). Rows 728 and 729 cover the neighbouring code. The PR stays a draft until the confirming round reports.</dd>
+</dl></section>
+<section class="d" id="r7-29"><h2><span>R7-29</span> Row 689 review stops after four rounds; the fourth round's two findings are declined</h2><dl>
+<dt>Decision</dt><dd>PR #295 ends at <code>dc4e4b9a</code>. Round 3's three findings were fixed, each with a test that failed first: the rescue in <code>Log.restore/1</code> now wraps only the struct upgrade, the boot byte comparison is tagged apart from durability adapter errors, and an improper <code>quarantine</code> list is rejected. Round 4 raised two more and both are declined.</dd>
+<dt>Why</dt><dd>The round-4 P2 needs a durability adapter that returns the holder's own internal tag as its error. No adapter in the tree does, and the outcome is a refused boot with the wrong reason, not an accepted log. The P3 (a <code>MapSet</code> struct with damaged backing data) behaves the same on main.</dd>
+<dt>Also recorded</dt><dd>One carrier-server test (controlled quiesce, release/listener) failed once in the fix run and passed on rerun. The change does not touch it. Not filed as a row unless it recurs.</dd>
+</dl></section>
+<section class="d" id="r7-30"><h2><span>R7-30</span> Row 693 review stops after four rounds; one round-4 regression fixed, the rest declined</h2><dl>
+<dt>Decision</dt><dd>PR #296 ends at <code>e5049a67</code>. Round 3's findings were fixed with tests that failed first, except two launch-stage cases that are now row 743. From round 4, one finding was fixed: a demo manifest served over HTTP rejected <code>wss:</code> routes that main accepted. The other round-4 findings are declined.</dd>
+<dt>Why</dt><dd>The <code>wss:</code> case was a behaviour change against main that would refuse a working setup, so it met the bar for a fix after the fourth round. The declined cases need a subscriber that re-enters the saga or throws during a notification (none in the app does), or end in a later refusal by the session, or are test-strength notes.</dd>
+<dt>Also recorded</dt><dd><code>composition.tsx</code> changed by nine lines although the plan did not list it; accepted. No Simulator or render-level check was run (rows 731, 732).</dd>
+</dl></section>
+<section class="d" id="r7-31"><h2><span>R7-31</span> Row 699 review stops after four rounds; the fourth round's eight findings are declined</h2><dl>
+<dt>Decision</dt><dd>PR #297 ends at <code>4da28318</code>. Round 3's findings were fixed, including a P1: <code>BASH_ENV</code> or <code>ERL_AFLAGS</code> could restore carrier deployment settings the launcher had cleared. Round 4 raised eight P2 findings and all are declined.</dd>
+<dt>Why</dt><dd>Four are races that need another process to reuse a process id or replace the temp directory within milliseconds. Two need an unusual local setup and end in a refusal or a timeout with a message. One is the relay dying just after it reported ready, and one is a port number in the guide that the launcher prints correctly. None loses data in an ordinary run.</dd>
+<dt>Cost recorded</dt><dd>The launcher is now 396 lines, where the plan asked for a small script, and it has no committed test (row 735). The launcher still does not build or install; the plan forbids it writing outside a temp directory. Two-way chat in a browser was not walked again after the last fix.</dd>
+</dl></section>
+<section class="d" id="r7-32"><h2><span>R7-32</span> Row 694 review stops after four rounds; round 3 caught a verdict regression, round 4's finding is declined</h2><dl>
+<dt>Decision</dt><dd>PR #298 ends at <code>40dc2234</code>. The confirming round found that the branch raised <code>FunctionClauseError</code> for a tombstone op carrying a genesis-shaped body with an incomplete delegation, where main returns <code>:unauthorized_tombstone</code>. That is fixed with a test that passes on main and on the branch. Round 4's one finding is declined.</dd>
+<dt>Why</dt><dd>The round-4 case needs five grants that differ only in hand-built <code>MapSet</code> internals. They are then checked six times, not twice. That changes cost and no verdict, so it does not meet the bar for a fix after the fourth round.</dd>
+<dt>Lesson recorded</dt><dd>Two review rounds and the full suite had passed this branch with the crash in it. For authority code, the confirming round's brief should keep asking for inputs built with raw <code>Log.from_ops/2</code>, not only through <code>Sim</code>. The fix agent ran out of time before its gates; the coordinator ran format, the vector-drift check and the engine suite (1153 tests, 0 failures) before pushing.</dd>
+</dl></section>
+<section class="d" id="r7-33"><h2><span>R7-33</span> Row 695 review stops after four rounds; the fourth round's four findings are declined</h2><dl>
+<dt>Decision</dt><dd>PR #299 ends at <code>e3d568aa</code>. Round 3 found that a valid challenge could still authenticate after the five-second deadline, and that the new backlog probe changed two error replies that need no Holder. Both are fixed with tests that failed first. Round 4's four findings are declined and folded into row 748.</dd>
+<dt>Why</dt><dd>One round-4 finding needs a telemetry handler that blocks for more than five seconds, which nothing in the tree does. The other three are about how strong the new tests are, not about behaviour.</dd>
+<dt>Also recorded</dt><dd>The carrier-server suite passed on the final head (828 tests, 0 failures). Earlier runs on this branch had single failures under load in files the branch does not touch (row 746). This plan ships no read budget; that is row 716.</dd>
+</dl></section>
+<section class="d" id="r7-34"><h2><span>R7-34</span> Second wave starts: rows 697, 700 and 702 run in parallel from <code>f22b3a17</code></h2><dl>
+<dt>Decision</dt><dd>All nine first-wave slices have PRs (#291 to #299). The second wave named in R7-26 starts now, each in its own worktree from the unchanged main tip. Rows 688 and 692 still wait for #294 to merge, row 698 for #292, and plans 164 and 744 run last.</dd>
+<dt>Known overlap</dt><dd>Rows 700 and 702 both add a line to <code>docs/treehouse-mobile/PROGRESS.md</code>, as does open PR #296; row 702 also edits <code>strings.ts</code>. Each is written against main, so whichever merges second needs a small merge. Nothing is merged by this run.</dd>
+<dt>Risk accepted</dt><dd>Three more PRs add load to hosted CI, which hit download rate limits on five PRs today (row 730). Failed jobs are re-run when their cause is a download or runner fault.</dd>
+</dl></section>
+<section class="d" id="r7-35"><h2><span>R7-35</span> Row 700: the nine-member test runs on demand; the Core suite gets a four-member test</h2><dl>
+<dt>Decision</dt><dd>The executor stopped as the plan told it to: the nine-member convergence test took 136 seconds, over the 60-second budget, and trimming messages could not fix it because the time is in member joins. Plan 700 step 4 now asks for two tests: a four-member test inside <code>test:core</code>, and the nine-member test under <code>test/slow</code>, run by a new <code>test:seed-group</code> script and not by CI.</dd>
+<dt>Why</dt><dd>The Core suite already takes four to nine minutes and two hosted runs failed on test timeouts today (row 742). Adding two minutes and a likely timeout would cost more than it buys. The nine-member run still exists and still backs the group-size statement; it is just not a required check.</dd>
+<dt>Finding recorded</dt><dd>Join time grew from about 2 seconds for the first member to about 26 for the eighth. The machine's load average was about 70, so the absolute numbers are inflated, but the growth is the point. Row 749 asks for a measurement on an idle machine before anyone claims a 15-person group works well.</dd>
+</dl></section>
+<section class="d" id="r7-36"><h2><span>R7-36</span> Row 697 review stops after four rounds; the fourth round's finding goes to row 750</h2><dl>
+<dt>Decision</dt><dd>PR #300 ends at <code>d89292d0</code>. Round 3 found three assertions that a broken engine would still pass (duplicate delivery, the causal frontier, and a verdict check on an op that never arrived). Each is fixed and was checked with a temporary engine mutant that was reverted. Round 4's one finding, that duplicate reports are compared by count and not by id, is declined and added to row 750.</dd>
+<dt>Why</dt><dd>This is a tests-only change with no engine code in it, so a remaining weak assertion cannot break anything. It can only miss a future bug, and row 750 already tracks strengthening these properties.</dd>
+<dt>Also recorded</dt><dd>Nothing under <code>apps/lattice_core/lib</code> differs from main on the branch. One mutant (a judge that counts a concurrent heartbeat) was reasoned about but never run.</dd>
+</dl></section>
+<section class="d" id="r7-37"><h2><span>R7-37</span> Row 702: the late-arrival sentence differs from the plan's, and that is accepted</h2><dl>
+<dt>Decision</dt><dd>Plan 702 fixed the sentence as "…above a post marked as read on this phone." The screen ships "It was unread and sorted above a post this phone had already marked." The substitute stands.</dd>
+<dt>Why</dt><dd><code>test/core/strings.test.mts</code> forbids the word "read" outside one approved hosting sentence, and changing that rule is outside the plan. The substitute keeps the meaning (a position relative to the read marker), makes no arrival-time claim and uses no timestamp.</dd>
+<dt>Also recorded</dt><dd>PR #301 is Core tier only. The screen has never been rendered: no Simulator run, and the package has no render harness (rows 731 and 751). Ledger pushes to PR #290 are now batched, because each push ran the full CI matrix and added to the download rate limiting recorded in row 730.</dd>
+</dl></section>
+<section class="d" id="r7-38"><h2><span>R7-38</span> Row 702 review stops after four rounds; the fourth round's three findings go to row 751</h2><dl>
+<dt>Decision</dt><dd>PR #301 ends at <code>c49429e7</code>. Round 3 found that the late caption could carry over to another identity, be hidden by a route flag, or be published under the wrong thread. All are fixed. Round 4 found three more and they are declined.</dd>
+<dt>Why</dt><dd>Each remaining case shows the wrong one of two explanatory sentences on the details screen in a rare navigation (two screens of one thread open, or a thread still loading). No post, order or standing changes. The mechanism that causes them, a store of late marks shared between the thread screen and Details, exists only because the projection has no per-message arrival fact yet. Row 656 adds that fact, and row 751 now says to remove the store then.</dd>
+<dt>Cost recorded</dt><dd>The late caption took three review rounds and is the least solid part of this screen. The screen has still never been rendered on a Simulator or device.</dd>
+</dl></section>
+<section class="d" id="r7-39"><h2><span>R7-39</span> Row 700 review stops after four rounds; the fourth round's four findings go to row 752</h2><dl>
+<dt>Decision</dt><dd>PR #302 ends at <code>840e383b</code>. Round 3 found that a deleted post could carry the wrong author, that the tests passed when the wrong members posted, and that a timed-out test left the seed run active. All are fixed. Round 4 found four more and they are declined.</dd>
+<dt>Why</dt><dd>This is test-support code. Two of the four are slow shutdowns after an abort or a direct SIGTERM (up to 60 s and 240 s); neither loses data or leaves a wrong result. The other two are checks the tests do not yet make (which post is the deleted one, which post carries the edit); no run has shown the wrong behaviour.</dd>
+<dt>Cost recorded</dt><dd>Each round found new gaps in what the convergence check would catch, so it is likely more remain. The script is a demo aid and its result should not be cited as proof of convergence beyond what <code>Lattice.Sim</code> comparisons already show.</dd>
+</dl></section>
+<section class="d" id="r7-40"><h2><span>R7-40</span> Row 696 review stops after four rounds; two design requirements move to row 754</h2><dl>
+<dt>Decision</dt><dd>PR #303 ends at <code>e0b7d47e</code>. It is a measurement and a design note; no protocol code changed. Round 3's ten findings are fixed. Round 4's four are declined.</dd>
+<dt>Why</dt><dd>Two of the round 4 findings are real requirements on the future implementation, not errors in the measurement: verify archived frames before they count toward a frontier claim, and check that the TypeScript client's held set is dependency-closed. Row 754 now states both, so whoever implements the selector reads them. The other two are about how closely the probe's model relay matches the real one for requests the client never sends; row 756 records them.</dd>
+<dt>Open choice for the operator</dt><dd>Which wire option to build. The note recommends keeping today's request below 48,000 bytes and sending a frontier claim past it. Row 754 stays TODO until that choice is made.</dd>
+<dt>Cost recorded</dt><dd>Every round found a new way the frontier claim could suppress a repair that today's full pull performs by accident. The implementation needs two independent reviews and should treat "full pull heals it" cases as a test list.</dd>
+</dl></section>
+<section class="d" id="r7-41"><h2><span>R7-41</span> Row 701: six round 4 report errors fixed without a further review; five probe findings declined</h2><dl>
+<dt>Decision</dt><dd>PR #304 ends at <code>5e9600bd</code>. Round 4 found eleven P2 items. Six were statements in the report that were wrong or too broad; a Sonnet executor narrowed them in one doc-only commit and I read the diff. Five were probe assertions that could be tighter; they are declined and listed in row 759.</dd>
+<dt>Why fix after the stop rule</dt><dd>The report exists to support a direction decision (row 759). A wrong statement in it misleads that decision, which is the stop rule's exception. Examples: it said key loss freezes authority state, when withheld operations signed before the loss can still arrive; it said Thread lapse needs a continuation pin, when the beacon policy alone is enough; it gave AF-3 an outdated status.</dd>
+<dt>Cost recorded</dt><dd>The round 4 doc fix had no review after it. Three of its six corrections rest on the reviewer's scratch reproductions and are labelled so in the report. Four rounds each found ten or more inaccuracies, so the report should be read as a map of the code paths, with each claim checked before it is built on.</dd>
+<dt>Open choice for the operator</dt><dd>Whether to build the creation-time half (row 759). Rows 757 and 758 are needed for any in-app handoff regardless.</dd>
+</dl></section>
+<h2 class="group">Status at hand-back, 2026-12-08</h2>
+
+<section class="d" id="r7-42"><h2><span>R7-42</span> Fourteen slices are ready and none is merged; the rest wait on merges</h2><dl>
+<dt>Status</dt><dd><div class="table-wrap"><table><tr><th>Row</th><th>PR</th><th>Head</th><th>State</th></tr>
+<tr><td>690</td><td>#291</td><td><code>2db0fa76</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>687</td><td>#292</td><td><code>b7b742c8</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>686</td><td>#293</td><td><code>acca120c</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>685</td><td>#294</td><td><code>1d91f9a1</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>689</td><td>#295</td><td><code>e342c140</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>693</td><td>#296</td><td><code>e5049a67</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>699</td><td>#297</td><td><code>4da28318</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>694</td><td>#298</td><td><code>40dc2234</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>695</td><td>#299</td><td><code>e3d568aa</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>697</td><td>#300</td><td><code>d89292d0</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>702</td><td>#301</td><td><code>c49429e7</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>700</td><td>#302</td><td><code>840e383b</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>696</td><td>#303</td><td><code>e0b7d47e</code></td><td>ready, CI green, not merged</td></tr>
+<tr><td>701</td><td>#304</td><td><code>5e9600bd</code></td><td>ready, CI green, not merged</td></tr>
+</table></div></dd>
+<dt>Merge order</dt><dd>All fourteen branch from <code>f22b3a17</code>. A pairwise merge check (91 pairs) found one conflict set: #296, #301, #302 and #304 each append to <code>docs/treehouse-mobile/PROGRESS.md</code>. After the first of those four merges, each of the others needs main merged in, keeping both entries. No other pair conflicts.</dd>
+<dt>Waiting on merges</dt><dd>Rows 688 and 692 need #294. Row 698 needs #292. Plans 164 and 744 go last. Rows 703 to 713 and the follow-up rows 727 to 759 have no plan files yet.</dd>
+<dt>Operator choices</dt><dd>The wire option for the pull selector (row 754, from PR #303). Whether to build the creation-time half of admin-loss survival (row 759, from PR #304). Shared display names (row 753).</dd>
+<dt>Weak spots</dt><dd>PR #304's last doc fix had no review. PR #301's screen has never been rendered. PR #302 is a demo aid and not proof of convergence. PR #295: a drifting log stops the whole manifest boot (row 727). PR #299: a late probe challenge spends a single-use grant (row 748).</dd>
+</dl></section>
+
+</main>
+</body>
+</html>

@@ -56,8 +56,10 @@ defmodule Lattice.Authority do
       `command_op_status/2` remains a legacy compatibility target: the default
       `/3` calls it with `visible_ids`.
       `analyze_with_beacon_evidence/2` exposes the same globally accepted beacon
-      source set. Consumers must establish causal visibility before applying it
-      to an operation; the evidence list grants no authority.
+      source set. `analyze_with_records/2` adds the honored role-acquisition
+      records from that same pass. Consumers must establish causal visibility
+      before applying either to an operation; the evidence lists grant no
+      authority.
     * **Full-frontier command conflicts** (plan 158): once every op's
       individual verdict is final, `command_conflicts/3` runs one pass over
       the complete structurally accepted DAG and may declare deterministic
@@ -84,6 +86,8 @@ defmodule Lattice.Authority do
   # Separates a replica *name* from the root-key commitment bound into its id.
   @root_marker "#root:"
   @witnessed_beacon_horizon 9_007_199_254_740_991
+  # Every key of a `%Delegation{}` (including `:__struct__`); the signature-check memo key.
+  @delegation_keys Map.keys(Delegation.__struct__())
 
   @type analysis :: %{
           quarantine: MapSet.t(Op.id()),
@@ -104,6 +108,21 @@ defmodule Lattice.Authority do
   @typedoc "Accepted beacon records sorted by raw op-id bytes in ascending order."
   @type beacon_evidence :: [valid_beacon_evidence()]
 
+  @typedoc """
+  One honored role acquisition from this analysis pass's existing timeline.
+
+  `at_tick` is omitted: it is author-asserted and untrusted. These records are
+  judgment evidence, not a capability.
+  """
+  @type acquisition :: %{
+          required(:op_id) => Op.id(),
+          required(:holder) => Identity.pubkey(),
+          required(:delegation_id) => String.t()
+        }
+
+  @typedoc "Honored acquisitions per role, oldest first. Empty list if none."
+  @type acquisition_records :: %{atom() => [acquisition()]}
+
   @doc "Set of op ids excluded from reduction by authority rules."
   @spec quarantine(module(), Log.t()) :: MapSet.t(Op.id())
   def quarantine(module, %Log{} = log), do: analyze(module, log).quarantine
@@ -117,6 +136,13 @@ defmodule Lattice.Authority do
           %{holder: Identity.pubkey(), op_id: Op.id()} | nil
   def holder_epoch(module, %Log{} = log, role),
     do: Map.get(analyze(module, log).holder_epochs, role)
+
+  @doc "Honored acquisition records for `role`, oldest first (empty if none)."
+  @spec acquisitions(module(), Log.t(), atom()) :: [acquisition()]
+  def acquisitions(module, %Log{} = log, role) when is_atom(role) do
+    {_analysis, _beacons, records} = do_analyze(module, log)
+    Map.get(records, role, [])
+  end
 
   @doc "Derive one continuation claim from complete, verified history and its exact current frontier."
   @spec continuation_review(
@@ -369,7 +395,12 @@ defmodule Lattice.Authority do
   # matches the replica's root commitment.
   defp root_matches?(nil, _audience), do: true
   defp root_matches?(:malformed_root_claim, _audience), do: false
-  defp root_matches?(commitment, audience), do: root_tag(audience) == commitment
+  # A non-binary audience (a malformed or forged genesis, row 289) matches no root
+  # rather than raising in root_tag/1.
+  defp root_matches?(commitment, audience) when is_binary(audience),
+    do: root_tag(audience) == commitment
+
+  defp root_matches?(_commitment, _audience), do: false
 
   # Replica root commitment plus delegation ids introduced by the two operations
   # that deliberately carry root-less self-issues.
@@ -523,7 +554,7 @@ defmodule Lattice.Authority do
   @doc "Full authority analysis for `log` interpreted by Replica `module`."
   @spec analyze(module(), Log.t()) :: analysis()
   def analyze(module, %Log{} = log) do
-    {analysis, _beacons} = do_analyze(module, log)
+    {analysis, _beacons, _acquisitions} = do_analyze(module, log)
     analysis
   end
 
@@ -537,7 +568,162 @@ defmodule Lattice.Authority do
   or proof that a particular operation observed a beacon.
   """
   @spec analyze_with_beacon_evidence(module(), Log.t()) :: {analysis(), beacon_evidence()}
-  def analyze_with_beacon_evidence(module, %Log{} = log), do: do_analyze(module, log)
+  def analyze_with_beacon_evidence(module, %Log{} = log) do
+    {analysis, beacons, _acquisitions} = do_analyze(module, log)
+    {analysis, beacons}
+  end
+
+  @doc """
+  Runs the ordinary authority analysis once and returns its unchanged result with
+  the beacon records and the honored acquisition records from that same pass.
+
+  Acquisition records are `{op_id, holder, delegation_id}` per role, oldest first.
+  They are the judge's role-timeline acquires without author-asserted ticks. They
+  are global to `log`, grant no capability, and are not proof that a later
+  command observed the acquire. The analysis map is the same seven-key result
+  as `analyze/2`.
+  """
+  @spec analyze_with_records(module(), Log.t()) ::
+          {analysis(), beacon_evidence(), acquisition_records()}
+  def analyze_with_records(module, %Log{} = log), do: do_analyze(module, log)
+
+  @typedoc "One leased delegation as of the whole log (live-path view, like `expired?/2`)."
+  @type lease :: %{
+          delegation_id: String.t(),
+          issuer: Identity.pubkey(),
+          audience: Identity.pubkey(),
+          expires_epoch: non_neg_integer(),
+          expired?: boolean()
+        }
+
+  @typedoc "Read-only observation of a log's role chronology, beacons and leases (row 157)."
+  @type observation :: %{
+          chronology: acquisition_records(),
+          beacons: %{valid: beacon_evidence(), max_epoch: non_neg_integer() | nil},
+          leases: [lease()]
+        }
+
+  @doc """
+  Read-only observation of the authority timeline in `log` (row 157).
+
+  Returns, from one ordinary analysis pass of the judge:
+
+    * `chronology` - the honored role acquisitions per role, oldest first, the
+      same records `analyze_with_records/2` returns. Author-asserted ticks are
+      omitted: they are untrusted and are not shown.
+    * `beacons` - the beacons that pass accepted (`valid`, sorted by op id) and
+      `max_epoch`, the highest accepted epoch anywhere on the log. It is global
+      to the log, not per causal branch, and is not the epoch any one operation
+      observed.
+    * `leases` - every signature-valid delegation whose chain carries a lease,
+      sorted by delegation id, with the tightest `expires_epoch` on its chain and
+      `expired?`, exactly `expired?/2` (the live-path check).
+
+  The view is global to the log and live-path. It changes no verdict, confers no
+  capability or authority, and is not proof that a later operation saw any of it.
+  """
+  @spec observe(module(), Log.t()) :: observation()
+  def observe(module, %Log{} = log) do
+    {_analysis, beacons, records} = do_analyze(module, log)
+    max_epoch = beacons |> Enum.map(& &1.epoch) |> Enum.max(fn -> nil end)
+
+    %{
+      chronology: records,
+      beacons: %{valid: beacons, max_epoch: max_epoch},
+      leases: observe_leases(log, beacons)
+    }
+  end
+
+  @doc """
+  `delegation_active?/2` for each of `delegation_ids`, from one pass over `log`
+  (row 157).
+
+  A read-only derived helper: each value equals `delegation_active?(log, id)`, but
+  the delegation context and the accepted beacons are computed once for the whole
+  batch instead of once per id. It changes no verdict and confers nothing.
+  """
+  @spec delegations_active(Log.t(), [String.t()]) :: %{String.t() => boolean()}
+  def delegations_active(%Log{} = log, delegation_ids) when is_list(delegation_ids) do
+    ordered = Log.topo_ops(log)
+    {commitment, genesis_ids, succession_ids} = deleg_context(log, ordered)
+    delegations = collect_delegations(ordered)
+    supported? = Continuation.family(log.replica) != :unsupported
+
+    {beacons, deleg_valid} =
+      live_beacons(log, ordered, delegations, commitment, genesis_ids, succession_ids)
+
+    # `deleg_valid` holds each collected delegation's validation verdict from
+    # the same pass, so a requested id costs a lookup, not a second validation.
+    Map.new(delegation_ids, fn id ->
+      active? =
+        case Map.fetch(delegations, id) do
+          {:ok, %{deleg: %Delegation{} = d}} ->
+            supported? and Map.fetch!(deleg_valid, id) == :ok and
+              not chain_lapsed?(d, delegations, beacons)
+
+          _ ->
+            false
+        end
+
+      {id, active?}
+    end)
+  end
+
+  # The beacons `expired?/2` accepts, computed once, with the delegation
+  # verdicts they were judged against.
+  defp live_beacons(log, ordered, delegations, commitment, genesis_ids, succession_ids) do
+    ancestors = Dag.all_ancestors(Log.ops(log))
+
+    deleg_valid =
+      validate_delegations(delegations, commitment, genesis_ids, succession_ids, log.replica)
+
+    root = resolve_root(ordered, delegations, deleg_valid, commitment)
+    beacon_policies = collect_beacon_policy_sources(ordered, delegations, deleg_valid, root)
+    {beacons, _beacon_q} = collect_beacons(ordered, ancestors, root, beacon_policies)
+    {beacons, deleg_valid}
+  end
+
+  # `expired?/2`'s predicate against an already-computed beacon set.
+  defp chain_lapsed?(%Delegation{} = d, delegations, beacons) do
+    d
+    |> delegation_chain_links(delegations)
+    |> Enum.any?(fn %Delegation{expires_epoch: expires} ->
+      expires != nil and Enum.any?(beacons, fn %{epoch: epoch} -> epoch > expires end)
+    end)
+  end
+
+  # `beacons` are the judge pass's accepted beacons: the same `collect_beacons/4`
+  # call over the same log as `expired?/2`, so `expired?` here equals it.
+  defp observe_leases(log, beacons) do
+    delegations = collect_delegations(Log.topo_ops(log))
+
+    delegations
+    |> Enum.flat_map(fn
+      {id, %{deleg: %Delegation{} = d}} ->
+        expires =
+          d
+          |> delegation_chain_links(delegations)
+          |> Enum.map(& &1.expires_epoch)
+          |> Enum.filter(&is_integer/1)
+          |> Enum.min(fn -> nil end)
+
+        if expires == nil,
+          do: [],
+          else: [
+            %{
+              delegation_id: id,
+              issuer: d.issuer,
+              audience: d.audience,
+              expires_epoch: expires,
+              expired?: chain_lapsed?(d, delegations, beacons)
+            }
+          ]
+
+      _invalid_only ->
+        []
+    end)
+    |> Enum.sort_by(& &1.delegation_id)
+  end
 
   defp do_analyze(module, log) do
     ops = Log.ops(log)
@@ -582,10 +768,22 @@ defmodule Lattice.Authority do
 
     holders = Map.new(timelines, fn {role, tl} -> {role, tl.holder} end)
 
-    holder_epochs =
+    acquisitions =
       Map.new(timelines, fn {role, tl} ->
+        {role,
+         Enum.map(tl.acquires, fn acquire ->
+           %{
+             op_id: acquire.op_id,
+             holder: acquire.holder,
+             delegation_id: acquire.delegation_id
+           }
+         end)}
+      end)
+
+    holder_epochs =
+      Map.new(acquisitions, fn {role, records} ->
         epoch =
-          case List.last(tl.acquires) do
+          case List.last(records) do
             nil -> nil
             %{holder: holder, op_id: op_id} -> %{holder: holder, op_id: op_id}
           end
@@ -659,7 +857,7 @@ defmodule Lattice.Authority do
       requests: requests
     }
 
-    {analysis, Enum.sort_by(beacons, & &1.op_id)}
+    {analysis, Enum.sort_by(beacons, & &1.op_id), acquisitions}
   end
 
   defp unsupported_profile_ops(%{family: :unsupported}, ordered),
@@ -673,20 +871,42 @@ defmodule Lattice.Authority do
   # same grant appended by two realms). Track valid introducing op ids separately from
   # invalid same-id forgeries so an early bad signature cannot poison the genuine
   # delegation, while the forged op is still quarantined for audit.
+  #
+  # `checked` memoizes `valid_sig?/1` per delegation's struct fields (never per id:
+  # a same-id forgery differs in some field), so re-introducing identical bytes in
+  # many ops costs one signature check, not one per op. Extra map keys, which
+  # `valid_sig?/1` never reads, are dropped from the key.
   defp collect_delegations(ordered) do
-    Enum.reduce(ordered, %{}, fn op, acc ->
-      case delegation_in(op) do
-        nil ->
-          acc
+    {acc, _checked} =
+      Enum.reduce(ordered, {%{}, %{}}, fn op, {acc, checked} ->
+        case delegation_in(op) do
+          nil ->
+            {acc, checked}
 
-        %Delegation{} = d ->
-          collect_delegation_intro(acc, d, op.id)
-      end
-    end)
+          %Delegation{} = d ->
+            {valid?, checked} = checked_sig(checked, d)
+            {collect_delegation_intro(acc, d, op.id, valid?), checked}
+        end
+      end)
+
+    acc
   end
 
-  defp collect_delegation_intro(acc, %Delegation{} = d, op_id) do
-    if Delegation.valid_sig?(d) do
+  defp checked_sig(checked, %Delegation{} = d) do
+    key = Map.take(d, @delegation_keys)
+
+    case checked do
+      %{^key => valid?} ->
+        {valid?, checked}
+
+      _ ->
+        valid? = Delegation.valid_sig?(d)
+        {valid?, Map.put(checked, key, valid?)}
+    end
+  end
+
+  defp collect_delegation_intro(acc, %Delegation{} = d, op_id, valid?) do
+    if valid? do
       collect_valid_delegation_intro(acc, d, op_id)
     else
       collect_invalid_delegation_intro(acc, d, op_id)
@@ -789,36 +1009,98 @@ defmodule Lattice.Authority do
   end
 
   defp validate_delegations(delegations, commitment, genesis_ids, succession_ids, log_replica) do
-    Map.new(delegations, fn
-      {id, %{deleg: %Delegation{} = d}} ->
-        {id,
-         validate_delegation(d, delegations, commitment, genesis_ids, succession_ids, log_replica)}
+    {results, _memo} =
+      Enum.reduce(delegations, {%{}, %{}}, fn
+        {id, %{deleg: %Delegation{} = d}}, {results, memo} ->
+          {result, memo} =
+            validate_delegation_memo(
+              d,
+              delegations,
+              commitment,
+              genesis_ids,
+              succession_ids,
+              log_replica,
+              memo
+            )
 
-      {id, %{deleg: nil}} ->
-        {id, {:error, :bad_delegation_sig}}
-    end)
+          {Map.put(results, id, result), memo}
+
+        {id, %{deleg: nil}}, {results, memo} ->
+          {Map.put(results, id, {:error, :bad_delegation_sig}), memo}
+      end)
+
+    results
   end
 
-  defp validate_delegation(
+  # One delegation's verdict without a shared memo (single-id entry points).
+  defp validate_delegation(d, delegations, commitment, genesis_ids, succession_ids, log_replica) do
+    {result, _memo} =
+      validate_delegation_memo(
+        d,
+        delegations,
+        commitment,
+        genesis_ids,
+        succession_ids,
+        log_replica,
+        %{}
+      )
+
+    result
+  end
+
+  # A delegation's verdict depends only on itself and its ancestors (its id is a
+  # content hash covering `parent_id`, so chains are acyclic), never on which child
+  # asked. `memo` maps id => verdict so each signature is checked once per analysis.
+  defp validate_delegation_memo(
+         %Delegation{id: id} = d,
+         delegations,
+         commitment,
+         genesis_ids,
+         succession_ids,
+         log_replica,
+         memo
+       ) do
+    case memo do
+      %{^id => result} ->
+        {result, memo}
+
+      _ ->
+        {result, memo} =
+          compute_delegation(
+            d,
+            delegations,
+            commitment,
+            genesis_ids,
+            succession_ids,
+            log_replica,
+            memo
+          )
+
+        {result, Map.put(memo, id, result)}
+    end
+  end
+
+  defp compute_delegation(
          %Delegation{} = d,
          delegations,
          commitment,
          genesis_ids,
          succession_ids,
-         log_replica
+         log_replica,
+         memo
        ) do
     cond do
       not Delegation.valid_sig?(d) ->
-        {:error, :bad_delegation_sig}
+        {{:error, :bad_delegation_sig}, memo}
 
       # A capability scoped to one replica is honored only on that replica's log.
       # Matches `cap_ok/9` and `verify_chain/2`: replica mismatch always rejects,
       # including on legacy unbound log names.
       d.replica != log_replica ->
-        {:error, :wrong_replica}
+        {{:error, :wrong_replica}, memo}
 
       is_nil(d.parent_id) ->
-        validate_rootless_delegation(d, commitment, genesis_ids, succession_ids)
+        {validate_rootless_delegation(d, commitment, genesis_ids, succession_ids), memo}
 
       true ->
         validate_child_delegation(
@@ -827,7 +1109,8 @@ defmodule Lattice.Authority do
           commitment,
           genesis_ids,
           succession_ids,
-          log_replica
+          log_replica,
+          memo
         )
     end
   end
@@ -862,27 +1145,29 @@ defmodule Lattice.Authority do
          commitment,
          genesis_ids,
          succession_ids,
-         log_replica
+         log_replica,
+         memo
        ) do
     case Map.fetch(delegations, d.parent_id) do
       {:ok, %{deleg: %Delegation{} = parent}} ->
-        parent_validation =
-          validate_delegation(
+        {parent_validation, memo} =
+          validate_delegation_memo(
             parent,
             delegations,
             commitment,
             genesis_ids,
             succession_ids,
-            log_replica
+            log_replica,
+            memo
           )
 
-        validate_attenuation(d, parent, parent_validation)
+        {validate_attenuation(d, parent, parent_validation), memo}
 
       {:ok, %{deleg: nil}} ->
-        {:error, :invalid_parent}
+        {{:error, :invalid_parent}, memo}
 
       :error ->
-        {:error, :missing_parent}
+        {{:error, :missing_parent}, memo}
     end
   end
 
@@ -911,9 +1196,13 @@ defmodule Lattice.Authority do
         {op_id, reason}
       end
 
+    # A valid introduction already implies a verified signature: collection
+    # records an op id in `op_ids` only after `valid_sig?/1` held for that op's
+    # delegation, so no per-op recheck is needed here. Only `:authority` ops are
+    # collected, so other kinds are skipped before any field of `d` is read.
     invalid_genesis =
-      for %Op{id: op_id, body: {:genesis, %Delegation{} = d, _policies}} <- ordered,
-          Delegation.valid_sig?(d),
+      for %Op{id: op_id, kind: :authority, body: {:genesis, %Delegation{} = d, _policies}} <-
+            ordered,
           valid_delegation_intro?(delegations, d, op_id),
           reason = invalid_genesis_reason(d, deleg_valid[d.id], commitment),
           not is_nil(reason),

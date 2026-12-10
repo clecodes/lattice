@@ -189,8 +189,9 @@ defmodule Lattice.Log do
   Accept an op into the log.
 
   Returns:
-    * `{:ok, log}` — accepted (or already present; idempotent)
-    * `{:quarantined, log, reason}` — structurally invalid, retained for audit
+    * `{:ok, log}` — accepted (or already present with matching content; idempotent)
+    * `{:quarantined, log, reason}` — structurally invalid, retained for audit; this
+      includes tampered bytes sent under an id the log already holds (the held op stays)
     * `{:missing_deps, log, missing_ids}` — caller should buffer until deps arrive
     * `{:rejected, log, reason}` — wrong replica; not stored
   """
@@ -205,7 +206,7 @@ defmodule Lattice.Log do
         {:rejected, log, :wrong_replica}
 
       has?(log, op.id) ->
-        {:ok, log}
+        accept_known(log, op)
 
       # Signature is checked BEFORE the quarantine guard so a genuine op can never be
       # blocked by a previously-quarantined forgery sharing its id (the id excludes
@@ -238,6 +239,26 @@ defmodule Lattice.Log do
 
       {other, _log, reason} ->
         raise ArgumentError, "cannot append op (#{other}): #{inspect(reason)}"
+    end
+  end
+
+  # An id this log already holds is not proof that the incoming bytes are the held op: a
+  # peer can resend a held id with tampered content or signature. Only an identical op
+  # (strictly: `==` would let `1.0` stand in for `1`, which canonical encoding refuses) or
+  # an independently valid one (whose content hash then equals the held op's content, e.g.
+  # the same deps in another order) is an idempotent duplicate. Anything else is a forgery
+  # under a held id and becomes structural-quarantine evidence like any other; the held op
+  # is never replaced.
+  defp accept_known(%__MODULE__{} = log, %Op{} = op) do
+    cond do
+      Map.fetch!(log.ops, op.id) === op or valid_op?(op) ->
+        {:ok, log}
+
+      structurally_quarantined?(log, op.id) ->
+        {:quarantined, log, :already_quarantined}
+
+      true ->
+        {:quarantined, quarantine_op(log, op, :bad_signature), :bad_signature}
     end
   end
 
@@ -309,12 +330,31 @@ defmodule Lattice.Log do
     with :ok <- ensure_dump_vocabulary(),
          {:ok, bin} <- File.read(path),
          {:ok, term} <- safe_binary_to_term(bin),
-         {:lattice_log_dump_v1, %__MODULE__{} = log} <- term do
-      {:ok, upgrade_structs(log)}
+         # `Map.new/2` in `upgrade_structs/1` would silently coerce a list or set,
+         # and the accessors assume a set of references and a quarantine list.
+         {:lattice_log_dump_v1,
+          %__MODULE__{ops: ops, referenced: %MapSet{}, quarantine: quarantine} = log}
+         when is_map(ops) and not is_struct(ops) and is_list(quarantine) <- term,
+         # `is_list/1` accepts an improper list such as `[nil | :bad]`.
+         true <- proper_list?(quarantine) do
+      upgrade_restored(log)
     else
       {:error, _} = err -> err
       _ -> {:error, :corrupt_dump}
     end
+  end
+
+  defp proper_list?([_ | tail]), do: proper_list?(tail)
+  defp proper_list?([]), do: true
+  defp proper_list?(_), do: false
+
+  # A term-valid dump with the wrong shape must not crash the caller. The
+  # rescue covers only the upgrade of decoded content, so a bad argument still
+  # raises rather than being reported as a damaged file.
+  defp upgrade_restored(log) do
+    {:ok, upgrade_structs(log)}
+  rescue
+    _ -> {:error, :corrupt_dump}
   end
 
   @doc """

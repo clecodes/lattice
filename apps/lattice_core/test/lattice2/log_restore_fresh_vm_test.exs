@@ -5,6 +5,66 @@ defmodule Lattice2.LogRestoreFreshVmTest do
   alias Lattice.Authority.Delegation
   alias Lattice.{Identity, Log, Op}
 
+  @tag :tmp_dir
+  test "a term-valid dump with the wrong shape is a corrupt_dump error, not a raise", %{
+    tmp_dir: tmp_dir
+  } do
+    path = Path.join(tmp_dir, "shape.log")
+
+    File.write!(
+      path,
+      :erlang.term_to_binary({:lattice_log_dump_v1, %Log{ops: :not_a_map}})
+    )
+
+    assert Log.restore(path) == {:error, :corrupt_dump}
+  end
+
+  test "only a malformed dump becomes corrupt_dump; an invalid path argument still raises" do
+    assert_raise UnicodeConversionError, fn -> Log.restore([<<255>>]) end
+  end
+
+  @tag :tmp_dir
+  test "a dump whose ops are an enumerable but not a plain map is a corrupt_dump error", %{
+    tmp_dir: tmp_dir
+  } do
+    path = Path.join(tmp_dir, "ops_shape.log")
+
+    for ops <- [[], MapSet.new(), [{"op:id", :not_an_op}]] do
+      log = %Log{replica: "replica:test", ops: ops, referenced: MapSet.new(), quarantine: []}
+      File.write!(path, :erlang.term_to_binary({:lattice_log_dump_v1, log}))
+
+      assert Log.restore(path) == {:error, :corrupt_dump}, "ops: #{inspect(ops)}"
+    end
+  end
+
+  @tag :tmp_dir
+  test "a dump whose quarantine or references have the wrong shape is a corrupt_dump error", %{
+    tmp_dir: tmp_dir
+  } do
+    path = Path.join(tmp_dir, "fields_shape.log")
+
+    for log <- [
+          %{Log.new("replica:test") | quarantine: :invalid_log},
+          %{Log.new("replica:test") | quarantine: [nil | :bad]},
+          %{Log.new("replica:test") | referenced: [:not_a_set]}
+        ] do
+      File.write!(path, :erlang.term_to_binary({:lattice_log_dump_v1, log}))
+
+      assert Log.restore(path) == {:error, :corrupt_dump}, "log: #{inspect(log)}"
+    end
+  end
+
+  @tag :tmp_dir
+  test "a well-shaped dump holding a value that is not an op is a corrupt_dump error", %{
+    tmp_dir: tmp_dir
+  } do
+    path = Path.join(tmp_dir, "op_shape.log")
+    log = %{Log.new("replica:test") | ops: %{"op:id" => :not_an_op}}
+    File.write!(path, :erlang.term_to_binary({:lattice_log_dump_v1, log}))
+
+    assert Log.restore(path) == {:error, :corrupt_dump}
+  end
+
   # `Log.restore/1` decodes dumps with `:safe`, which refuses atoms the running
   # VM has not interned. A freshly booted server VM loads modules lazily, so the
   # decoder module itself must keep the dump format's policy vocabulary alive:

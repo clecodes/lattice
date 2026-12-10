@@ -1,0 +1,337 @@
+import type { SavedGroup } from "../local/local_store";
+import { openSavedGroup } from "../native/app_session";
+import type { AppSession, AppSessionDeps } from "../native/app_session";
+import type { MobileIdentity } from "../native/custody";
+import type { FeedState, KeyCustody } from "../session/ports";
+import type { TreehouseSession } from "../session/session";
+import { createDemoAdmission, demoTransportRealm, TERMINAL_ADMIT_FAILURES } from "./admission";
+import type { CreateDemoAdmissionOptions, DemoAdmission, DemoAdmissionState, DemoAdmitResult } from "./admission";
+import type { DemoOwnKeyStatus } from "./copy";
+
+// Demo only (row 632, G-1 option (b), phone side): this phone's own key on the demo relay. The key asks the
+// demo relay to let it connect, then the saved Group's routes are dialed under the realm the relay derives from
+// the key. Everything else keeps the phone's own realm: the identity, the saved Group (the offer's realm), the
+// carry-over namespace and the ceremony records. Being let onto the relay is not being in a Group.
+//
+// Which realm, when (decided in the row 632 brief):
+// - routes on another host than the demo origin: no admission call, the offer's realm;
+// - admission answered no demo access (404, 405, a non-JSON reply): the offer's realm, so a relay whose operator
+//   listed the key in its manifest still works;
+// - admission answered 409 `key_in_use`: the relay already lists this key in its manifest, under the realm the
+//   operator gave it, which for a joiner is the offer's realm; so the offer's realm (review round 1);
+// - anything else (admitted, full, rate limited, unreachable, refused, another realm): the derived realm, so a
+//   later re-admit makes the running link valid without a reconfigure. A terminal refusal (refused, another
+//   realm) is never asked again by this admission; Reconnect makes a new one.
+// - a later answer that would have picked the offer's realm (no demo access or `key_in_use` at a re-admit, after
+//   the open dialed the derived realm): the running link is not redialed in place; the status says the link is
+//   stopped until Reconnect, which opens the Group again and picks the offer's realm (review round 2).
+
+export type { DemoOwnKeyStatus };
+
+/**
+ * True when every route's host equals the origin's host. Parsed by hand: React Native's URL lacks hostname. The
+ * loopback names `localhost` and `127.0.0.1` count as one host (the dev pointer allows either), nothing else.
+ */
+export function routesOnOrigin(origin: string, routes: readonly { url: string }[]): boolean {
+  const host = hostOf(origin);
+  return host !== null && routes.length > 0 && routes.every((route) => hostOf(route.url) === host);
+}
+
+function hostOf(url: string): string | null {
+  const match = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]+)/i.exec(url.trim());
+  if (!match) return null;
+  const host = match[1]!.toLowerCase();
+  return host === "localhost" ? "127.0.0.1" : host;
+}
+
+/** The realm to dial after an admit answer: undefined (the offer's realm) or the realm derived from the key. */
+export function dialRealm(result: DemoAdmitResult, publicKeyBase64: string): string | undefined {
+  if (!result.ok && (result.reason === "no_demo_access" || result.reason === "key_in_use")) return undefined;
+  return demoTransportRealm(publicKeyBase64);
+}
+
+/** A route the relay refused because it does not know this key (shell-kit's refusal text). */
+export function refusedUnauthenticated(link: FeedState): boolean {
+  return link.routes.some((route) => route.connection === "refused" && /unauthenticated/.test(route.message));
+}
+
+/** A route whose last submit the relay stopped with `read_only` (budget spent, cutoff or ceiling). */
+export function submitReadOnly(link: FeedState): boolean {
+  return link.routes.some((route) => route.submitStopped === "read_only");
+}
+
+/**
+ * The demo bar's status for this phone's key: the admission's own state, and once admitted, what the link says.
+ * `read_only` is a plain state (budget spent, cutoff or ceiling), never an error loop.
+ */
+export interface OwnKeyContext {
+  /** The saved Group's routes are on another host than the demo origin, so nothing is asked. */
+  otherRelay?: boolean;
+  /** The running link dials the realm derived from the key. */
+  dialedDerived?: boolean;
+}
+
+export function ownKeyStatus(state: DemoAdmissionState, link: FeedState | null, context: OwnKeyContext = {}): DemoOwnKeyStatus {
+  if (context.otherRelay) return "other_relay";
+  if (context.dialedDerived && (state.status === "key_in_use" || state.status === "no_demo_access")) return "reconnect_needed";
+  switch (state.status) {
+    case "idle":
+      return state.noKey ? "no_key" : "not_asked";
+    case "admitting":
+      return "admitting";
+    case "readmitting":
+      return "reconnecting";
+    case "admitted":
+      if (link && refusedUnauthenticated(link)) return "reconnecting";
+      if (link && submitReadOnly(link)) return "read_only";
+      return "admitted";
+    default:
+      return state.status;
+  }
+}
+
+/** setTimeout keeps delays in a signed 32-bit int; a longer one fires at once. */
+const MAX_TIMER_MS = 2_147_483_647;
+
+export interface WatchReadmissionOptions {
+  /** Called after each attempt, so a status line can follow. */
+  onChange?(): void;
+  setTimer?(fn: () => void, ms: number): unknown;
+  clearTimer?(handle: unknown): void;
+}
+
+/**
+ * Re-admits after the relay forgot this key (a restart, or a lapsed row): when a route is refused as
+ * `unauthenticated`, first one sync (a route that was refused just before the last admit only needs a redial),
+ * then one POST, then one sync. One check runs at a time; a throttled POST sets one timer for the end of its
+ * window. `read_only` never triggers anything: it is a plain state, retried only by shell-kit's own poll or
+ * Sync now.
+ */
+export function watchReadmission(session: TreehouseSession, admission: DemoAdmission, opts: WatchReadmissionOptions = {}): () => void {
+  const setTimer = opts.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+  const clearTimer = opts.clearTimer ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
+  let closed = false;
+  let running = false;
+  let again = false;
+  let timer: unknown = null;
+  // One redial before a POST, granted again after each successful admit.
+  let freeRedial = true;
+
+  let timerDue = 0;
+  // One timer; a later deadline replaces an earlier one, so a longer retry-after is never cut short.
+  const schedule = (requested: number) => {
+    if (closed) return;
+    const ms = Math.min(Math.max(requested, 0), MAX_TIMER_MS);
+    const due = Date.now() + ms;
+    if (timer !== null) {
+      if (due <= timerDue) return;
+      clearTimer(timer);
+    }
+    timerDue = due;
+    timer = setTimer(() => {
+      timer = null;
+      void check();
+    }, ms);
+  };
+
+  const refused = () => refusedUnauthenticated(session.read().link);
+
+  const sync = async () => {
+    try {
+      await session.syncNow();
+    } catch {
+      // A closed or offline session: the next link change checks again.
+    }
+  };
+
+  async function check(): Promise<void> {
+    if (closed) return;
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    try {
+      do {
+        again = false;
+        if (closed || !refused()) continue;
+        if (freeRedial && admission.state().status === "admitted") {
+          freeRedial = false;
+          await sync();
+          if (closed || !refused()) continue;
+        }
+        const result = await admission.readmit();
+        opts.onChange?.();
+        if (closed) return;
+        if (result.ok) {
+          // A route that went refused just after this sync respawned the workers needs only a redial: the
+          // fresh admission grants one before any further POST.
+          await sync();
+          freeRedial = true;
+        } else if (result.reason === "throttled") {
+          schedule(result.retryInMs);
+        } else if (result.reason === "no_key" || TERMINAL_ADMIT_FAILURES.includes(result.reason)) {
+          // Fail closed: the relay gave an answer that asking again does not change (or there is no key), so nothing
+          // is retried; the admission itself returns that answer to any later check without a POST. The status says
+          // so; Reconnect opens the saved Group again with a new admission.
+          return;
+        } else {
+          // A failed POST is not retried at once: the timer's check meets the throttle window, and waits it out.
+          schedule(Math.max(1_000, (result.retryAfterS ?? 0) * 1_000));
+        }
+      } while (again && !closed);
+    } finally {
+      running = false;
+    }
+  }
+
+  const off = session.subscribe(
+    (models) => models.link,
+    () => {
+      opts.onChange?.();
+      void check();
+    },
+  );
+  // A route already refused when the watch starts is handled too: subscribe reports changes only.
+  void check();
+  return () => {
+    closed = true;
+    off();
+    if (timer !== null) clearTimer(timer);
+    timer = null;
+  };
+}
+
+export interface DemoOwnKey {
+  admission: DemoAdmission;
+  /** Wraps custody so a newly created key asks the demo relay right away, without blocking create. */
+  custody<C extends KeyCustody>(custody: C): C;
+  /**
+   * Asks the demo relay for an existing key at connect: before any Group is saved, or for a saved Group whose
+   * routes are on the demo origin. A Group on another host never sends this key to the demo origin.
+   */
+  admitFor(group: SavedGroup | null): Promise<void>;
+  /** Admission first, then the saved Group's session under the realm this key may dial. */
+  openGroup(identity: MobileIdentity, group: SavedGroup): Promise<AppSession>;
+  /** The realm the last openGroup dialed under. */
+  dialedRealm(): string | null;
+  status(): DemoOwnKeyStatus;
+  subscribe(listener: () => void): () => void;
+  close(): void;
+}
+
+export interface CreateDemoOwnKeyOptions {
+  origin: string;
+  deps: AppSessionDeps;
+  fetch?: CreateDemoAdmissionOptions["fetch"];
+  now?(): number;
+  /** Minimum time between re-admission POSTs; 60 s by default. */
+  readmitIntervalMs?: number;
+}
+
+export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
+  const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const listener of [...listeners]) listener();
+  };
+  let custodyRef: KeyCustody | null = null;
+  let knownKey: string | null = null;
+  let session: TreehouseSession | null = null;
+  let detach: (() => void) | null = null;
+  let dialed: string | null = null;
+  let dialedDerived = false;
+  // The last Group asked about (admitFor or openGroup) is on another host than the demo origin.
+  let otherRelay = false;
+  let closed = false;
+
+  const admission = createDemoAdmission({
+    origin: opts.origin,
+    async publicKey() {
+      if (custodyRef) {
+        const key = await custodyRef.publicKey();
+        if (key !== null) knownKey = key;
+      }
+      return knownKey;
+    },
+    ...(opts.fetch ? { fetch: opts.fetch } : {}),
+    ...(opts.now ? { now: opts.now } : {}),
+    ...(opts.readmitIntervalMs === undefined ? {} : { minIntervalMs: opts.readmitIntervalMs }),
+  });
+  const offAdmission = admission.subscribe(() => notify());
+
+  async function transportRealm(identity: MobileIdentity, group: SavedGroup): Promise<string | undefined> {
+    otherRelay = !routesOnOrigin(opts.origin, group.routes);
+    notify();
+    if (otherRelay) return undefined;
+    return dialRealm(await admission.ensure(), identity.publicKeyBase64);
+  }
+
+  /** Watch this app session (and the one a re-sync replaces it with) for a relay that forgot the key. */
+  function track(opened: AppSession, demoRealm: boolean): AppSession {
+    detach?.();
+    detach = null;
+    session = opened.session;
+    dialed = opened.routeConfig.localRealm;
+    dialedDerived = demoRealm;
+    if (demoRealm && !closed) detach = watchReadmission(opened.session, admission, { onChange: notify });
+    notify();
+    const resync = opened.resync.bind(opened);
+    // The re-synced session keeps the same config, so the same realm; the watch moves to it.
+    // The supersede check travels through: a role switch or Reconnect mid-re-sync must still save nothing.
+    opened.resync = async (current) => track(await resync(current), demoRealm);
+    return opened;
+  }
+
+  return {
+    admission,
+    custody<C extends KeyCustody>(inner: C): C {
+      custodyRef = inner;
+      return new Proxy(inner, {
+        get(target, prop, receiver) {
+          if (prop === "create")
+            return async () => {
+              const created = await target.create();
+              knownKey = created;
+              if (!closed) void admission.ensure().catch(() => undefined);
+              return created;
+            };
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+    },
+    async admitFor(group) {
+      if (closed) return;
+      otherRelay = group !== null && !routesOnOrigin(opts.origin, group.routes);
+      notify();
+      if (otherRelay) return;
+      await admission.ensure().catch(() => undefined);
+    },
+    async openGroup(identity, group) {
+      knownKey = identity.publicKeyBase64;
+      const realm = await transportRealm(identity, group);
+      return track(await openSavedGroup(opts.deps, identity, group, realm === undefined ? {} : { transportRealm: realm }), realm !== undefined);
+    },
+    dialedRealm: () => dialed,
+    status(): DemoOwnKeyStatus {
+      let link: FeedState | null = null;
+      try {
+        link = session?.read().link ?? null;
+      } catch {
+        link = null;
+      }
+      return ownKeyStatus(admission.state(), link, { otherRelay, dialedDerived });
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    close() {
+      closed = true;
+      detach?.();
+      detach = null;
+      offAdmission();
+      admission.close();
+      listeners.clear();
+    },
+  };
+}

@@ -14,10 +14,17 @@
 /clients/township-tauri-shell/dist/
 /clients/township-tauri-shell/src-tauri/gen/schemas/
 /clients/township-tauri-shell/src-tauri/target/
+/clients/lattice-browser-starter/node_modules/
+/clients/lattice-browser-starter/dist/
+/clients/treehouse-mobile/node_modules/
+/clients/treehouse-mobile/.expo/
+/clients/treehouse-mobile/ios/
+/clients/treehouse-mobile/android/
 /output/playwright/
 /output/flagship/
 /output/liveops/
 /output/browser_beam_carrier/
+/output/demo_ecosystem/
 
 # Where third-party dependencies like ExDoc output generated docs.
 /doc/
@@ -36,6 +43,9 @@ erl_crash.dump
 .cursorindexingignore
 .expert/
 .specstory/
+.deja/
+.playwright-mcp/
 
 # Local toolchain override (mise: defer Erlang/Elixir to asdf's OTP 28).
 .mise.toml
+artifacts/*.report.html

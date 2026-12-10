@@ -1,5 +1,7 @@
 defmodule Treehouse.MemberContinuitySemanticReciprocalTest do
-  use ExUnit.Case, async: true
+  # This module starts fresh OS VMs for every corpus case and restore mode.
+  # Run after the async phase to avoid competing with its cryptographic workload.
+  use ExUnit.Case, async: false
   alias Lattice.{Log, Op, Sync}
   alias Lattice.Carrier.Wire
   alias Treehouse.MemberContinuity
@@ -189,6 +191,36 @@ defmodule Treehouse.MemberContinuitySemanticReciprocalTest do
     path = Path.join(dir, "fresh.json")
     Vectors.export!(path)
     assert File.read!(path) == File.read!(Path.join(@vectors, "beam_semantics.json"))
+  end
+
+  @tag :tmp_dir
+  test "BEAM regenerates the normalized-dependency vector and every copy gets the same verdict",
+       %{
+         tmp_dir: dir
+       } do
+    path = Path.join(dir, "normalized.json")
+    Vectors.export_normalized_deps!(path)
+    committed = Path.join(@vectors, "../member_continuity_normalized_deps/beam.json")
+    assert File.read!(path) == File.read!(committed)
+
+    cases = committed |> File.read!() |> Jason.decode!() |> Map.fetch!("cases")
+
+    assert Enum.map(cases, & &1["name"]) == [
+             "review_as_authored",
+             "review_repeated",
+             "resolution_as_authored",
+             "resolution_reversed",
+             "resolution_reversed_repeated"
+           ]
+
+    for {_group, [first | rest]} <- Enum.group_by(cases, & &1["group"]) do
+      assert first["reason"] == nil
+
+      for copy <- rest do
+        assert copy["reason"] == first["reason"]
+        assert copy["expected"] == first["expected"]
+      end
+    end
   end
 
   defp import!(replica, frames) do

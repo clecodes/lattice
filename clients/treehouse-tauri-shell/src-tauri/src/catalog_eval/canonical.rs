@@ -1,15 +1,41 @@
 //! Bounded `lattice-cbor-v1` terms, independent of the webview and authority fold.
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 pub const MAX_BYTES: usize = 128 * 1024;
 pub const MAX_DEPTH: usize = 64;
-// Three wrappers per carrier map, plus the frame object and flat delegation metadata.
+// Three wrappers per map, then the frame and flat metadata leaf.
 pub const MAX_JSON_DEPTH: usize = MAX_DEPTH * 3 + 4;
 pub const MAX_NODES: usize = 32_768;
-const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+pub(super) const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 pub type Result<T> = std::result::Result<T, &'static str>;
 const INVALID: &str = "catalog_envelope_invalid";
+pub(crate) const MAX_OBSERVATION_INPUT: usize = 64 * 1024 * 1024;
+
+#[derive(Clone, Copy)]
+struct Bounds {
+    bytes: usize,
+    nodes: usize,
+    depth: usize,
+    // Catalog observations admit only a numeric delegation expiry, as both
+    // source raw bounds do; the typed artifact decoder keeps decimal text.
+    numeric_expiry: bool,
+}
+const ARTIFACT: Bounds = Bounds {
+    bytes: MAX_BYTES,
+    nodes: MAX_NODES,
+    depth: MAX_DEPTH,
+    numeric_expiry: false,
+};
+// A bounded source history may emit a larger canonical observation. This is an
+// internal transient budget; artifact and persisted/transport limits do not move.
+const OBSERVATION: Bounds = Bounds {
+    bytes: MAX_OBSERVATION_INPUT * 2,
+    nodes: MAX_OBSERVATION_INPUT,
+    depth: MAX_DEPTH + 1,
+    numeric_expiry: true,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Term {
@@ -27,10 +53,18 @@ pub enum Term {
 
 impl Term {
     pub fn from_carrier(value: &Value) -> Result<Self> {
-        preflight(value)?;
+        Self::from_bounded_carrier(value, ARTIFACT)
+    }
+
+    pub(crate) fn from_observation(value: &Value) -> Result<Self> {
+        Self::from_bounded_carrier(value, OBSERVATION)
+    }
+
+    fn from_bounded_carrier(value: &Value, bounds: Bounds) -> Result<Self> {
+        preflight(value, bounds)?;
         let mut nodes = 0;
-        let term = parse(value, 0, &mut nodes)?;
-        encode(&term)?;
+        let term = parse(value, 0, &mut nodes, bounds)?;
+        encode_bounded(&term, bounds)?;
         Ok(term)
     }
 
@@ -49,7 +83,17 @@ impl Term {
 }
 
 pub fn base64(value: &str, length: Option<usize>) -> Result<Vec<u8>> {
-    if value.len() > MAX_BYTES * 2 {
+    base64_bounded(value, length, ARTIFACT)
+}
+
+pub(crate) fn observation_base64(value: &str, length: Option<usize>) -> Result<Vec<u8>> {
+    base64_bounded(value, length, OBSERVATION)
+}
+
+fn base64_bounded(value: &str, length: Option<usize>, bounds: Bounds) -> Result<Vec<u8>> {
+    if value.len() > bounds.bytes * 2
+        || length.is_some_and(|n| n.div_ceil(3).checked_mul(4) != Some(value.len()))
+    {
         return Err(INVALID);
     }
     let bytes = STANDARD.decode(value).map_err(|_| INVALID)?;
@@ -59,9 +103,9 @@ pub fn base64(value: &str, length: Option<usize>) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn parse(value: &Value, depth: usize, nodes: &mut usize) -> Result<Term> {
+fn parse(value: &Value, depth: usize, nodes: &mut usize, bounds: Bounds) -> Result<Term> {
     *nodes += 1;
-    if depth > MAX_DEPTH || *nodes > MAX_NODES {
+    if depth > bounds.depth || *nodes > bounds.nodes {
         return Err(INVALID);
     }
     let tagged = value.as_array().ok_or(INVALID)?;
@@ -76,25 +120,29 @@ fn parse(value: &Value, depth: usize, nodes: &mut usize) -> Result<Term> {
     Ok(match tag {
         "bool" => Term::Bool(argument.as_bool().ok_or(INVALID)?),
         "int" => Term::Integer(integer(argument)?),
-        "bin" => Term::Binary(base64(argument.as_str().ok_or(INVALID)?, None)?),
+        "bin" => Term::Binary(base64_bounded(
+            argument.as_str().ok_or(INVALID)?,
+            None,
+            bounds,
+        )?),
         "atom" => {
             let name = argument.as_str().ok_or(INVALID)?;
-            if name.len() > MAX_BYTES {
+            if name.len() > bounds.bytes {
                 return Err(INVALID);
             }
             Term::Atom(name.to_owned())
         }
         "list" | "tuple" | "mapset" => {
-            if depth >= MAX_DEPTH {
+            if depth >= bounds.depth {
                 return Err(INVALID);
             }
             let values = argument.as_array().ok_or(INVALID)?;
-            if values.len() > MAX_NODES {
+            if values.len() > bounds.nodes {
                 return Err(INVALID);
             }
             let terms = values
                 .iter()
-                .map(|v| parse(v, depth + 1, nodes))
+                .map(|v| parse(v, depth + 1, nodes, bounds))
                 .collect::<Result<Vec<_>>>()?;
             match tag {
                 "list" => Term::List(terms),
@@ -103,29 +151,29 @@ fn parse(value: &Value, depth: usize, nodes: &mut usize) -> Result<Term> {
             }
         }
         "map" => {
-            if depth >= MAX_DEPTH {
+            if depth >= bounds.depth {
                 return Err(INVALID);
             }
             let values = argument.as_array().ok_or(INVALID)?;
-            if values.len() > MAX_NODES / 2 {
+            if values.len() > bounds.nodes / 2 {
                 return Err(INVALID);
             }
             let mut pairs = Vec::with_capacity(values.len());
             for pair in values {
                 let pair = pair.as_array().filter(|p| p.len() == 2).ok_or(INVALID)?;
                 pairs.push((
-                    parse(&pair[0], depth + 1, nodes)?,
-                    parse(&pair[1], depth + 1, nodes)?,
+                    parse(&pair[0], depth + 1, nodes, bounds)?,
+                    parse(&pair[1], depth + 1, nodes, bounds)?,
                 ));
             }
             Term::Map(pairs)
         }
-        "delegation" => Term::Delegation(delegation(argument, nodes)?),
+        "delegation" => Term::Delegation(delegation(argument, nodes, bounds)?),
         _ => return Err(INVALID),
     })
 }
 
-fn integer(value: &Value) -> Result<u64> {
+pub(super) fn integer(value: &Value) -> Result<u64> {
     if let Some(text) = value.as_str() {
         if text.is_empty()
             || text.len() > 20
@@ -143,7 +191,14 @@ fn integer(value: &Value) -> Result<u64> {
     }
 }
 
-fn delegation(value: &Value, nodes: &mut usize) -> Result<Vec<Term>> {
+/// Raw catalog scalar representation, separate from the broader typed decoder.
+/// Safe values use JSON numbers; decimal text is reserved for larger uint64s.
+pub(super) fn portable_integer(value: &Value) -> Result<bool> {
+    let number = integer(value)?;
+    Ok(!value.is_string() || number > MAX_SAFE_INTEGER)
+}
+
+fn delegation(value: &Value, nodes: &mut usize, bounds: Bounds) -> Result<Vec<Term>> {
     let object = value.as_object().ok_or(INVALID)?;
     const REQUIRED: [&str; 9] = [
         "id",
@@ -166,14 +221,15 @@ fn delegation(value: &Value, nodes: &mut usize) -> Result<Vec<Term>> {
     let text = |key: &str| -> Result<Term> {
         let text = object[key]
             .as_str()
-            .filter(|s| s.len() <= MAX_BYTES)
+            .filter(|s| s.len() <= bounds.bytes)
             .ok_or(INVALID)?;
         Ok(Term::Binary(text.as_bytes().to_vec()))
     };
     let binary = |key: &str, size| -> Result<Term> {
-        Ok(Term::Binary(base64(
+        Ok(Term::Binary(base64_bounded(
             object[key].as_str().ok_or(INVALID)?,
             Some(size),
+            bounds,
         )?))
     };
     let mut fields = vec![
@@ -189,12 +245,16 @@ fn delegation(value: &Value, nodes: &mut usize) -> Result<Vec<Term>> {
     ];
     for key in ["ops", "roles"] {
         let values = object[key].as_array().ok_or(INVALID)?;
-        if values.len() > MAX_NODES {
+        if values.len() > bounds.nodes {
             return Err(INVALID);
         }
         let mut names = values
             .iter()
-            .map(|v| v.as_str().filter(|s| s.len() <= MAX_BYTES).ok_or(INVALID))
+            .map(|v| {
+                v.as_str()
+                    .filter(|s| s.len() <= bounds.bytes)
+                    .ok_or(INVALID)
+            })
             .collect::<Result<Vec<_>>>()?;
         names.sort_unstable();
         names.dedup();
@@ -208,32 +268,31 @@ fn delegation(value: &Value, nodes: &mut usize) -> Result<Vec<Term>> {
     fields.push(Term::Bool(object["live"].as_bool().ok_or(INVALID)?));
     fields.push(binary("sig", 64)?);
     if let Some(epoch) = object.get("expires_epoch").filter(|v| !v.is_null()) {
+        if bounds.numeric_expiry && !epoch.is_number() {
+            return Err(INVALID);
+        }
         fields.push(Term::Integer(integer(epoch)?));
     }
     *nodes += fields.len();
-    if *nodes > MAX_NODES {
+    if *nodes > bounds.nodes {
         return Err(INVALID);
     }
     Ok(fields)
 }
 
 pub fn encode(term: &Term) -> Result<Vec<u8>> {
-    let mut writer = Writer {
-        bytes: Vec::new(),
-        nodes: 0,
-    };
-    writer.term(term, 0)?;
-    Ok(writer.bytes)
+    encode_bounded(term, ARTIFACT)
 }
 
-// The signed operation tuple is a protocol wrapper, not another level in body/cap.
-pub(crate) fn encode_op_payload(fields: &[Term]) -> Result<Vec<u8>> {
+pub(crate) fn encode_op_payload(fields: &[Term], observation: bool) -> Result<Vec<u8>> {
     if fields.len() != 7 {
         return Err(INVALID);
     }
     let mut writer = Writer {
         bytes: Vec::new(),
+        written: 0,
         nodes: 1,
+        bounds: if observation { OBSERVATION } else { ARTIFACT },
     };
     writer.major(4, fields.len() as u64)?;
     for field in fields {
@@ -241,17 +300,62 @@ pub(crate) fn encode_op_payload(fields: &[Term]) -> Result<Vec<u8>> {
     }
     Ok(writer.bytes)
 }
-
-struct Writer {
-    bytes: Vec<u8>,
-    nodes: usize,
+pub(crate) fn encode_observation(term: &Term) -> Result<Vec<u8>> {
+    encode_bounded(term, OBSERVATION)
 }
-impl Writer {
+
+fn encode_bounded(term: &Term, bounds: Bounds) -> Result<Vec<u8>> {
+    let mut writer = Writer {
+        bytes: Vec::new(),
+        written: 0,
+        nodes: 0,
+        bounds,
+    };
+    writer.term(term, 0)?;
+    Ok(writer.bytes)
+}
+
+// Private sinks publish a digest only after the same encoder has validated the
+// entire term. Sorting scratch and every observation bound remain unchanged.
+// Map/set roots still buffer their children; cutoff list roots stream record by record.
+pub(crate) fn hash_observation(term: &Term) -> Result<[u8; 32]> {
+    let mut writer = Writer {
+        bytes: Sha256::new(),
+        written: 0,
+        nodes: 0,
+        bounds: OBSERVATION,
+    };
+    writer.term(term, 0)?;
+    Ok(writer.bytes.finalize().into())
+}
+
+trait Sink {
+    fn append(&mut self, bytes: &[u8]);
+}
+impl Sink for Vec<u8> {
+    fn append(&mut self, bytes: &[u8]) {
+        self.extend_from_slice(bytes);
+    }
+}
+impl Sink for Sha256 {
+    fn append(&mut self, bytes: &[u8]) {
+        self.update(bytes);
+    }
+}
+
+struct Writer<S> {
+    bytes: S,
+    written: usize,
+    nodes: usize,
+    bounds: Bounds,
+}
+impl<S: Sink> Writer<S> {
     fn put(&mut self, bytes: &[u8]) -> Result<()> {
-        if bytes.len() > MAX_BYTES.saturating_sub(self.bytes.len()) {
+        if bytes.len() > self.bounds.bytes.saturating_sub(self.written) {
             return Err(INVALID);
         }
-        self.bytes.extend_from_slice(bytes);
+        self.bytes.append(bytes);
+        self.written += bytes.len();
         Ok(())
     }
     fn major(&mut self, major: u8, size: u64) -> Result<()> {
@@ -282,9 +386,9 @@ impl Writer {
     }
     fn term(&mut self, term: &Term, depth: usize) -> Result<()> {
         self.nodes += 1;
-        if depth > MAX_DEPTH
-            || self.nodes > MAX_NODES
-            || (depth == MAX_DEPTH
+        if depth > self.bounds.depth
+            || self.nodes > self.bounds.nodes
+            || (depth == self.bounds.depth
                 && matches!(
                     term,
                     Term::List(_) | Term::Tuple(_) | Term::Set(_) | Term::Map(_)
@@ -313,7 +417,6 @@ impl Writer {
             Term::Delegation(values) => {
                 validate_delegation(values)?;
                 self.major(6, 60_003)?;
-                // Validated flat metadata is a leaf in the carrier term grammar.
                 self.array(values, 0)
             }
             Term::Set(values) => {
@@ -336,7 +439,7 @@ impl Writer {
                     let key = self.child(key, depth)?;
                     let value = self.child(value, depth)?;
                     total = total.checked_add(key.len() + value.len()).ok_or(INVALID)?;
-                    if total > MAX_BYTES {
+                    if total > self.bounds.bytes {
                         return Err(INVALID);
                     }
                     encoded.push((key, value));
@@ -357,7 +460,9 @@ impl Writer {
     fn child(&mut self, term: &Term, depth: usize) -> Result<Vec<u8>> {
         let mut child = Writer {
             bytes: Vec::new(),
+            written: 0,
             nodes: self.nodes,
+            bounds: self.bounds,
         };
         child.term(term, depth + 1)?;
         self.nodes = child.nodes;
@@ -373,7 +478,7 @@ impl Writer {
         for value in values {
             let value = self.child(value, depth)?;
             total = total.checked_add(value.len()).ok_or(INVALID)?;
-            if total > MAX_BYTES {
+            if total > self.bounds.bytes {
                 return Err(INVALID);
             }
             encoded.push(value);
@@ -515,7 +620,6 @@ impl<'a> Reader<'a> {
             _ => Err(INVALID),
         }
     }
-
     fn delegation_fields(&mut self, size: usize) -> Result<Vec<Term>> {
         let mut fields = Vec::with_capacity(size);
         for index in 0..size {
@@ -563,13 +667,13 @@ impl<'a> Reader<'a> {
 
 // The Value entry point is also used by trusted native callers. Bound its whole
 // shape before cloning any buffers; raw JSON parsing has its own byte cap.
-fn preflight(value: &Value) -> Result<()> {
+fn preflight(value: &Value, bounds: Bounds) -> Result<()> {
     let mut stack = vec![(value, 0)];
     let mut nodes = 0usize;
     let mut text_bytes = 0usize;
     while let Some((value, depth)) = stack.pop() {
         nodes += 1;
-        if nodes > MAX_NODES * 4 || depth > MAX_JSON_DEPTH {
+        if nodes > bounds.nodes * 4 || depth > bounds.depth * 3 + 4 {
             return Err(INVALID);
         }
         match value {
@@ -577,13 +681,13 @@ fn preflight(value: &Value) -> Result<()> {
                 text_bytes = text_bytes.checked_add(text.len()).ok_or(INVALID)?
             }
             Value::Array(values) => {
-                if values.len() + stack.len() > MAX_NODES * 4 {
+                if values.len() + stack.len() > bounds.nodes * 4 {
                     return Err(INVALID);
                 }
                 stack.extend(values.iter().map(|v| (v, depth + 1)));
             }
             Value::Object(values) => {
-                if values.len() + stack.len() > MAX_NODES * 4 {
+                if values.len() + stack.len() > bounds.nodes * 4 {
                     return Err(INVALID);
                 }
                 for (key, value) in values {
@@ -593,7 +697,7 @@ fn preflight(value: &Value) -> Result<()> {
             }
             _ => {}
         }
-        if text_bytes > MAX_BYTES {
+        if text_bytes > bounds.bytes {
             return Err(INVALID);
         }
     }
@@ -643,4 +747,212 @@ fn validate_delegation(fields: &[Term]) -> Result<()> {
         return Err(INVALID);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod sink_tests {
+    use super::*;
+
+    fn compare(term: &Term, bounds: Bounds) -> Result<Vec<u8>> {
+        let bytes = encode_bounded(term, bounds);
+        let mut hash = Writer {
+            bytes: Sha256::new(),
+            written: 0,
+            nodes: 0,
+            bounds,
+        };
+        let result = hash.term(term, 0);
+        assert_eq!(bytes.as_ref().map(|_| ()), result.as_ref().map(|_| ()));
+        if let Ok(bytes) = &bytes {
+            assert_eq!(hash.written, bytes.len());
+            assert_eq!(
+                hash.bytes.finalize().as_slice(),
+                Sha256::digest(bytes).as_slice()
+            );
+        }
+        bytes
+    }
+
+    #[test]
+    fn digest_sink_matches_bytes_and_refusals() {
+        let terms = vec![
+            Term::Nil,
+            Term::Bool(false),
+            Term::Bool(true),
+            Term::Integer(23),
+            Term::Integer(24),
+            Term::Integer(255),
+            Term::Integer(256),
+            Term::Integer(65535),
+            Term::Integer(65536),
+            Term::Integer(u32::MAX as u64),
+            Term::Integer(u64::MAX),
+            Term::Binary(vec![0, 255, 42]),
+            Term::Atom("author".into()),
+            Term::List(vec![Term::Nil, Term::Bool(true)]),
+            Term::Tuple(vec![Term::Integer(1)]),
+            Term::Set(vec![Term::Integer(24), Term::Integer(1)]),
+            Term::Set(vec![Term::Nil, Term::Nil]),
+            Term::Map(vec![
+                (Term::Integer(24), Term::Nil),
+                (Term::Integer(1), Term::Bool(true)),
+            ]),
+            Term::Map(vec![(Term::Nil, Term::Nil), (Term::Nil, Term::Bool(true))]),
+            Term::Delegation(vec![]),
+            Term::Delegation(vec![
+                Term::Binary(vec![]),
+                Term::Binary(vec![]),
+                Term::Binary(vec![0; 32]),
+                Term::Binary(vec![1; 32]),
+                Term::Nil,
+                Term::List(vec![]),
+                Term::List(vec![]),
+                Term::Bool(false),
+                Term::Binary(vec![0; 64]),
+            ]),
+        ];
+        for term in &terms {
+            for bytes in 0..32 {
+                for nodes in 0..8 {
+                    for depth in 0..4 {
+                        let _ = compare(
+                            term,
+                            Bounds {
+                                bytes,
+                                nodes,
+                                depth,
+                                ..ARTIFACT
+                            },
+                        );
+                    }
+                }
+            }
+            let result = compare(term, OBSERVATION);
+            assert_eq!(
+                hash_observation(term),
+                result.map(|bytes| Sha256::digest(bytes).into())
+            );
+        }
+    }
+
+    #[test]
+    fn cutoff_record_child_buffers_keep_exact_byte_accounting() {
+        let record = |rejected| {
+            let mut fields = vec![
+                (Term::Atom("id".into()), Term::Binary(vec![1; 43])),
+                (Term::Atom("bytes".into()), Term::Binary(vec![2; 4096])),
+                (Term::Atom("sig".into()), Term::Binary(vec![3; 64])),
+            ];
+            if rejected {
+                fields.push((
+                    Term::Atom("reason".into()),
+                    Term::Atom("bad_signature".into()),
+                ));
+            }
+            Term::Map(fields)
+        };
+        let term = Term::List(vec![
+            Term::Binary(b"lattice-treehouse-recovery-cutoff-v1".to_vec()),
+            Term::Binary(b"replica".to_vec()),
+            Term::List(vec![record(false), record(false)]),
+            Term::List(vec![record(true)]),
+        ]);
+        let size = encode_observation(&term).unwrap().len();
+        for bytes in [size - 1, size, size + 1] {
+            for nodes in 0..40 {
+                for depth in 0..7 {
+                    let _ = compare(
+                        &term,
+                        Bounds {
+                            bytes,
+                            nodes,
+                            depth,
+                            ..ARTIFACT
+                        },
+                    );
+                }
+            }
+        }
+        assert!(compare(
+            &term,
+            Bounds {
+                bytes: size - 1,
+                ..OBSERVATION
+            }
+        )
+        .is_err());
+        assert!(compare(
+            &term,
+            Bounds {
+                bytes: size,
+                ..OBSERVATION
+            }
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn digest_sink_keeps_observation_limits_separate() {
+        let large = Term::Binary(vec![42; MAX_BYTES]);
+        assert!(compare(&large, ARTIFACT).is_err());
+        assert!(encode(&large).is_err());
+        assert_eq!(
+            hash_observation(&large).unwrap().as_slice(),
+            Sha256::digest(encode_observation(&large).unwrap()).as_slice()
+        );
+        let mut term = Term::Nil;
+        for _ in 0..=MAX_DEPTH + 1 {
+            let _ = compare(&term, ARTIFACT);
+            let _ = compare(&term, OBSERVATION);
+            term = Term::List(vec![term]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod expiry_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn delegation(expiry: Option<Value>) -> Value {
+        let mut fields = json!({
+            "id": "delegation", "replica": "replica",
+            "issuer": STANDARD.encode([1u8; 32]), "audience": STANDARD.encode([2u8; 32]),
+            "parent_id": null, "ops": [], "roles": [], "live": false,
+            "sig": STANDARD.encode([3u8; 64]),
+        });
+        if let Some(expiry) = expiry {
+            fields["expires_epoch"] = expiry;
+        }
+        json!(["delegation", fields])
+    }
+
+    // Review finding A1: both source raw bounds refuse a text expiry before
+    // authentication, so the observation plane cannot read one as an integer.
+    #[test]
+    fn observation_delegation_expiry_is_numeric_only() {
+        for text in ["1", "9007199254740992"] {
+            assert_eq!(
+                Term::from_observation(&delegation(Some(json!(text)))),
+                Err(INVALID),
+                "{text}"
+            );
+        }
+        for accepted in [Some(json!(1)), None, Some(Value::Null)] {
+            assert!(
+                Term::from_observation(&delegation(accepted.clone())).is_ok(),
+                "{accepted:?}"
+            );
+        }
+    }
+
+    // Legacy typed metadata on the ordinary carrier keeps decimal text.
+    #[test]
+    fn carrier_delegation_expiry_keeps_decimal_text() {
+        let Term::Delegation(fields) = Term::from_carrier(&delegation(Some(json!("5")))).unwrap()
+        else {
+            unreachable!()
+        };
+        assert_eq!(fields.last(), Some(&Term::Integer(5)));
+    }
 }

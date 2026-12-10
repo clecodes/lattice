@@ -267,6 +267,64 @@ defmodule Treehouse.MemberContinuitySemanticVectors do
     )
   end
 
+  @doc """
+  Plan 717: one honest wrapper op delivered with its stored dependency list as authored and repeated. Id and signature cover the normalized list, so every copy verifies; the verdict
+  and public summary must be the same for all of them in both runtimes.
+  """
+  def normalized_deps_corpus do
+    all = corpus().cases
+
+    cases =
+      for {source, group, pick, variants} <- [
+            {"review_assembled", "review", &hd/1,
+             [{"as_authored", & &1}, {"repeated", &(&1 ++ [hd(&1)])}]},
+            {"all_head_resolution", "resolution",
+             &Enum.find(&1, fn op -> length(op.deps) >= 2 end),
+             [
+               {"as_authored", & &1},
+               {"reversed", &Enum.reverse/1},
+               {"reversed_repeated", &(Enum.reverse(&1) ++ [hd(&1)])}
+             ]}
+          ],
+          item <- [Enum.find(all, &(&1.name == source))],
+          {:ok, ops} = Wire.decode_ops(item.frames),
+          {log, %{pending: []}} = Lattice.Sync.deliver(Log.new(item.replica), ops),
+          wrapper =
+            ops
+            |> Enum.filter(&match?({:attest_member_key_v1, _}, &1.body))
+            |> then(pick),
+          {name, change} <- variants,
+          deps = change.(wrapper.deps),
+          copy = %{wrapper | deps: deps},
+          true = Op.valid?(copy) and copy.id == wrapper.id do
+        copy_log = %{log | ops: Map.put(log.ops, wrapper.id, copy)}
+        :ok = Log.verify_authenticity(copy_log)
+        reason = Authority.analyze(Space, copy_log).reasons[wrapper.id]
+
+        item.name
+        |> vector_case(copy_log, Base.decode64!(item.old_pub))
+        |> Map.merge(%{
+          name: group <> "_" <> name,
+          group: group,
+          wrapper_id: wrapper.id,
+          reason: reason && Atom.to_string(reason)
+        })
+      end
+
+    %{version: 1, producer: "beam", cases: cases}
+  end
+
+  def export_normalized_deps!(path) do
+    File.mkdir_p!(Path.dirname(path))
+
+    File.write!(
+      path,
+      Jason.encode!(stable(normalized_deps_corpus() |> Jason.encode!() |> Jason.decode!()),
+        pretty: true
+      ) <> "\n"
+    )
+  end
+
   defp stable(value) when is_map(value),
     do:
       Jason.OrderedObject.new(

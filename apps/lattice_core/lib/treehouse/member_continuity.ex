@@ -113,7 +113,9 @@ defmodule Treehouse.MemberContinuity do
   @spec command_op_status(Op.t(), MapSet.t(), map()) :: :ok | {:error, atom()}
   def command_op_status(op, visible, context) do
     with {:ok, cert} <- certificate(op),
-         true <- cert.claim.space == op.replica and cert.claim.deps == op.deps,
+         true <-
+           cert.claim.space == op.replica and
+             Op.normalize_deps(cert.claim.deps) == Op.normalize_deps(op.deps),
          context = causal_final_context(context),
          :ok <- targets(cert.claim, op.replica, visible, context),
          :ok <- eligibility(cert.claim, context),

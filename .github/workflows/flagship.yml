@@ -31,6 +31,8 @@ jobs:
       township: ${{ steps.classify.outputs.township }}
       treehouse: ${{ steps.classify.outputs.treehouse }}
       legacy: ${{ steps.classify.outputs.legacy }}
+      mobile: ${{ steps.classify.outputs.mobile }}
+      starter: ${{ steps.classify.outputs.starter }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -44,9 +46,9 @@ jobs:
           HEAD: ${{ github.sha }}
         run: |
           set -euo pipefail
-          core=false; township=false; treehouse=false; legacy=false; docs=false
+          core=false; township=false; treehouse=false; legacy=false; mobile=false; starter=false; docs=false
           if [ "$EVENT" = "workflow_dispatch" ] || [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            core=true; township=true; treehouse=true; legacy=true
+            core=true; township=true; treehouse=true; legacy=true; mobile=true; starter=true
           else
             # Run the diff before classifying so a failure exits here under set -e and fails the job
             # (fail closed) instead of leaving every output false inside a process substitution.
@@ -54,9 +56,18 @@ jobs:
             git diff --no-renames --name-only "$BASE" "$HEAD" > "$RUNNER_TEMP/changed-paths.txt"
             while IFS= read -r path; do
               case "$path" in
-                clients/township-tauri-shell/*|apps/township_web/*|apps/township_bench/*|scripts/township_*|scripts/android-pilot/*|playwright.township*.config.mjs) township=true ;;
-                # Shell kit (plan 186): only Treehouse consumes it; a second consumer adds its flag here.
-                clients/treehouse-tauri-shell/*|clients/lattice-shell-kit/*|tools/android-witness-validator/*|scripts/treehouse_*) treehouse=true ;;
+                # The Fly image copies apps/township_web and builds its production assets, so it runs the image job too.
+                apps/township_web/*) township=true; starter=true ;;
+                clients/township-tauri-shell/*|apps/township_bench/*|scripts/township_*|scripts/android-pilot/*|playwright.township*.config.mjs) township=true ;;
+                # Shell kit (plan 186): Treehouse and Treehouse Mobile consume it; a further consumer adds its flag here.
+                clients/lattice-shell-kit/*) treehouse=true; mobile=true; starter=true ;;
+                # The mobile local relay reuses this Tauri fixture to write its empty path logs.
+                clients/treehouse-tauri-shell/test/support/treehouse_enrollment_fixture.exs) treehouse=true; mobile=true ;;
+                clients/treehouse-tauri-shell/*|tools/android-witness-validator/*|scripts/treehouse_*) treehouse=true ;;
+                # Treehouse Mobile (M1a.8): nothing else consumes the app, and its design docs carry the
+                # PROGRESS log (checked by treehouse_mobile_progress), so both route here ahead of the docs class.
+                # clients/lattice-client/* stays core, which turns mobile on below.
+                clients/treehouse-mobile/*|docs/treehouse-mobile/*) mobile=true ;;
                 apps/lattice_server/*|apps/lattice_demo/*|apps/lattice_stress/*|scripts/lattice_*|playwright.config.mjs|tests/*) legacy=true ;;
                 docs/android_pilot_*) township=true ;;
                 docs/township_*) township=true ;;
@@ -69,15 +80,18 @@ jobs:
             done < "$RUNNER_TEMP/changed-paths.txt"
           fi
           # Any path outside the product-only prefixes runs everything (fail closed).
-          if [ "$core" = true ]; then township=true; treehouse=true; legacy=true; fi
-          for k in core township treehouse legacy; do echo "$k=${!k}" >> "$GITHUB_OUTPUT"; done
-          echo "core=$core township=$township treehouse=$treehouse legacy=$legacy docs=$docs"
+          if [ "$core" = true ]; then township=true; treehouse=true; legacy=true; mobile=true; starter=true; fi
+          for k in core township treehouse legacy mobile starter; do echo "$k=${!k}" >> "$GITHUB_OUTPUT"; done
+          echo "core=$core township=$township treehouse=$treehouse legacy=$legacy mobile=$mobile starter=$starter docs=$docs"
 
   verify:
     name: Verify flagship artifact
     needs: changes
     if: needs.changes.outputs.legacy == 'true'
-    runs-on: ubuntu-latest
+    # Pinned, not ubuntu-latest: the floating label moved to Ubuntu 26.04 on 2026-11-16 and the locked
+    # Playwright refuses "chromium on ubuntu26.04-x64" (backlog row 398). The Runner image key step
+    # below reads ImageOS, so the apt cache key follows this label (ubuntu24-...).
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
 
     steps:
@@ -199,7 +213,11 @@ jobs:
     name: Unit + property suite
     needs: changes
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    # Preserve cold apt headroom after moving both Treehouse native suites out. Raised from 45: with
+    # the mix and Cargo caches both cold the job ran past 45 minutes and was cancelled before its
+    # post steps could save either cache, so every rerun started cold again (PR #239, main run
+    # 46543248838).
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -255,8 +273,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             clients/township-tauri-shell/src-tauri/target
-            clients/treehouse-tauri-shell/src-tauri/target
-          key: ${{ runner.os }}-${{ runner.arch }}-township-tauri-${{ hashFiles('clients/treehouse-tauri-shell/src-tauri/Cargo.lock', 'clients/treehouse-tauri-shell/src-tauri/src/**/*.rs', 'clients/treehouse-tauri-shell/src-tauri/tests/**/*.rs', 'clients/lattice-mobile-core/native/Cargo.lock', 'clients/lattice-mobile-core/native/src/**/*.rs', 'clients/lattice-mobile-core/native/tests/**/*.rs', 'clients/township-tauri-shell/src-tauri/Cargo.lock', 'clients/township-tauri-shell/src-tauri/src/**/*.rs', 'clients/township-tauri-shell/src-tauri/tests/**/*.rs') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-township-tauri-${{ hashFiles('clients/lattice-mobile-core/native/Cargo.lock', 'clients/lattice-mobile-core/native/src/**/*.rs', 'clients/lattice-mobile-core/native/tests/**/*.rs', 'clients/township-tauri-shell/src-tauri/Cargo.lock', 'clients/township-tauri-shell/src-tauri/src/**/*.rs', 'clients/township-tauri-shell/src-tauri/tests/**/*.rs') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-township-tauri-
       - name: Install dependencies
         run: mix deps.get
@@ -294,6 +311,8 @@ jobs:
         run: npm run build
       - name: Run full test suite
         run: mix test
+      - name: Replacement demo, BEAM equals TS (row 528)
+        run: MIX=mix scripts/treehouse_replacement_demo.sh
       - name: Regenerate TS oracle vectors
         # Run in :test env, not the default :dev env. A cache-restored _build/dev can
         # carry .beam mtimes newer than the freshly checked-out .ex sources, so Mix's
@@ -310,7 +329,7 @@ jobs:
           npm --prefix clients/lattice-client run continuation:vectors
           MIX_ENV=test mix test apps/lattice_core/test/treehouse/bounded_continuation_reciprocal_test.exs
       - name: Regenerate TS-authored vector writers
-        # Four writers have committed outputs at their default paths, so the diff below covers them.
+        # Five writers have committed outputs at their default paths, so the diff below covers them.
         # The cutoff and catalog writers have none, so they smoke-run into a scratch directory where
         # they cannot leave untracked files. Every writer asserts the wire vocabulary before writing.
         working-directory: clients/lattice-client
@@ -319,6 +338,7 @@ jobs:
           npx tsx test/support/export_member_continuity.ts
           npx tsx test/support/export_member_continuity_semantics.ts
           npx tsx test/support/export_treehouse_catalog_trust.ts
+          npx tsx test/support/export_treehouse_catalog_binding_graph.ts
           scratch="$(mktemp -d)"
           npx tsx test/support/export_treehouse_catalog_cutoff.ts --out "$scratch/cutoff.json"
           npx tsx test/support/export_treehouse_catalog_cutoff.ts --with-member-continuity --out "$scratch/cutoff-mc.json"
@@ -334,8 +354,12 @@ jobs:
             echo "$untracked" >&2
             exit 1
           fi
+      - name: Required aggregate result matrix
+        run: node --test scripts/tests/required_job_results.mjs
       - name: TS client distribution guard regression
         run: node --test scripts/tests/client_dist_guard.mjs
+      - name: Workflow secret boundary
+        run: node --test scripts/tests/workflow_secret_boundary.mjs
       - name: Committed TS client dist matches build
         # The package exports and the shells' file: dependency resolve to dist/src/index.js, so a src
         # edit committed without its rebuilt dist leaves them running the old code (c9a8748ec). The step
@@ -578,13 +602,6 @@ jobs:
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/clients/township-tauri-shell/src-tauri/target
         run: cargo test
-      - name: Offline Treehouse native persistence and key boundaries
-        working-directory: clients/treehouse-tauri-shell/src-tauri
-        run: cargo test --locked
-      - name: Treehouse dev-trace identity seam
-        # Plan 181 5b. The seam is compiled out of the ordinary build, so its tests run only here.
-        working-directory: clients/treehouse-tauri-shell/src-tauri
-        run: cargo test --locked --features treehouse-dev-trace
       - name: TS Township witness fixture preflight
         if: needs.changes.outputs.township == 'true'
         working-directory: clients/township-tauri-shell
@@ -617,6 +634,268 @@ jobs:
         run: cd apps/lattice_server && mix sobelow --exit
       - name: Sobelow (township_web)
         run: cd apps/township_web && mix sobelow --exit
+
+  treehouse_native_variants:
+    name: Treehouse native ${{ matrix.variant }}
+    needs: changes
+    runs-on: ubuntu-latest
+    # Each complete variant owns its runner and bounded setup/test allowance.
+    # A slow variant must not consume the other variant's execution window.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [ordinary, tracing]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Set up BEAM
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
+        with:
+          otp-version: "28.1"
+          elixir-version: "1.19.5"
+          install-hex: false
+          install-rebar: false
+      - name: Install Hex and Rebar
+        # setup-beam runs mix local.hex and mix local.rebar once with no retry, and a hosted runner that
+        # times out reaching builds.hex.pm fails the whole job (backlog row 228). Install them here
+        # instead, a bounded four attempts each; a fourth failure still fails the job.
+        shell: bash
+        run: |
+          for tool in hex rebar; do
+            attempt=1
+            until mix "local.$tool" --force; do
+              if [ "$attempt" -ge 4 ]; then
+                echo "mix local.$tool failed after $attempt attempts" >&2
+                exit 1
+              fi
+              echo "::warning::mix local.$tool failed (attempt $attempt of 4); retrying"
+              sleep $((attempt * 15))
+              attempt=$((attempt + 1))
+            done
+          done
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            clients/lattice-client/package-lock.json
+            clients/lattice-shell-kit/package-lock.json
+            clients/treehouse-tauri-shell/package-lock.json
+      - name: Cache deps and _build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            deps
+            _build
+          key: ${{ runner.os }}-treehouse-native-mix-${{ hashFiles('mix.lock') }}
+          restore-keys: ${{ runner.os }}-treehouse-native-mix-
+      - name: Cache Treehouse native Cargo dependencies and build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            clients/treehouse-tauri-shell/src-tauri/target
+          key: ${{ runner.os }}-${{ runner.arch }}-treehouse-native-${{ hashFiles('clients/treehouse-tauri-shell/src-tauri/Cargo.lock', 'clients/treehouse-tauri-shell/src-tauri/src/**/*.rs', 'clients/treehouse-tauri-shell/src-tauri/tests/**/*.rs', 'clients/lattice-mobile-core/native/src/**/*.rs') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-treehouse-native-
+      - name: Install dependencies
+        run: mix deps.get
+      # Reciprocal Treehouse tests execute the real TS authoring/verification seam.
+      - name: Install TS client dependencies
+        working-directory: clients/lattice-client
+        run: npm ci
+      - name: Build client before reciprocal preview test
+        working-directory: clients/lattice-client
+        run: npm run build
+      - name: Install Treehouse native peer dependencies
+        run: |
+          npm --prefix clients/lattice-shell-kit ci
+          npm --prefix clients/treehouse-tauri-shell ci
+          npm --prefix clients/treehouse-tauri-shell run build
+      - name: Compile current BEAM test support for native peers
+        # Force current source rather than trusting restored BEAM mtimes.
+        run: env MIX_ENV=test mix compile --force --warnings-as-errors
+      - name: Runner image key
+        id: image
+        run: echo "key=${ImageOS:-ubuntu}-${ImageVersion:-unversioned}" >> "$GITHUB_OUTPUT"
+      - name: Restore apt package cache
+        # The Azure apt mirror behind ubuntu-latest sometimes serves .deb files at ~70 KB/s; run
+        # 37759518040 spent 23 minutes in apt and timed this job out. The cache holds apt's downloaded
+        # archives. apt reuses an archive by file name and size alone, so the next step re-verifies
+        # every cached file against the current authenticated index before apt can see it. A failed
+        # install still saves what completed under a run-specific key that the prefix matches, so a
+        # cold cache seeds across reruns; the exact key is saved only when the install steps succeed
+        # and is then immutable until the runner image or the hashed files change.
+        id: apt_cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/apt-archives
+          key: ${{ runner.os }}-apt-treehouse-native-${{ steps.image.outputs.key }}-${{ hashFiles('.github/workflows/flagship.yml', '.github/scripts/apt_archive_cache.sh') }}
+          restore-keys: |
+            ${{ runner.os }}-apt-treehouse-native-${{ steps.image.outputs.key }}-
+            ${{ runner.os }}-apt-treehouse-native-
+      - name: Point apt at the cache and verify its contents against the index
+        run: .github/scripts/apt_archive_cache.sh
+      - name: Install Tauri Linux prerequisites
+        timeout-minutes: 15
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
+      - name: Hand the apt archive directory to the runner user
+        if: always() && steps.apt_cache.outputs.cache-primary-key != '' && steps.apt_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache/apt-archives"
+      - name: Save apt package cache
+        # After a failed install the key is run-specific, so the next attempt restores it by prefix
+        # and downloads only what is still missing; the verify step above re-checks every file anyway.
+        if: always() && steps.apt_cache.outputs.cache-primary-key != '' && steps.apt_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/apt-archives
+          key: ${{ steps.apt_cache.outputs.cache-primary-key }}${{ job.status != 'success' && format('-partial-{0}-{1}', github.run_id, github.run_attempt) || '' }}
+      - name: Offline Treehouse native persistence and key boundaries
+        if: matrix.variant == 'ordinary'
+        working-directory: clients/treehouse-tauri-shell/src-tauri
+        run: cargo test --locked
+      - name: Treehouse dev-trace identity seam
+        if: matrix.variant == 'tracing'
+        # Plan 181 5b. The seam is compiled out of the ordinary build, so its tests run only here.
+        working-directory: clients/treehouse-tauri-shell/src-tauri
+        run: cargo test --locked --features treehouse-dev-trace
+
+  treehouse_mobile:
+    # Treehouse Mobile slice M1a.8: typecheck and the Node Core suite against the in-process and local
+    # BEAM relays. No simulator job until M3; nothing here reaches the public demo relay (the smoke
+    # gate is not run, and it submits only with DEMO_WSS_WRITE=1).
+    name: Treehouse mobile core
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Set up BEAM
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
+        with:
+          otp-version: "28.1"
+          elixir-version: "1.19.5"
+          install-hex: false
+          install-rebar: false
+      - name: Install Hex and Rebar
+        # setup-beam runs mix local.hex and mix local.rebar once with no retry, and a hosted runner that
+        # times out reaching builds.hex.pm fails the whole job (backlog row 228). Install them here
+        # instead, a bounded four attempts each; a fourth failure still fails the job.
+        shell: bash
+        run: |
+          for tool in hex rebar; do
+            attempt=1
+            until mix "local.$tool" --force; do
+              if [ "$attempt" -ge 4 ]; then
+                echo "mix local.$tool failed after $attempt attempts" >&2
+                exit 1
+              fi
+              echo "::warning::mix local.$tool failed (attempt $attempt of 4); retrying"
+              sleep $((attempt * 15))
+              attempt=$((attempt + 1))
+            done
+          done
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            clients/lattice-client/package-lock.json
+            clients/lattice-shell-kit/package-lock.json
+            clients/treehouse-mobile/package-lock.json
+      - name: Cache deps and _build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            deps
+            _build
+          key: ${{ runner.os }}-treehouse-mobile-mix-${{ hashFiles('mix.lock') }}
+          restore-keys: ${{ runner.os }}-treehouse-mobile-mix-
+      - name: Install Elixir dependencies
+        run: mix deps.get
+      - name: Build the BEAM relay and test support
+        # The local relay (pilot_node.exs) and the empty-log fixture load _build/test. Build it here
+        # from current source rather than trusting another job or restored BEAM mtimes.
+        run: env MIX_ENV=test mix compile --force --warnings-as-errors
+      - name: Install Node dependencies
+        run: |
+          npm --prefix clients/lattice-client ci
+          npm --prefix clients/lattice-shell-kit ci
+          npm --prefix clients/treehouse-mobile ci
+      - name: Build TS client
+        # The mobile package consumes lattice-client through its file: dependency's built output.
+        run: npm --prefix clients/lattice-client run build
+      - name: Typecheck
+        working-directory: clients/treehouse-mobile
+        run: npm run typecheck
+      - name: Core suite
+        working-directory: clients/treehouse-mobile
+        run: npm run test:core
+
+  treehouse_mobile_progress:
+    # Not path-gated: a commit can change a mobile file that a later commit restores, so the final
+    # diff the changes job classifies may hold no mobile path while one commit still needs the log.
+    name: Treehouse mobile PROGRESS log
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          # The PROGRESS check walks every commit in BASE..HEAD, so it needs the full history.
+          fetch-depth: 0
+      - name: PROGRESS log updated by every mobile commit
+        # The same BASE and HEAD the changes job classifies. With no usable BASE (workflow_dispatch,
+        # a new branch, or history the runner lacks), check every commit since the script's baseline
+        # instead of skipping (fail closed).
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "workflow_dispatch" ] || [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            scripts/check_treehouse_mobile_progress.sh "$HEAD"
+          else
+            scripts/check_treehouse_mobile_progress.sh "$BASE..$HEAD"
+          fi
+  treehouse_native:
+    name: Treehouse native ordinary + tracing
+    needs: treehouse_native_variants
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Require both complete native variants
+        env:
+          NATIVE_RESULT: ${{ needs.treehouse_native_variants.result }}
+        run: test "$NATIVE_RESULT" = success
 
   packaged_macos:
     name: Packaged macOS convergence
@@ -1719,24 +1998,94 @@ jobs:
             exit 1
           fi
 
+  browser_starter:
+    # Plan 685: typecheck, build and test the browser starter, then build the Fly demo image (no push,
+    # no login, no secrets). A broken starter or an unbuildable image cannot merge.
+    name: Browser starter and demo image
+    needs: changes
+    if: needs.changes.outputs.starter == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            clients/lattice-client/package-lock.json
+            clients/lattice-shell-kit/package-lock.json
+            clients/lattice-browser-starter/package-lock.json
+      - name: Install Node dependencies
+        run: |
+          npm --prefix clients/lattice-client ci
+          npm --prefix clients/lattice-client run build
+          npm --prefix clients/lattice-shell-kit ci
+          npm --prefix clients/lattice-browser-starter ci
+      - name: Typecheck and build the starter
+        working-directory: clients/lattice-browser-starter
+        run: npm run build
+      - name: Starter tests
+        working-directory: clients/lattice-browser-starter
+        run: npm test
+      - name: Fly image Dockerfile resolution regression
+        run: node --test scripts/tests/fly_image_dockerfile.mjs
+      - name: Build the Fly demo image
+        # Build what fly.toml's [build] section names, so CI and Fly cannot drift apart. A real TOML
+        # parser reads the table; invalid TOML, a [build] key this step does not reproduce, a missing or
+        # non-string value, or a Dockerfile that is not a regular file under deploy/ (which the changes
+        # job routes to core, so a change to it alone runs this job) fails closed rather than defaulting.
+        # Each option is one --name=value argument, so docker cannot read a path as a flag or stdin.
+        run: |
+          set -euo pipefail
+          options="$(python3 - <<'PY'
+          import os, sys, tomllib
+          with open("fly.toml", "rb") as handle:
+              config = tomllib.load(handle)
+          build = config.get("build")
+          if not isinstance(build, dict):
+              sys.exit("fly.toml has no [build] table")
+          extra = sorted(set(build) - {"dockerfile", "build-target"})
+          if extra:
+              sys.exit(f"fly.toml [build] sets keys this build does not reproduce: {extra}")
+          def one_line(key):
+              value = build[key]
+              if not isinstance(value, str) or value == "" or "\n" in value:
+                  sys.exit(f"fly.toml [build] {key} is not a one-line string")
+              return value
+          if "dockerfile" not in build:
+              sys.exit("fly.toml [build] dockerfile is missing")
+          value = one_line("dockerfile")
+          path = os.path.relpath(os.path.realpath(value), os.path.realpath("."))
+          if os.path.normpath(value) != path or not path.startswith("deploy/") or path.endswith(".md") or not os.path.isfile(path):
+              sys.exit(f"fly.toml [build] dockerfile names no regular non-.md file under deploy/: {value!r}")
+          print(f"--file=./{path}")
+          if "build-target" in build:
+              print(f"--target={one_line('build-target')}")
+          PY
+          )"
+          build_options=()
+          while IFS= read -r option; do build_options+=("$option"); done <<< "$options"
+          docker build "${build_options[@]}" -t lattice-demo:ci .
+
   required:
     name: Required checks
     if: always()
-    needs: [changes, verify, unit, packaged_macos, treehouse_packaged_macos, treehouse_packaged_macos_enrollment, treehouse_offline_enrollment_macos, carrier_release, treehouse_android_preview, treehouse_android_launch, android_pilot_contract, android_pilot_verify]
+    needs: [changes, verify, unit, treehouse_native, treehouse_mobile, treehouse_mobile_progress, browser_starter, packaged_macos, treehouse_packaged_macos, treehouse_packaged_macos_enrollment, treehouse_offline_enrollment_macos, carrier_release, treehouse_android_preview, treehouse_android_launch, android_pilot_contract, android_pilot_verify]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
       contents: read
     steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
       - name: Fail on any failed or cancelled job
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: |
-          # Parse each direct dependency's .result only, so an output that happens to be named
-          # "result" cannot trip the fan-in. skipped passes: the classifier found that product untouched.
-          if echo "$RESULTS" | jq -e 'to_entries | map(.value.result) | any(. == "failure" or . == "cancelled")' > /dev/null; then
-            echo "a required job failed or was cancelled:" >&2
-            echo "$RESULTS" | jq -r 'to_entries[] | "\(.key)=\(.value.result)"' >&2
-            exit 1
-          fi
-          echo "all required jobs succeeded or were skipped"
+        run: .github/scripts/required_job_results.sh
