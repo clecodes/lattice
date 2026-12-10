@@ -4,6 +4,7 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
   import ExUnit.CaptureLog
 
   alias Lattice.Carrier.{Session, Telemetry, WebSocket, Wire}
+  alias Lattice.Authority.Delegation
   alias Lattice.{Identity, Log, Op}
   alias Lattice.Transport.WebSocket.Client
   alias LatticeCarrierServer.{Holder, RelayBounds}
@@ -299,6 +300,43 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
     assert_receive {:relay_refused, %{reason: :op_unencodable, side: :server}}, 1_000
     assert File.read!(ctx.path) == before
     assert {:ok, %{"ops" => [_base]}} = Holder.read_page(ctx.holder, :pull, [], nil)
+  end
+
+  @tag :tmp_dir
+  test "a signed stored operation whose encoding raises is reported and a pull is refused, not a crash",
+       %{tmp_dir: tmp_dir} do
+    suffix = System.unique_integer([:positive])
+    identity = Identity.from_seed("resident", "relay-bounds-stored-raise-#{suffix}")
+    author = Identity.from_seed("author", "relay-bounds-stored-raise-author-#{suffix}")
+    base = Op.new(author, @replica, [], :command, {:post, "base"})
+    # A delegation with a malformed field signs and restores, but the wire encoder raises on it.
+    malformed = %{Delegation.new(author, @replica, author.pub, ops: [:post]) | issuer: 1}
+    raising = Op.new(identity, @replica, [base.id], :command, {:post, [malformed]})
+    assert Op.valid?(raising)
+    assert_raise FunctionClauseError, fn -> Wire.encode_op_checked(raising) end
+    path = Path.join(tmp_dir, "stored_raise.log")
+
+    assert :ok =
+             @replica |> Log.new() |> Log.append!(base) |> Log.append!(raising) |> Log.dump(path)
+
+    attach_stored()
+    parent = self()
+
+    capture_log(fn ->
+      send(
+        parent,
+        {:ctx, boot(tmp_dir, "stored_raise", path: path, identity: identity, base: base)}
+      )
+    end)
+
+    assert_receive {:ctx, ctx}
+    assert_receive {:stored, %{count: 1}}, 1_000
+    assert {:error, :unknown_atom} = Holder.read_page(ctx.holder, :pull, [], nil)
+    assert {:ok, %{"ids" => ids}} = Holder.read_page(ctx.holder, :frontier, [], nil)
+    assert raising.id in ids
+    assert :ok = Holder.ready?(ctx.holder)
+    small = Op.new(identity, @replica, [base.id], :command, {:post, "small"})
+    assert {:error, :stored_op_too_large} = Holder.relay(ctx.holder, identity.realm_id, small)
   end
 
   @tag :tmp_dir

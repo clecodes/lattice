@@ -15,7 +15,7 @@ defmodule LatticeCarrierServer.Holder do
 
   require Logger
 
-  alias Lattice.Carrier.{Telemetry, Wire}
+  alias Lattice.Carrier.Telemetry
   alias Lattice.{Identity, Log, Op, Sync}
   alias LatticeCarrierServer.{DemoAdmission, Durability, RelayBounds, Secret}
 
@@ -734,12 +734,13 @@ defmodule LatticeCarrierServer.Holder do
   end
 
   defp fill_read_page([entry | remaining], kind, token, offset, encoded, bytes) do
-    # A persisted op naming an atom outside the closed wire vocabulary is not served: no
-    # peer would admit its frame. The whole read is refused rather than omitting the op,
-    # which would silently strand its descendants as pending on the client.
-    with {:ok, value} <- page_value(kind, entry) do
+    # A persisted op naming an atom outside the closed wire vocabulary, or one the encoder
+    # raises on, is not served: no peer would admit its frame. The whole read is refused
+    # rather than omitting the op, which would silently strand its descendants as pending
+    # on the client.
+    with {:ok, value, value_bytes} <- page_value(kind, entry) do
       count = length(encoded) + 1
-      candidate_bytes = bytes + byte_size(Jason.encode!(value))
+      candidate_bytes = bytes + value_bytes
       cursor = page_cursor(token, offset + count, page_entry_id(entry, kind))
       next_cursor = if remaining == [], do: nil, else: cursor
 
@@ -763,8 +764,8 @@ defmodule LatticeCarrierServer.Holder do
     end
   end
 
-  defp page_value(:pull, %Op{} = op), do: Wire.encode_op_checked(op)
-  defp page_value(:frontier, id), do: {:ok, id}
+  defp page_value(:pull, %Op{} = op), do: RelayBounds.encode_checked(op)
+  defp page_value(:frontier, id), do: {:ok, id, byte_size(Jason.encode!(id))}
 
   defp page_reply(kind, entries, cursor) do
     reply =

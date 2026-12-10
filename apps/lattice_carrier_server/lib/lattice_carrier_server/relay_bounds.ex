@@ -61,20 +61,31 @@ defmodule LatticeCarrierServer.RelayBounds do
 
   @doc """
   The size the server would put in a pull page for `op`, or `:unmeasured` for an
-  operation the wire encoder refuses (it can never be served).
+  operation it cannot encode (it can never be served).
   """
   @spec encoded_size(Lattice.Op.t()) :: {:ok, non_neg_integer()} | :unmeasured
   def encoded_size(op) do
-    case Wire.encode_op_checked(op) do
-      {:ok, frame} -> {:ok, byte_size(Jason.encode!(frame))}
+    case encode_checked(op) do
+      {:ok, _frame, bytes} -> {:ok, bytes}
       _refused -> :unmeasured
     end
+  end
+
+  @doc """
+  The wire frame for `op` and its size as JSON, or the encoder's refusal. Both
+  encoders raise on some terms the listing check lets through: a negative
+  integer, a float, a delegation with a malformed field, a string that is not
+  UTF-8. A validly signed stored operation can hold one, so a raise is the same
+  refusal here and neither a relay nor a read stops the holder.
+  """
+  @spec encode_checked(Lattice.Op.t()) ::
+          {:ok, map(), non_neg_integer()} | {:error, :unknown_atom}
+  def encode_checked(op) do
+    with {:ok, frame} <- Wire.encode_op_checked(op) do
+      {:ok, frame, byte_size(Jason.encode!(frame))}
+    end
   rescue
-    # The encoder raises on a term its listing check let through (a negative
-    # integer, a float). Such an operation can never be served either. Only a
-    # direct caller can offer one: no delivery stores it, and a log file that
-    # holds one is refused at boot as an invalid structure.
-    _error -> :unmeasured
+    _error -> {:error, :unknown_atom}
   end
 
   @doc """

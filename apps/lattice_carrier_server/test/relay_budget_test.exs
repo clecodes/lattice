@@ -29,18 +29,21 @@ defmodule LatticeCarrierServer.RelayBudgetTest do
        listener: [ip: {127, 0, 0, 1}, port: 0]}
     )
 
+    # Leave the realm one token, taken at an instant an hour ahead: no take before then is
+    # credited a refill, so the counts below do not depend on how long anything takes.
+    later = RelayBudget.now() + 3_600_000
+    for _ <- 1..119, do: assert(:ok = RelayBudget.take(instance, relay_identity.realm_id, later))
+
     first = authenticated_client(instance, server_identity, relay_identity)
-    assert length(burst(first, 240)) == 240
+    reasons = burst(first, 3)
     assert :ok = Client.close(first)
+    # The socket spends the realm's last token, then is refused.
+    assert Enum.count(reasons, &(&1 == "rate_limited")) == 2
 
     second = authenticated_client(instance, server_identity, relay_identity)
-    # One fewer than a full bucket: a budget reset by the reconnect grants all
-    # of them. The shared one refuses some unless the machine stalls for the
-    # ten seconds a full refill takes.
-    reasons = burst(second, 119)
+    reasons = burst(second, 3)
     assert :ok = Client.close(second)
-
-    assert Enum.any?(reasons, &(&1 == "rate_limited"))
+    assert reasons == ["rate_limited", "rate_limited", "rate_limited"]
   end
 
   test "two realms on one instance have separate budgets" do
