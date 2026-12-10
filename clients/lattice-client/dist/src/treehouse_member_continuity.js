@@ -4,6 +4,7 @@ import { base64ToBytes, carrierOpsToSemanticOps, decodeCarrierCommandJudgeFrame 
 import { authorCarrierOp, canonicalBase64Bytes, verifyCarrierOp } from "./codec";
 import { ancestors, canonicalOrder, concurrent } from "./dag";
 import { materialize } from "./materialize";
+import { normalizeDeps } from "./op";
 import { frontier } from "./sync";
 import { townshipCapTerm } from "./township";
 import { treehouseCommandDecoders, treehouseSpaceSchema } from "./treehouse";
@@ -18,7 +19,7 @@ const refuse = (reason) => ({ ok: false, reason });
 export function memberContinuityCommandStatus(op, visible, context) {
     const certificate = certificateFor(op);
     if (certificate === null || certificate.claim.space !== op.replica ||
-        !same(certificate.claim.deps, op.deps))
+        !same(normalizeDeps(certificate.claim.deps), normalizeDeps(op.deps)))
         return refuse("application_invalid_continuity");
     const effective = finalCausalContext(context);
     const claim = certificate.claim;
