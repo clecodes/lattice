@@ -764,8 +764,8 @@ defmodule JudgeDifferential.Corpus do
       {"map_repeated", &map_transform(&1, :repeat)}
     ]
 
-    # A map in a command argument is state-visible, so its case carries no wire variants:
-    # a variant that fails on its own would hide what the base variant shows.
+    # A case whose odd value sits in a command argument carries no wire variants, so its
+    # base variant is compared on its own.
     variants = if tpl.target == :post, do: [], else: variants
 
     [

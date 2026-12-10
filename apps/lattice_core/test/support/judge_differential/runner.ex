@@ -57,7 +57,7 @@ defmodule JudgeDifferential.Runner do
     File.write!(corpus_path, Corpus.encode(corpus))
 
     beam = BeamJudge.judge_file(corpus_path, Path.join(out_dir, "beam.jsonl"))
-    peer = peer_lines(opts[:peer] || "node", corpus_path, beam, out_dir)
+    peer = peer_lines(opts[:peer], corpus_path, beam, out_dir)
 
     {chain_beam, chain_peer} = chain_lines(chain, out_dir)
 
@@ -102,6 +102,7 @@ defmodule JudgeDifferential.Runner do
       s |> String.split(",") |> Enum.map(&String.to_integer/1)
     end)
     |> Keyword.update(:class, nil, &String.split(&1, ","))
+    |> Keyword.put_new(:peer, "node")
   end
 
   defp out_dir(opts) do

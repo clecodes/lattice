@@ -2,7 +2,7 @@
   {
     "class": "arity",
     "dimension": "reason",
-    "row": 768,
+    "row": 767,
     "cases": 8
   },
   {
@@ -14,7 +14,7 @@
   {
     "class": "cap",
     "dimension": "reason",
-    "row": 768,
+    "row": 767,
     "cases": 32
   },
   {
@@ -50,7 +50,7 @@
   {
     "class": "genesis",
     "dimension": "verdict",
-    "row": 768,
+    "row": 767,
     "cases": 22
   },
   {
@@ -74,7 +74,7 @@
   {
     "class": "text",
     "dimension": "reason",
-    "row": 768,
+    "row": 767,
     "cases": 14
   },
   {
@@ -86,7 +86,7 @@
   {
     "class": "text",
     "dimension": "verdict",
-    "row": 768,
+    "row": 767,
     "cases": 18
   },
   {
