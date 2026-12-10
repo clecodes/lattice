@@ -4,22 +4,30 @@ defmodule JudgeDifferential.Runner do
 
   The BEAM generates the corpus, both runtimes judge the same bytes, and the runner
   compares the two reports, applies the allowlist, prints a summary and returns an exit
-  code: 0 when every disagreement is pinned, 1 for a disagreement, count or id set outside
-  the allowlist, 2 for a harness failure.
+  code: 0 when every disagreement is pinned, 1 for a disagreement, count or pinned document
+  digest outside the allowlist, 2 for a harness failure.
 
-  A disagreement is a record: one case variant, one kind of comparison and one dimension.
-  `cross` compares the BEAM and TypeScript reports of the same variant and keeps every
-  dimension that differs; `beam_variant` and `peer_variant` compare the base variant with
-  another variant inside one runtime. Records of one kind never hide records of another.
+  Each judge writes one document per case variant holding everything it concluded: the
+  decode result of each frame, each op's verdict and reason, the materialized state, and
+  the stage that crashed, if one did (the stages before a crash stay in the document). Two
+  documents agree when their SHA-256 digests are equal; nothing else decides agreement.
 
-  The summary holds only class labels, kinds, dimensions, counts, digests and case ids.
+  A disagreement is a record: one case variant and one kind of comparison. `cross` compares
+  the BEAM and TypeScript documents of the same variant; `beam_variant` and `peer_variant`
+  compare the base variant's document with another variant's inside one runtime. Each
+  record carries both document digests, and a label naming the parts that differ (`crash`,
+  `decode`, `verdict`, `reason`, `state`), which is computed afterwards for the summary.
+
+  The summary holds only class labels, kinds, labels, counts, digests and case ids.
   Case ids go to `detail.json` in the run's own directory, whose path the summary prints;
   the workflow does not upload it.
   """
 
   alias JudgeDifferential.{BeamJudge, Corpus, Json, PlantedPeer}
 
-  @dimensions ~w(crash decode verdict reason state)
+  @line_keys ~w(case crash frames ops state variant)
+  @frame_keys ~w(admit authentic id parse)
+  @op_keys ~w(reason verdict)
   @kinds ~w(cross beam_variant peer_variant)
   @peer_timeout 600_000
   @here __DIR__
@@ -104,15 +112,25 @@ defmodule JudgeDifferential.Runner do
     code
   end
 
-  @doc "SHA-256 hex over the sorted record ids of one bucket, one id per line."
-  @spec ids_digest([String.t()]) :: String.t()
-  def ids_digest(ids) do
-    ids
+  @doc """
+  The pin digest of one bucket: SHA-256 hex over its entries sorted, each entry
+  `"<record id> <digest a> <digest b>"`, one per line with no newline after the last.
+  """
+  @spec pin_digest([{String.t(), String.t(), String.t()}]) :: String.t()
+  def pin_digest(entries) do
+    entries
+    |> Enum.map(fn {id, a, b} -> "#{id} #{a} #{b}" end)
     |> Enum.sort()
     |> Enum.join("\n")
-    |> then(&:crypto.hash(:sha256, &1))
-    |> Base.encode16(case: :lower)
+    |> sha256()
   end
+
+  @doc "The digest of a document: everything in it except the case and variant names."
+  @spec document_digest(map()) :: String.t()
+  def document_digest(line),
+    do: line |> Map.drop(["case", "variant"]) |> Json.encode() |> sha256()
+
+  defp sha256(bytes), do: :crypto.hash(:sha256, bytes) |> Base.encode16(case: :lower)
 
   # --- Options and files -------------------------------------------------------------
 
@@ -223,15 +241,15 @@ defmodule JudgeDifferential.Runner do
     end
   end
 
-  defp pin?(%{"class" => c, "kind" => k, "dimension" => d, "row" => r} = entry)
-       when is_binary(c) and k in @kinds and d in @dimensions and is_integer(r) do
+  defp pin?(%{"class" => c, "kind" => k, "label" => l, "row" => r} = entry)
+       when is_binary(c) and k in @kinds and is_binary(l) and is_integer(r) do
     map_size(entry) == 6 and is_integer(entry["records"]) and entry["records"] > 0 and
-      is_binary(entry["ids_sha256"]) and String.match?(entry["ids_sha256"], ~r/\A[0-9a-f]{64}\z/)
+      is_binary(entry["digest"]) and String.match?(entry["digest"], ~r/\A[0-9a-f]{64}\z/)
   end
 
   defp pin?(_), do: false
 
-  defp pin_key(entry), do: {entry["class"], entry["kind"], entry["dimension"]}
+  defp pin_key(entry), do: {entry["class"], entry["kind"], entry["label"]}
 
   # --- Peers -------------------------------------------------------------------------
 
@@ -259,33 +277,50 @@ defmodule JudgeDifferential.Runner do
     File.rm(out_path)
     node = node_path || System.find_executable("node")
 
-    if node == nil do
-      {{[], []}, "peer did not start: node is not on PATH"}
-    else
-      port =
-        Port.open({:spawn_executable, node}, [
-          :binary,
-          :exit_status,
-          :stderr_to_stdout,
-          {:cd, @client},
-          {:args,
-           ["--import", "tsx", "test/support/judge_differential_peer.ts", corpus_path, out_path]}
-        ])
+    case node && spawn_peer(node, corpus_path, out_path) do
+      nil ->
+        {{[], []}, "peer did not start: node is not on PATH"}
 
-      os_pid =
-        case Port.info(port, :os_pid) do
-          {:os_pid, pid} -> pid
-          _ -> nil
-        end
+      {:error, reason} ->
+        {{[], []}, "peer did not start: #{reason}"}
 
-      status = await_port(port, os_pid, System.monotonic_time(:millisecond) + @peer_timeout)
-      problem = if status == 0, do: :ok, else: "peer exited with status #{inspect(status)}"
-      {read_lines(out_path), problem}
+      {:ok, port} ->
+        os_pid =
+          case Port.info(port, :os_pid) do
+            {:os_pid, pid} -> pid
+            _ -> nil
+          end
+
+        status = await_port(port, os_pid, System.monotonic_time(:millisecond) + @peer_timeout)
+
+        problem =
+          case status do
+            0 -> :ok
+            :late -> "peer exited after the deadline"
+            other -> "peer exited with status #{inspect(other)}"
+          end
+
+        {read_lines(out_path), problem}
     end
   end
 
-  # The deadline is fixed when the peer starts and checked on every pass, so output
-  # already queued from a wedged peer cannot carry the loop past it.
+  defp spawn_peer(node, corpus_path, out_path) do
+    {:ok,
+     Port.open({:spawn_executable, node}, [
+       :binary,
+       :exit_status,
+       :stderr_to_stdout,
+       {:cd, @client},
+       {:args,
+        ["--import", "tsx", "test/support/judge_differential_peer.ts", corpus_path, out_path]}
+     ])}
+  rescue
+    error -> {:error, Exception.message(error)}
+  end
+
+  # The deadline is fixed when the peer starts and checked on every pass, and again when
+  # the exit status arrives, so output already queued from a wedged peer cannot carry the
+  # loop past it and a status seen after the deadline is not a clean exit.
   defp await_port(port, os_pid, deadline) do
     remaining = deadline - System.monotonic_time(:millisecond)
 
@@ -297,7 +332,7 @@ defmodule JudgeDifferential.Runner do
           await_port(port, os_pid, deadline)
 
         {^port, {:exit_status, status}} ->
-          status
+          if System.monotonic_time(:millisecond) > deadline, do: :late, else: status
       after
         remaining -> stop_port(port, os_pid)
       end
@@ -317,19 +352,23 @@ defmodule JudgeDifferential.Runner do
   end
 
   @doc """
-  Read a JSON Lines report. Returns `{lines, problems}`: a line that does not decode, and a
-  last line with no newline after it (the peer stopped while writing it), are problems that
-  fail the run as a harness failure. The complete lines before them are still returned.
+  Read a JSON Lines report. Returns `{lines, problems}`. A blank line, a line that does
+  not decode, and a report whose last line has no newline after it (the peer stopped
+  while writing it, even if what it wrote happens to be complete) are problems that fail
+  the run as a harness failure. The lines that do decode are still returned.
   """
   @spec read_lines(Path.t()) :: {[map()], [String.t()]}
   def read_lines(path) do
     if File.exists?(path) do
       bytes = File.read!(path)
-      cut = if bytes != "" and not String.ends_with?(bytes, "\n"), do: 1, else: 0
+      cut? = bytes != "" and not String.ends_with?(bytes, "\n")
+      pieces = String.split(bytes, "\n")
+      # Only the empty piece after the final newline is not a line.
+      pieces = if cut?, do: pieces, else: Enum.drop(pieces, -1)
+      blank = Enum.count(pieces, &(&1 == ""))
 
       {lines, bad} =
-        bytes
-        |> String.split("\n")
+        pieces
         |> Enum.reject(&(&1 == ""))
         |> Enum.reduce({[], 0}, fn line, {acc, bad} ->
           case Jason.decode(line) do
@@ -339,8 +378,9 @@ defmodule JudgeDifferential.Runner do
         end)
 
       problems =
-        if(bad > 0, do: ["#{bad} report lines do not decode"], else: []) ++
-          if cut > 0, do: ["the report ends inside a line"], else: []
+        if(blank > 0, do: ["#{blank} blank lines"], else: []) ++
+          if(bad > 0, do: ["#{bad} report lines do not decode"], else: []) ++
+          if cut?, do: ["the report ends inside a line"], else: []
 
       {Enum.reverse(lines), problems}
     else
@@ -384,42 +424,55 @@ defmodule JudgeDifferential.Runner do
   defp count_problem(_label, 0, _what), do: []
   defp count_problem(label, n, what), do: ["#{label} report: #{n} #{what}"]
 
+  # A report line has exactly the document keys: every key present (a key whose value may
+  # be null must still be there) and no other key, at every level.
   defp line?(%{"case" => c, "variant" => v, "frames" => frames, "ops" => ops} = line)
        when is_binary(c) and is_binary(v) and is_list(frames) and is_map(ops) do
-    (line["crash"] == nil or is_binary(line["crash"])) and Enum.all?(frames, &frame_entry?/1) and
-      Enum.all?(ops, &op_entry?/1) and state?(line["state"])
+    closed?(line, @line_keys) and (line["crash"] == nil or is_binary(line["crash"])) and
+      Enum.all?(frames, &frame_entry?/1) and Enum.all?(ops, &op_entry?/1) and
+      state?(line["state"])
   end
 
   defp line?(_), do: false
 
-  defp frame_entry?(%{"parse" => p, "admit" => a, "authentic" => au, "id" => id})
+  defp closed?(map, keys), do: map |> Map.keys() |> Enum.sort() == keys
+
+  defp frame_entry?(%{"parse" => p, "admit" => a, "authentic" => au, "id" => id} = entry)
        when is_boolean(p) and is_boolean(a),
-       do: (is_boolean(au) or au == nil) and (is_binary(id) or id == nil)
+       do:
+         closed?(entry, @frame_keys) and (is_boolean(au) or au == nil) and
+           (is_binary(id) or id == nil)
 
   defp frame_entry?(_), do: false
 
   defp op_entry?({id, %{"verdict" => v} = entry}) when is_binary(id) and is_binary(v),
-    do: entry["reason"] == nil or is_binary(entry["reason"])
+    do: closed?(entry, @op_keys) and (entry["reason"] == nil or is_binary(entry["reason"]))
 
   defp op_entry?(_), do: false
 
+  # The state is a map from field name to a typed tree: text and lists of trees only.
   defp state?(nil), do: true
 
-  defp state?(%{"digest" => d, "fields" => fields}) when is_binary(d) and is_map(fields),
-    do: Enum.all?(fields, fn {k, v} -> is_binary(k) and is_binary(v) end)
+  defp state?(state) when is_map(state),
+    do: Enum.all?(state, fn {k, v} -> is_binary(k) and tree?(v) end)
 
   defp state?(_), do: false
 
+  defp tree?(value) when is_binary(value), do: true
+  defp tree?(value) when is_list(value), do: Enum.all?(value, &tree?/1)
+  defp tree?(_), do: false
+
   # --- Comparison --------------------------------------------------------------------
 
-  defp empty_result, do: %{cases: %{}, reach: %{}, records: []}
+  defp empty_result, do: %{cases: %{}, reach: %{}, records: [], beam_crashes: 0}
 
   defp merge_results(a, b) do
     %{
       cases: Map.merge(a.cases, b.cases),
       reach:
         Map.merge(a.reach, b.reach, fn _k, x, y -> Map.merge(x, y, fn _, p, q -> p + q end) end),
-      records: a.records ++ b.records
+      records: a.records ++ b.records,
+      beam_crashes: a.beam_crashes + b.beam_crashes
     }
   end
 
@@ -430,7 +483,15 @@ defmodule JudgeDifferential.Runner do
     Enum.reduce(cases, empty_result(), fn kase, acc ->
       records = case_records(kase, beam_by, peer_by)
       cases = Map.update(acc.cases, kase["class"], 1, &(&1 + 1))
-      acc = %{acc | cases: cases, records: acc.records ++ records}
+      crashes = Enum.count(kase["variants"], &(beam_by[{kase["id"], &1["name"]}]["crash"] != nil))
+
+      acc = %{
+        acc
+        | cases: cases,
+          records: acc.records ++ records,
+          beam_crashes: acc.beam_crashes + crashes
+      }
+
       reach(acc, kase, beam_by)
     end)
   end
@@ -444,67 +505,58 @@ defmodule JudgeDifferential.Runner do
 
     across =
       for name <- names,
-          dim <- runtime_dimensions(beam_by[{id, name}], peer_by[{id, name}]),
-          do: {name, "cross", dim}
+          record = differ(beam_by[{id, name}], peer_by[{id, name}]),
+          do: {name, "cross", record}
 
     within =
       for name <- tl(names),
           {side, kind} <- [{beam_by, "beam_variant"}, {peer_by, "peer_variant"}],
-          dim <- within_dimensions(side[{id, base}], side[{id, name}]),
-          do: {name, kind, dim}
+          record = differ(side[{id, base}], side[{id, name}]),
+          do: {name, kind, record}
 
-    for {variant, kind, dim} <- across ++ within do
+    for {variant, kind, {label, a, b}} <- across ++ within do
       %{
         "case" => id,
         "class" => kase["class"],
         "variant" => variant,
         "kind" => kind,
-        "dimension" => dim
+        "label" => label,
+        "a" => a,
+        "b" => b
       }
     end
   end
 
-  # Every dimension that differs is kept. A crash, or a variant missing from either report,
-  # leaves nothing else to compare.
-  defp runtime_dimensions(nil, _peer), do: ["crash"]
-  defp runtime_dimensions(_beam, nil), do: ["crash"]
+  # `nil` when the two documents agree, which is when their digests are equal. Otherwise
+  # `{label, digest a, digest b}`. A missing document (already a harness failure) differs
+  # from everything and is labelled `crash`.
+  defp differ(nil, nil), do: {"crash", "missing", "missing"}
+  defp differ(nil, b), do: {"crash", "missing", document_digest(b)}
+  defp differ(a, nil), do: {"crash", document_digest(a), "missing"}
 
-  defp runtime_dimensions(beam, peer) do
-    if beam["crash"] != nil or peer["crash"] != nil do
-      ["crash"]
-    else
+  defp differ(a, b) do
+    {da, db} = {document_digest(a), document_digest(b)}
+    if da == db, do: nil, else: {label(a, b), da, db}
+  end
+
+  # The label is for the summary only: every part that differs, in a fixed order. Each part
+  # is compared on its own, so a crash does not hide a difference in a stage before it.
+  @doc false
+  @spec label(map(), map()) :: String.t()
+  def label(a, b) do
+    parts =
       [
-        {"decode", frame_keys(beam) != frame_keys(peer)},
-        {"verdict", verdicts(beam) != verdicts(peer)},
-        {"reason", reasons(beam) != reasons(peer)},
-        {"state", beam["state"] != peer["state"]}
+        {"crash", a["crash"] != b["crash"]},
+        {"decode", a["frames"] != b["frames"]},
+        {"verdict", verdicts(a) != verdicts(b)},
+        {"reason", reasons(a) != reasons(b)},
+        {"state", a["state"] != b["state"]}
       ]
       |> Enum.filter(&elem(&1, 1))
       |> Enum.map(&elem(&1, 0))
-    end
+
+    if parts == [], do: "other", else: Enum.join(parts, "+")
   end
-
-  # A wire variant keeps every op id, so inside one runtime it must not change a verdict,
-  # a reason or the state.
-  defp within_dimensions(nil, _), do: []
-  defp within_dimensions(_, nil), do: ["crash"]
-
-  defp within_dimensions(base, other) do
-    if base["crash"] != other["crash"] do
-      ["crash"]
-    else
-      [
-        {"verdict", verdicts(base) != verdicts(other)},
-        {"reason", reasons(base) != reasons(other)},
-        {"state", base["state"] != other["state"]}
-      ]
-      |> Enum.filter(&elem(&1, 1))
-      |> Enum.map(&elem(&1, 0))
-    end
-  end
-
-  defp frame_keys(line),
-    do: Enum.map(line["frames"], &{&1["parse"], &1["admit"], &1["authentic"], &1["id"]})
 
   defp verdicts(line), do: Map.new(line["ops"], fn {id, v} -> {id, v["verdict"]} end)
   defp reasons(line), do: Map.new(line["ops"], fn {id, v} -> {id, v["reason"]} end)
@@ -551,11 +603,14 @@ defmodule JudgeDifferential.Runner do
 
   defp record_id(record), do: "#{record["case"]}:#{record["variant"]}"
 
+  # Bucket key `{class, kind, label}` to its entries `{record id, digest a, digest b}`.
   defp buckets(records) do
     records
-    |> Enum.group_by(&{&1["class"], &1["kind"], &1["dimension"]}, &record_id/1)
-    |> Map.new(fn {key, ids} -> {key, Enum.sort(ids)} end)
+    |> Enum.group_by(&{&1["class"], &1["kind"], &1["label"]}, &{record_id(&1), &1["a"], &1["b"]})
+    |> Map.new(fn {key, entries} -> {key, Enum.sort(entries)} end)
   end
+
+  defp bucket_ids(entries), do: Enum.map(entries, &elem(&1, 0))
 
   # --- Decision ----------------------------------------------------------------------
 
@@ -586,13 +641,13 @@ defmodule JudgeDifferential.Runner do
     pinned = Map.new(known, &{pin_key(&1), &1})
     found = buckets(result.records)
 
-    unpinned = for {k, ids} <- found, not Map.has_key?(pinned, k), do: {k, length(ids)}
+    unpinned = for {k, entries} <- found, not Map.has_key?(pinned, k), do: {k, length(entries)}
 
     wrong =
-      for {k, ids} <- found,
+      for {k, entries} <- found,
           p = pinned[k],
-          p["records"] != length(ids) or p["ids_sha256"] != ids_digest(ids),
-          do: {k, length(ids), p["records"]}
+          p["records"] != length(entries) or p["digest"] != pin_digest(entries),
+          do: {k, length(entries), p["records"]}
 
     stale = for {k, _} <- pinned, not Map.has_key?(found, k), do: k
 
@@ -623,9 +678,11 @@ defmodule JudgeDifferential.Runner do
   defp baseline_failures(result) do
     result.records
     |> Enum.filter(&(&1["class"] == "baseline"))
-    |> Enum.frequencies_by(&{&1["kind"], &1["dimension"]})
+    |> Enum.frequencies_by(&{&1["kind"], &1["label"]})
     |> Enum.sort()
-    |> Enum.map(fn {{kind, dim}, n} -> "baseline disagreement #{kind} #{dim}: #{n} records" end)
+    |> Enum.map(fn {{kind, label}, n} ->
+      "baseline disagreement #{kind} #{label}: #{n} records"
+    end)
   end
 
   defp reach_failures(_result, true), do: []
@@ -675,6 +732,7 @@ defmodule JudgeDifferential.Runner do
   defp summary(result, verdict, digests, corpus, dropped, opts) do
     class_lines(result) ++
       corpus_lines(corpus, dropped) ++
+      crash_lines(result) ++
       record_lines(result, verdict, opts) ++
       reach_lines(result) ++
       digest_lines(digests) ++ problem_lines(verdict)
@@ -689,6 +747,9 @@ defmodule JudgeDifferential.Runner do
     end
   end
 
+  # Two documents that crashed in the same stage agree; a BEAM crash is still worth knowing.
+  defp crash_lines(result), do: ["beam crashes=#{result.beam_crashes}"]
+
   defp corpus_lines(corpus, dropped) do
     skipped =
       for {class, n} <- Enum.sort(Map.get(corpus, "skipped", %{})),
@@ -700,10 +761,9 @@ defmodule JudgeDifferential.Runner do
   defp record_lines(result, %{mode: :case} = verdict, opts) do
     records =
       result.records
-      |> Enum.sort_by(&{&1["case"], &1["variant"], &1["kind"], &1["dimension"]})
+      |> Enum.sort_by(&{&1["case"], &1["variant"], &1["kind"]})
       |> Enum.map(fn r ->
-        "record case=#{r["case"]} variant=#{r["variant"]} kind=#{r["kind"]} " <>
-          "dimension=#{r["dimension"]}"
+        "record case=#{r["case"]} variant=#{r["variant"]} kind=#{r["kind"]} label=#{r["label"]}"
       end)
 
     tail =
@@ -722,7 +782,9 @@ defmodule JudgeDifferential.Runner do
         Enum.map(verdict.unpinned, &elem(&1, 0)) ++ Enum.map(verdict.wrong, &elem(&1, 0))
       )
 
-    for {{class, kind, dim} = key, ids} <- Enum.sort(buckets(result.records)) do
+    for {{class, kind, label} = key, entries} <- Enum.sort(buckets(result.records)) do
+      ids = bucket_ids(entries)
+
       status =
         case verdict.pinned[key] do
           nil -> "unpinned"
@@ -730,7 +792,7 @@ defmodule JudgeDifferential.Runner do
         end
 
       line =
-        "disagreement class=#{class} kind=#{kind} dimension=#{dim} records=#{length(ids)} " <>
+        "disagreement class=#{class} kind=#{kind} label=#{label} records=#{length(ids)} " <>
           status
 
       if MapSet.member?(bad, key), do: [line | record_id_lines(ids)], else: [line]
@@ -753,7 +815,7 @@ defmodule JudgeDifferential.Runner do
   defp problem_lines(verdict) do
     Enum.map(verdict.unpinned, fn {{c, k, d}, n} -> "unpinned: #{c} #{k} #{d} #{n}" end) ++
       Enum.map(verdict.wrong, fn {{c, k, d}, n, want} ->
-        "pin mismatch: #{c} #{k} #{d} found #{n} records pinned #{want}, or another id set"
+        "pin mismatch: #{c} #{k} #{d} found #{n} records pinned #{want}, or other documents"
       end) ++
       Enum.map(verdict.stale, fn {c, k, d} -> "stale entry: #{c} #{k} #{d}" end) ++
       Enum.map(verdict.harness, &"harness: #{&1}")
@@ -771,18 +833,18 @@ defmodule JudgeDifferential.Runner do
   defp detail(result, verdict, corpus, dropped) do
     %{
       "buckets" =>
-        for {{c, k, d}, ids} <- Enum.sort(buckets(result.records)) do
+        for {{c, k, l}, entries} <- Enum.sort(buckets(result.records)) do
           %{
             "class" => c,
             "kind" => k,
-            "dimension" => d,
-            "records" => length(ids),
-            "ids_sha256" => ids_digest(ids),
-            "ids" => ids
+            "label" => l,
+            "records" => length(entries),
+            "digest" => pin_digest(entries),
+            "ids" => bucket_ids(entries)
           }
         end,
-      "records" =>
-        Enum.sort_by(result.records, &{&1["case"], &1["variant"], &1["kind"], &1["dimension"]}),
+      "records" => Enum.sort_by(result.records, &{&1["case"], &1["variant"], &1["kind"]}),
+      "beam_crashes" => result.beam_crashes,
       "skipped" => Map.get(corpus, "skipped", %{}),
       "dropped" => dropped,
       "harness" => verdict.harness

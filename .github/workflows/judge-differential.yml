@@ -70,3 +70,6 @@ jobs:
         env:
           MIX_ENV: test
         run: mix run --no-start scripts/judge_differential.exs
+      - name: Run the tests that need the real TypeScript judge
+        working-directory: apps/lattice_core
+        run: mix test test/lattice2/judge_differential_test.exs --include judge_differential_node

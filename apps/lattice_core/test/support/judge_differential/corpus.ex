@@ -359,11 +359,12 @@ defmodule JudgeDifferential.Corpus do
     end
   end
 
-  # The `variant` case carries a second variant, the same frames in reverse order, so the
-  # planted peer can change a non-base variant alone.
+  # The `variant` case carries a second variant, the same frames each with a space in
+  # front of its JSON text, which both parsers skip, so the planted peer can change a
+  # non-base variant alone while the two variants' documents are otherwise equal.
   defp planted_variants(kase, "variant", frames) do
-    reversed = encode_variant(%{"name" => "reversed", "frames" => Enum.reverse(frames)})
-    Map.update!(kase, "variants", &(&1 ++ [reversed]))
+    spaced = encode_variant(%{"name" => "spaced", "frames" => Enum.map(frames, &(" " <> &1))})
+    Map.update!(kase, "variants", &(&1 ++ [spaced]))
   end
 
   defp planted_variants(kase, _kind, _frames), do: kase

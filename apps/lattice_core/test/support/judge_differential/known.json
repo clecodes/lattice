@@ -2,265 +2,201 @@
   {
     "class": "arity",
     "kind": "cross",
-    "dimension": "reason",
+    "label": "reason",
     "row": 767,
-    "records": 48,
-    "ids_sha256": "da3ebfeeb832223305516357d3edc9c1494e03ebe464c684cbdaac714deb2e40"
+    "records": 1,
+    "digest": "cdfbbfb3f331529c83fa3b767b073d9e90524cda4bb11ae75c951d939d0a185f"
   },
   {
     "class": "arity",
     "kind": "cross",
-    "dimension": "state",
-    "row": 767,
-    "records": 27,
-    "ids_sha256": "22a7ced277f3a8f68399f2fbbaebe416c15c16cb2c4d67bfaa63e795b8271b22"
-  },
-  {
-    "class": "arity",
-    "kind": "cross",
-    "dimension": "verdict",
-    "row": 768,
-    "records": 40,
-    "ids_sha256": "90402b6eb7275934e131a2646c60b5f473b7cdbffbff56616e392ce0f1c49e32"
-  },
-  {
-    "class": "cap",
-    "kind": "cross",
-    "dimension": "reason",
-    "row": 767,
-    "records": 88,
-    "ids_sha256": "9fc187ac7eda4d5915a7ca7817f57d2fe1078e907cb6f3ea456487750ef3bf40"
-  },
-  {
-    "class": "cap",
-    "kind": "cross",
-    "dimension": "state",
-    "row": 767,
-    "records": 20,
-    "ids_sha256": "c643ccad6da1396716bf9669e76197af148c4f1c84a7d38521deca3551cf7267"
-  },
-  {
-    "class": "cap",
-    "kind": "cross",
-    "dimension": "verdict",
-    "row": 768,
-    "records": 56,
-    "ids_sha256": "67793540c7a26273e555741e3d5711fa0f842b5cd24d7ced7dfb2e35d04fbb5e"
-  },
-  {
-    "class": "delegation",
-    "kind": "cross",
-    "dimension": "decode",
-    "row": 769,
-    "records": 34,
-    "ids_sha256": "d96bcb40c9c87c3d40271d2a5e88a9df8343c040449473c0e3f1b043f6670274"
-  },
-  {
-    "class": "delegation",
-    "kind": "cross",
-    "dimension": "reason",
-    "row": 767,
-    "records": 49,
-    "ids_sha256": "1bc0204761230bd1a2fefc58f2928ba36aa84564b719f901b4029ea09e3dc2ab"
-  },
-  {
-    "class": "delegation",
-    "kind": "cross",
-    "dimension": "state",
-    "row": 767,
-    "records": 33,
-    "ids_sha256": "74eb78c28518e741940bff70882371cd8d196dd85c0f785afaf803cbc7e6cd27"
-  },
-  {
-    "class": "delegation",
-    "kind": "cross",
-    "dimension": "verdict",
-    "row": 768,
-    "records": 49,
-    "ids_sha256": "1bc0204761230bd1a2fefc58f2928ba36aa84564b719f901b4029ea09e3dc2ab"
-  },
-  {
-    "class": "deps",
-    "kind": "beam_variant",
-    "dimension": "reason",
-    "row": 717,
-    "records": 1,
-    "ids_sha256": "13a6203fe7d53dc26d3adb0882ad04d19aa83d18572b9b24137774bd23e4b645"
-  },
-  {
-    "class": "deps",
-    "kind": "beam_variant",
-    "dimension": "verdict",
-    "row": 717,
-    "records": 1,
-    "ids_sha256": "13a6203fe7d53dc26d3adb0882ad04d19aa83d18572b9b24137774bd23e4b645"
-  },
-  {
-    "class": "deps",
-    "kind": "peer_variant",
-    "dimension": "reason",
-    "row": 717,
-    "records": 1,
-    "ids_sha256": "13a6203fe7d53dc26d3adb0882ad04d19aa83d18572b9b24137774bd23e4b645"
-  },
-  {
-    "class": "deps",
-    "kind": "peer_variant",
-    "dimension": "verdict",
-    "row": 717,
-    "records": 1,
-    "ids_sha256": "13a6203fe7d53dc26d3adb0882ad04d19aa83d18572b9b24137774bd23e4b645"
-  },
-  {
-    "class": "genesis",
-    "kind": "cross",
-    "dimension": "decode",
-    "row": 767,
-    "records": 11,
-    "ids_sha256": "27d474c604802b114019928d2c9be951feb5cbee026d966dbda410568f7c391e"
-  },
-  {
-    "class": "genesis",
-    "kind": "cross",
-    "dimension": "reason",
-    "row": 767,
-    "records": 33,
-    "ids_sha256": "befb1990df4c61a3a6ea76e4f769ac41248b6323f97425c3c0e5f3d0f786b099"
-  },
-  {
-    "class": "genesis",
-    "kind": "cross",
-    "dimension": "state",
-    "row": 767,
-    "records": 33,
-    "ids_sha256": "befb1990df4c61a3a6ea76e4f769ac41248b6323f97425c3c0e5f3d0f786b099"
-  },
-  {
-    "class": "genesis",
-    "kind": "cross",
-    "dimension": "verdict",
-    "row": 767,
-    "records": 33,
-    "ids_sha256": "befb1990df4c61a3a6ea76e4f769ac41248b6323f97425c3c0e5f3d0f786b099"
-  },
-  {
-    "class": "map",
-    "kind": "cross",
-    "dimension": "decode",
-    "row": 767,
-    "records": 32,
-    "ids_sha256": "22730f1516ba2a948999de76928f6f4385732d165594cd15f09992e03bb0cf81"
-  },
-  {
-    "class": "map",
-    "kind": "cross",
-    "dimension": "reason",
-    "row": 767,
-    "records": 32,
-    "ids_sha256": "22730f1516ba2a948999de76928f6f4385732d165594cd15f09992e03bb0cf81"
-  },
-  {
-    "class": "map",
-    "kind": "cross",
-    "dimension": "state",
-    "row": 770,
-    "records": 54,
-    "ids_sha256": "fefccb14196bc6d3b20d2d016c6a5f158838a30fa8a0abfd25080352f8ebe2f4"
-  },
-  {
-    "class": "map",
-    "kind": "cross",
-    "dimension": "verdict",
-    "row": 767,
-    "records": 32,
-    "ids_sha256": "22730f1516ba2a948999de76928f6f4385732d165594cd15f09992e03bb0cf81"
-  },
-  {
-    "class": "map",
-    "kind": "peer_variant",
-    "dimension": "reason",
-    "row": 767,
-    "records": 32,
-    "ids_sha256": "22730f1516ba2a948999de76928f6f4385732d165594cd15f09992e03bb0cf81"
-  },
-  {
-    "class": "map",
-    "kind": "peer_variant",
-    "dimension": "state",
-    "row": 767,
-    "records": 32,
-    "ids_sha256": "22730f1516ba2a948999de76928f6f4385732d165594cd15f09992e03bb0cf81"
-  },
-  {
-    "class": "map",
-    "kind": "peer_variant",
-    "dimension": "verdict",
-    "row": 767,
-    "records": 32,
-    "ids_sha256": "22730f1516ba2a948999de76928f6f4385732d165594cd15f09992e03bb0cf81"
-  },
-  {
-    "class": "text",
-    "kind": "cross",
-    "dimension": "decode",
+    "label": "reason+state",
     "row": 767,
     "records": 7,
-    "ids_sha256": "9054971f13c1475c54250d3b5bb8163fdf1fc214955425b21619fc8ca82ad191"
+    "digest": "204d1972297464256bbeacee3655aa79d655f89d255a8f07e14f12601b5d4f8e"
   },
   {
-    "class": "text",
+    "class": "arity",
     "kind": "cross",
-    "dimension": "reason",
+    "label": "verdict+reason",
+    "row": 768,
+    "records": 20,
+    "digest": "72c6fe9337b16d58fd6f0f94ebbaf893e8e4fa39b2142b74787288fb5b63d8d9"
+  },
+  {
+    "class": "arity",
+    "kind": "cross",
+    "label": "verdict+reason+state",
+    "row": 768,
+    "records": 20,
+    "digest": "3824b270577a44decbc2744b174e317c90502a9a86b0a249400611213b47a776"
+  },
+  {
+    "class": "cap",
+    "kind": "cross",
+    "label": "reason",
     "row": 767,
     "records": 32,
-    "ids_sha256": "73a95a293b151a37d2fd0a13284384dc6e7df4b02e561dc1a7e05d42e2546343"
+    "digest": "1c7b211f363467d99cd07d5186f049ba027f91b31e7c946baf36376c029976a5"
   },
   {
-    "class": "text",
+    "class": "cap",
     "kind": "cross",
-    "dimension": "state",
-    "row": 770,
-    "records": 19,
-    "ids_sha256": "7ce7be34691ad56af965a1411372cdc46e84a86b74a9b24e9ad2d926fdcb3244"
+    "label": "verdict+reason",
+    "row": 768,
+    "records": 36,
+    "digest": "a659d6bbaebc4772869ccef4a374296a9e224fc18196a890eb1d2c176df20e20"
   },
   {
-    "class": "text",
+    "class": "cap",
     "kind": "cross",
-    "dimension": "verdict",
+    "label": "verdict+reason+state",
+    "row": 768,
+    "records": 20,
+    "digest": "e9e5632c4d5e9e3f99af291022b0cd3cfd14555ee2108d206c00ac122baa8d23"
+  },
+  {
+    "class": "delegation",
+    "kind": "cross",
+    "label": "decode+verdict+reason",
+    "row": 769,
+    "records": 1,
+    "digest": "d1735861bdf83533a0dbf1249fa0ff3a069b62ad0f75a045488ecf82942699c4"
+  },
+  {
+    "class": "delegation",
+    "kind": "cross",
+    "label": "decode+verdict+reason+state",
+    "row": 769,
+    "records": 33,
+    "digest": "d30f6b63718e95d20ba68ff4d00a232c5c7b3af97a301d41020e717299748ab8"
+  },
+  {
+    "class": "delegation",
+    "kind": "cross",
+    "label": "verdict+reason",
+    "row": 768,
+    "records": 15,
+    "digest": "20b5ad6bcccb0d5313f89f21ab497b22c433b00c6f3ea76dda625a59226ad63b"
+  },
+  {
+    "class": "deps",
+    "kind": "beam_variant",
+    "label": "verdict+reason",
+    "row": 717,
+    "records": 1,
+    "digest": "09dfe65ebc35b63ae9416dadf674c4c3c0c3091293266f4576cb1b007f57716b"
+  },
+  {
+    "class": "deps",
+    "kind": "peer_variant",
+    "label": "verdict+reason",
+    "row": 717,
+    "records": 1,
+    "digest": "09dfe65ebc35b63ae9416dadf674c4c3c0c3091293266f4576cb1b007f57716b"
+  },
+  {
+    "class": "genesis",
+    "kind": "cross",
+    "label": "decode+verdict+reason+state",
     "row": 767,
-    "records": 18,
-    "ids_sha256": "fa7e6261f5f2691a02422ecd07952ac6dec76934eebd291ed2e6c83b12e118a2"
+    "records": 11,
+    "digest": "28ff734101db08f546aa8abf7b74f95cda290198b888a16328a29231b537d963"
+  },
+  {
+    "class": "genesis",
+    "kind": "cross",
+    "label": "verdict+reason+state",
+    "row": 767,
+    "records": 22,
+    "digest": "77edf285e9234fececc57437114ff4367dc1cdd8ba3a134356b77de00ec5eee5"
+  },
+  {
+    "class": "map",
+    "kind": "cross",
+    "label": "decode+verdict+reason+state",
+    "row": 767,
+    "records": 32,
+    "digest": "a703903a2d595a329af933fac164cd339f84be1659639bc3c3a8b32e5bcb97da"
+  },
+  {
+    "class": "map",
+    "kind": "cross",
+    "label": "state",
+    "row": 770,
+    "records": 22,
+    "digest": "1f54abe2191eb40bb0ce071e12a432b7786bece08f7ac10559f5386cf501f8d1"
+  },
+  {
+    "class": "map",
+    "kind": "peer_variant",
+    "label": "decode+verdict+reason+state",
+    "row": 767,
+    "records": 32,
+    "digest": "a703903a2d595a329af933fac164cd339f84be1659639bc3c3a8b32e5bcb97da"
+  },
+  {
+    "class": "text",
+    "kind": "cross",
+    "label": "decode",
+    "row": 767,
+    "records": 7,
+    "digest": "863e488978c31ca5b776b3738aacdfc312cb3701a7dd9d69d319d7bce9c1d5b0"
+  },
+  {
+    "class": "text",
+    "kind": "cross",
+    "label": "reason",
+    "row": 767,
+    "records": 14,
+    "digest": "6bcb92e81b55765795731836076b667a40da1fab8b41147e2d0c5c3249b1bf3e"
+  },
+  {
+    "class": "text",
+    "kind": "cross",
+    "label": "state",
+    "row": 770,
+    "records": 11,
+    "digest": "d624c1bf4033cde69c57b3dd95271bc9cf4239eab4787b7ae1eda47fb126e008"
+  },
+  {
+    "class": "text",
+    "kind": "cross",
+    "label": "verdict+reason",
+    "row": 767,
+    "records": 10,
+    "digest": "9e45866ac1f7b58cadccfc9ccba55747d725a6f5b8bc5f2c43e3758a4f7bf7ba"
+  },
+  {
+    "class": "text",
+    "kind": "cross",
+    "label": "verdict+reason+state",
+    "row": 767,
+    "records": 8,
+    "digest": "fff64bd4fac5b322b5dc1dfc2f2ebe82540344c5c608845f634e46a1de459476"
   },
   {
     "class": "uint",
     "kind": "cross",
-    "dimension": "decode",
+    "label": "decode+verdict+reason+state",
     "row": 769,
     "records": 53,
-    "ids_sha256": "64609cadde7bda3c6b9007225adef5660ac9badd40486a3775e7c56f06d73734"
+    "digest": "d0c777477f57dfa373f14732debaec28f3849c62201b5ab42ee21d0380f17c32"
   },
   {
     "class": "uint",
     "kind": "cross",
-    "dimension": "reason",
+    "label": "reason",
     "row": 767,
-    "records": 58,
-    "ids_sha256": "48002690a21de512acb19180409394b33c0e287dad939f0f6167915aa50c1e13"
+    "records": 3,
+    "digest": "d6ca96c9176a12ef0224a889edde3420102a40e69268565fc81994183c4f15eb"
   },
   {
     "class": "uint",
     "kind": "cross",
-    "dimension": "state",
+    "label": "verdict+reason",
     "row": 767,
-    "records": 53,
-    "ids_sha256": "64609cadde7bda3c6b9007225adef5660ac9badd40486a3775e7c56f06d73734"
-  },
-  {
-    "class": "uint",
-    "kind": "cross",
-    "dimension": "verdict",
-    "row": 767,
-    "records": 55,
-    "ids_sha256": "6bcc5eaa3144f058019143546ab6e1969ee0569dc10f2f45acfec70656e538fb"
+    "records": 2,
+    "digest": "74881c8a5a456a0c28b39d75502ed54d20e05bd9661e028fb36425c5c926aa0b"
   }
 ]

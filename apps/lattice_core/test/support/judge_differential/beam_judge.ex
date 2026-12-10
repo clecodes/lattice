@@ -39,8 +39,8 @@ defmodule JudgeDifferential.BeamJudge do
     with {:ok, texts} <- decode_frames(variant["frames"]),
          {:ok, module} <- Map.fetch(@modules, kase["profile"]) do
       case stages(module, kase["replica"], texts) do
-        {:ok, result} -> Map.merge(base, result)
-        {:crash, stage, partial} -> Map.merge(base, Map.put(partial, "crash", stage))
+        {:ok, doc} -> Map.merge(base, doc)
+        {:crash, stage, doc} -> Map.merge(base, Map.put(doc, "crash", stage))
       end
     else
       _ -> Map.merge(base, Map.put(empty, "crash", "corpus"))
@@ -72,25 +72,27 @@ defmodule JudgeDifferential.BeamJudge do
 
   defp decode_frames(_), do: :error
 
+  # Each stage adds to the document; a crash keeps what the stages before it concluded.
   defp stages(module, replica, texts) do
     frames = Enum.map(texts, &frame_entry/1)
     ops = for {_entry, {:ok, op}} <- frames, do: op
-    entries = Enum.map(frames, &elem(&1, 0))
-    partial = %{"frames" => entries, "ops" => %{}, "state" => nil}
+    doc = %{"frames" => Enum.map(frames, &elem(&1, 0)), "ops" => %{}, "state" => nil}
 
-    with {:ok, log, report} <- guarded("deliver", partial, fn -> deliver(replica, ops) end),
-         {:ok, analysis} <- guarded("analyze", partial, fn -> Authority.analyze(module, log) end),
-         {:ok, state} <- guarded("state", partial, fn -> project(module, log, analysis) end) do
-      {:ok, %{"frames" => entries, "ops" => verdicts(log, report, analysis), "state" => state}}
+    with {:ok, log, report} <- guarded("deliver", doc, fn -> deliver(replica, ops) end),
+         doc = %{doc | "ops" => encode_verdicts(delivered(report))},
+         {:ok, analysis} <- guarded("analyze", doc, fn -> Authority.analyze(module, log) end),
+         doc = %{doc | "ops" => encode_verdicts(verdicts(log, report, analysis))},
+         {:ok, state} <- guarded("state", doc, fn -> project(module, log, analysis) end) do
+      {:ok, %{doc | "state" => state}}
     end
   end
 
-  defp guarded(stage, partial, fun) do
+  defp guarded(stage, doc, fun) do
     {:ok, fun.()} |> unwrap_pair()
   rescue
-    _error -> {:crash, stage, partial}
+    _error -> {:crash, stage, doc}
   catch
-    _kind, _reason -> {:crash, stage, partial}
+    _kind, _reason -> {:crash, stage, doc}
   end
 
   defp unwrap_pair({:ok, {log, report}}), do: {:ok, log, report}
@@ -117,26 +119,31 @@ defmodule JudgeDifferential.BeamJudge do
   defp entry(parse, admit, authentic, id),
     do: %{"parse" => parse, "admit" => admit, "authentic" => authentic, "id" => id}
 
-  defp verdicts(log, report, analysis) do
+  # The verdicts the log decided on delivery, before any judging.
+  defp delivered(report) do
     rejected = Map.new(report.rejected, fn {id, reason} -> {id, {"rejected", reason}} end)
     structural = Map.new(report.quarantined, fn {id, reason} -> {id, {"quarantined", reason}} end)
     pending = Map.new(report.pending, &{&1, {"pending", nil}})
 
-    held =
-      log
-      |> Log.ops()
-      |> Map.keys()
-      |> Map.new(fn id ->
-        if MapSet.member?(analysis.quarantine, id),
-          do: {id, {"quarantined", Map.get(analysis.reasons, id)}},
-          else: {id, {"honoured", nil}}
-      end)
-
-    held
-    |> Map.merge(pending)
+    pending
     |> Map.merge(rejected)
     |> Map.merge(structural)
-    |> Map.new(fn {id, {verdict, reason}} ->
+  end
+
+  defp verdicts(log, report, analysis) do
+    log
+    |> Log.ops()
+    |> Map.keys()
+    |> Map.new(fn id ->
+      if MapSet.member?(analysis.quarantine, id),
+        do: {id, {"quarantined", Map.get(analysis.reasons, id)}},
+        else: {id, {"honoured", nil}}
+    end)
+    |> Map.merge(delivered(report))
+  end
+
+  defp encode_verdicts(verdicts) do
+    Map.new(verdicts, fn {id, {verdict, reason}} ->
       {id, %{"verdict" => verdict, "reason" => reason && Atom.to_string(reason)}}
     end)
   end
@@ -144,48 +151,49 @@ defmodule JudgeDifferential.BeamJudge do
   # --- State projection --------------------------------------------------------------
 
   defp project(module, log, analysis) do
-    project_state(module, Lattice.state(module, log), analysis.holders)
+    project_state(Lattice.state(module, log), analysis.holders)
   end
+
+  # Representation table, BEAM side. Each entry turns a BEAM name into the name the
+  # TypeScript projection uses for the same value; the values themselves are not changed.
+  # Every other key of the state map passes through under its own name, so a field only
+  # one runtime has shows as a difference.
+  @representation %{
+    # An Elixir field name may end in `?` (`clerk_locked?`); the TypeScript schema names
+    # the same field without it. Elixir naming, not a different field.
+    predicate_suffix: "?",
+    # The BEAM keeps each role's holder in the authority analysis, not in the state map;
+    # TypeScript keeps it in the state under the schema's authority field. Both are
+    # emitted as `holder:<role>`. Where a holder is kept, not what it is.
+    holder_prefix: "holder:"
+  }
+
+  @doc false
+  @spec representation() :: map()
+  def representation, do: @representation
 
   @doc """
-  The state projection. A field missing from `state`, or a role of the module missing from
-  `holders`, is `absent`, which hashes differently from an explicit `nil`.
+  The state projection: every key of `state` and every role in `holders`, each value as a
+  typed tree. Nothing is filtered by a schema, and a missing key is simply not there.
   """
-  @spec project_state(module(), map(), map()) :: map()
-  def project_state(module, state, holders) do
-    specs = module.__lattice_fields__()
-
-    fields =
-      for {name, spec} <- specs, spec.kind in [:crdt, :authority], into: %{} do
-        {clean(name), digest(fetched(state, name))}
-      end
-
-    roles = for({_name, %{kind: :authority, role: role}} <- specs, do: role) ++ Map.keys(holders)
+  @spec project_state(map(), map()) :: map()
+  def project_state(state, holders) do
+    fields = Map.new(state, fn {name, value} -> {state_key(name), tree(value)} end)
 
     holders =
-      for role <- Enum.uniq(roles), into: %{} do
-        {"holder:" <> Atom.to_string(role), digest(fetched(holders, role))}
-      end
+      Map.new(holders, fn {role, pub} ->
+        {@representation.holder_prefix <> to_text(role), tree(pub)}
+      end)
 
-    fields = Map.merge(fields, holders)
-    %{"digest" => digest(fields |> Enum.sort() |> Enum.map(&Tuple.to_list/1)), "fields" => fields}
+    Map.merge(fields, holders)
   end
 
-  defp fetched(map, key) do
-    case Map.fetch(map, key) do
-      {:ok, value} -> tree(value)
-      :error -> absent()
-    end
-  end
+  defp state_key(name),
+    do: name |> to_text() |> String.trim_trailing(@representation.predicate_suffix)
 
-  @doc "The tree of a value that is not there at all, as opposed to `nil`."
-  @spec absent() :: list()
-  def absent, do: ["absent"]
-
-  defp clean(name), do: name |> Atom.to_string() |> String.trim_trailing("?")
-
-  defp digest(tree),
-    do: :crypto.hash(:sha256, Json.encode(tree)) |> Base.encode16(case: :lower)
+  defp to_text(name) when is_atom(name), do: Atom.to_string(name)
+  defp to_text(name) when is_binary(name), do: name
+  defp to_text(name), do: inspect(name)
 
   @doc false
   def tree(nil), do: ["a", "nil"]

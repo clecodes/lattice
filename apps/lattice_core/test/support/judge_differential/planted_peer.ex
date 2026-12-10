@@ -42,7 +42,11 @@ defmodule JudgeDifferential.PlantedPeer do
   defp plant("state", _variant, line), do: plant_state(line)
   defp plant("crash", _variant, line), do: [%{line | "crash" => "analyze"}]
 
-  defp plant_state(line), do: [put_in(line, ["state", "digest"], String.duplicate("0", 64))]
+  # Changes the value of one existing state field; the set of fields stays the same.
+  defp plant_state(line) do
+    field = line["state"] |> Map.keys() |> Enum.sort() |> hd()
+    [put_in(line, ["state", field], ["b", "00"])]
+  end
 
   defp flip_one(ops, :verdict) do
     id = ops |> Map.keys() |> Enum.sort() |> hd()

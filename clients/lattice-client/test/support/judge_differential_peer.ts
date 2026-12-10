@@ -37,7 +37,7 @@ interface Report {
   crash: string | null;
   frames: FrameEntry[];
   ops: Record<string, Verdict>;
-  state: {digest: string; fields: Record<string, string>} | null;
+  state: Record<string, unknown> | null;
 }
 
 const verifier = {
@@ -50,8 +50,7 @@ const hex = (text: string): string => Buffer.from(text, "utf8").toString("hex");
 const compareCodePoints = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 // Typed tree of a value, the same shape the BEAM projection emits. A string is the hex
-// of its UTF-8 bytes, a number or bigint is decimal text. `undefined` (no value at all) is
-// `absent` and `null` is `nil`: the two hash differently, as on the BEAM.
+// of its UTF-8 bytes, a number or bigint is decimal text, `null` is `nil`.
 export function tree(value: unknown): unknown {
   if (value === undefined) return ["absent"];
   if (value === null) return ["a", "nil"];
@@ -73,28 +72,40 @@ export function tree(value: unknown): unknown {
 
 export const digest = (value: unknown): string => sha256Hex(JSON.stringify(value));
 
-// A holder is a public key: the materialized value is base64 text, compared as bytes.
-function holderTree(value: unknown, keyBytes?: number): unknown {
+// Representation table, TypeScript side. Each entry changes only the form in which this
+// runtime holds a value, never which value it holds. Every other state key passes through
+// under its own name, so a field only one runtime has shows as a difference.
+export const representation = {
+  // TypeScript keeps a role's holder in the state, under the schema's authority field; the
+  // BEAM keeps it in its authority analysis. Both emit it as `holder:<role>`. Where the
+  // holder is kept, not who it is.
+  holderKey: (role: string): string => `holder:${role}`,
+  // TypeScript carries a public key as base64 text, the BEAM as its raw bytes. In an
+  // authority or gated field only, a canonical base64 string that decodes to exactly this
+  // many bytes is a key and is projected as those bytes; any other string stays text.
+  keyBytes: 32,
+} as const;
+
+function keyTree(value: unknown): unknown {
   if (typeof value !== "string") return tree(value);
   const bytes = Buffer.from(value, "base64");
-  if (keyBytes !== undefined && bytes.length !== keyBytes) return tree(value);
-  return bytes.toString("base64") === value ? ["b", bytes.toString("hex")] : tree(value);
+  if (bytes.length !== representation.keyBytes || bytes.toString("base64") !== value) return tree(value);
+  return ["b", bytes.toString("hex")];
 }
 
-export function projectState(schema: ReplicaSchema, state: Record<string, unknown>) {
-  const fields: Record<string, string> = {};
-  for (const [name, spec] of Object.entries(schema.fields)) {
-    const {authority, gatedBy} = spec as {authority?: string; gatedBy?: string};
-    // A field missing from the state reads as `undefined`, which projects as `absent`.
-    const value = Object.hasOwn(state, name) ? state[name] : undefined;
-    if (authority !== undefined) fields[`holder:${authority}`] = digest(holderTree(value));
-    // A gated field may hold a public key (compared as bytes) or ordinary text: only a
-    // canonical base64 string that decodes to exactly 32 bytes is a key.
-    else if (gatedBy !== undefined) fields[name] = digest(holderTree(value, 32));
-    else fields[name] = digest(tree(value));
+// The state projection: every key of the materialized state, as a typed tree. The schema
+// is consulted only for the representation table; it filters nothing. A key whose value is
+// `undefined` holds nothing and is left out, as a missing key is on the BEAM.
+export function projectState(schema: ReplicaSchema, state: Record<string, unknown>): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(state)) {
+    if (value === undefined) continue;
+    const spec = schema.fields[name] as {authority?: string; gatedBy?: string} | undefined;
+    if (spec?.authority !== undefined) fields[representation.holderKey(spec.authority)] = keyTree(value);
+    else if (spec?.gatedBy !== undefined) fields[name] = keyTree(value);
+    else fields[name] = tree(value);
   }
-  const sorted = Object.keys(fields).sort(compareCodePoints).map((k) => [k, fields[k]]);
-  return {digest: digest(sorted), fields};
+  return fields;
 }
 
 function sortKeys(value: unknown): unknown {
