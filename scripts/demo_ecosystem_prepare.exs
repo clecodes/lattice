@@ -486,12 +486,8 @@ defmodule DemoEcosystemPrepare do
           else: Map.put(ep, "ws_url", public_ws_url(public_origin, ep["name"], ports[ep["name"]]))
       end)
 
-    missing_seeds? =
-      export_demo_seeds and
-        not Enum.all?(
-          @personas,
-          &File.exists?(Path.join([dir, "public_seeds", "#{&1}.json"]))
-        )
+    # Missing, unreadable, or carrying a seed other than the one its identity file holds.
+    missing_seeds? = export_demo_seeds and not Enum.all?(@personas, &export_current?(dir, &1))
 
     if endpoints != summary["endpoints"] or missing_seeds? do
       identities_dir = Path.join(dir, "identities")
@@ -621,8 +617,7 @@ defmodule DemoEcosystemPrepare do
           "notice" => "Public WSS demo testbed seed only — never use for private data."
         }
 
-        # Replaced by rename, never written in place: refresh_publication/4 only checks that the three
-        # exports exist, so a truncated one would be served for good once the endpoints match.
+        # Replaced by rename, never written in place, so a reader never sees a half-written export.
         out_path = Path.join(public_seeds_dir, "#{role_name}.json")
         tmp_seed_path = out_path <> ".tmp"
         File.write!(tmp_seed_path, Jason.encode!(payload, pretty: true) <> "\n", [:sync])
@@ -678,6 +673,16 @@ defmodule DemoEcosystemPrepare do
       end
 
     "#{ws_origin}/ws/#{name}"
+  end
+
+  defp export_current?(dir, role) do
+    with {:ok, json} <- File.read(Path.join([dir, "public_seeds", "#{role}.json"])),
+         {:ok, %{"seedHex" => exported}} <- Jason.decode(json),
+         {:ok, seed} <- File.read(Path.join([dir, "identities", "participant_#{role}.seed"])) do
+      exported == String.trim(seed)
+    else
+      _ -> false
+    end
   end
 
   defp maybe_put_reporter(map, nil), do: map

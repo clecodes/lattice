@@ -48,12 +48,13 @@ export DEMO_SLOTS="$SLOTS"
 SLOT_BASE_PORT=4220
 
 DEMO_DIR="${DEMO_ECOSYSTEM_DIR:-/data/demo_ecosystem}"
-# No trailing slash: the prepare lock is named from this path.
-while [[ "$DEMO_DIR" == */ && "$DEMO_DIR" != "/" ]]; do DEMO_DIR="${DEMO_DIR%/}"; done
 FLY_HOST="${PHX_HOST:-${FLY_APP_NAME:+${FLY_APP_NAME}.fly.dev}}"
 PUBLIC_ORIGIN="${DEMO_PUBLIC_ORIGIN:-${FLY_HOST:+https://${FLY_HOST}}}"
 
 mkdir -p "$DEMO_DIR"
+# The canonical path, with no trailing slash, dot or symbolic link: the prepare lock is named from
+# it, and the prepare script refuses a directory named through a link.
+DEMO_DIR="$(cd "$DEMO_DIR" && pwd -P)"
 chmod 700 "$DEMO_DIR"
 
 # There is no adoption branch: a volume without the completion marker is refused by the prepare

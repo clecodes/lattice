@@ -403,6 +403,14 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     {out, status} = run(args, [])
     assert status == 0, out
     assert snapshot(fixture) == settled
+
+    # An export that no longer carries its identity's seed is rewritten from the identity file.
+    stale = Path.join([fixture, "public_seeds", "observer.json"])
+    export = stale |> File.read!() |> Jason.decode!()
+    File.write!(stale, Jason.encode!(%{export | "seedHex" => String.duplicate("0", 64)}))
+    {out, status} = run(args, [])
+    assert status == 0, out
+    assert snapshot(fixture) == settled
   end
 
   # --- helpers ------------------------------------------------------------------------------
