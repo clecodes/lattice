@@ -358,6 +358,8 @@ jobs:
         run: node --test scripts/tests/required_job_results.mjs
       - name: TS client distribution guard regression
         run: node --test scripts/tests/client_dist_guard.mjs
+      - name: Workflow secret boundary
+        run: node --test scripts/tests/workflow_secret_boundary.mjs
       - name: Committed TS client dist matches build
         # The package exports and the shells' file: dependency resolve to dist/src/index.js, so a src
         # edit committed without its rebuilt dist leaves them running the old code (c9a8748ec). The step
