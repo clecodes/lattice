@@ -450,6 +450,75 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
 
   # --- helpers ------------------------------------------------------------------------------
 
+  @check Path.expand("../../../scripts/demo_fixture_check.exs", __DIR__)
+
+  test "--reset regenerates a partly generated directory and refuses one holding an unknown entry",
+       %{tmp_dir: dir} do
+    partial = Path.join(dir, "partial")
+    File.mkdir_p!(Path.join(partial, "identities"))
+    File.write!(Path.join([partial, "identities", "root.seed"]), "partial")
+
+    {out, status} =
+      Slots.run_script(@prepare, ["--dir", partial, "--reset", "--base-port", "#{free_port()}"])
+
+    assert status == 0, out
+    assert File.exists?(Path.join(partial, ".prepared.json"))
+
+    unknown = Path.join(dir, "unknown")
+    File.mkdir_p!(Path.join(unknown, "identities"))
+    File.write!(Path.join(unknown, "notes.txt"), "mine")
+
+    {_out, status} =
+      Slots.run_script(@prepare, ["--dir", unknown, "--reset", "--base-port", "#{free_port()}"])
+
+    assert status != 0
+    assert File.exists?(Path.join(unknown, "notes.txt"))
+  end
+
+  test "--reset-token regenerates once per token", %{tmp_dir: dir} do
+    fixture = Path.join(dir, "token")
+    port = "#{free_port()}"
+    args = fn token -> ["--dir", fixture, "--base-port", port] ++ token end
+
+    {out, 0} = Slots.run_script(@prepare, args.(["--reset-token", "t1"]))
+    assert marker(fixture)["reset_token"] == "t1", out
+    first = snapshot(fixture)
+    first_keys = peer_pubkeys(fixture)
+
+    {out, status} = Slots.run_script(@prepare, args.(["--reset-token", "t1"]))
+    assert status == 0, out
+    assert snapshot(fixture) == first
+
+    {out, status} = Slots.run_script(@prepare, args.([]))
+    assert status == 0, out
+    assert snapshot(fixture) == first
+
+    {out, status} = Slots.run_script(@prepare, args.(["--reset-token", "t2"]))
+    assert status == 0, out
+    assert marker(fixture)["reset_token"] == "t2"
+    assert peer_pubkeys(fixture) != first_keys
+  end
+
+  test "the fixture check passes a fresh fixture and fails one whose export holds the root key",
+       %{tmp_dir: dir} do
+    fixture = prepare!(Path.join(dir, "check"), ["--export-demo-seeds"])
+
+    {out, status} = Slots.run_script(@check, ["--dir", fixture])
+    assert status == 0, out
+    assert out =~ "DEMO_FIXTURE_CHECK OK"
+
+    root_hex =
+      [fixture, "identities", "root.seed"] |> Path.join() |> File.read!() |> String.trim()
+
+    export = Path.join([fixture, "public_seeds", "observer.json"])
+    doc = export |> File.read!() |> Jason.decode!()
+    File.write!(export, Jason.encode!(%{doc | "seedHex" => root_hex}))
+
+    {out, status} = Slots.run_script(@check, ["--dir", fixture])
+    assert status != 0
+    refute out =~ "DEMO_FIXTURE_CHECK OK"
+  end
+
   defp prepare!(dir, extra \\ []) do
     {output, status} =
       Slots.run_script(@prepare, ["--dir", dir, "--base-port", "#{free_port()}"] ++ extra)
