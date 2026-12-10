@@ -192,45 +192,48 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     end
   end
 
-  test "a prepare refuses a directory another live prepare holds, and replaces a stale lock", %{
-    tmp_dir: dir
-  } do
+  test "a prepare refuses a directory whose lock exists, whoever left it, and never removes it",
+       %{
+         tmp_dir: dir
+       } do
     target = Path.join(dir, "locked")
     lock = target <> ".prepare.lock"
-
-    # A live holder: this test's own OS process.
     File.mkdir_p!(lock)
-    File.write!(Path.join(lock, "pid"), System.pid())
 
-    {_out, status} = run(["--dir", target, "--base-port", "#{free_port()}"], [])
-    assert status != 0
-    refute File.exists?(target), "a refused prepare wrote files"
-    assert File.exists?(lock), "a refused prepare removed the other holder's lock"
+    # A live holder, a holder that no longer exists, and a lock that records no holder.
+    for holder <- [System.pid(), "2147483646", nil] do
+      if holder,
+        do: File.write!(Path.join(lock, "pid"), holder),
+        else: File.rm!(Path.join(lock, "pid"))
 
-    # A stale holder: a process that no longer exists.
-    File.write!(Path.join(lock, "pid"), "2147483646")
+      {out, status} = run(["--dir", target, "--base-port", "#{free_port()}"], [])
+      assert status != 0, inspect(holder)
+      assert out =~ lock
+      refute File.exists?(target), "a refused prepare wrote files"
+      assert File.dir?(lock), "a refused prepare removed a lock it did not take"
+    end
+
+    File.rm_rf!(lock)
     fixture = prepare!(target)
     assert marker(fixture)["keys"] == "random"
     refute File.exists?(lock), "the lock outlived the prepare"
   end
 
-  test "an abandoned lock with no recorded holder is replaced, and concurrent prepares never overlap",
-       %{tmp_dir: dir} do
-    target = Path.join(dir, "abandoned")
-    lock = target <> ".prepare.lock"
+  test "a fixture directory named through a symbolic link is refused", %{tmp_dir: dir} do
+    real = Path.join(dir, "real")
+    link = Path.join(dir, "link")
+    File.mkdir_p!(real)
+    File.ln_s!(real, link)
 
-    # A prepare killed before its holder was recorded, or a hand-made lock directory.
-    File.mkdir_p!(lock)
-    fixture = prepare!(target)
-    assert marker(fixture)["keys"] == "random"
-    refute File.exists?(lock), "the lock outlived the prepare"
+    {_out, status} = run(["--dir", link, "--base-port", "#{free_port()}"], [])
+    assert status != 0
+    assert File.ls!(real) == []
+    refute File.exists?(link <> ".prepare.lock")
+  end
 
-    # Two derived and two random prepares race for one directory beside a stale lock: whichever wins,
-    # the marker agrees with how the keys were made and no lock or reaper mutex is left behind.
+  test "prepares racing for one directory leave keys that agree with the marker", %{tmp_dir: dir} do
+    reference = prepare!(Path.join(dir, "reference"), ["--derive-keys"])
     raced = Path.join(dir, "raced")
-    raced_lock = raced <> ".prepare.lock"
-    File.mkdir_p!(raced_lock)
-    File.write!(Path.join(raced_lock, "pid"), "2147483646")
     port = free_port()
 
     results =
@@ -241,12 +244,20 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
       |> Enum.map(&Task.await(&1, 300_000))
 
     assert Enum.any?(results, fn {_out, status} -> status == 0 end)
-    refute File.exists?(raced_lock), "the lock outlived the prepares"
-    refute File.exists?(raced_lock <> ".reap"), "the reaper mutex outlived the prepares"
-    assert marker(raced)["keys"] in ["random", "derived"]
+    refute File.exists?(raced <> ".prepare.lock"), "the lock outlived the prepares"
+
+    # Derived keys repeat from one fixture to the next, so the reference tells the two kinds apart.
+    derived = MapSet.new(peer_pubkeys(reference) ++ roots(reference))
+    on_disk = MapSet.new(peer_pubkeys(raced) ++ roots(raced))
+
+    case marker(raced)["keys"] do
+      "derived" -> assert on_disk == derived
+      "random" -> assert MapSet.disjoint?(on_disk, derived)
+    end
   end
 
-  test "export and a public origin are refused on a fixture not tagged random", %{tmp_dir: dir} do
+  test "export and a public origin are refused on a fixture not tagged random or holding derived keys",
+       %{tmp_dir: dir} do
     derived = prepare!(Path.join(dir, "derived"), ["--derive-keys"])
     before_bytes = snapshot(derived)
 
@@ -256,6 +267,25 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     end
 
     assert snapshot(derived) == before_bytes
+    refute File.exists?(Path.join(derived, "public_seeds"))
+
+    # The marker is not trusted: derived keys under a marker that says random are still refused.
+    port = marker(derived)["base_port"]
+
+    File.write!(
+      Path.join(derived, ".prepared.json"),
+      Jason.encode!(%{"base_port" => port, "keys" => "random", "reset_token" => nil})
+    )
+
+    mislabelled = snapshot(derived)
+
+    for extra <- [["--export-demo-seeds"], ["--public-origin", "https://demo.example"]] do
+      {out, status} = run(["--dir", derived] ++ extra, [])
+      assert status != 0
+      assert out =~ "derived from public constants"
+    end
+
+    assert snapshot(derived) == mislabelled
     refute File.exists?(Path.join(derived, "public_seeds"))
 
     old = prepare!(Path.join(dir, "old"))

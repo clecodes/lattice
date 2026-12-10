@@ -37,6 +37,19 @@ defmodule DemoEcosystemPrepare do
     {"toolshed_tool", Toolshed.Tool}
   ]
   @personas ["steward", "neighbor", "observer"]
+  # Every identity file the fixture holds, with its realm. --derive-keys hashes this pair, so the
+  # same table lets a publication recognize a derived key on disk.
+  @identity_realms %{
+    "root" => "demo-root",
+    "participant_steward" => "demo-steward",
+    "participant_neighbor" => "demo-neighbor",
+    "participant_observer" => "demo-observer",
+    "carrier_treehouse_space" => "relay-treehouse-space",
+    "carrier_treehouse_thread" => "relay-treehouse-thread",
+    "carrier_township_matter" => "relay-township-matter",
+    "carrier_toolshed_shed" => "relay-toolshed-shed",
+    "carrier_toolshed_tool" => "relay-toolshed-tool"
+  }
 
   def run(argv) do
     opts = parse_args(argv)
@@ -48,8 +61,8 @@ defmodule DemoEcosystemPrepare do
     # Refused before anything is deleted or written.
     refuse_derived_publication!(opts)
 
-    # One prepare per directory at a time: a second one would race the absent check and could stamp
-    # a derived fixture as random, or read seeds the other is still writing.
+    # One prepare per directory at a time: a second one would read seeds the other is still writing.
+    refuse_symlink!(dir)
     lock_dir!(dir)
 
     try do
@@ -61,80 +74,41 @@ defmodule DemoEcosystemPrepare do
 
   defp lock_path(dir), do: String.trim_trailing(dir, "/") <> ".prepare.lock"
 
-  # The lock is a directory beside the fixture (not inside it: --reset deletes the fixture). It is
-  # built under a private name with its pid already written, then renamed into place, so a lock that
-  # exists always names its holder and taking it is one atomic step. A lock whose holder is gone is
-  # replaced only by a process holding the reaper mutex, which re-checks the holder under the mutex:
-  # a lock another process has just taken is live and survives. A live holder refuses, writing nothing.
-  defp lock_dir!(dir, attempts \\ 50) do
+  # The lock sits beside the directory, so two names for one directory would take two locks.
+  defp refuse_symlink!(dir) do
+    case File.lstat(dir) do
+      {:ok, %File.Stat{type: :symlink}} ->
+        abort("#{dir} is a symbolic link; pass the directory it points to. Nothing was written.")
+
+      _ ->
+        :ok
+    end
+  end
+
+  # The lock is a directory beside the fixture (not inside it: --reset deletes the fixture), and
+  # making it is one atomic step. A lock that exists is never judged or removed here, whatever it
+  # records: nothing releases it when its holder dies, and every way of guessing that the holder is
+  # gone lets two prepares overlap. Whoever knows no prepare is running removes a leftover lock (the
+  # container entrypoint at boot, or a person). The lock keeps prepares apart; it is not what keeps
+  # derived keys from being published (see refuse_derived_keys_on_disk!).
+  defp lock_dir!(dir) do
     lock = lock_path(dir)
     File.mkdir_p!(Path.dirname(lock))
 
-    cond do
-      attempts == 0 ->
-        abort(
-          "cannot take the prepare lock #{lock}: its reaper mutex #{lock}.reap is held. If no " <>
-            "prepare is running, remove both. Nothing was written."
-        )
-
-      acquire_atomic(lock) == :ok ->
-        Process.put(:locked_dir, dir)
-
-      stale_lock?(lock) ->
-        reap_stale(lock)
-        lock_dir!(dir, attempts - 1)
-
-      true ->
-        abort(
-          "another prepare is using #{dir} (lock #{lock}). Wait for it, or remove the lock " <>
-            "if no prepare is running. Nothing was written."
-        )
-    end
-  end
-
-  # :ok when `path` now holds a directory containing this process's pid; :exists when it was taken.
-  defp acquire_atomic(path) do
-    tmp = path <> "." <> System.pid() <> ".tmp"
-    File.rm_rf!(tmp)
-    File.mkdir_p!(tmp)
-    File.write!(Path.join(tmp, "pid"), System.pid())
-
-    case File.rename(tmp, path) do
+    case File.mkdir(lock) do
       :ok ->
+        Process.put(:locked_dir, dir)
+        File.write(Path.join(lock, "pid"), System.pid())
         :ok
 
-      {:error, _taken} ->
-        File.rm_rf!(tmp)
-        :exists
-    end
-  end
+      {:error, :eexist} ->
+        abort(
+          "another prepare holds #{dir} (lock #{lock}). Wait for it. If no prepare is running, " <>
+            "remove that lock directory and run again. Nothing was written."
+        )
 
-  defp reap_stale(lock) do
-    mutex = lock <> ".reap"
-
-    case acquire_atomic(mutex) do
-      :ok ->
-        try do
-          if stale_lock?(lock), do: File.rm_rf!(lock)
-        after
-          File.rm_rf(mutex)
-        end
-
-      :exists ->
-        Process.sleep(100)
-    end
-  end
-
-  # A lock with no readable pid cannot come from this script (it never publishes one without), so it
-  # is an abandoned or hand-made directory and counts as stale.
-  defp stale_lock?(lock) do
-    case File.read(Path.join(lock, "pid")) do
-      {:ok, pid} ->
-        pid = String.trim(pid)
-        pid == "" or not match?({_, 0}, System.cmd("kill", ["-0", pid], stderr_to_stdout: true))
-
-      _ ->
-        true
+      {:error, reason} ->
+        abort("cannot make the prepare lock #{lock} (#{reason}). Nothing was written.")
     end
   end
 
@@ -147,7 +121,7 @@ defmodule DemoEcosystemPrepare do
 
     case prepared_marker(dir) do
       {:ok, prepared_port, marker} when opts.base_port in [nil, prepared_port] ->
-        require_random_keys!(marker, opts)
+        require_random_keys!(dir, marker, opts)
         IO.puts("Demo ecosystem already prepared at #{dir} (pass --reset to regenerate).")
         refresh_publication(dir, prepared_port, opts.public_origin, opts.export_demo_seeds)
 
@@ -172,6 +146,14 @@ defmodule DemoEcosystemPrepare do
           opts.export_demo_seeds,
           if(opts.derive_keys, do: :derived, else: :random)
         )
+
+        # This process wrote random keys. A derived key here means another prepare wrote into the
+        # directory despite the lock, so the fixture is not marked whole.
+        if publication_requested?(opts) do
+          refuse_derived_keys_on_disk!(dir, fn -> File.rm(Path.join(dir, @marker)) end)
+        end
+
+        :ok
     end
   end
 
@@ -204,17 +186,68 @@ defmodule DemoEcosystemPrepare do
   defp refuse_derived_publication!(_opts), do: :ok
 
   # An existing fixture serves a public origin or exports seeds only when its marker says its keys
-  # were random: a derived fixture, an old marker and an adopted volume all lack that.
-  defp require_random_keys!(marker, opts) do
-    if publication_requested?(opts) and marker["keys"] != "random" do
+  # were random (a derived fixture, an old marker and an adopted volume all lack that) and no key on
+  # disk is a derived one. The second check does not trust the marker.
+  defp require_random_keys!(dir, marker, opts) do
+    if publication_requested?(opts) do
+      if marker["keys"] != "random" do
+        abort(
+          "the prepared fixture was not generated with random keys, so it cannot export seeds " <>
+            "or serve a public origin. Pass --reset to regenerate it. Nothing was written."
+        )
+      end
+
+      refuse_derived_keys_on_disk!(dir, fn -> :ok end)
+    end
+
+    :ok
+  end
+
+  # A derived key is public arithmetic over @identity_realms, so it is recomputed and compared with
+  # each seed file. A seed file this script does not know cannot be checked and is refused too.
+  # Only file names are reported, never a seed.
+  defp refuse_derived_keys_on_disk!(dir, before_abort) do
+    identities = Path.join(dir, "identities")
+
+    files =
+      case File.ls(identities) do
+        {:ok, names} -> names |> Enum.filter(&String.ends_with?(&1, ".seed")) |> Enum.sort()
+        {:error, _} -> []
+      end
+
+    refused =
+      Enum.filter(files, fn file ->
+        name = String.replace_suffix(file, ".seed", "")
+
+        case Map.fetch(@identity_realms, name) do
+          {:ok, realm} ->
+            File.read!(Path.join(identities, file)) |> String.trim() |> String.downcase() ==
+              Base.encode16(derived_seed(name, realm), case: :lower)
+
+          :error ->
+            true
+        end
+      end)
+
+    if refused != [] or files == [] do
+      before_abort.()
+
       abort(
-        "the prepared fixture was not generated with random keys, so it cannot export seeds " <>
-          "or serve a public origin. Pass --reset to regenerate it. Nothing was written."
+        "the fixture in #{dir} cannot export seeds or serve a public origin: " <>
+          if(files == [],
+            do: "it holds no identity files.",
+            else:
+              "these identity files hold a key derived from public constants, or are not " <>
+                "ones this script writes: #{Enum.join(refused, ", ")}."
+          ) <> " Pass --reset to regenerate it."
       )
     end
 
     :ok
   end
+
+  defp derived_seed(filename, realm),
+    do: :crypto.hash(:sha256, "lattice-demo-ecosystem:v2:#{filename}:#{realm}")
 
   # --reset deletes recursively, so it only ever deletes a directory this script recognizes as its
   # own: one holding the completion marker or the fixture's own entries, or an empty one. A mistaken
@@ -639,9 +672,12 @@ defmodule DemoEcosystemPrepare do
   defp maybe_put_reporter(map, reporter), do: Map.put(map, "state_reporter", reporter)
 
   defp write_identity(dir, filename, realm, keys) do
+    # The publication check recomputes derived keys from this table, so it must list every identity.
+    ^realm = Map.fetch!(@identity_realms, filename)
+
     seed =
       case keys do
-        :derived -> :crypto.hash(:sha256, "lattice-demo-ecosystem:v2:#{filename}:#{realm}")
+        :derived -> derived_seed(filename, realm)
         :random -> :crypto.strong_rand_bytes(32)
       end
 
