@@ -3,7 +3,6 @@ defmodule Lattice.CarrierWireDelegationShapeTest do
   # every base64 field in canonical form. Each defect refuses the whole batch on the BEAM.
   use ExUnit.Case, async: true
 
-  alias Lattice.Authority.Delegation
   alias Lattice.Carrier.Wire
   alias Lattice.Op
   alias Lattice.Sim
