@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { authorTownshipGenesis, authorTreehouseCommand, carrierOpsToSemanticOps, materialize, treehouseCommandDecoders, treehouseThreadSchema, treehouseSpaceSchema, acceptTreehouseInvitation, authorCarrierOp, analyzeAuthority, canonicalOrder, index, canonicalBytesForCarrierOp, prepareTreehouseSpaceCreation, authorTreehouseRoleTransfer, treehouseSpaceInitialization, observeTreehouse, authorTreehouseWitnessedSuccession, verifyCarrierOp, } from "../src/index";
+import { rivalSpaceCreation } from "../src/treehouse";
 const privateSeed = createHash("sha256").update("treehouse-ts:root").digest();
 const signer = { publicKey: ed25519.getPublicKey(privateSeed), sign: (bytes) => ed25519.sign(bytes, privateSeed) };
 const preparation = await prepareTreehouseSpaceCreation({ replica: "treehouse:ts:creation", name: "Canopy", signer });
@@ -241,5 +242,9 @@ console.log("PASS ill-formed UTF-16 text is refused before signing, matching BEA
             assert.deepEqual(again.pending, [normCreation]);
         }
     }
+    // A tuple tag with an extra element is not a term the BEAM decodes, so it is not a rival either.
+    const extraElement = { ...rival, body: [...rival.body, null] };
+    assert.equal(rivalSpaceCreation(rival, normGenesis.id), true);
+    assert.equal(rivalSpaceCreation(extraElement, normGenesis.id), false);
     console.log("PASS reordered or repeated deps give the same Space initialization status and creation refusal");
 }

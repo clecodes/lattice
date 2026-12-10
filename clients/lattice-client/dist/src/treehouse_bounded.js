@@ -6,7 +6,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { authorCarrierDelegation, authorCarrierOp, canonicalBase64Bytes, canonicalBytesForCarrierTerm, verifyCarrierOp } from "./codec";
 import { base64ToBytes, carrierDelegationsFromFrames, carrierOpsToSemanticOps, decodeCarrierOpFrame } from "./carrier";
 import { canonicalOrder, index } from "./dag";
-import { compareUtf8, normalizeDeps } from "./op";
+import { compareUtf8 } from "./op";
 import { frontier } from "./sync";
 import { materialize } from "./materialize";
 import { bindTownshipReplica, authorTownshipGenesis } from "./township";

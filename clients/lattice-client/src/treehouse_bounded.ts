@@ -8,7 +8,7 @@ import type { CarrierOpSigner } from "./codec";
 import { base64ToBytes, carrierDelegationsFromFrames, carrierOpsToSemanticOps, decodeCarrierOpFrame } from "./carrier";
 import type { CarrierOpFrame, CarrierTerm } from "./carrier";
 import { canonicalOrder, index } from "./dag";
-import { compareUtf8, normalizeDeps } from "./op";
+import { compareUtf8 } from "./op";
 import type { Op } from "./op";
 import { frontier } from "./sync";
 import { materialize } from "./materialize";

@@ -147,11 +147,13 @@ function sameSingleDep(deps, id) {
  * binary command name, an unreadable cap) is classified as the BEAM classifies it.
  */
 export function rivalSpaceCreation(frame, genesisId) {
+    // Exact term shapes only: a tag with an extra element is not a term the BEAM decodes.
     const body = frame.body;
-    if (frame.kind !== "command" || body[0] !== "tuple" || body[1].length !== 2)
+    if (frame.kind !== "command" || body.length !== 2 || body[0] !== "tuple" || !Array.isArray(body[1]) || body[1].length !== 2)
         return false;
     const [head, args] = body[1];
-    return head[0] === "atom" && head[1] === "create_space" && args[0] === "list" && args[1].length === 1 &&
+    return Array.isArray(head) && head.length === 2 && head[0] === "atom" && head[1] === "create_space" &&
+        Array.isArray(args) && args.length === 2 && args[0] === "list" && Array.isArray(args[1]) && args[1].length === 1 &&
         sameSingleDep(frame.deps, genesisId);
 }
 /** Observe retained semantic history; decoding must have used the Space product. */

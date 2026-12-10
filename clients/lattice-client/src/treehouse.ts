@@ -160,10 +160,12 @@ function sameSingleDep(deps: readonly string[], id: string): boolean {
  * binary command name, an unreadable cap) is classified as the BEAM classifies it.
  */
 export function rivalSpaceCreation(frame: CarrierOpFrame, genesisId: string): boolean {
-  const body = frame.body;
-  if (frame.kind !== "command" || body[0] !== "tuple" || body[1].length !== 2) return false;
-  const [head, args] = body[1] as [CarrierTerm, CarrierTerm];
-  return head[0] === "atom" && head[1] === "create_space" && args[0] === "list" && args[1].length === 1 &&
+  // Exact term shapes only: a tag with an extra element is not a term the BEAM decodes.
+  const body = frame.body as readonly unknown[];
+  if (frame.kind !== "command" || body.length !== 2 || body[0] !== "tuple" || !Array.isArray(body[1]) || body[1].length !== 2) return false;
+  const [head, args] = body[1] as [readonly unknown[], readonly unknown[]];
+  return Array.isArray(head) && head.length === 2 && head[0] === "atom" && head[1] === "create_space" &&
+    Array.isArray(args) && args.length === 2 && args[0] === "list" && Array.isArray(args[1]) && args[1].length === 1 &&
     sameSingleDep(frame.deps, genesisId);
 }
 
