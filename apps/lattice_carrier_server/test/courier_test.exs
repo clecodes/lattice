@@ -497,15 +497,15 @@ defmodule LatticeCarrierServer.CourierTest do
     parent = self()
     handler = {__MODULE__, make_ref()}
 
-    :ok =
-      :telemetry.attach(
-        handler,
-        [:lattice, :carrier, :relay_refused],
-        fn _e, _m, meta, pid -> send(pid, {:relay_refused, meta}) end,
-        parent
-      )
+    assert :ok =
+             Lattice.Carrier.Telemetry.attach(
+               handler,
+               [:lattice, :carrier, :relay_refused],
+               fn _e, _m, meta, pid -> send(pid, {:relay_refused, meta}) end,
+               parent
+             )
 
-    on_exit(fn -> :telemetry.detach(handler) end)
+    on_exit(fn -> Lattice.Carrier.Telemetry.detach(handler) end)
 
     assert {:error, :op_too_large} = Holder.courier(holder, op, reviewed(snapshot, op))
     assert_receive {:relay_refused, %{reason: :op_too_large, side: :server}}, 1_000
