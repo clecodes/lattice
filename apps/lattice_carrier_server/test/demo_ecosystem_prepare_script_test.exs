@@ -170,6 +170,36 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     end
   end
 
+  test "the tool opens out on loan to the neighbor and overdue, and the lapsed lease refuses a late note",
+       %{tmp_dir: dir} do
+    fixture = prepare!(Path.join(dir, "loan"))
+    neighbor = identity_of(fixture, "participant_neighbor", "demo-neighbor")
+    {:ok, log} = Log.restore(Path.join([fixture, "logs", "toolshed_tool.log"]))
+
+    model = Toolshed.ReadModel.observe(log)
+    assert model.custody.holder == neighbor.pub
+    refute model.custody.available?
+    assert %{due_epoch: 1, overdue?: true} = model.loan
+    assert Enum.all?(model.requests, & &1.resolved?)
+    assert model.evidence.quarantine == []
+
+    lease = Enum.find(delegations_of(log, neighbor.pub), &(&1.expires_epoch != nil))
+    assert lease
+
+    late =
+      Op.new(
+        neighbor,
+        log.replica,
+        Enum.sort(Log.frontier(log)),
+        :command,
+        {:note_condition, ["late"]},
+        cap: lease.id
+      )
+
+    judged = Authority.analyze(Toolshed.Tool, Log.append!(log, late))
+    assert judged.reasons[late.id] == :lease_expired
+  end
+
   test "--derive-keys repeats keys and is refused with export or a public origin", %{tmp_dir: dir} do
     a = prepare!(Path.join(dir, "da"), ["--derive-keys"])
     b = prepare!(Path.join(dir, "db"), ["--derive-keys"])
@@ -538,11 +568,82 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     {_out, status} = Slots.run_script(@check, ["--dir", exported])
     assert status != 0
 
-    # A persona identity file swapped for another random key: the logs grant the old key.
-    swapped = prepare!(Path.join(dir, "check-identity"), ["--export-demo-seeds"])
-    File.write!(Path.join([swapped, "identities", "participant_steward.seed"]), random_seed.())
-    {_out, status} = Slots.run_script(@check, ["--dir", swapped])
+    # A persona identity file swapped for another random key, then republished so the summary and
+    # the exports agree with the swap: the logs and the relay's trusted peers still name the old key.
+    for role <- ["steward", "observer"] do
+      swapped = prepare!(Path.join(dir, "check-identity-#{role}"), ["--export-demo-seeds"])
+      File.write!(Path.join([swapped, "identities", "participant_#{role}.seed"]), random_seed.())
+      origin = ["--export-demo-seeds", "--public-origin", "https://demo.example"]
+      {_out, 0} = Slots.run_script(@prepare, ["--dir", swapped] ++ origin)
+      {_out, status} = Slots.run_script(@check, ["--dir", swapped])
+      assert status != 0, "a swapped #{role} identity passed the check"
+    end
+  end
+
+  test "the fixture check still passes once a visitor's ops are in a log", %{tmp_dir: dir} do
+    fixture = prepare!(Path.join(dir, "check-traffic"), ["--export-demo-seeds"])
+    path = Path.join([fixture, "logs", "treehouse_thread.log"])
+    {:ok, log} = Log.restore(path)
+    visitor = Slots.disposable()
+    op = Op.new(visitor, log.replica, Log.frontier(log), :command, {:post, ["from a visitor"]})
+    assert :ok = log |> Log.append!(op) |> Log.dump(path)
+
+    {out, status} = Slots.run_script(@check, ["--dir", fixture, "--require-exports"])
+    assert status == 0, out
+    assert out =~ "DEMO_FIXTURE_CHECK OK"
+  end
+
+  test "--reset and a new token regenerate a completed fixture that holds slots", %{tmp_dir: dir} do
+    fixture = prepare!(Path.join(dir, "slotted"))
+    port = "#{marker(fixture)["base_port"]}"
+    first = peer_pubkeys(fixture)
+
+    add_slots = fn ->
+      File.mkdir_p!(Path.join([fixture, "slots", "slot_01"]))
+      File.write!(Path.join([fixture, "slots", "claims.json"]), "{}")
+    end
+
+    add_slots.()
+    {out, status} = Slots.run_script(@prepare, ["--dir", fixture, "--base-port", port, "--reset"])
+    assert status == 0, out
+    refute File.exists?(Path.join(fixture, "slots"))
+    second = peer_pubkeys(fixture)
+    assert second != first
+
+    add_slots.()
+
+    {out, status} =
+      Slots.run_script(@prepare, ["--dir", fixture, "--base-port", port, "--reset-token", "s1"])
+
+    assert status == 0, out
+    refute File.exists?(Path.join(fixture, "slots"))
+    assert marker(fixture)["reset_token"] == "s1"
+    assert peer_pubkeys(fixture) != second
+
+    # A volume from the old image holds the fixture's files but no marker: refused without a token,
+    # regenerated under one.
+    File.rm!(Path.join(fixture, ".prepared.json"))
+    before = snapshot(fixture)
+    {_out, status} = Slots.run_script(@prepare, ["--dir", fixture, "--base-port", port])
     assert status != 0
+    assert snapshot(fixture) == before
+
+    {out, status} =
+      Slots.run_script(@prepare, ["--dir", fixture, "--base-port", port, "--reset-token", "s2"])
+
+    assert status == 0, out
+    assert marker(fixture)["reset_token"] == "s2"
+
+    # A directory with an unknown entry and no marker is still refused.
+    unknown = Path.join(dir, "no-marker")
+    File.mkdir_p!(Path.join(unknown, "identities"))
+    File.write!(Path.join(unknown, "notes.txt"), "mine")
+
+    {_out, status} =
+      Slots.run_script(@prepare, ["--dir", unknown, "--base-port", port, "--reset-token", "s1"])
+
+    assert status != 0
+    assert File.exists?(Path.join(unknown, "notes.txt"))
   end
 
   defp prepare!(dir, extra \\ []) do

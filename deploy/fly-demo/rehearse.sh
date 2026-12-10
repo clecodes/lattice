@@ -22,7 +22,7 @@
 #   R4 admission_unset_is_absent         R5 bad_value_fails_off
 #   R7 slots_on_claim_join_post          R8 slots_unset_is_absent
 #   R9 fixture_check_and_publication_refresh
-#   R6 old_image_fails_on_new_volume
+#   R6 old_image_on_new_volume_serves_no_founder_seed
 # (R7, R8 and R9 run before R6, so the old image boots on a volume holding slots/.)
 # R1 and R3 also check row 763: the founder seed is a 404, steward, neighbor and observer are
 # served, the marker records random keys, a volume from the old image is refused without a reset
@@ -190,7 +190,7 @@ wait_boot() { # <name>: /livez 200 through Caddy, which the entrypoint starts la
   fail "container ${name} not ready within ${BOOT_TIMEOUT}s"
 }
 
-wait_exit() { # <name>: print the container's exit code once it has stopped (bounded by the boot timeout)
+wait_exit() { # <name>: print the container's exit code once it has stopped; return 1 at the boot timeout
   local name="$1" deadline=$((SECONDS + BOOT_TIMEOUT)) state=""
   while ((SECONDS < deadline)); do
     state="$(bounded 15 docker inspect -f '{{.State.Running}} {{.State.ExitCode}}' "$name" 2>/dev/null)" || state=""
@@ -200,8 +200,7 @@ wait_exit() { # <name>: print the container's exit code once it has stopped (bou
     fi
     sleep 2
   done
-  boot_logs "$name"
-  fail "container ${name} was still running after ${BOOT_TIMEOUT}s; it should have stopped"
+  return 1
 }
 
 # The log is captured first: `docker logs | grep -q` fails under pipefail when grep exits early.
@@ -470,7 +469,10 @@ hashes "$VOL_B" >"$WORK/r3-before"
 # No token: the new image refuses the old fixture and changes nothing on the volume.
 R3_REFUSED=lattice-rehearsal-r3-refused
 run_ctr "$R3_REFUSED" "$NEW_IMG" "$VOL_B" -e DEMO_ADMISSION=1
-R3_EXIT="$(wait_exit "$R3_REFUSED")"
+R3_EXIT="$(wait_exit "$R3_REFUSED")" || {
+  boot_logs "$R3_REFUSED"
+  fail "container ${R3_REFUSED} was still running after ${BOOT_TIMEOUT}s; it should have stopped"
+}
 [[ "$R3_EXIT" != "0" ]] || fail "the new image booted on the old image's volume without a reset token"
 logs_have "$R3_REFUSED" "no completion marker" || {
   boot_logs "$R3_REFUSED"
@@ -615,18 +617,39 @@ as_lattice "$R8" rm -rf /tmp/refresh-fixture /tmp/refresh-fixture.prepare.lock
 pass
 
 # --- R6 --------------------------------------------------------------------------------------
-# Row 763: a rollback does not apply once the fixture is regenerated. The old image looks for the
-# founder seed this fixture no longer has, so it stops; it never publishes one.
-CURRENT=old_image_fails_on_new_volume
+# Row 763: the old image on the regenerated volume. Read from 91f68015a, not run: its prepare script
+# prints "already prepared" and does nothing when manifest.json and demo-endpoints.json exist, so it
+# probably starts on the new fixture (its Caddyfile then has no steward route, so the starter's
+# default persona does not load). Whether it starts or stops, it must not change a log, write a
+# founder seed or serve one. This scenario asserts only that.
+CURRENT=old_image_on_new_volume_serves_no_founder_seed
 stop_running
 vol_sh "$VOL_B" "test -f ${FIXTURE}/.prepared.json" || fail "volume B lost its marker"
 hashes "$VOL_B" | grep ' logs/' >"$WORK/r6-before"
 R6=lattice-rehearsal-r6
 run_ctr "$R6" "$OLD_IMG" "$VOL_B" -e DEMO_ADMISSION=0
-R6_EXIT="$(wait_exit "$R6")"
-[[ "$R6_EXIT" != "0" ]] || fail "the old image booted on the regenerated volume"
+R6_DEADLINE=$((SECONDS + BOOT_TIMEOUT))
+R6_STATE=""
+while ((SECONDS < R6_DEADLINE)); do
+  if [[ "$(code GET /livez)" == "200" ]]; then
+    R6_STATE=up
+    break
+  fi
+  R6_RUNNING="$(bounded 15 docker inspect -f '{{.State.Running}}' "$R6" 2>/dev/null)" || R6_RUNNING=""
+  if [[ "$R6_RUNNING" == "false" ]]; then
+    R6_STATE=stopped
+    break
+  fi
+  sleep 2
+done
+[[ -n "$R6_STATE" ]] || fail "the old image neither came up nor stopped within ${BOOT_TIMEOUT}s"
+echo "  | the old image ${R6_STATE} on the regenerated volume"
+if [[ "$R6_STATE" == up ]]; then
+  FOUNDER_BODY="$(curl -s --max-time 15 "${BASE}/demo-seed/founder" || true)"
+  grep -q seedHex <<<"$FOUNDER_BODY" && fail "the old image served a seed at /demo-seed/founder"
+fi
 hashes "$VOL_B" | grep ' logs/' >"$WORK/r6-after"
-diff -q "$WORK/r6-before" "$WORK/r6-after" >/dev/null || fail "the old image's failed boot changed a log: $(diff "$WORK/r6-before" "$WORK/r6-after")"
+diff -q "$WORK/r6-before" "$WORK/r6-after" >/dev/null || fail "the old image changed a log: $(diff "$WORK/r6-before" "$WORK/r6-after")"
 check "founder seed files on the volume after the old image" \
   "$(vol_sh "$VOL_B" "ls ${FIXTURE}/identities ${FIXTURE}/public_seeds" | grep -c founder || true)" 0
 vol_sh "$VOL_B" "test -f ${FIXTURE}/slots/claims.json" || fail "the volume lost its slots/"

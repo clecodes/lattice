@@ -374,6 +374,18 @@ try {
   const shedEp = ep("toolshed_shed");
   const toolEp = ep("toolshed_tool");
 
+  // The fresh fixture seeds one loan (row 763, D-1010): the tool is out to the neighbor, its leased
+  // borrow cap is due at epoch 1 and a root beacon at epoch 2 has passed it, so no visitor has to
+  // sign a beacon to see an overdue loan.
+  const seededTool = observeToolshedTool(stewardHost.getFrames(toolEp.replica), realmByPubkey);
+  assert.equal(seededTool.custody.available, false, "the fresh tool is out on loan");
+  assert.equal(seededTool.loan?.borrowerPubkey, neighbor.publicKeyBase64);
+  assert.equal(seededTool.loan?.dueEpoch, 1);
+  assert.equal(seededTool.loan?.overdue, true, "the seeded loan is overdue on the fresh fixture");
+  assert.equal(seededTool.currentEpoch, 2n);
+  assert.equal(seededTool.requests.length, 1);
+  assert.equal(seededTool.requests[0]?.resolved, true);
+
   const stewardBulletinCap = pickCapabilityForCommand(
     "Toolshed.Shed",
     stewardHost.getFrames(shedEp.replica),
@@ -662,7 +674,7 @@ try {
     model = Toolshed.ReadModel.observe(tool_log)
     true = model.custody.available?
     true = model.loan == nil
-    true = length(model.requests) == 2 and Enum.all?(model.requests, & &1.resolved?)
+    true = length(model.requests) == 3 and Enum.all?(model.requests, & &1.resolved?)
     true = Map.get(model.evidence.reasons, ${JSON.stringify(unconsentedFrame.id)}) == :missing_consent
 
     {:ok, shed_log} = Lattice.Log.restore(${JSON.stringify(path.join(TEST_DEMO_DIR, "logs/toolshed_shed.log"))})

@@ -240,16 +240,18 @@ port 4200, whatever `DEMO_ADMISSION` says, so anonymous callers can again trigge
 readiness probe (row 686). Treat the rollback as temporary and redeploy an image built from row
 686 or later once the fault is fixed.
 
-**After the row 763 reset this rollback does not apply.** The reset (section 10) regenerates
-every key and replica id and removes the demo slots. The old image does not boot on the new
-fixture: it looks for the founder seed that fixture no longer has, and it stops. On an empty
+**After the row 763 reset this rollback is not supported.** The reset (section 10) regenerates
+every key and replica id and removes the demo slots. The pinned old image's prepare script does
+nothing when `manifest.json` and `demo-endpoints.json` exist (read from `91f68015a`, not run), so
+it probably starts on the regenerated fixture; but its Caddyfile has no steward route, so the
+starter's default persona does not load, and it has none of the caps of plan 762. On an empty
 volume it would instead recreate the old fixture, whose keys are computed from public strings,
-and publish the root key again. Never run the old image on a volume the new image prepared. If
-the new image must come down, fix forward, or stop the machine, or use the off switches (section 7
+and publish the root key again. Never run the old image on an empty volume or on a snapshot taken
+before the reset. If the new image must come down, fix forward, or use the off switches (section 7
 and the slots switch).
 
-The rehearsal's R6 boots the old image on the regenerated volume and checks that it stops, leaves
-the logs byte-identical and writes no founder seed.
+The rehearsal's R6 boots the old image on the regenerated volume and checks that, whether it starts
+or stops, it changes no log, writes no founder seed and serves none.
 
 Rollback does not undo ops that admitted keys relayed: they stay in the logs. To remove them,
 restore the step 1 snapshot (step 8).
@@ -505,7 +507,7 @@ same token or none. A crash mid-reset leaves no marker, so the next boot repeats
 6. A phone or browser profile that holds a group or routes from the old fixture cannot connect
    until it fetches the endpoint file and the persona seed again. That is expected.
 
-Rollback does not apply (section 6).
+Rollback is not supported after the reset (section 6).
 
 ## Demo slots (row 623)
 

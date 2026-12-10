@@ -320,8 +320,9 @@ defmodule DemoEcosystemPrepare do
   end
 
   # --reset deletes recursively, so it only ever deletes a directory this script recognizes as its
-  # own: an empty one, or one whose every entry is a file or directory a prepare writes (a completed
-  # fixture and a partly generated one alike). A mistaken --dir (the checkout, a home directory) and
+  # own: an empty one, one holding the completion marker (a completed fixture, which the relay may
+  # have added to, with `slots/`), or one whose every entry is a file or directory a prepare writes
+  # (a partly generated fixture). A mistaken --dir (the checkout, a home directory) and
   # a directory holding an unknown entry are refused untouched.
   defp reset!(dir) do
     entries = if File.dir?(dir), do: File.ls!(dir), else: :not_a_directory
@@ -330,7 +331,7 @@ defmodule DemoEcosystemPrepare do
       entries == :not_a_directory ->
         Mix.raise("#{dir} exists and is not a directory; --reset will not delete it.")
 
-      Enum.all?(entries, &fixture_entry?/1) ->
+      @marker in entries or Enum.all?(entries, &fixture_entry?/1) ->
         File.rm_rf!(dir)
 
       true ->
@@ -1064,13 +1065,61 @@ defmodule DemoEcosystemPrepare do
         {:note_condition, ["New blade fitted; ready to lend."]},
         tool_cap.id
       )
-      |> transfer_role(root, tool_cap, steward, :custody,
+
+    # The tool opens out and overdue (row 763, D-1010): a visitor can never sign a beacon, so the
+    # lapse is part of the fixture. The neighbor asks for the tool, the root hands it over with the
+    # neighbor's consent and a leased borrow grant, and the root beacons past the lease. This is
+    # before the custody role is handed on, while the root is still its holder.
+    tool = lend_tool(tool, root, neighbor, tool_cap)
+
+    tool =
+      transfer_role(tool, root, tool_cap, steward, :custody,
         ops: [:describe, :note_condition, :custody_transfer]
       )
 
     _ = Lattice.state(Shed, shed)
     _ = Lattice.state(Tool, tool)
     {shed, tool}
+  end
+
+  @loan_due_epoch 1
+  @loan_beacon_epoch 2
+
+  defp lend_tool(log, root, neighbor, %Delegation{} = tool_cap) do
+    request =
+      Op.new(
+        neighbor,
+        log.replica,
+        Log.frontier(log),
+        :inbox,
+        {:request, "custody", {:custody_transfer, []}}
+      )
+
+    log = Log.append!(log, request)
+    consent = Lattice.Authority.Consent.sign_custody(neighbor, log.replica, request.id, root.pub)
+
+    lease =
+      attenuate(root, tool_cap, neighbor.pub,
+        ops: [:note_condition],
+        expires_epoch: @loan_due_epoch
+      )
+
+    log
+    |> append_op(
+      root,
+      :command,
+      {:custody_transfer, [neighbor.pub, request.id, consent]},
+      tool_cap.id
+    )
+    |> then(fn l ->
+      Log.append!(l, Op.new(root, l.replica, Log.frontier(l), :authority, {:grant, lease}))
+    end)
+    |> then(fn l ->
+      Log.append!(
+        l,
+        Op.new(root, l.replica, Log.frontier(l), :authority, {:beacon, @loan_beacon_epoch})
+      )
+    end)
   end
 
   defp attenuate(issuer, %Delegation{} = parent, audience_pub, opts) do

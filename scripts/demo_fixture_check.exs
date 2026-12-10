@@ -11,9 +11,10 @@
 #   - the root is in no peer list, no relay list and no export, and is not a persona or a server
 #   - the summary's participants and server keys match the identity files
 #   - each export carries exactly its persona's identity file (--require-exports: all three exist)
-#   - each persona key matches the grants in the logs: the steward holds a role in every log, the
-#     neighbor holds a grant in the four logs that grant it one, the observer holds none
-#   - no log op is quarantined
+#   - each persona key matches the grants the root issued in the logs: the steward was handed a role
+#     in every log, the neighbor holds a grant in the four logs that grant it one, the observer
+#     holds none; and each instance trusts exactly the three persona keys
+#   - no op the root authored is quarantined (traffic from other keys is not judged)
 #   - the endpoint summary holds no filesystem path
 #
 # Out of scope, like the prepare script's own guard: someone who can write the directory.
@@ -94,7 +95,8 @@ defmodule DemoFixtureCheck do
         check_summary(summary, ids, dir),
         check_exports(dir, ids, roots, require_exports?),
         check_grants(logs, ids),
-        check_quarantine(logs)
+        check_quarantine(logs, ids),
+        check_trusted(manifest, ids)
       ])
     else
       {:error, message} -> [message]
@@ -297,48 +299,68 @@ defmodule DemoFixtureCheck do
     end
   end
 
+  # Only what the root authored is judged: a fixture that has taken traffic (an admitted key's op, a
+  # role the steward handed on) still checks out, because that traffic is not the seeded content.
   defp check_grants(logs, ids) do
+    root = ids["root"]
     steward = ids["participant_steward"]
     neighbor = ids["participant_neighbor"]
     observer = ids["participant_observer"]
 
-    for {name, {log, mod}} <- logs do
-      analysis = Authority.analyze(mod, log)
-      audiences = log |> delegations() |> Enum.map(& &1.audience) |> MapSet.new()
+    for {name, {log, _mod}} <- logs do
+      issued = root_delegations(log, root)
+      audiences = MapSet.new(issued, & &1.delegation.audience)
+
+      transferred =
+        for %{kind: :transfer, delegation: d} <- issued, into: MapSet.new(), do: d.audience
 
       [
-        if(steward in Map.values(analysis.holders),
-          do: [],
-          else: ["steward holds no role in #{name}"]
-        ),
+        if(steward in transferred, do: [], else: ["steward was handed no role in #{name}"]),
         if(name in @neighbor_granted and neighbor not in audiences,
-          do: ["neighbor holds no grant in #{name}"],
+          do: ["neighbor holds no root grant in #{name}"],
           else: []
         ),
-        if(observer in audiences, do: ["observer holds a grant in #{name}"], else: []),
-        if(neighbor in Map.values(analysis.holders),
-          do: ["neighbor holds a role in #{name}"],
-          else: []
-        )
+        if(neighbor in transferred, do: ["neighbor was handed a role in #{name}"], else: []),
+        if(observer in audiences, do: ["observer holds a root grant in #{name}"], else: [])
       ]
     end
   end
 
-  defp check_quarantine(logs) do
+  # The seeded logs hold no root op that the judge refuses. Ops by anyone else are not judged here.
+  defp check_quarantine(logs, ids) do
+    root = ids["root"]
+
     for {name, {log, mod}} <- logs,
-        MapSet.size(Authority.analyze(mod, log).quarantine) > 0,
-        do: "log #{name} holds a quarantined op"
+        quarantined = Authority.analyze(mod, log).quarantine,
+        op <- Log.topo_ops(log),
+        op.author == root and MapSet.member?(quarantined, op.id),
+        do: "log #{name} holds a quarantined op authored by the root"
   end
 
-  defp delegations(log) do
+  # The persona keys are also what the relay trusts: each instance lists exactly the three.
+  defp check_trusted(manifest, ids) do
+    expected =
+      for role <- @personas,
+          into: MapSet.new(),
+          do: {"demo-#{role}", Base.encode64(ids["participant_#{role}"])}
+
+    for inst <- manifest["instances"] || [],
+        listed = MapSet.new(inst["trusted_peers"] || [], &{&1["realm"], &1["pubkey"]}),
+        listed != expected,
+        do: "trusted peers of #{inst["name"]} are not the three persona keys"
+  end
+
+  defp root_delegations(log, root) do
     log
     |> Log.topo_ops()
+    |> Enum.filter(&(&1.kind == :authority and &1.author == root))
     |> Enum.flat_map(fn
-      %Op{kind: :authority, body: {:genesis, %Delegation{} = d, _}} -> [d]
-      %Op{kind: :authority, body: {:grant, %Delegation{} = d}} -> [d]
-      %Op{kind: :authority, body: {:transfer, _role, %Delegation{} = d, _}} -> [d]
+      %Op{body: {:genesis, %Delegation{} = d, _}} -> [%{kind: :genesis, delegation: d}]
+      %Op{body: {:grant, %Delegation{} = d}} -> [%{kind: :grant, delegation: d}]
+      %Op{body: {:transfer, _role, %Delegation{} = d, _}} -> [%{kind: :transfer, delegation: d}]
       _ -> []
     end)
+    |> Enum.filter(&(&1.delegation.issuer == root))
   end
 end
 
