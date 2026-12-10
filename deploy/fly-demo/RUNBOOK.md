@@ -473,6 +473,10 @@ per token, records the token in the marker, and keeps the fixture on every later
 same token or none. A crash mid-reset leaves no marker, so the next boot repeats the reset.
 
 1. Rehearsal: `deploy/fly-demo/rehearse.sh` ends with `REHEARSAL OK` (section 0; needs Docker).
+   R3 (old volume refused, then reset under a token) and R9 (in-image fixture check and publication
+   refresh) are the only coverage of the token reset on a real old-image volume. On the first run,
+   watch R9: it runs the refresh with `mix run --no-compile` (no `--no-start`) inside the running R8
+   container, so if the image sets `PHX_SERVER` the started apps could collide with the live listeners.
 2. Snapshot (section 1). It holds derivable keys: keep it to read, never to serve.
 3. Record the five current `peer_pubkey` values:
    `curl -s https://lattice-demo-wss.fly.dev/demo-endpoints.json | jq -c '[.endpoints[].peer_pubkey]'`.

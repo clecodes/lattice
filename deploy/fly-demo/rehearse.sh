@@ -598,6 +598,8 @@ pass
 # in the image the way the entrypoint runs it: MIX_ENV=prod, `mix run --no-compile`, which loads
 # every lattice_core module before it restores a log. The refresh runs on a copy so the running
 # fixture is not republished; a new public origin makes it rewrite the endpoint files.
+# First-run watch: the refresh starts the apps (no --no-start) inside the running R8 container; if the
+# image sets PHX_SERVER the listeners could collide with the live ones.
 CURRENT=fixture_check_and_publication_refresh
 OUT="$(as_lattice "$R8" mix run --no-compile --no-start scripts/demo_fixture_check.exs --dir "$FIXTURE" --require-exports)" ||
   { indent "$OUT"; fail "the fixture check failed on the running fixture"; }
