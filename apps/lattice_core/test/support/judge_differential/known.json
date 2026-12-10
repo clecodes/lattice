@@ -1,0 +1,110 @@
+[
+  {
+    "class": "arity",
+    "dimension": "reason",
+    "row": 768,
+    "cases": 8
+  },
+  {
+    "class": "arity",
+    "dimension": "verdict",
+    "row": 768,
+    "cases": 40
+  },
+  {
+    "class": "cap",
+    "dimension": "reason",
+    "row": 768,
+    "cases": 32
+  },
+  {
+    "class": "cap",
+    "dimension": "verdict",
+    "row": 768,
+    "cases": 56
+  },
+  {
+    "class": "delegation",
+    "dimension": "decode",
+    "row": 769,
+    "cases": 34
+  },
+  {
+    "class": "delegation",
+    "dimension": "verdict",
+    "row": 768,
+    "cases": 15
+  },
+  {
+    "class": "deps",
+    "dimension": "verdict",
+    "row": 717,
+    "cases": 9
+  },
+  {
+    "class": "genesis",
+    "dimension": "decode",
+    "row": 767,
+    "cases": 11
+  },
+  {
+    "class": "genesis",
+    "dimension": "verdict",
+    "row": 768,
+    "cases": 22
+  },
+  {
+    "class": "map",
+    "dimension": "decode",
+    "row": 767,
+    "cases": 32
+  },
+  {
+    "class": "map",
+    "dimension": "state",
+    "row": 770,
+    "cases": 22
+  },
+  {
+    "class": "text",
+    "dimension": "decode",
+    "row": 767,
+    "cases": 7
+  },
+  {
+    "class": "text",
+    "dimension": "reason",
+    "row": 768,
+    "cases": 14
+  },
+  {
+    "class": "text",
+    "dimension": "state",
+    "row": 770,
+    "cases": 11
+  },
+  {
+    "class": "text",
+    "dimension": "verdict",
+    "row": 768,
+    "cases": 18
+  },
+  {
+    "class": "uint",
+    "dimension": "decode",
+    "row": 769,
+    "cases": 53
+  },
+  {
+    "class": "uint",
+    "dimension": "reason",
+    "row": 767,
+    "cases": 3
+  },
+  {
+    "class": "uint",
+    "dimension": "verdict",
+    "row": 767,
+    "cases": 2
+  }
+]

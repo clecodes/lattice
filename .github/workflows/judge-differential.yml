@@ -1,0 +1,72 @@
+name: Judge differential
+
+# Row 767. A nightly report, not a gate: it runs only on a schedule or by hand, never on a
+# change, and is not a required check. It asks the BEAM judge and the TypeScript judge to judge the same signed
+# histories and fails when the disagreements differ from the pinned list in known.json.
+# Frames and values go to a detail file inside the runner and are never uploaded; the log
+# holds only class labels, dimensions and counts.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  differential:
+    name: BEAM and TypeScript judges
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Set up BEAM
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
+        with:
+          otp-version: "28.1"
+          elixir-version: "1.19.5"
+          install-hex: false
+          install-rebar: false
+      - name: Install Hex and Rebar
+        # setup-beam runs mix local.hex and mix local.rebar once with no retry, and a hosted runner that
+        # times out reaching builds.hex.pm fails the whole job. Install them here instead, a bounded
+        # four attempts each; a fourth failure still fails the job.
+        shell: bash
+        run: |
+          for tool in hex rebar; do
+            attempt=1
+            until mix "local.$tool" --force; do
+              if [ "$attempt" -ge 4 ]; then
+                echo "mix local.$tool failed after $attempt attempts" >&2
+                exit 1
+              fi
+              echo "::warning::mix local.$tool failed (attempt $attempt of 4); retrying"
+              sleep $((attempt * 15))
+              attempt=$((attempt + 1))
+            done
+          done
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: clients/lattice-client/package-lock.json
+      - name: Cache deps and _build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            deps
+            _build
+          key: ${{ runner.os }}-mix-${{ hashFiles('mix.lock') }}
+          restore-keys: ${{ runner.os }}-mix-
+      - name: Install dependencies
+        run: mix deps.get
+      - name: Install TS client dependencies
+        working-directory: clients/lattice-client
+        run: npm ci
+      - name: Compare the BEAM and TypeScript judges
+        env:
+          MIX_ENV: test
+        run: mix run --no-start scripts/judge_differential.exs
