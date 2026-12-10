@@ -114,6 +114,40 @@ defmodule Treehouse.MemberContinuityConflictTest do
              :application_continuity_ineligible_member
   end
 
+  test "a relay-repeated dependency on one competing wrapper gives the original-copy verdict" do
+    {sim, original} = Fixture.founded()
+    root = Sim.identity(sim, "root")
+    {sim, invite} = Sim.command(sim, "root", :issue_invitation, [Base.encode64(root.pub), []])
+
+    {sim, admission} =
+      Sim.command(sim, "root", :admit_member, [
+        invite.id,
+        Base.encode64(root.pub),
+        "member",
+        Invitation.accept(root, sim.replica, invite)
+      ])
+
+    log = Sim.log(sim, "root")
+    first = %{original | deps: Log.frontier(log)}
+    a = op(sim, first)
+    b = op(sim, %{first | old_pub: root.pub, old_admission: admission.id})
+    copy = %{b | deps: b.deps ++ [hd(b.deps)]}
+    assert copy.id == b.id and Op.valid?(copy)
+
+    verdicts = fn second ->
+      joined = append(log, [a, second])
+      reasons = Authority.analyze(Space, joined).reasons
+      {reasons[a.id], reasons[b.id]}
+    end
+
+    # The copy is the same op: the verdict must equal the unmodified copy's, never "first wins".
+    assert verdicts.(copy) == verdicts.(b)
+
+    assert verdicts.(copy) ==
+             {:application_continuity_conflicting_target,
+              :application_continuity_conflicting_target}
+  end
+
   test "unseen future parent conflict propagates without denying unrelated resolution vouchers" do
     {sim, original} = Fixture.founded()
     root = Sim.identity(sim, "root")
