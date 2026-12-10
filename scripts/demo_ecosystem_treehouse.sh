@@ -33,6 +33,12 @@ while [[ $# -gt 0 ]]; do
       ROLE="$1"
       shift
       ;;
+    founder)
+      # The retired name that older launcher output still prints: it is the steward persona now.
+      echo "note: the founder role is now the steward." >&2
+      ROLE="steward"
+      shift
+      ;;
     --build-only)
       BUILD_ONLY=1
       shift

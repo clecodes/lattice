@@ -192,6 +192,28 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     end
   end
 
+  test "a prepare refuses a directory another live prepare holds, and replaces a stale lock", %{
+    tmp_dir: dir
+  } do
+    target = Path.join(dir, "locked")
+    lock = target <> ".prepare.lock"
+
+    # A live holder: this test's own OS process.
+    File.mkdir_p!(lock)
+    File.write!(Path.join(lock, "pid"), System.pid())
+
+    {_out, status} = run(["--dir", target, "--base-port", "#{free_port()}"], [])
+    assert status != 0
+    refute File.exists?(target), "a refused prepare wrote files"
+    assert File.exists?(lock), "a refused prepare removed the other holder's lock"
+
+    # A stale holder: a process that no longer exists.
+    File.write!(Path.join(lock, "pid"), "2147483646")
+    fixture = prepare!(target)
+    assert marker(fixture)["keys"] == "random"
+    refute File.exists?(lock), "the lock outlived the prepare"
+  end
+
   test "export and a public origin are refused on a fixture not tagged random", %{tmp_dir: dir} do
     derived = prepare!(Path.join(dir, "derived"), ["--derive-keys"])
     before_bytes = snapshot(derived)

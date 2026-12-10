@@ -48,6 +48,60 @@ defmodule DemoEcosystemPrepare do
     # Refused before anything is deleted or written.
     refuse_derived_publication!(opts)
 
+    # One prepare per directory at a time: a second one would race the absent check and could stamp
+    # a derived fixture as random, or read seeds the other is still writing.
+    lock_dir!(dir)
+
+    try do
+      prepare_locked(opts, dir)
+    after
+      unlock_dir(dir)
+    end
+  end
+
+  defp lock_path(dir), do: String.trim_trailing(dir, "/") <> ".prepare.lock"
+
+  # An atomic mkdir beside the fixture (not inside it: --reset deletes the fixture). A lock whose
+  # recorded process is gone is stale and replaced once; a live one refuses, writing nothing.
+  defp lock_dir!(dir, retry? \\ true) do
+    lock = lock_path(dir)
+    File.mkdir_p!(Path.dirname(lock))
+
+    case File.mkdir(lock) do
+      :ok ->
+        File.write!(Path.join(lock, "pid"), System.pid())
+        Process.put(:locked_dir, dir)
+
+      {:error, :eexist} ->
+        if retry? and stale_lock?(lock) do
+          File.rm_rf!(lock)
+          lock_dir!(dir, false)
+        else
+          abort(
+            "another prepare is using #{dir} (lock #{lock}). Wait for it, or remove the lock " <>
+              "if no prepare is running. Nothing was written."
+          )
+        end
+
+      {:error, reason} ->
+        abort("cannot take the prepare lock #{lock}: #{inspect(reason)}")
+    end
+  end
+
+  defp stale_lock?(lock) do
+    case File.read(Path.join(lock, "pid")) do
+      {:ok, pid} ->
+        pid = String.trim(pid)
+        pid == "" or not match?({_, 0}, System.cmd("kill", ["-0", pid], stderr_to_stdout: true))
+
+      _ ->
+        false
+    end
+  end
+
+  defp unlock_dir(dir), do: File.rm_rf(lock_path(dir))
+
+  defp prepare_locked(opts, dir) do
     if opts.reset and File.exists?(dir) do
       reset!(dir)
     end
@@ -85,6 +139,7 @@ defmodule DemoEcosystemPrepare do
   # A local abort: it works under plain `elixir`, where Mix may not be loaded.
   defp abort(message) do
     IO.puts(:stderr, "demo_ecosystem_prepare: " <> message)
+    if dir = Process.get(:locked_dir), do: unlock_dir(dir)
     System.halt(1)
   end
 
