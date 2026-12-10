@@ -203,13 +203,23 @@ defmodule Treehouse.MemberContinuitySemanticReciprocalTest do
     committed = Path.join(@vectors, "../member_continuity_normalized_deps/beam.json")
     assert File.read!(path) == File.read!(committed)
 
-    [first | rest] = committed |> File.read!() |> Jason.decode!() |> Map.fetch!("cases")
-    assert first["reason"] == nil
-    assert Enum.map([first | rest], & &1["name"]) == ["as_authored", "repeated"]
+    cases = committed |> File.read!() |> Jason.decode!() |> Map.fetch!("cases")
 
-    for copy <- rest do
-      assert copy["reason"] == first["reason"]
-      assert copy["expected"] == first["expected"]
+    assert Enum.map(cases, & &1["name"]) == [
+             "review_as_authored",
+             "review_repeated",
+             "resolution_as_authored",
+             "resolution_reversed",
+             "resolution_reversed_repeated"
+           ]
+
+    for {_group, [first | rest]} <- Enum.group_by(cases, & &1["group"]) do
+      assert first["reason"] == nil
+
+      for copy <- rest do
+        assert copy["reason"] == first["reason"]
+        assert copy["expected"] == first["expected"]
+      end
     end
   end
 

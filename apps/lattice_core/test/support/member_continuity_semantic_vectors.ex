@@ -272,27 +272,40 @@ defmodule Treehouse.MemberContinuitySemanticVectors do
   and public summary must be the same for all of them in both runtimes.
   """
   def normalized_deps_corpus do
-    base = corpus().cases |> hd()
-    {:ok, ops} = Wire.decode_ops(base.frames)
-    {log, %{pending: []}} = Lattice.Sync.deliver(Log.new(base.replica), ops)
-    wrapper = Enum.find(ops, &match?({:attest_member_key_v1, _}, &1.body))
-    [_ | _] = wrapper.deps
+    all = corpus().cases
 
     cases =
-      for {name, deps} <- [
-            {"as_authored", wrapper.deps},
-            {"repeated", wrapper.deps ++ [hd(wrapper.deps)]}
-          ] do
-        copy = %{wrapper | deps: deps}
-        true = Op.valid?(copy) and copy.id == wrapper.id
+      for {source, group, pick, variants} <- [
+            {"review_assembled", "review", &hd/1,
+             [{"as_authored", & &1}, {"repeated", &(&1 ++ [hd(&1)])}]},
+            {"all_head_resolution", "resolution",
+             &Enum.find(&1, fn op -> length(op.deps) >= 2 end),
+             [
+               {"as_authored", & &1},
+               {"reversed", &Enum.reverse/1},
+               {"reversed_repeated", &(Enum.reverse(&1) ++ [hd(&1)])}
+             ]}
+          ],
+          item <- [Enum.find(all, &(&1.name == source))],
+          {:ok, ops} = Wire.decode_ops(item.frames),
+          {log, %{pending: []}} = Lattice.Sync.deliver(Log.new(item.replica), ops),
+          wrapper =
+            ops
+            |> Enum.filter(&match?({:attest_member_key_v1, _}, &1.body))
+            |> then(pick),
+          {name, change} <- variants,
+          deps = change.(wrapper.deps),
+          copy = %{wrapper | deps: deps},
+          true = Op.valid?(copy) and copy.id == wrapper.id do
         copy_log = %{log | ops: Map.put(log.ops, wrapper.id, copy)}
         :ok = Log.verify_authenticity(copy_log)
         reason = Authority.analyze(Space, copy_log).reasons[wrapper.id]
 
-        base.name
-        |> vector_case(copy_log, Base.decode64!(base.old_pub))
+        item.name
+        |> vector_case(copy_log, Base.decode64!(item.old_pub))
         |> Map.merge(%{
-          name: name,
+          name: group <> "_" <> name,
+          group: group,
           wrapper_id: wrapper.id,
           reason: reason && Atom.to_string(reason)
         })

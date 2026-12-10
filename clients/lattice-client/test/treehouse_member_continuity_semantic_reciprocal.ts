@@ -31,10 +31,12 @@ test("TypeScript regenerates its independent new semantic corpus exactly", async
 test("BEAM-judged repeated wrapper dependency list gives the same verdict and reason in TypeScript", async () => {
   const path = fileURLToPath(new URL("./vectors/member_continuity_normalized_deps/beam.json", import.meta.url));
   const corpus = JSON.parse(await readFile(path, "utf8"));
-  assert.deepEqual(corpus.cases.map((item: {name: string}) => item.name), ["as_authored", "repeated"]);
+  assert.deepEqual(corpus.cases.map((item: {name: string}) => item.name), ["review_as_authored", "review_repeated", "resolution_as_authored", "resolution_reversed", "resolution_reversed_repeated"]);
   const depsOf = (item: {frames: {id: string; deps: string[]}[]; wrapper_id: string}) =>
     item.frames.find(frame => frame.id === item.wrapper_id)!.deps;
   assert.equal(depsOf(corpus.cases[1]).length, depsOf(corpus.cases[0]).length + 1);
+  assert.deepEqual(depsOf(corpus.cases[3]), [...depsOf(corpus.cases[2])].reverse());
+  assert.ok(depsOf(corpus.cases[2]).length >= 2);
   for (const item of corpus.cases) {
     assert.equal(item.reason, null, item.name);
     for (const frames of [item.frames, [...item.frames].reverse()]) {

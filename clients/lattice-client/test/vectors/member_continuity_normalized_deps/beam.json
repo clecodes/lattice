@@ -921,7 +921,8 @@
           "v": 1
         }
       ],
-      "name": "as_authored",
+      "group": "review",
+      "name": "review_as_authored",
       "old_pub": "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw=",
       "reason": null,
       "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
@@ -1849,11 +1850,4615 @@
           "v": 1
         }
       ],
-      "name": "repeated",
+      "group": "review",
+      "name": "review_repeated",
       "old_pub": "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw=",
       "reason": null,
       "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
       "wrapper_id": "Hx4OgTNuuqS06LJeIz8M7UhCYUMpzk-7hPdC48VHPNA"
+    },
+    {
+      "expected": {
+        "frontier": [
+          "8uInyToVc1PvN-5D6OY6Fx5uaVaPb2_ooxFfy5Cb89Y"
+        ],
+        "holders": {
+          "admin": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "moderator": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE="
+        },
+        "links": [
+          {
+            "affected_wrappers": [],
+            "heads": [
+              "SMHBBeiYTtka8nrTW3oSmP3Dgft0JO2gjCPIN0pOFAk"
+            ],
+            "old_pub": "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw=",
+            "status": "attested"
+          }
+        ],
+        "quarantine": [],
+        "records": [
+          {
+            "claim_bytes": "glgddHJlZWhvdXNlLW1lbWJlci1rZXktY2xhaW0tdjGt2epgRGRlcHOCWCtIeDRPZ1ROdXVxUzA2TEplSXo4TTdVaENZVU1wemstN2hQZEM0OFZIUE5BWCtoamV2REhOUkgxNXphVmdHR3dvMElQWXAxMkh0XzZnR2xmSzdtVm9MSGlv2epgRWVwb2NoANnqYEVub25jZVggAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA3Z6mBFc3BhY2VYlnJlcGxpY2E6dHJlZWhvdXNlOnNwYWNlOkNRYzBOSEtLM2k0Q3VwOVhTSHF1UWJ3SXlQQWFCbHRvX1Z0em9PdXZEMDgjYXV0aG9yaXR5OmJvdW5kZWQtY29udGludWF0aW9uLXYxI3Jvb3Q6M3doc3VfWDJRa2N2T18tNDZJZ1NBQnozbjBpaWJONjNoY1VSNkNlWEY2a9nqYEduZXdfcHViWCBHXtHGsOBqMMQ6vBEGQc5NM7tx+gBxqqeViJhEb1ajE9nqYEdvbGRfcHViWCAWC78vYrhF3ufzydqgRJpcoMeJiO2+tF6H8JDRLXBAvNnqYEdwYXJlbnRzglgrWGVIeGR5aUF5Qi14RGw4ay14VWFYY3N0bG5qMU13Q3M3dGUzdmJKMnExSVgrejFtV2Y5eDB6YjJZbC1vNjZjTjVWbEFsZGswR0dmY01nRFp3UlNOUE5ic9nqYEdwcm9kdWN02epgSXRyZWVob3VzZdnqYEd2ZXJzaW9uAdnqYEh2b3VjaGVyc4Ki2epgRm1lbWJlclggvzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KHZ6mBJYWRtaXNzaW9uWCtmLVhZamt1WjZ6RkctbFEyMXI4QjBtMFpNSmRyMVg5eHp5N0o1WUJoWEY4otnqYEZtZW1iZXJYIM2glgz9RkvXTdJATDJkatEaoO4Pw2llMoMYB4X/lXvQ2epgSWFkbWlzc2lvblgrTkVGeFBFYjUyN0REclMwREYtSmVkMnlwQk1aa0Nhc3hKang0NS1NejRnRdnqYEtlcG9jaF9iYXNpc4FYK1JrRHE5Smxjci1SNzExcDJjYmQ2YmdmSUFvakFmZ1pTeG5FM3UxZDk5dkHZ6mBNb2xkX2FkbWlzc2lvblgrZ0hhakthRmszVHpGZHpRbk1vRjVaaUtJb1dMcnBsMndjcll6RXVNVE9ZONnqYE5vbGRfbWVtYmVyc2hpcNnqYEZhY3RpdmU=",
+            "claim_id": "SMHBBeiYTtka8nrTW3oSmP3Dgft0JO2gjCPIN0pOFAk",
+            "wrappers": [
+              {
+                "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                "cap_id": "KTxyEw8nUKYKQkbuX7X7FdhfweI-BMfHV88NcoQkPP4",
+                "certificate_bytes": "o9nqYEVjbGFpba3Z6mBEZGVwc4JYK0h4NE9nVE51dXFTMDZMSmVJejhNN1VoQ1lVTXB6ay03aFBkQzQ4VkhQTkFYK2hqZXZESE5SSDE1emFWZ0dHd28wSVBZcDEySHRfNmdHbGZLN21Wb0xIaW/Z6mBFZXBvY2gA2epgRW5vbmNlWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADdnqYEVzcGFjZViWcmVwbGljYTp0cmVlaG91c2U6c3BhY2U6Q1FjME5IS0szaTRDdXA5WFNIcXVRYndJeVBBYUJsdG9fVnR6b091dkQwOCNhdXRob3JpdHk6Ym91bmRlZC1jb250aW51YXRpb24tdjEjcm9vdDozd2hzdV9YMlFrY3ZPXy00NklnU0FCejNuMGlpYk42M2hjVVI2Q2VYRjZr2epgR25ld19wdWJYIEde0caw4GowxDq8EQZBzk0zu3H6AHGqp5WImERvVqMT2epgR29sZF9wdWJYIBYLvy9iuEXe5/PJ2qBEmlygx4mI7b60XofwkNEtcEC82epgR3BhcmVudHOCWCtYZUh4ZHlpQXlCLXhEbDhrLXhVYVhjc3RsbmoxTXdDczd0ZTN2YkoycTFJWCt6MW1XZjl4MHpiMllsLW82NmNONVZsQWxkazBHR2ZjTWdEWndSU05QTmJz2epgR3Byb2R1Y3TZ6mBJdHJlZWhvdXNl2epgR3ZlcnNpb24B2epgSHZvdWNoZXJzgqLZ6mBGbWVtYmVyWCC/O7bLl1y4MhCkPHfmeRmFsc6NV+SeFjUdzVM6PqvYodnqYElhZG1pc3Npb25YK2YtWFlqa3VaNnpGRy1sUTIxcjhCMG0wWk1KZHIxWDl4enk3SjVZQmhYRjii2epgRm1lbWJlclggzaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9DZ6mBJYWRtaXNzaW9uWCtORUZ4UEViNTI3RERyUzBERi1KZWQyeXBCTVprQ2FzeEpqeDQ1LU16NGdF2epgS2Vwb2NoX2Jhc2lzgVgrUmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QdnqYE1vbGRfYWRtaXNzaW9uWCtnSGFqS2FGazNUekZkelFuTW9GNVppS0lvV0xycGwyd2NyWXpFdU1UT1k42epgTm9sZF9tZW1iZXJzaGlw2epgRmFjdGl2ZdnqYEd2b3VjaGVzgqLZ6mBGbWVtYmVyWCC/O7bLl1y4MhCkPHfmeRmFsc6NV+SeFjUdzVM6PqvYodnqYElzaWduYXR1cmVYQD4YiZt+YB5+meS6nuSzSffS6AUlw475SbjI060/gyrsn1cJGpMlPEvS6EfpceL9CnoQvwKiQE1ppBTrNqp/hAqi2epgRm1lbWJlclggzaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9DZ6mBJc2lnbmF0dXJlWEBZvZROm/mlDNb8NhNLLfmK4QO9cEDnFiqBva+jQ5GphXCIzQlc80Lc/eqYYyeehBUZJPZs09uglbHEx5GURHUK2epgSnBvc3Nlc3Npb25YQPNwJbgSxxIXOUDEkOD662WZJe4NPxdDuFPR5vIvxg2g3vHepbcUiVX8y+aZMrh4nEEiNtUf212uZjqKbrBS0QQ=",
+                "op_id": "8uInyToVc1PvN-5D6OY6Fx5uaVaPb2_ooxFfy5Cb89Y"
+              }
+            ]
+          },
+          {
+            "claim_bytes": "glgddHJlZWhvdXNlLW1lbWJlci1rZXktY2xhaW0tdjGt2epgRGRlcHOBWCtSa0RxOUpsY3ItUjcxMXAyY2JkNmJnZklBb2pBZmdaU3huRTN1MWQ5OXZB2epgRWVwb2NoANnqYEVub25jZVggAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADZ6mBFc3BhY2VYlnJlcGxpY2E6dHJlZWhvdXNlOnNwYWNlOkNRYzBOSEtLM2k0Q3VwOVhTSHF1UWJ3SXlQQWFCbHRvX1Z0em9PdXZEMDgjYXV0aG9yaXR5OmJvdW5kZWQtY29udGludWF0aW9uLXYxI3Jvb3Q6M3doc3VfWDJRa2N2T18tNDZJZ1NBQnozbjBpaWJONjNoY1VSNkNlWEY2a9nqYEduZXdfcHViWCBHXtHGsOBqMMQ6vBEGQc5NM7tx+gBxqqeViJhEb1ajE9nqYEdvbGRfcHViWCAWC78vYrhF3ufzydqgRJpcoMeJiO2+tF6H8JDRLXBAvNnqYEdwYXJlbnRzgNnqYEdwcm9kdWN02epgSXRyZWVob3VzZdnqYEd2ZXJzaW9uAdnqYEh2b3VjaGVyc4Ki2epgRm1lbWJlclggvzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KHZ6mBJYWRtaXNzaW9uWCtmLVhZamt1WjZ6RkctbFEyMXI4QjBtMFpNSmRyMVg5eHp5N0o1WUJoWEY4otnqYEZtZW1iZXJYIM2glgz9RkvXTdJATDJkatEaoO4Pw2llMoMYB4X/lXvQ2epgSWFkbWlzc2lvblgrTkVGeFBFYjUyN0REclMwREYtSmVkMnlwQk1aa0Nhc3hKang0NS1NejRnRdnqYEtlcG9jaF9iYXNpc4FYK1JrRHE5Smxjci1SNzExcDJjYmQ2YmdmSUFvakFmZ1pTeG5FM3UxZDk5dkHZ6mBNb2xkX2FkbWlzc2lvblgrZ0hhakthRmszVHpGZHpRbk1vRjVaaUtJb1dMcnBsMndjcll6RXVNVE9ZONnqYE5vbGRfbWVtYmVyc2hpcNnqYEZhY3RpdmU=",
+            "claim_id": "XeHxdyiAyB-xDl8k-xUaXcstlnj1MwCs7te3vbJ2q1I",
+            "wrappers": [
+              {
+                "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                "cap_id": "KTxyEw8nUKYKQkbuX7X7FdhfweI-BMfHV88NcoQkPP4",
+                "certificate_bytes": "o9nqYEVjbGFpba3Z6mBEZGVwc4FYK1JrRHE5Smxjci1SNzExcDJjYmQ2YmdmSUFvakFmZ1pTeG5FM3UxZDk5dkHZ6mBFZXBvY2gA2epgRW5vbmNlWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANnqYEVzcGFjZViWcmVwbGljYTp0cmVlaG91c2U6c3BhY2U6Q1FjME5IS0szaTRDdXA5WFNIcXVRYndJeVBBYUJsdG9fVnR6b091dkQwOCNhdXRob3JpdHk6Ym91bmRlZC1jb250aW51YXRpb24tdjEjcm9vdDozd2hzdV9YMlFrY3ZPXy00NklnU0FCejNuMGlpYk42M2hjVVI2Q2VYRjZr2epgR25ld19wdWJYIEde0caw4GowxDq8EQZBzk0zu3H6AHGqp5WImERvVqMT2epgR29sZF9wdWJYIBYLvy9iuEXe5/PJ2qBEmlygx4mI7b60XofwkNEtcEC82epgR3BhcmVudHOA2epgR3Byb2R1Y3TZ6mBJdHJlZWhvdXNl2epgR3ZlcnNpb24B2epgSHZvdWNoZXJzgqLZ6mBGbWVtYmVyWCC/O7bLl1y4MhCkPHfmeRmFsc6NV+SeFjUdzVM6PqvYodnqYElhZG1pc3Npb25YK2YtWFlqa3VaNnpGRy1sUTIxcjhCMG0wWk1KZHIxWDl4enk3SjVZQmhYRjii2epgRm1lbWJlclggzaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9DZ6mBJYWRtaXNzaW9uWCtORUZ4UEViNTI3RERyUzBERi1KZWQyeXBCTVprQ2FzeEpqeDQ1LU16NGdF2epgS2Vwb2NoX2Jhc2lzgVgrUmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QdnqYE1vbGRfYWRtaXNzaW9uWCtnSGFqS2FGazNUekZkelFuTW9GNVppS0lvV0xycGwyd2NyWXpFdU1UT1k42epgTm9sZF9tZW1iZXJzaGlw2epgRmFjdGl2ZdnqYEd2b3VjaGVzgqLZ6mBGbWVtYmVyWCC/O7bLl1y4MhCkPHfmeRmFsc6NV+SeFjUdzVM6PqvYodnqYElzaWduYXR1cmVYQMTWrl4QY4XXXPzUeA6KZshLqP5O6gBwF/aFTJGGLO1fNZruBx7RFl4APwsBfHd1y6+jQRjD05mo1NgOBjJMowii2epgRm1lbWJlclggzaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9DZ6mBJc2lnbmF0dXJlWEDHoRoRxbfSqPGdtA1WUTcFnwOrUuduXjs3z7rHlOI+F4+OjfFW/AeZjOTmZ7XOJDT6b7piM5OEGxeMkCuP4mAA2epgSnBvc3Nlc3Npb25YQOSQZ6dNw1kWrIbVUWt4f0e7e3yDNQ+MaCBD2lyAaocuErmtI7Im4e9O2VqMcPjQkoj1XAmp2RnnxVpKow61AwY=",
+                "op_id": "Hx4OgTNuuqS06LJeIz8M7UhCYUMpzk-7hPdC48VHPNA"
+              }
+            ]
+          },
+          {
+            "claim_bytes": "glgddHJlZWhvdXNlLW1lbWJlci1rZXktY2xhaW0tdjGt2epgRGRlcHOBWCtSa0RxOUpsY3ItUjcxMXAyY2JkNmJnZklBb2pBZmdaU3huRTN1MWQ5OXZB2epgRWVwb2NoANnqYEVub25jZVggAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAzZ6mBFc3BhY2VYlnJlcGxpY2E6dHJlZWhvdXNlOnNwYWNlOkNRYzBOSEtLM2k0Q3VwOVhTSHF1UWJ3SXlQQWFCbHRvX1Z0em9PdXZEMDgjYXV0aG9yaXR5OmJvdW5kZWQtY29udGludWF0aW9uLXYxI3Jvb3Q6M3doc3VfWDJRa2N2T18tNDZJZ1NBQnozbjBpaWJONjNoY1VSNkNlWEY2a9nqYEduZXdfcHViWCBHXtHGsOBqMMQ6vBEGQc5NM7tx+gBxqqeViJhEb1ajE9nqYEdvbGRfcHViWCAWC78vYrhF3ufzydqgRJpcoMeJiO2+tF6H8JDRLXBAvNnqYEdwYXJlbnRzgNnqYEdwcm9kdWN02epgSXRyZWVob3VzZdnqYEd2ZXJzaW9uAdnqYEh2b3VjaGVyc4Ki2epgRm1lbWJlclggvzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KHZ6mBJYWRtaXNzaW9uWCtmLVhZamt1WjZ6RkctbFEyMXI4QjBtMFpNSmRyMVg5eHp5N0o1WUJoWEY4otnqYEZtZW1iZXJYIM2glgz9RkvXTdJATDJkatEaoO4Pw2llMoMYB4X/lXvQ2epgSWFkbWlzc2lvblgrTkVGeFBFYjUyN0REclMwREYtSmVkMnlwQk1aa0Nhc3hKang0NS1NejRnRdnqYEtlcG9jaF9iYXNpc4FYK1JrRHE5Smxjci1SNzExcDJjYmQ2YmdmSUFvakFmZ1pTeG5FM3UxZDk5dkHZ6mBNb2xkX2FkbWlzc2lvblgrZ0hhakthRmszVHpGZHpRbk1vRjVaaUtJb1dMcnBsMndjcll6RXVNVE9ZONnqYE5vbGRfbWVtYmVyc2hpcNnqYEZhY3RpdmU=",
+            "claim_id": "z1mWf9x0zb2Yl-o66cN5VlAldk0GGfcMgDZwRSNPNbs",
+            "wrappers": [
+              {
+                "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                "cap_id": "KTxyEw8nUKYKQkbuX7X7FdhfweI-BMfHV88NcoQkPP4",
+                "certificate_bytes": "o9nqYEVjbGFpba3Z6mBEZGVwc4FYK1JrRHE5Smxjci1SNzExcDJjYmQ2YmdmSUFvakFmZ1pTeG5FM3UxZDk5dkHZ6mBFZXBvY2gA2epgRW5vbmNlWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADNnqYEVzcGFjZViWcmVwbGljYTp0cmVlaG91c2U6c3BhY2U6Q1FjME5IS0szaTRDdXA5WFNIcXVRYndJeVBBYUJsdG9fVnR6b091dkQwOCNhdXRob3JpdHk6Ym91bmRlZC1jb250aW51YXRpb24tdjEjcm9vdDozd2hzdV9YMlFrY3ZPXy00NklnU0FCejNuMGlpYk42M2hjVVI2Q2VYRjZr2epgR25ld19wdWJYIEde0caw4GowxDq8EQZBzk0zu3H6AHGqp5WImERvVqMT2epgR29sZF9wdWJYIBYLvy9iuEXe5/PJ2qBEmlygx4mI7b60XofwkNEtcEC82epgR3BhcmVudHOA2epgR3Byb2R1Y3TZ6mBJdHJlZWhvdXNl2epgR3ZlcnNpb24B2epgSHZvdWNoZXJzgqLZ6mBGbWVtYmVyWCC/O7bLl1y4MhCkPHfmeRmFsc6NV+SeFjUdzVM6PqvYodnqYElhZG1pc3Npb25YK2YtWFlqa3VaNnpGRy1sUTIxcjhCMG0wWk1KZHIxWDl4enk3SjVZQmhYRjii2epgRm1lbWJlclggzaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9DZ6mBJYWRtaXNzaW9uWCtORUZ4UEViNTI3RERyUzBERi1KZWQyeXBCTVprQ2FzeEpqeDQ1LU16NGdF2epgS2Vwb2NoX2Jhc2lzgVgrUmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QdnqYE1vbGRfYWRtaXNzaW9uWCtnSGFqS2FGazNUekZkelFuTW9GNVppS0lvV0xycGwyd2NyWXpFdU1UT1k42epgTm9sZF9tZW1iZXJzaGlw2epgRmFjdGl2ZdnqYEd2b3VjaGVzgqLZ6mBGbWVtYmVyWCC/O7bLl1y4MhCkPHfmeRmFsc6NV+SeFjUdzVM6PqvYodnqYElzaWduYXR1cmVYQPt/H8SIDWnYGvKHmtF/BbIv9KGb3TP24Cmrp8zRWXY3QRfY5Zzr2hNymM6yi/vyUMGT/iKs8VhZ4F6bOAkCxgGi2epgRm1lbWJlclggzaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9DZ6mBJc2lnbmF0dXJlWEAnQ2C2OIVem25WN2hTV7fsYWgY03o4Mm+1IHRQlhOjuKeHeHdm6rem/JgENwh7o6jQV/1yB5ldmJmbYlb+thwG2epgSnBvc3Nlc3Npb25YQDSttgH5SJ5AX/mXwYLjpRE1o0gY/43aZ3zkREbgf4XspnvibXStZDALvP64GO4UiJ1onBQqfwIDQR48kMTF6w8=",
+                "op_id": "hjevDHNRH15zaVgGGwo0IPYp12Ht_6gGlfK7mVoLHio"
+              }
+            ]
+          }
+        ],
+        "state": {
+          "admin_actions": "attest_member_key_v1",
+          "invitations": [
+            {
+              "recipient": "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw=",
+              "threads": []
+            },
+            {
+              "recipient": "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A=",
+              "threads": []
+            },
+            {
+              "recipient": "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE=",
+              "threads": []
+            }
+          ],
+          "members": [
+            "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw=",
+            "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE=",
+            "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+          ],
+          "membership_events": [
+            {
+              "action": "admit",
+              "invitation": "Oj0IQyEVgvW-wDbnZHoaIjeIP1TrOFuSY3DqB7fu-2s",
+              "level": "member",
+              "recipient": "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw="
+            },
+            {
+              "action": "admit",
+              "invitation": "lj2lT-FiS04pbik6EZd1cUgOTaPLnN60DJvpbGbZIoE",
+              "level": "member",
+              "recipient": "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+            },
+            {
+              "action": "admit",
+              "invitation": "isfAJ4bp_7uZ9FMlNJGuuMJU5rqy4Ezqh-32GGmiyPI",
+              "level": "member",
+              "recipient": "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+            }
+          ],
+          "moderator_actions": null,
+          "name": "",
+          "revoked_invitations": [],
+          "threads": []
+        }
+      },
+      "frames": [
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "genesis"
+              ],
+              [
+                "delegation",
+                {
+                  "audience": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                  "id": "KTxyEw8nUKYKQkbuX7X7FdhfweI-BMfHV88NcoQkPP4",
+                  "issuer": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                  "live": true,
+                  "ops": [
+                    "admit_member",
+                    "attest_member_key_v1",
+                    "catalog_bootstrap_v1",
+                    "create_space",
+                    "create_thread",
+                    "issue_invitation",
+                    "remove_member",
+                    "revoke_invitation"
+                  ],
+                  "parent_id": null,
+                  "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+                  "roles": [
+                    "admin",
+                    "moderator"
+                  ],
+                  "sig": "/gdWHfYch4YWC+gw4Xeatu2xtUTWkHhrtOzoNB3SNJwe6akWWTNwD4Ra3adIUg16d3VzSb1YJzhyJ/WW8KvUAg=="
+                }
+              ],
+              [
+                "map",
+                []
+              ]
+            ]
+          ],
+          "cap": [
+            "nil"
+          ],
+          "deps": [],
+          "id": "hh5gFUIQG-Jgqwkc6NcVCBi9F8wxqv819CB1pNHTsIg",
+          "kind": "authority",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "r016Z2mz3jKeFxLtM4llPUfdqpkH28cSpY+F5DNxo400kmSwfzNElJkaRA5Fms9OBpDTM4Kiul29zKcLRF6gDA==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "genesis"
+              ],
+              [
+                "delegation",
+                {
+                  "audience": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                  "id": "qmJHQNH34PtSW7KHM6HmKHF5TWeGbBPJDf0cS8sWzGk",
+                  "issuer": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                  "live": false,
+                  "ops": [],
+                  "parent_id": null,
+                  "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+                  "roles": [],
+                  "sig": "+ZriP4PuiYRsfIlQ8MNSlxKp6xTjY6edbSGZ23HXq5dXDLct7OEnIYWQp0SltL483oLBdLHO7M4MYPVI3N+HDQ=="
+                }
+              ],
+              [
+                "map",
+                [
+                  [
+                    [
+                      "atom",
+                      "__beacon__"
+                    ],
+                    [
+                      "map",
+                      [
+                        [
+                          [
+                            "atom",
+                            "mode"
+                          ],
+                          [
+                            "atom",
+                            "witnessed"
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "version"
+                          ],
+                          [
+                            "int",
+                            1
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "threshold"
+                          ],
+                          [
+                            "int",
+                            2
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "witnesses"
+                          ],
+                          [
+                            "list",
+                            [
+                              [
+                                "bin",
+                                "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw="
+                              ],
+                              [
+                                "bin",
+                                "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                              ],
+                              [
+                                "bin",
+                                "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                              ]
+                            ]
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "max_epoch_step"
+                          ],
+                          [
+                            "int",
+                            1
+                          ]
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "atom",
+                      "__continuation__"
+                    ],
+                    [
+                      "map",
+                      [
+                        [
+                          [
+                            "atom",
+                            "kind"
+                          ],
+                          [
+                            "atom",
+                            "space"
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "mode"
+                          ],
+                          [
+                            "atom",
+                            "bounded_continuation"
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "role"
+                          ],
+                          [
+                            "atom",
+                            "admin"
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "nominee"
+                          ],
+                          [
+                            "bin",
+                            "G7IMpoR6kuVS3l4vsgYevtBkRDKq8tpoeJjahGphq5w="
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "product"
+                          ],
+                          [
+                            "atom",
+                            "treehouse"
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "version"
+                          ],
+                          [
+                            "int",
+                            1
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "threshold"
+                          ],
+                          [
+                            "int",
+                            2
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "witnesses"
+                          ],
+                          [
+                            "list",
+                            [
+                              [
+                                "bin",
+                                "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw="
+                              ],
+                              [
+                                "bin",
+                                "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                              ],
+                              [
+                                "bin",
+                                "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                              ]
+                            ]
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "max_lease_epochs"
+                          ],
+                          [
+                            "int",
+                            7
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "nil"
+          ],
+          "deps": [
+            "hh5gFUIQG-Jgqwkc6NcVCBi9F8wxqv819CB1pNHTsIg"
+          ],
+          "id": "TZ7sQcq2Rl7dn_gm4wDnJs4Nwv3BfyKICmBgssmPV5Y",
+          "kind": "authority",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "/JSwryCH4wgT5G1YduhYJEFJTw/4k5InEf2Fd6NDhCSXrTT0rEgfILLWYbZRgN8LwWm/YW82D3nDM9+uuOkkDQ==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "issue_invitation"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "bin",
+                    "Rmd1L0wySzRSZDduODhuYW9FU2FYS0RIaVlqdHZyUmVoL0NRMFMxd1FMdz0="
+                  ],
+                  [
+                    "list",
+                    []
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "TZ7sQcq2Rl7dn_gm4wDnJs4Nwv3BfyKICmBgssmPV5Y"
+          ],
+          "id": "Oj0IQyEVgvW-wDbnZHoaIjeIP1TrOFuSY3DqB7fu-2s",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "2VNmA5kE8vXm5Jj43OCpzS79dhCtVaxAz0qHVUaF7tSQC6i8A+zwU8uKvTQXewvR6vgktlAUnjcLghxbbqHSDw==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "admit_member"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "bin",
+                    "T2owSVF5RVZndlctd0RiblpIb2FJamVJUDFUck9GdVNZM0RxQjdmdS0ycw=="
+                  ],
+                  [
+                    "bin",
+                    "Rmd1L0wySzRSZDduODhuYW9FU2FYS0RIaVlqdHZyUmVoL0NRMFMxd1FMdz0="
+                  ],
+                  [
+                    "bin",
+                    "bWVtYmVy"
+                  ],
+                  [
+                    "bin",
+                    "R2IxSFpIQzVydmljWHkwSXY2OU8zU1F0eFZyZEJJc2dsZ0s3bWxXMmROREQrcXN0dHFFdDRkclZtNmxaSXE4QU5DTW0zbENkSjMrVm9nelBHY2dmRGc9PQ=="
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "Oj0IQyEVgvW-wDbnZHoaIjeIP1TrOFuSY3DqB7fu-2s"
+          ],
+          "id": "gHajKaFk3TzFdzQnMoF5ZiKIoWLrpl2wcrYzEuMTOY8",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "sYf9LoUstuKXnNlB8pOT6DGPcuHDVfRPX9o1kdE/o8qrTW8eXi9/9SoR65EwMehyXYab4zgVV5ybx1hxHcMDDA==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "issue_invitation"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "bin",
+                    "emFDV0RQMUdTOWROMGtCTU1tUnEwUnFnN2cvRGFXVXlneGdIaGYrVmU5QT0="
+                  ],
+                  [
+                    "list",
+                    []
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "gHajKaFk3TzFdzQnMoF5ZiKIoWLrpl2wcrYzEuMTOY8"
+          ],
+          "id": "lj2lT-FiS04pbik6EZd1cUgOTaPLnN60DJvpbGbZIoE",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "Q5aKpq/o1uZtqnD/dIa2mI6Xz6wBMReGDNdm1oe6n2/k6LacDL8JUi9Zm8n7G4iji8c7Ie9kn1jhBcNLBPA8CA==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "admit_member"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "bin",
+                    "bGoybFQtRmlTMDRwYmlrNkVaZDFjVWdPVGFQTG5ONjBESnZwYkdiWklvRQ=="
+                  ],
+                  [
+                    "bin",
+                    "emFDV0RQMUdTOWROMGtCTU1tUnEwUnFnN2cvRGFXVXlneGdIaGYrVmU5QT0="
+                  ],
+                  [
+                    "bin",
+                    "bWVtYmVy"
+                  ],
+                  [
+                    "bin",
+                    "ZDhZQUpYTHVad05UWm9WRkVMM1ZQMTNNUmw5WWlaa0lNZFNyMFV5a0hCellCMGV6WXlKbzE3clBHYWphaWk2Qno5QXRFb3hFd0dXTlozZmVxb1V6Q0E9PQ=="
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "lj2lT-FiS04pbik6EZd1cUgOTaPLnN60DJvpbGbZIoE"
+          ],
+          "id": "NEFxPEb527DDrS0DF-Jed2ypBMZkCasxJjx45-Mz4gE",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "RCFV287OaRvn1K737fJ5kUHEoZJYlPTH63xrebJlyBxfyRZ/MvBTcUrOmnySe2+4AomdhAC/ka4DzjvTkJA2Aw==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "issue_invitation"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "bin",
+                    "dnp1Mnk1ZGN1RElRcER4MzVua1poYkhPalZma25oWTFIYzFUT2o2cjJLRT0="
+                  ],
+                  [
+                    "list",
+                    []
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "NEFxPEb527DDrS0DF-Jed2ypBMZkCasxJjx45-Mz4gE"
+          ],
+          "id": "isfAJ4bp_7uZ9FMlNJGuuMJU5rqy4Ezqh-32GGmiyPI",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "XhW8ozBZBzxtA7XQq+8O0Xh7d0MGzFDyboVGgKwCeXWarxGaqYPkCWXJhtk+Jvao1a81WoVrkqk1lxISTk7MBg==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "admit_member"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "bin",
+                    "aXNmQUo0YnBfN3VaOUZNbE5KR3V1TUpVNXJxeTRFenFoLTMyR0dtaXlQSQ=="
+                  ],
+                  [
+                    "bin",
+                    "dnp1Mnk1ZGN1RElRcER4MzVua1poYkhPalZma25oWTFIYzFUT2o2cjJLRT0="
+                  ],
+                  [
+                    "bin",
+                    "bWVtYmVy"
+                  ],
+                  [
+                    "bin",
+                    "WloyUVZ1dW9tdG5NZnhHWXo2eEpWVlNFTS9hbkhkbGhRcEd4M2czZkVPRXEyVzJDa0ZVNngzdWhNMDRGWGtQTThuSzg1Q21FaG50ZUdVOVR4ZUpqRHc9PQ=="
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "isfAJ4bp_7uZ9FMlNJGuuMJU5rqy4Ezqh-32GGmiyPI"
+          ],
+          "id": "f-XYjkuZ6zFG-lQ21r8B0m0ZMJdr1X9xzy7J5YBhXF8",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "IK3fK0KeKXANyapvC+e5d9OT0UsZ8lBLgfHm9cnEdGe1Ud5cWqnOHG8nJnjA4Ym+iAMmkpsnYAGVTGih1nCCDA==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "beacon"
+              ],
+              [
+                "int",
+                0
+              ]
+            ]
+          ],
+          "cap": [
+            "nil"
+          ],
+          "deps": [
+            "f-XYjkuZ6zFG-lQ21r8B0m0ZMJdr1X9xzy7J5YBhXF8"
+          ],
+          "id": "RkDq9Jlcr-R711p2cbd6bgfIAojAfgZSxnE3u1d99vA",
+          "kind": "authority",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "q4qpdovYLn/B4jCbh68dOZ+5XHAzv+SG5Lmz7UUNcb7pz6STvhVW8ndezcYsYI/gNc3E9vPHwbGE/lRtZXPGCw==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "attest_member_key_v1"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "map",
+                    [
+                      [
+                        [
+                          "atom",
+                          "deps"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "UmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QQ=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "epoch"
+                        ],
+                        [
+                          "int",
+                          0
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "nonce"
+                        ],
+                        [
+                          "bin",
+                          "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "space"
+                        ],
+                        [
+                          "bin",
+                          "cmVwbGljYTp0cmVlaG91c2U6c3BhY2U6Q1FjME5IS0szaTRDdXA5WFNIcXVRYndJeVBBYUJsdG9fVnR6b091dkQwOCNhdXRob3JpdHk6Ym91bmRlZC1jb250aW51YXRpb24tdjEjcm9vdDozd2hzdV9YMlFrY3ZPXy00NklnU0FCejNuMGlpYk42M2hjVVI2Q2VYRjZr"
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "new_pub"
+                        ],
+                        [
+                          "bin",
+                          "R17RxrDgajDEOrwRBkHOTTO7cfoAcaqnlYiYRG9WoxM="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_pub"
+                        ],
+                        [
+                          "bin",
+                          "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "parents"
+                        ],
+                        [
+                          "list",
+                          []
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "product"
+                        ],
+                        [
+                          "atom",
+                          "treehouse"
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "version"
+                        ],
+                        [
+                          "int",
+                          1
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "vouchers"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "map",
+                              [
+                                [
+                                  [
+                                    "atom",
+                                    "member"
+                                  ],
+                                  [
+                                    "bin",
+                                    "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                                  ]
+                                ],
+                                [
+                                  [
+                                    "atom",
+                                    "admission"
+                                  ],
+                                  [
+                                    "bin",
+                                    "Zi1YWWprdVo2ekZHLWxRMjFyOEIwbTBaTUpkcjFYOXh6eTdKNVlCaFhGOA=="
+                                  ]
+                                ]
+                              ]
+                            ],
+                            [
+                              "map",
+                              [
+                                [
+                                  [
+                                    "atom",
+                                    "member"
+                                  ],
+                                  [
+                                    "bin",
+                                    "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                                  ]
+                                ],
+                                [
+                                  [
+                                    "atom",
+                                    "admission"
+                                  ],
+                                  [
+                                    "bin",
+                                    "TkVGeFBFYjUyN0REclMwREYtSmVkMnlwQk1aa0Nhc3hKang0NS1NejRnRQ=="
+                                  ]
+                                ]
+                              ]
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "epoch_basis"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "UmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QQ=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_admission"
+                        ],
+                        [
+                          "bin",
+                          "Z0hhakthRmszVHpGZHpRbk1vRjVaaUtJb1dMcnBsMndjcll6RXVNVE9ZOA=="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_membership"
+                        ],
+                        [
+                          "atom",
+                          "active"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    "bin",
+                    "5JBnp03DWRashtVRa3h/R7t7fIM1D4xoIEPaXIBqhy4Sua0jsibh707ZWoxw+NCSiPVcCanZGefFWkqjDrUDBg=="
+                  ],
+                  [
+                    "list",
+                    [
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "member"
+                            ],
+                            [
+                              "bin",
+                              "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "signature"
+                            ],
+                            [
+                              "bin",
+                              "xNauXhBjhddc/NR4DopmyEuo/k7qAHAX9oVMkYYs7V81mu4HHtEWXgA/CwF8d3XLr6NBGMPTmajU2A4GMkyjCA=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "member"
+                            ],
+                            [
+                              "bin",
+                              "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "signature"
+                            ],
+                            [
+                              "bin",
+                              "x6EaEcW30qjxnbQNVlE3BZ8Dq1Lnbl47N8+6x5TiPhePjo3xVvwHmYzk5me1ziQ0+m+6YjOThBsXjJArj+JgAA=="
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "RkDq9Jlcr-R711p2cbd6bgfIAojAfgZSxnE3u1d99vA"
+          ],
+          "id": "Hx4OgTNuuqS06LJeIz8M7UhCYUMpzk-7hPdC48VHPNA",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "uOgReg0c16MzRNfiliaDK2VKvti88lfy95I5rhiq+rtyWckGGhGasijaYvSbuGd3QXyxmLqYRbZjf6menxkABw==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "attest_member_key_v1"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "map",
+                    [
+                      [
+                        [
+                          "atom",
+                          "deps"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "UmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QQ=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "epoch"
+                        ],
+                        [
+                          "int",
+                          0
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "nonce"
+                        ],
+                        [
+                          "bin",
+                          "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "space"
+                        ],
+                        [
+                          "bin",
+                          "cmVwbGljYTp0cmVlaG91c2U6c3BhY2U6Q1FjME5IS0szaTRDdXA5WFNIcXVRYndJeVBBYUJsdG9fVnR6b091dkQwOCNhdXRob3JpdHk6Ym91bmRlZC1jb250aW51YXRpb24tdjEjcm9vdDozd2hzdV9YMlFrY3ZPXy00NklnU0FCejNuMGlpYk42M2hjVVI2Q2VYRjZr"
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "new_pub"
+                        ],
+                        [
+                          "bin",
+                          "R17RxrDgajDEOrwRBkHOTTO7cfoAcaqnlYiYRG9WoxM="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_pub"
+                        ],
+                        [
+                          "bin",
+                          "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "parents"
+                        ],
+                        [
+                          "list",
+                          []
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "product"
+                        ],
+                        [
+                          "atom",
+                          "treehouse"
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "version"
+                        ],
+                        [
+                          "int",
+                          1
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "vouchers"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "map",
+                              [
+                                [
+                                  [
+                                    "atom",
+                                    "member"
+                                  ],
+                                  [
+                                    "bin",
+                                    "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                                  ]
+                                ],
+                                [
+                                  [
+                                    "atom",
+                                    "admission"
+                                  ],
+                                  [
+                                    "bin",
+                                    "Zi1YWWprdVo2ekZHLWxRMjFyOEIwbTBaTUpkcjFYOXh6eTdKNVlCaFhGOA=="
+                                  ]
+                                ]
+                              ]
+                            ],
+                            [
+                              "map",
+                              [
+                                [
+                                  [
+                                    "atom",
+                                    "member"
+                                  ],
+                                  [
+                                    "bin",
+                                    "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                                  ]
+                                ],
+                                [
+                                  [
+                                    "atom",
+                                    "admission"
+                                  ],
+                                  [
+                                    "bin",
+                                    "TkVGeFBFYjUyN0REclMwREYtSmVkMnlwQk1aa0Nhc3hKang0NS1NejRnRQ=="
+                                  ]
+                                ]
+                              ]
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "epoch_basis"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "UmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QQ=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_admission"
+                        ],
+                        [
+                          "bin",
+                          "Z0hhakthRmszVHpGZHpRbk1vRjVaaUtJb1dMcnBsMndjcll6RXVNVE9ZOA=="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_membership"
+                        ],
+                        [
+                          "atom",
+                          "active"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    "bin",
+                    "NK22AflInkBf+ZfBguOlETWjSBj/jdpnfORERuB/heyme+JtdK1kMAu8/rgY7hSInWicFCp/AgNBHjyQxMXrDw=="
+                  ],
+                  [
+                    "list",
+                    [
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "member"
+                            ],
+                            [
+                              "bin",
+                              "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "signature"
+                            ],
+                            [
+                              "bin",
+                              "+38fxIgNadga8oea0X8Fsi/0oZvdM/bgKaunzNFZdjdBF9jlnOvaE3KYzrKL+/JQwZP+IqzxWFngXps4CQLGAQ=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "member"
+                            ],
+                            [
+                              "bin",
+                              "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "signature"
+                            ],
+                            [
+                              "bin",
+                              "J0NgtjiFXptuVjdoU1e37GFoGNN6ODJvtSB0UJYTo7inh3h3Zuq3pvyYBDcIe6Oo0Ff9cgeZXZiZm2JW/rYcBg=="
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "RkDq9Jlcr-R711p2cbd6bgfIAojAfgZSxnE3u1d99vA"
+          ],
+          "id": "hjevDHNRH15zaVgGGwo0IPYp12Ht_6gGlfK7mVoLHio",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "ByTryZ5953RGbUTEwhzZ/DvaOprrj+DpBAP12BKshjarjqvPA+4/N4VO+AzWoy+BOzzrbZi848yTPWkbJpcbCA==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "attest_member_key_v1"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "map",
+                    [
+                      [
+                        [
+                          "atom",
+                          "deps"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "SHg0T2dUTnV1cVMwNkxKZUl6OE03VWhDWVVNcHprLTdoUGRDNDhWSFBOQQ=="
+                            ],
+                            [
+                              "bin",
+                              "aGpldkRITlJIMTV6YVZnR0d3bzBJUFlwMTJIdF82Z0dsZks3bVZvTEhpbw=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "epoch"
+                        ],
+                        [
+                          "int",
+                          0
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "nonce"
+                        ],
+                        [
+                          "bin",
+                          "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "space"
+                        ],
+                        [
+                          "bin",
+                          "cmVwbGljYTp0cmVlaG91c2U6c3BhY2U6Q1FjME5IS0szaTRDdXA5WFNIcXVRYndJeVBBYUJsdG9fVnR6b091dkQwOCNhdXRob3JpdHk6Ym91bmRlZC1jb250aW51YXRpb24tdjEjcm9vdDozd2hzdV9YMlFrY3ZPXy00NklnU0FCejNuMGlpYk42M2hjVVI2Q2VYRjZr"
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "new_pub"
+                        ],
+                        [
+                          "bin",
+                          "R17RxrDgajDEOrwRBkHOTTO7cfoAcaqnlYiYRG9WoxM="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_pub"
+                        ],
+                        [
+                          "bin",
+                          "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "parents"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "WGVIeGR5aUF5Qi14RGw4ay14VWFYY3N0bG5qMU13Q3M3dGUzdmJKMnExSQ=="
+                            ],
+                            [
+                              "bin",
+                              "ejFtV2Y5eDB6YjJZbC1vNjZjTjVWbEFsZGswR0dmY01nRFp3UlNOUE5icw=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "product"
+                        ],
+                        [
+                          "atom",
+                          "treehouse"
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "version"
+                        ],
+                        [
+                          "int",
+                          1
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "vouchers"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "map",
+                              [
+                                [
+                                  [
+                                    "atom",
+                                    "member"
+                                  ],
+                                  [
+                                    "bin",
+                                    "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                                  ]
+                                ],
+                                [
+                                  [
+                                    "atom",
+                                    "admission"
+                                  ],
+                                  [
+                                    "bin",
+                                    "Zi1YWWprdVo2ekZHLWxRMjFyOEIwbTBaTUpkcjFYOXh6eTdKNVlCaFhGOA=="
+                                  ]
+                                ]
+                              ]
+                            ],
+                            [
+                              "map",
+                              [
+                                [
+                                  [
+                                    "atom",
+                                    "member"
+                                  ],
+                                  [
+                                    "bin",
+                                    "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                                  ]
+                                ],
+                                [
+                                  [
+                                    "atom",
+                                    "admission"
+                                  ],
+                                  [
+                                    "bin",
+                                    "TkVGeFBFYjUyN0REclMwREYtSmVkMnlwQk1aa0Nhc3hKang0NS1NejRnRQ=="
+                                  ]
+                                ]
+                              ]
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "epoch_basis"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "UmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QQ=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_admission"
+                        ],
+                        [
+                          "bin",
+                          "Z0hhakthRmszVHpGZHpRbk1vRjVaaUtJb1dMcnBsMndjcll6RXVNVE9ZOA=="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_membership"
+                        ],
+                        [
+                          "atom",
+                          "active"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    "bin",
+                    "83AluBLHEhc5QMSQ4PrrZZkl7g0/F0O4U9Hm8i/GDaDe8d6ltxSJVfzL5pkyuHicQSI21R/bXa5mOopusFLRBA=="
+                  ],
+                  [
+                    "list",
+                    [
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "member"
+                            ],
+                            [
+                              "bin",
+                              "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "signature"
+                            ],
+                            [
+                              "bin",
+                              "PhiJm35gHn6Z5Lqe5LNJ99LoBSXDjvlJuMjTrT+DKuyfVwkakyU8S9LoR+lx4v0KehC/AqJATWmkFOs2qn+ECg=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "member"
+                            ],
+                            [
+                              "bin",
+                              "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "signature"
+                            ],
+                            [
+                              "bin",
+                              "Wb2UTpv5pQzW/DYTSy35iuEDvXBA5xYqgb2vo0ORqYVwiM0JXPNC3P3qmGMnnoQVGST2bNPboJWxxMeRlER1Cg=="
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "Hx4OgTNuuqS06LJeIz8M7UhCYUMpzk-7hPdC48VHPNA",
+            "hjevDHNRH15zaVgGGwo0IPYp12Ht_6gGlfK7mVoLHio"
+          ],
+          "id": "8uInyToVc1PvN-5D6OY6Fx5uaVaPb2_ooxFfy5Cb89Y",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "2/vFLyLRHWaTaLWr1h6uqtkz8ovrlODimjV5ID2uW+D4ktQ/VNo+NB14X9S5S4nKgIRCYrAtRZXlMvNeKV6oCw==",
+          "v": 1
+        }
+      ],
+      "group": "resolution",
+      "name": "resolution_as_authored",
+      "old_pub": "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw=",
+      "reason": null,
+      "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+      "wrapper_id": "8uInyToVc1PvN-5D6OY6Fx5uaVaPb2_ooxFfy5Cb89Y"
+    },
+    {
+      "expected": {
+        "frontier": [
+          "8uInyToVc1PvN-5D6OY6Fx5uaVaPb2_ooxFfy5Cb89Y"
+        ],
+        "holders": {
+          "admin": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "moderator": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE="
+        },
+        "links": [
+          {
+            "affected_wrappers": [],
+            "heads": [
+              "SMHBBeiYTtka8nrTW3oSmP3Dgft0JO2gjCPIN0pOFAk"
+            ],
+            "old_pub": "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw=",
+            "status": "attested"
+          }
+        ],
+        "quarantine": [],
+        "records": [
+          {
+            "claim_bytes": "glgddHJlZWhvdXNlLW1lbWJlci1rZXktY2xhaW0tdjGt2epgRGRlcHOCWCtIeDRPZ1ROdXVxUzA2TEplSXo4TTdVaENZVU1wemstN2hQZEM0OFZIUE5BWCtoamV2REhOUkgxNXphVmdHR3dvMElQWXAxMkh0XzZnR2xmSzdtVm9MSGlv2epgRWVwb2NoANnqYEVub25jZVggAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA3Z6mBFc3BhY2VYlnJlcGxpY2E6dHJlZWhvdXNlOnNwYWNlOkNRYzBOSEtLM2k0Q3VwOVhTSHF1UWJ3SXlQQWFCbHRvX1Z0em9PdXZEMDgjYXV0aG9yaXR5OmJvdW5kZWQtY29udGludWF0aW9uLXYxI3Jvb3Q6M3doc3VfWDJRa2N2T18tNDZJZ1NBQnozbjBpaWJONjNoY1VSNkNlWEY2a9nqYEduZXdfcHViWCBHXtHGsOBqMMQ6vBEGQc5NM7tx+gBxqqeViJhEb1ajE9nqYEdvbGRfcHViWCAWC78vYrhF3ufzydqgRJpcoMeJiO2+tF6H8JDRLXBAvNnqYEdwYXJlbnRzglgrWGVIeGR5aUF5Qi14RGw4ay14VWFYY3N0bG5qMU13Q3M3dGUzdmJKMnExSVgrejFtV2Y5eDB6YjJZbC1vNjZjTjVWbEFsZGswR0dmY01nRFp3UlNOUE5ic9nqYEdwcm9kdWN02epgSXRyZWVob3VzZdnqYEd2ZXJzaW9uAdnqYEh2b3VjaGVyc4Ki2epgRm1lbWJlclggvzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KHZ6mBJYWRtaXNzaW9uWCtmLVhZamt1WjZ6RkctbFEyMXI4QjBtMFpNSmRyMVg5eHp5N0o1WUJoWEY4otnqYEZtZW1iZXJYIM2glgz9RkvXTdJATDJkatEaoO4Pw2llMoMYB4X/lXvQ2epgSWFkbWlzc2lvblgrTkVGeFBFYjUyN0REclMwREYtSmVkMnlwQk1aa0Nhc3hKang0NS1NejRnRdnqYEtlcG9jaF9iYXNpc4FYK1JrRHE5Smxjci1SNzExcDJjYmQ2YmdmSUFvakFmZ1pTeG5FM3UxZDk5dkHZ6mBNb2xkX2FkbWlzc2lvblgrZ0hhakthRmszVHpGZHpRbk1vRjVaaUtJb1dMcnBsMndjcll6RXVNVE9ZONnqYE5vbGRfbWVtYmVyc2hpcNnqYEZhY3RpdmU=",
+            "claim_id": "SMHBBeiYTtka8nrTW3oSmP3Dgft0JO2gjCPIN0pOFAk",
+            "wrappers": [
+              {
+                "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                "cap_id": "KTxyEw8nUKYKQkbuX7X7FdhfweI-BMfHV88NcoQkPP4",
+                "certificate_bytes": "o9nqYEVjbGFpba3Z6mBEZGVwc4JYK0h4NE9nVE51dXFTMDZMSmVJejhNN1VoQ1lVTXB6ay03aFBkQzQ4VkhQTkFYK2hqZXZESE5SSDE1emFWZ0dHd28wSVBZcDEySHRfNmdHbGZLN21Wb0xIaW/Z6mBFZXBvY2gA2epgRW5vbmNlWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADdnqYEVzcGFjZViWcmVwbGljYTp0cmVlaG91c2U6c3BhY2U6Q1FjME5IS0szaTRDdXA5WFNIcXVRYndJeVBBYUJsdG9fVnR6b091dkQwOCNhdXRob3JpdHk6Ym91bmRlZC1jb250aW51YXRpb24tdjEjcm9vdDozd2hzdV9YMlFrY3ZPXy00NklnU0FCejNuMGlpYk42M2hjVVI2Q2VYRjZr2epgR25ld19wdWJYIEde0caw4GowxDq8EQZBzk0zu3H6AHGqp5WImERvVqMT2epgR29sZF9wdWJYIBYLvy9iuEXe5/PJ2qBEmlygx4mI7b60XofwkNEtcEC82epgR3BhcmVudHOCWCtYZUh4ZHlpQXlCLXhEbDhrLXhVYVhjc3RsbmoxTXdDczd0ZTN2YkoycTFJWCt6MW1XZjl4MHpiMllsLW82NmNONVZsQWxkazBHR2ZjTWdEWndSU05QTmJz2epgR3Byb2R1Y3TZ6mBJdHJlZWhvdXNl2epgR3ZlcnNpb24B2epgSHZvdWNoZXJzgqLZ6mBGbWVtYmVyWCC/O7bLl1y4MhCkPHfmeRmFsc6NV+SeFjUdzVM6PqvYodnqYElhZG1pc3Npb25YK2YtWFlqa3VaNnpGRy1sUTIxcjhCMG0wWk1KZHIxWDl4enk3SjVZQmhYRjii2epgRm1lbWJlclggzaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9DZ6mBJYWRtaXNzaW9uWCtORUZ4UEViNTI3RERyUzBERi1KZWQyeXBCTVprQ2FzeEpqeDQ1LU16NGdF2epgS2Vwb2NoX2Jhc2lzgVgrUmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QdnqYE1vbGRfYWRtaXNzaW9uWCtnSGFqS2FGazNUekZkelFuTW9GNVppS0lvV0xycGwyd2NyWXpFdU1UT1k42epgTm9sZF9tZW1iZXJzaGlw2epgRmFjdGl2ZdnqYEd2b3VjaGVzgqLZ6mBGbWVtYmVyWCC/O7bLl1y4MhCkPHfmeRmFsc6NV+SeFjUdzVM6PqvYodnqYElzaWduYXR1cmVYQD4YiZt+YB5+meS6nuSzSffS6AUlw475SbjI060/gyrsn1cJGpMlPEvS6EfpceL9CnoQvwKiQE1ppBTrNqp/hAqi2epgRm1lbWJlclggzaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9DZ6mBJc2lnbmF0dXJlWEBZvZROm/mlDNb8NhNLLfmK4QO9cEDnFiqBva+jQ5GphXCIzQlc80Lc/eqYYyeehBUZJPZs09uglbHEx5GURHUK2epgSnBvc3Nlc3Npb25YQPNwJbgSxxIXOUDEkOD662WZJe4NPxdDuFPR5vIvxg2g3vHepbcUiVX8y+aZMrh4nEEiNtUf212uZjqKbrBS0QQ=",
+                "op_id": "8uInyToVc1PvN-5D6OY6Fx5uaVaPb2_ooxFfy5Cb89Y"
+              }
+            ]
+          },
+          {
+            "claim_bytes": "glgddHJlZWhvdXNlLW1lbWJlci1rZXktY2xhaW0tdjGt2epgRGRlcHOBWCtSa0RxOUpsY3ItUjcxMXAyY2JkNmJnZklBb2pBZmdaU3huRTN1MWQ5OXZB2epgRWVwb2NoANnqYEVub25jZVggAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADZ6mBFc3BhY2VYlnJlcGxpY2E6dHJlZWhvdXNlOnNwYWNlOkNRYzBOSEtLM2k0Q3VwOVhTSHF1UWJ3SXlQQWFCbHRvX1Z0em9PdXZEMDgjYXV0aG9yaXR5OmJvdW5kZWQtY29udGludWF0aW9uLXYxI3Jvb3Q6M3doc3VfWDJRa2N2T18tNDZJZ1NBQnozbjBpaWJONjNoY1VSNkNlWEY2a9nqYEduZXdfcHViWCBHXtHGsOBqMMQ6vBEGQc5NM7tx+gBxqqeViJhEb1ajE9nqYEdvbGRfcHViWCAWC78vYrhF3ufzydqgRJpcoMeJiO2+tF6H8JDRLXBAvNnqYEdwYXJlbnRzgNnqYEdwcm9kdWN02epgSXRyZWVob3VzZdnqYEd2ZXJzaW9uAdnqYEh2b3VjaGVyc4Ki2epgRm1lbWJlclggvzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KHZ6mBJYWRtaXNzaW9uWCtmLVhZamt1WjZ6RkctbFEyMXI4QjBtMFpNSmRyMVg5eHp5N0o1WUJoWEY4otnqYEZtZW1iZXJYIM2glgz9RkvXTdJATDJkatEaoO4Pw2llMoMYB4X/lXvQ2epgSWFkbWlzc2lvblgrTkVGeFBFYjUyN0REclMwREYtSmVkMnlwQk1aa0Nhc3hKang0NS1NejRnRdnqYEtlcG9jaF9iYXNpc4FYK1JrRHE5Smxjci1SNzExcDJjYmQ2YmdmSUFvakFmZ1pTeG5FM3UxZDk5dkHZ6mBNb2xkX2FkbWlzc2lvblgrZ0hhakthRmszVHpGZHpRbk1vRjVaaUtJb1dMcnBsMndjcll6RXVNVE9ZONnqYE5vbGRfbWVtYmVyc2hpcNnqYEZhY3RpdmU=",
+            "claim_id": "XeHxdyiAyB-xDl8k-xUaXcstlnj1MwCs7te3vbJ2q1I",
+            "wrappers": [
+              {
+                "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                "cap_id": "KTxyEw8nUKYKQkbuX7X7FdhfweI-BMfHV88NcoQkPP4",
+                "certificate_bytes": "o9nqYEVjbGFpba3Z6mBEZGVwc4FYK1JrRHE5Smxjci1SNzExcDJjYmQ2YmdmSUFvakFmZ1pTeG5FM3UxZDk5dkHZ6mBFZXBvY2gA2epgRW5vbmNlWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANnqYEVzcGFjZViWcmVwbGljYTp0cmVlaG91c2U6c3BhY2U6Q1FjME5IS0szaTRDdXA5WFNIcXVRYndJeVBBYUJsdG9fVnR6b091dkQwOCNhdXRob3JpdHk6Ym91bmRlZC1jb250aW51YXRpb24tdjEjcm9vdDozd2hzdV9YMlFrY3ZPXy00NklnU0FCejNuMGlpYk42M2hjVVI2Q2VYRjZr2epgR25ld19wdWJYIEde0caw4GowxDq8EQZBzk0zu3H6AHGqp5WImERvVqMT2epgR29sZF9wdWJYIBYLvy9iuEXe5/PJ2qBEmlygx4mI7b60XofwkNEtcEC82epgR3BhcmVudHOA2epgR3Byb2R1Y3TZ6mBJdHJlZWhvdXNl2epgR3ZlcnNpb24B2epgSHZvdWNoZXJzgqLZ6mBGbWVtYmVyWCC/O7bLl1y4MhCkPHfmeRmFsc6NV+SeFjUdzVM6PqvYodnqYElhZG1pc3Npb25YK2YtWFlqa3VaNnpGRy1sUTIxcjhCMG0wWk1KZHIxWDl4enk3SjVZQmhYRjii2epgRm1lbWJlclggzaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9DZ6mBJYWRtaXNzaW9uWCtORUZ4UEViNTI3RERyUzBERi1KZWQyeXBCTVprQ2FzeEpqeDQ1LU16NGdF2epgS2Vwb2NoX2Jhc2lzgVgrUmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QdnqYE1vbGRfYWRtaXNzaW9uWCtnSGFqS2FGazNUekZkelFuTW9GNVppS0lvV0xycGwyd2NyWXpFdU1UT1k42epgTm9sZF9tZW1iZXJzaGlw2epgRmFjdGl2ZdnqYEd2b3VjaGVzgqLZ6mBGbWVtYmVyWCC/O7bLl1y4MhCkPHfmeRmFsc6NV+SeFjUdzVM6PqvYodnqYElzaWduYXR1cmVYQMTWrl4QY4XXXPzUeA6KZshLqP5O6gBwF/aFTJGGLO1fNZruBx7RFl4APwsBfHd1y6+jQRjD05mo1NgOBjJMowii2epgRm1lbWJlclggzaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9DZ6mBJc2lnbmF0dXJlWEDHoRoRxbfSqPGdtA1WUTcFnwOrUuduXjs3z7rHlOI+F4+OjfFW/AeZjOTmZ7XOJDT6b7piM5OEGxeMkCuP4mAA2epgSnBvc3Nlc3Npb25YQOSQZ6dNw1kWrIbVUWt4f0e7e3yDNQ+MaCBD2lyAaocuErmtI7Im4e9O2VqMcPjQkoj1XAmp2RnnxVpKow61AwY=",
+                "op_id": "Hx4OgTNuuqS06LJeIz8M7UhCYUMpzk-7hPdC48VHPNA"
+              }
+            ]
+          },
+          {
+            "claim_bytes": "glgddHJlZWhvdXNlLW1lbWJlci1rZXktY2xhaW0tdjGt2epgRGRlcHOBWCtSa0RxOUpsY3ItUjcxMXAyY2JkNmJnZklBb2pBZmdaU3huRTN1MWQ5OXZB2epgRWVwb2NoANnqYEVub25jZVggAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAzZ6mBFc3BhY2VYlnJlcGxpY2E6dHJlZWhvdXNlOnNwYWNlOkNRYzBOSEtLM2k0Q3VwOVhTSHF1UWJ3SXlQQWFCbHRvX1Z0em9PdXZEMDgjYXV0aG9yaXR5OmJvdW5kZWQtY29udGludWF0aW9uLXYxI3Jvb3Q6M3doc3VfWDJRa2N2T18tNDZJZ1NBQnozbjBpaWJONjNoY1VSNkNlWEY2a9nqYEduZXdfcHViWCBHXtHGsOBqMMQ6vBEGQc5NM7tx+gBxqqeViJhEb1ajE9nqYEdvbGRfcHViWCAWC78vYrhF3ufzydqgRJpcoMeJiO2+tF6H8JDRLXBAvNnqYEdwYXJlbnRzgNnqYEdwcm9kdWN02epgSXRyZWVob3VzZdnqYEd2ZXJzaW9uAdnqYEh2b3VjaGVyc4Ki2epgRm1lbWJlclggvzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KHZ6mBJYWRtaXNzaW9uWCtmLVhZamt1WjZ6RkctbFEyMXI4QjBtMFpNSmRyMVg5eHp5N0o1WUJoWEY4otnqYEZtZW1iZXJYIM2glgz9RkvXTdJATDJkatEaoO4Pw2llMoMYB4X/lXvQ2epgSWFkbWlzc2lvblgrTkVGeFBFYjUyN0REclMwREYtSmVkMnlwQk1aa0Nhc3hKang0NS1NejRnRdnqYEtlcG9jaF9iYXNpc4FYK1JrRHE5Smxjci1SNzExcDJjYmQ2YmdmSUFvakFmZ1pTeG5FM3UxZDk5dkHZ6mBNb2xkX2FkbWlzc2lvblgrZ0hhakthRmszVHpGZHpRbk1vRjVaaUtJb1dMcnBsMndjcll6RXVNVE9ZONnqYE5vbGRfbWVtYmVyc2hpcNnqYEZhY3RpdmU=",
+            "claim_id": "z1mWf9x0zb2Yl-o66cN5VlAldk0GGfcMgDZwRSNPNbs",
+            "wrappers": [
+              {
+                "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                "cap_id": "KTxyEw8nUKYKQkbuX7X7FdhfweI-BMfHV88NcoQkPP4",
+                "certificate_bytes": "o9nqYEVjbGFpba3Z6mBEZGVwc4FYK1JrRHE5Smxjci1SNzExcDJjYmQ2YmdmSUFvakFmZ1pTeG5FM3UxZDk5dkHZ6mBFZXBvY2gA2epgRW5vbmNlWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADNnqYEVzcGFjZViWcmVwbGljYTp0cmVlaG91c2U6c3BhY2U6Q1FjME5IS0szaTRDdXA5WFNIcXVRYndJeVBBYUJsdG9fVnR6b091dkQwOCNhdXRob3JpdHk6Ym91bmRlZC1jb250aW51YXRpb24tdjEjcm9vdDozd2hzdV9YMlFrY3ZPXy00NklnU0FCejNuMGlpYk42M2hjVVI2Q2VYRjZr2epgR25ld19wdWJYIEde0caw4GowxDq8EQZBzk0zu3H6AHGqp5WImERvVqMT2epgR29sZF9wdWJYIBYLvy9iuEXe5/PJ2qBEmlygx4mI7b60XofwkNEtcEC82epgR3BhcmVudHOA2epgR3Byb2R1Y3TZ6mBJdHJlZWhvdXNl2epgR3ZlcnNpb24B2epgSHZvdWNoZXJzgqLZ6mBGbWVtYmVyWCC/O7bLl1y4MhCkPHfmeRmFsc6NV+SeFjUdzVM6PqvYodnqYElhZG1pc3Npb25YK2YtWFlqa3VaNnpGRy1sUTIxcjhCMG0wWk1KZHIxWDl4enk3SjVZQmhYRjii2epgRm1lbWJlclggzaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9DZ6mBJYWRtaXNzaW9uWCtORUZ4UEViNTI3RERyUzBERi1KZWQyeXBCTVprQ2FzeEpqeDQ1LU16NGdF2epgS2Vwb2NoX2Jhc2lzgVgrUmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QdnqYE1vbGRfYWRtaXNzaW9uWCtnSGFqS2FGazNUekZkelFuTW9GNVppS0lvV0xycGwyd2NyWXpFdU1UT1k42epgTm9sZF9tZW1iZXJzaGlw2epgRmFjdGl2ZdnqYEd2b3VjaGVzgqLZ6mBGbWVtYmVyWCC/O7bLl1y4MhCkPHfmeRmFsc6NV+SeFjUdzVM6PqvYodnqYElzaWduYXR1cmVYQPt/H8SIDWnYGvKHmtF/BbIv9KGb3TP24Cmrp8zRWXY3QRfY5Zzr2hNymM6yi/vyUMGT/iKs8VhZ4F6bOAkCxgGi2epgRm1lbWJlclggzaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9DZ6mBJc2lnbmF0dXJlWEAnQ2C2OIVem25WN2hTV7fsYWgY03o4Mm+1IHRQlhOjuKeHeHdm6rem/JgENwh7o6jQV/1yB5ldmJmbYlb+thwG2epgSnBvc3Nlc3Npb25YQDSttgH5SJ5AX/mXwYLjpRE1o0gY/43aZ3zkREbgf4XspnvibXStZDALvP64GO4UiJ1onBQqfwIDQR48kMTF6w8=",
+                "op_id": "hjevDHNRH15zaVgGGwo0IPYp12Ht_6gGlfK7mVoLHio"
+              }
+            ]
+          }
+        ],
+        "state": {
+          "admin_actions": "attest_member_key_v1",
+          "invitations": [
+            {
+              "recipient": "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw=",
+              "threads": []
+            },
+            {
+              "recipient": "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A=",
+              "threads": []
+            },
+            {
+              "recipient": "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE=",
+              "threads": []
+            }
+          ],
+          "members": [
+            "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw=",
+            "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE=",
+            "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+          ],
+          "membership_events": [
+            {
+              "action": "admit",
+              "invitation": "Oj0IQyEVgvW-wDbnZHoaIjeIP1TrOFuSY3DqB7fu-2s",
+              "level": "member",
+              "recipient": "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw="
+            },
+            {
+              "action": "admit",
+              "invitation": "lj2lT-FiS04pbik6EZd1cUgOTaPLnN60DJvpbGbZIoE",
+              "level": "member",
+              "recipient": "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+            },
+            {
+              "action": "admit",
+              "invitation": "isfAJ4bp_7uZ9FMlNJGuuMJU5rqy4Ezqh-32GGmiyPI",
+              "level": "member",
+              "recipient": "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+            }
+          ],
+          "moderator_actions": null,
+          "name": "",
+          "revoked_invitations": [],
+          "threads": []
+        }
+      },
+      "frames": [
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "genesis"
+              ],
+              [
+                "delegation",
+                {
+                  "audience": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                  "id": "KTxyEw8nUKYKQkbuX7X7FdhfweI-BMfHV88NcoQkPP4",
+                  "issuer": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                  "live": true,
+                  "ops": [
+                    "admit_member",
+                    "attest_member_key_v1",
+                    "catalog_bootstrap_v1",
+                    "create_space",
+                    "create_thread",
+                    "issue_invitation",
+                    "remove_member",
+                    "revoke_invitation"
+                  ],
+                  "parent_id": null,
+                  "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+                  "roles": [
+                    "admin",
+                    "moderator"
+                  ],
+                  "sig": "/gdWHfYch4YWC+gw4Xeatu2xtUTWkHhrtOzoNB3SNJwe6akWWTNwD4Ra3adIUg16d3VzSb1YJzhyJ/WW8KvUAg=="
+                }
+              ],
+              [
+                "map",
+                []
+              ]
+            ]
+          ],
+          "cap": [
+            "nil"
+          ],
+          "deps": [],
+          "id": "hh5gFUIQG-Jgqwkc6NcVCBi9F8wxqv819CB1pNHTsIg",
+          "kind": "authority",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "r016Z2mz3jKeFxLtM4llPUfdqpkH28cSpY+F5DNxo400kmSwfzNElJkaRA5Fms9OBpDTM4Kiul29zKcLRF6gDA==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "genesis"
+              ],
+              [
+                "delegation",
+                {
+                  "audience": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                  "id": "qmJHQNH34PtSW7KHM6HmKHF5TWeGbBPJDf0cS8sWzGk",
+                  "issuer": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                  "live": false,
+                  "ops": [],
+                  "parent_id": null,
+                  "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+                  "roles": [],
+                  "sig": "+ZriP4PuiYRsfIlQ8MNSlxKp6xTjY6edbSGZ23HXq5dXDLct7OEnIYWQp0SltL483oLBdLHO7M4MYPVI3N+HDQ=="
+                }
+              ],
+              [
+                "map",
+                [
+                  [
+                    [
+                      "atom",
+                      "__beacon__"
+                    ],
+                    [
+                      "map",
+                      [
+                        [
+                          [
+                            "atom",
+                            "mode"
+                          ],
+                          [
+                            "atom",
+                            "witnessed"
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "version"
+                          ],
+                          [
+                            "int",
+                            1
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "threshold"
+                          ],
+                          [
+                            "int",
+                            2
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "witnesses"
+                          ],
+                          [
+                            "list",
+                            [
+                              [
+                                "bin",
+                                "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw="
+                              ],
+                              [
+                                "bin",
+                                "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                              ],
+                              [
+                                "bin",
+                                "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                              ]
+                            ]
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "max_epoch_step"
+                          ],
+                          [
+                            "int",
+                            1
+                          ]
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "atom",
+                      "__continuation__"
+                    ],
+                    [
+                      "map",
+                      [
+                        [
+                          [
+                            "atom",
+                            "kind"
+                          ],
+                          [
+                            "atom",
+                            "space"
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "mode"
+                          ],
+                          [
+                            "atom",
+                            "bounded_continuation"
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "role"
+                          ],
+                          [
+                            "atom",
+                            "admin"
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "nominee"
+                          ],
+                          [
+                            "bin",
+                            "G7IMpoR6kuVS3l4vsgYevtBkRDKq8tpoeJjahGphq5w="
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "product"
+                          ],
+                          [
+                            "atom",
+                            "treehouse"
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "version"
+                          ],
+                          [
+                            "int",
+                            1
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "threshold"
+                          ],
+                          [
+                            "int",
+                            2
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "witnesses"
+                          ],
+                          [
+                            "list",
+                            [
+                              [
+                                "bin",
+                                "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw="
+                              ],
+                              [
+                                "bin",
+                                "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                              ],
+                              [
+                                "bin",
+                                "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                              ]
+                            ]
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "max_lease_epochs"
+                          ],
+                          [
+                            "int",
+                            7
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "nil"
+          ],
+          "deps": [
+            "hh5gFUIQG-Jgqwkc6NcVCBi9F8wxqv819CB1pNHTsIg"
+          ],
+          "id": "TZ7sQcq2Rl7dn_gm4wDnJs4Nwv3BfyKICmBgssmPV5Y",
+          "kind": "authority",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "/JSwryCH4wgT5G1YduhYJEFJTw/4k5InEf2Fd6NDhCSXrTT0rEgfILLWYbZRgN8LwWm/YW82D3nDM9+uuOkkDQ==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "issue_invitation"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "bin",
+                    "Rmd1L0wySzRSZDduODhuYW9FU2FYS0RIaVlqdHZyUmVoL0NRMFMxd1FMdz0="
+                  ],
+                  [
+                    "list",
+                    []
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "TZ7sQcq2Rl7dn_gm4wDnJs4Nwv3BfyKICmBgssmPV5Y"
+          ],
+          "id": "Oj0IQyEVgvW-wDbnZHoaIjeIP1TrOFuSY3DqB7fu-2s",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "2VNmA5kE8vXm5Jj43OCpzS79dhCtVaxAz0qHVUaF7tSQC6i8A+zwU8uKvTQXewvR6vgktlAUnjcLghxbbqHSDw==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "admit_member"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "bin",
+                    "T2owSVF5RVZndlctd0RiblpIb2FJamVJUDFUck9GdVNZM0RxQjdmdS0ycw=="
+                  ],
+                  [
+                    "bin",
+                    "Rmd1L0wySzRSZDduODhuYW9FU2FYS0RIaVlqdHZyUmVoL0NRMFMxd1FMdz0="
+                  ],
+                  [
+                    "bin",
+                    "bWVtYmVy"
+                  ],
+                  [
+                    "bin",
+                    "R2IxSFpIQzVydmljWHkwSXY2OU8zU1F0eFZyZEJJc2dsZ0s3bWxXMmROREQrcXN0dHFFdDRkclZtNmxaSXE4QU5DTW0zbENkSjMrVm9nelBHY2dmRGc9PQ=="
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "Oj0IQyEVgvW-wDbnZHoaIjeIP1TrOFuSY3DqB7fu-2s"
+          ],
+          "id": "gHajKaFk3TzFdzQnMoF5ZiKIoWLrpl2wcrYzEuMTOY8",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "sYf9LoUstuKXnNlB8pOT6DGPcuHDVfRPX9o1kdE/o8qrTW8eXi9/9SoR65EwMehyXYab4zgVV5ybx1hxHcMDDA==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "issue_invitation"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "bin",
+                    "emFDV0RQMUdTOWROMGtCTU1tUnEwUnFnN2cvRGFXVXlneGdIaGYrVmU5QT0="
+                  ],
+                  [
+                    "list",
+                    []
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "gHajKaFk3TzFdzQnMoF5ZiKIoWLrpl2wcrYzEuMTOY8"
+          ],
+          "id": "lj2lT-FiS04pbik6EZd1cUgOTaPLnN60DJvpbGbZIoE",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "Q5aKpq/o1uZtqnD/dIa2mI6Xz6wBMReGDNdm1oe6n2/k6LacDL8JUi9Zm8n7G4iji8c7Ie9kn1jhBcNLBPA8CA==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "admit_member"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "bin",
+                    "bGoybFQtRmlTMDRwYmlrNkVaZDFjVWdPVGFQTG5ONjBESnZwYkdiWklvRQ=="
+                  ],
+                  [
+                    "bin",
+                    "emFDV0RQMUdTOWROMGtCTU1tUnEwUnFnN2cvRGFXVXlneGdIaGYrVmU5QT0="
+                  ],
+                  [
+                    "bin",
+                    "bWVtYmVy"
+                  ],
+                  [
+                    "bin",
+                    "ZDhZQUpYTHVad05UWm9WRkVMM1ZQMTNNUmw5WWlaa0lNZFNyMFV5a0hCellCMGV6WXlKbzE3clBHYWphaWk2Qno5QXRFb3hFd0dXTlozZmVxb1V6Q0E9PQ=="
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "lj2lT-FiS04pbik6EZd1cUgOTaPLnN60DJvpbGbZIoE"
+          ],
+          "id": "NEFxPEb527DDrS0DF-Jed2ypBMZkCasxJjx45-Mz4gE",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "RCFV287OaRvn1K737fJ5kUHEoZJYlPTH63xrebJlyBxfyRZ/MvBTcUrOmnySe2+4AomdhAC/ka4DzjvTkJA2Aw==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "issue_invitation"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "bin",
+                    "dnp1Mnk1ZGN1RElRcER4MzVua1poYkhPalZma25oWTFIYzFUT2o2cjJLRT0="
+                  ],
+                  [
+                    "list",
+                    []
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "NEFxPEb527DDrS0DF-Jed2ypBMZkCasxJjx45-Mz4gE"
+          ],
+          "id": "isfAJ4bp_7uZ9FMlNJGuuMJU5rqy4Ezqh-32GGmiyPI",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "XhW8ozBZBzxtA7XQq+8O0Xh7d0MGzFDyboVGgKwCeXWarxGaqYPkCWXJhtk+Jvao1a81WoVrkqk1lxISTk7MBg==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "admit_member"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "bin",
+                    "aXNmQUo0YnBfN3VaOUZNbE5KR3V1TUpVNXJxeTRFenFoLTMyR0dtaXlQSQ=="
+                  ],
+                  [
+                    "bin",
+                    "dnp1Mnk1ZGN1RElRcER4MzVua1poYkhPalZma25oWTFIYzFUT2o2cjJLRT0="
+                  ],
+                  [
+                    "bin",
+                    "bWVtYmVy"
+                  ],
+                  [
+                    "bin",
+                    "WloyUVZ1dW9tdG5NZnhHWXo2eEpWVlNFTS9hbkhkbGhRcEd4M2czZkVPRXEyVzJDa0ZVNngzdWhNMDRGWGtQTThuSzg1Q21FaG50ZUdVOVR4ZUpqRHc9PQ=="
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "isfAJ4bp_7uZ9FMlNJGuuMJU5rqy4Ezqh-32GGmiyPI"
+          ],
+          "id": "f-XYjkuZ6zFG-lQ21r8B0m0ZMJdr1X9xzy7J5YBhXF8",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "IK3fK0KeKXANyapvC+e5d9OT0UsZ8lBLgfHm9cnEdGe1Ud5cWqnOHG8nJnjA4Ym+iAMmkpsnYAGVTGih1nCCDA==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "beacon"
+              ],
+              [
+                "int",
+                0
+              ]
+            ]
+          ],
+          "cap": [
+            "nil"
+          ],
+          "deps": [
+            "f-XYjkuZ6zFG-lQ21r8B0m0ZMJdr1X9xzy7J5YBhXF8"
+          ],
+          "id": "RkDq9Jlcr-R711p2cbd6bgfIAojAfgZSxnE3u1d99vA",
+          "kind": "authority",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "q4qpdovYLn/B4jCbh68dOZ+5XHAzv+SG5Lmz7UUNcb7pz6STvhVW8ndezcYsYI/gNc3E9vPHwbGE/lRtZXPGCw==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "attest_member_key_v1"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "map",
+                    [
+                      [
+                        [
+                          "atom",
+                          "deps"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "UmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QQ=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "epoch"
+                        ],
+                        [
+                          "int",
+                          0
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "nonce"
+                        ],
+                        [
+                          "bin",
+                          "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "space"
+                        ],
+                        [
+                          "bin",
+                          "cmVwbGljYTp0cmVlaG91c2U6c3BhY2U6Q1FjME5IS0szaTRDdXA5WFNIcXVRYndJeVBBYUJsdG9fVnR6b091dkQwOCNhdXRob3JpdHk6Ym91bmRlZC1jb250aW51YXRpb24tdjEjcm9vdDozd2hzdV9YMlFrY3ZPXy00NklnU0FCejNuMGlpYk42M2hjVVI2Q2VYRjZr"
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "new_pub"
+                        ],
+                        [
+                          "bin",
+                          "R17RxrDgajDEOrwRBkHOTTO7cfoAcaqnlYiYRG9WoxM="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_pub"
+                        ],
+                        [
+                          "bin",
+                          "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "parents"
+                        ],
+                        [
+                          "list",
+                          []
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "product"
+                        ],
+                        [
+                          "atom",
+                          "treehouse"
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "version"
+                        ],
+                        [
+                          "int",
+                          1
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "vouchers"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "map",
+                              [
+                                [
+                                  [
+                                    "atom",
+                                    "member"
+                                  ],
+                                  [
+                                    "bin",
+                                    "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                                  ]
+                                ],
+                                [
+                                  [
+                                    "atom",
+                                    "admission"
+                                  ],
+                                  [
+                                    "bin",
+                                    "Zi1YWWprdVo2ekZHLWxRMjFyOEIwbTBaTUpkcjFYOXh6eTdKNVlCaFhGOA=="
+                                  ]
+                                ]
+                              ]
+                            ],
+                            [
+                              "map",
+                              [
+                                [
+                                  [
+                                    "atom",
+                                    "member"
+                                  ],
+                                  [
+                                    "bin",
+                                    "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                                  ]
+                                ],
+                                [
+                                  [
+                                    "atom",
+                                    "admission"
+                                  ],
+                                  [
+                                    "bin",
+                                    "TkVGeFBFYjUyN0REclMwREYtSmVkMnlwQk1aa0Nhc3hKang0NS1NejRnRQ=="
+                                  ]
+                                ]
+                              ]
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "epoch_basis"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "UmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QQ=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_admission"
+                        ],
+                        [
+                          "bin",
+                          "Z0hhakthRmszVHpGZHpRbk1vRjVaaUtJb1dMcnBsMndjcll6RXVNVE9ZOA=="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_membership"
+                        ],
+                        [
+                          "atom",
+                          "active"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    "bin",
+                    "5JBnp03DWRashtVRa3h/R7t7fIM1D4xoIEPaXIBqhy4Sua0jsibh707ZWoxw+NCSiPVcCanZGefFWkqjDrUDBg=="
+                  ],
+                  [
+                    "list",
+                    [
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "member"
+                            ],
+                            [
+                              "bin",
+                              "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "signature"
+                            ],
+                            [
+                              "bin",
+                              "xNauXhBjhddc/NR4DopmyEuo/k7qAHAX9oVMkYYs7V81mu4HHtEWXgA/CwF8d3XLr6NBGMPTmajU2A4GMkyjCA=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "member"
+                            ],
+                            [
+                              "bin",
+                              "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "signature"
+                            ],
+                            [
+                              "bin",
+                              "x6EaEcW30qjxnbQNVlE3BZ8Dq1Lnbl47N8+6x5TiPhePjo3xVvwHmYzk5me1ziQ0+m+6YjOThBsXjJArj+JgAA=="
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "RkDq9Jlcr-R711p2cbd6bgfIAojAfgZSxnE3u1d99vA"
+          ],
+          "id": "Hx4OgTNuuqS06LJeIz8M7UhCYUMpzk-7hPdC48VHPNA",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "uOgReg0c16MzRNfiliaDK2VKvti88lfy95I5rhiq+rtyWckGGhGasijaYvSbuGd3QXyxmLqYRbZjf6menxkABw==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "attest_member_key_v1"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "map",
+                    [
+                      [
+                        [
+                          "atom",
+                          "deps"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "UmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QQ=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "epoch"
+                        ],
+                        [
+                          "int",
+                          0
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "nonce"
+                        ],
+                        [
+                          "bin",
+                          "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "space"
+                        ],
+                        [
+                          "bin",
+                          "cmVwbGljYTp0cmVlaG91c2U6c3BhY2U6Q1FjME5IS0szaTRDdXA5WFNIcXVRYndJeVBBYUJsdG9fVnR6b091dkQwOCNhdXRob3JpdHk6Ym91bmRlZC1jb250aW51YXRpb24tdjEjcm9vdDozd2hzdV9YMlFrY3ZPXy00NklnU0FCejNuMGlpYk42M2hjVVI2Q2VYRjZr"
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "new_pub"
+                        ],
+                        [
+                          "bin",
+                          "R17RxrDgajDEOrwRBkHOTTO7cfoAcaqnlYiYRG9WoxM="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_pub"
+                        ],
+                        [
+                          "bin",
+                          "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "parents"
+                        ],
+                        [
+                          "list",
+                          []
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "product"
+                        ],
+                        [
+                          "atom",
+                          "treehouse"
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "version"
+                        ],
+                        [
+                          "int",
+                          1
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "vouchers"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "map",
+                              [
+                                [
+                                  [
+                                    "atom",
+                                    "member"
+                                  ],
+                                  [
+                                    "bin",
+                                    "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                                  ]
+                                ],
+                                [
+                                  [
+                                    "atom",
+                                    "admission"
+                                  ],
+                                  [
+                                    "bin",
+                                    "Zi1YWWprdVo2ekZHLWxRMjFyOEIwbTBaTUpkcjFYOXh6eTdKNVlCaFhGOA=="
+                                  ]
+                                ]
+                              ]
+                            ],
+                            [
+                              "map",
+                              [
+                                [
+                                  [
+                                    "atom",
+                                    "member"
+                                  ],
+                                  [
+                                    "bin",
+                                    "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                                  ]
+                                ],
+                                [
+                                  [
+                                    "atom",
+                                    "admission"
+                                  ],
+                                  [
+                                    "bin",
+                                    "TkVGeFBFYjUyN0REclMwREYtSmVkMnlwQk1aa0Nhc3hKang0NS1NejRnRQ=="
+                                  ]
+                                ]
+                              ]
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "epoch_basis"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "UmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QQ=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_admission"
+                        ],
+                        [
+                          "bin",
+                          "Z0hhakthRmszVHpGZHpRbk1vRjVaaUtJb1dMcnBsMndjcll6RXVNVE9ZOA=="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_membership"
+                        ],
+                        [
+                          "atom",
+                          "active"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    "bin",
+                    "NK22AflInkBf+ZfBguOlETWjSBj/jdpnfORERuB/heyme+JtdK1kMAu8/rgY7hSInWicFCp/AgNBHjyQxMXrDw=="
+                  ],
+                  [
+                    "list",
+                    [
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "member"
+                            ],
+                            [
+                              "bin",
+                              "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "signature"
+                            ],
+                            [
+                              "bin",
+                              "+38fxIgNadga8oea0X8Fsi/0oZvdM/bgKaunzNFZdjdBF9jlnOvaE3KYzrKL+/JQwZP+IqzxWFngXps4CQLGAQ=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "member"
+                            ],
+                            [
+                              "bin",
+                              "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "signature"
+                            ],
+                            [
+                              "bin",
+                              "J0NgtjiFXptuVjdoU1e37GFoGNN6ODJvtSB0UJYTo7inh3h3Zuq3pvyYBDcIe6Oo0Ff9cgeZXZiZm2JW/rYcBg=="
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "RkDq9Jlcr-R711p2cbd6bgfIAojAfgZSxnE3u1d99vA"
+          ],
+          "id": "hjevDHNRH15zaVgGGwo0IPYp12Ht_6gGlfK7mVoLHio",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "ByTryZ5953RGbUTEwhzZ/DvaOprrj+DpBAP12BKshjarjqvPA+4/N4VO+AzWoy+BOzzrbZi848yTPWkbJpcbCA==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "attest_member_key_v1"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "map",
+                    [
+                      [
+                        [
+                          "atom",
+                          "deps"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "SHg0T2dUTnV1cVMwNkxKZUl6OE03VWhDWVVNcHprLTdoUGRDNDhWSFBOQQ=="
+                            ],
+                            [
+                              "bin",
+                              "aGpldkRITlJIMTV6YVZnR0d3bzBJUFlwMTJIdF82Z0dsZks3bVZvTEhpbw=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "epoch"
+                        ],
+                        [
+                          "int",
+                          0
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "nonce"
+                        ],
+                        [
+                          "bin",
+                          "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "space"
+                        ],
+                        [
+                          "bin",
+                          "cmVwbGljYTp0cmVlaG91c2U6c3BhY2U6Q1FjME5IS0szaTRDdXA5WFNIcXVRYndJeVBBYUJsdG9fVnR6b091dkQwOCNhdXRob3JpdHk6Ym91bmRlZC1jb250aW51YXRpb24tdjEjcm9vdDozd2hzdV9YMlFrY3ZPXy00NklnU0FCejNuMGlpYk42M2hjVVI2Q2VYRjZr"
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "new_pub"
+                        ],
+                        [
+                          "bin",
+                          "R17RxrDgajDEOrwRBkHOTTO7cfoAcaqnlYiYRG9WoxM="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_pub"
+                        ],
+                        [
+                          "bin",
+                          "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "parents"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "WGVIeGR5aUF5Qi14RGw4ay14VWFYY3N0bG5qMU13Q3M3dGUzdmJKMnExSQ=="
+                            ],
+                            [
+                              "bin",
+                              "ejFtV2Y5eDB6YjJZbC1vNjZjTjVWbEFsZGswR0dmY01nRFp3UlNOUE5icw=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "product"
+                        ],
+                        [
+                          "atom",
+                          "treehouse"
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "version"
+                        ],
+                        [
+                          "int",
+                          1
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "vouchers"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "map",
+                              [
+                                [
+                                  [
+                                    "atom",
+                                    "member"
+                                  ],
+                                  [
+                                    "bin",
+                                    "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                                  ]
+                                ],
+                                [
+                                  [
+                                    "atom",
+                                    "admission"
+                                  ],
+                                  [
+                                    "bin",
+                                    "Zi1YWWprdVo2ekZHLWxRMjFyOEIwbTBaTUpkcjFYOXh6eTdKNVlCaFhGOA=="
+                                  ]
+                                ]
+                              ]
+                            ],
+                            [
+                              "map",
+                              [
+                                [
+                                  [
+                                    "atom",
+                                    "member"
+                                  ],
+                                  [
+                                    "bin",
+                                    "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                                  ]
+                                ],
+                                [
+                                  [
+                                    "atom",
+                                    "admission"
+                                  ],
+                                  [
+                                    "bin",
+                                    "TkVGeFBFYjUyN0REclMwREYtSmVkMnlwQk1aa0Nhc3hKang0NS1NejRnRQ=="
+                                  ]
+                                ]
+                              ]
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "epoch_basis"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "UmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QQ=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_admission"
+                        ],
+                        [
+                          "bin",
+                          "Z0hhakthRmszVHpGZHpRbk1vRjVaaUtJb1dMcnBsMndjcll6RXVNVE9ZOA=="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_membership"
+                        ],
+                        [
+                          "atom",
+                          "active"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    "bin",
+                    "83AluBLHEhc5QMSQ4PrrZZkl7g0/F0O4U9Hm8i/GDaDe8d6ltxSJVfzL5pkyuHicQSI21R/bXa5mOopusFLRBA=="
+                  ],
+                  [
+                    "list",
+                    [
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "member"
+                            ],
+                            [
+                              "bin",
+                              "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "signature"
+                            ],
+                            [
+                              "bin",
+                              "PhiJm35gHn6Z5Lqe5LNJ99LoBSXDjvlJuMjTrT+DKuyfVwkakyU8S9LoR+lx4v0KehC/AqJATWmkFOs2qn+ECg=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "member"
+                            ],
+                            [
+                              "bin",
+                              "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "signature"
+                            ],
+                            [
+                              "bin",
+                              "Wb2UTpv5pQzW/DYTSy35iuEDvXBA5xYqgb2vo0ORqYVwiM0JXPNC3P3qmGMnnoQVGST2bNPboJWxxMeRlER1Cg=="
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "hjevDHNRH15zaVgGGwo0IPYp12Ht_6gGlfK7mVoLHio",
+            "Hx4OgTNuuqS06LJeIz8M7UhCYUMpzk-7hPdC48VHPNA"
+          ],
+          "id": "8uInyToVc1PvN-5D6OY6Fx5uaVaPb2_ooxFfy5Cb89Y",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "2/vFLyLRHWaTaLWr1h6uqtkz8ovrlODimjV5ID2uW+D4ktQ/VNo+NB14X9S5S4nKgIRCYrAtRZXlMvNeKV6oCw==",
+          "v": 1
+        }
+      ],
+      "group": "resolution",
+      "name": "resolution_reversed",
+      "old_pub": "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw=",
+      "reason": null,
+      "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+      "wrapper_id": "8uInyToVc1PvN-5D6OY6Fx5uaVaPb2_ooxFfy5Cb89Y"
+    },
+    {
+      "expected": {
+        "frontier": [
+          "8uInyToVc1PvN-5D6OY6Fx5uaVaPb2_ooxFfy5Cb89Y"
+        ],
+        "holders": {
+          "admin": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "moderator": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE="
+        },
+        "links": [
+          {
+            "affected_wrappers": [],
+            "heads": [
+              "SMHBBeiYTtka8nrTW3oSmP3Dgft0JO2gjCPIN0pOFAk"
+            ],
+            "old_pub": "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw=",
+            "status": "attested"
+          }
+        ],
+        "quarantine": [],
+        "records": [
+          {
+            "claim_bytes": "glgddHJlZWhvdXNlLW1lbWJlci1rZXktY2xhaW0tdjGt2epgRGRlcHOCWCtIeDRPZ1ROdXVxUzA2TEplSXo4TTdVaENZVU1wemstN2hQZEM0OFZIUE5BWCtoamV2REhOUkgxNXphVmdHR3dvMElQWXAxMkh0XzZnR2xmSzdtVm9MSGlv2epgRWVwb2NoANnqYEVub25jZVggAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA3Z6mBFc3BhY2VYlnJlcGxpY2E6dHJlZWhvdXNlOnNwYWNlOkNRYzBOSEtLM2k0Q3VwOVhTSHF1UWJ3SXlQQWFCbHRvX1Z0em9PdXZEMDgjYXV0aG9yaXR5OmJvdW5kZWQtY29udGludWF0aW9uLXYxI3Jvb3Q6M3doc3VfWDJRa2N2T18tNDZJZ1NBQnozbjBpaWJONjNoY1VSNkNlWEY2a9nqYEduZXdfcHViWCBHXtHGsOBqMMQ6vBEGQc5NM7tx+gBxqqeViJhEb1ajE9nqYEdvbGRfcHViWCAWC78vYrhF3ufzydqgRJpcoMeJiO2+tF6H8JDRLXBAvNnqYEdwYXJlbnRzglgrWGVIeGR5aUF5Qi14RGw4ay14VWFYY3N0bG5qMU13Q3M3dGUzdmJKMnExSVgrejFtV2Y5eDB6YjJZbC1vNjZjTjVWbEFsZGswR0dmY01nRFp3UlNOUE5ic9nqYEdwcm9kdWN02epgSXRyZWVob3VzZdnqYEd2ZXJzaW9uAdnqYEh2b3VjaGVyc4Ki2epgRm1lbWJlclggvzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KHZ6mBJYWRtaXNzaW9uWCtmLVhZamt1WjZ6RkctbFEyMXI4QjBtMFpNSmRyMVg5eHp5N0o1WUJoWEY4otnqYEZtZW1iZXJYIM2glgz9RkvXTdJATDJkatEaoO4Pw2llMoMYB4X/lXvQ2epgSWFkbWlzc2lvblgrTkVGeFBFYjUyN0REclMwREYtSmVkMnlwQk1aa0Nhc3hKang0NS1NejRnRdnqYEtlcG9jaF9iYXNpc4FYK1JrRHE5Smxjci1SNzExcDJjYmQ2YmdmSUFvakFmZ1pTeG5FM3UxZDk5dkHZ6mBNb2xkX2FkbWlzc2lvblgrZ0hhakthRmszVHpGZHpRbk1vRjVaaUtJb1dMcnBsMndjcll6RXVNVE9ZONnqYE5vbGRfbWVtYmVyc2hpcNnqYEZhY3RpdmU=",
+            "claim_id": "SMHBBeiYTtka8nrTW3oSmP3Dgft0JO2gjCPIN0pOFAk",
+            "wrappers": [
+              {
+                "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                "cap_id": "KTxyEw8nUKYKQkbuX7X7FdhfweI-BMfHV88NcoQkPP4",
+                "certificate_bytes": "o9nqYEVjbGFpba3Z6mBEZGVwc4JYK0h4NE9nVE51dXFTMDZMSmVJejhNN1VoQ1lVTXB6ay03aFBkQzQ4VkhQTkFYK2hqZXZESE5SSDE1emFWZ0dHd28wSVBZcDEySHRfNmdHbGZLN21Wb0xIaW/Z6mBFZXBvY2gA2epgRW5vbmNlWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADdnqYEVzcGFjZViWcmVwbGljYTp0cmVlaG91c2U6c3BhY2U6Q1FjME5IS0szaTRDdXA5WFNIcXVRYndJeVBBYUJsdG9fVnR6b091dkQwOCNhdXRob3JpdHk6Ym91bmRlZC1jb250aW51YXRpb24tdjEjcm9vdDozd2hzdV9YMlFrY3ZPXy00NklnU0FCejNuMGlpYk42M2hjVVI2Q2VYRjZr2epgR25ld19wdWJYIEde0caw4GowxDq8EQZBzk0zu3H6AHGqp5WImERvVqMT2epgR29sZF9wdWJYIBYLvy9iuEXe5/PJ2qBEmlygx4mI7b60XofwkNEtcEC82epgR3BhcmVudHOCWCtYZUh4ZHlpQXlCLXhEbDhrLXhVYVhjc3RsbmoxTXdDczd0ZTN2YkoycTFJWCt6MW1XZjl4MHpiMllsLW82NmNONVZsQWxkazBHR2ZjTWdEWndSU05QTmJz2epgR3Byb2R1Y3TZ6mBJdHJlZWhvdXNl2epgR3ZlcnNpb24B2epgSHZvdWNoZXJzgqLZ6mBGbWVtYmVyWCC/O7bLl1y4MhCkPHfmeRmFsc6NV+SeFjUdzVM6PqvYodnqYElhZG1pc3Npb25YK2YtWFlqa3VaNnpGRy1sUTIxcjhCMG0wWk1KZHIxWDl4enk3SjVZQmhYRjii2epgRm1lbWJlclggzaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9DZ6mBJYWRtaXNzaW9uWCtORUZ4UEViNTI3RERyUzBERi1KZWQyeXBCTVprQ2FzeEpqeDQ1LU16NGdF2epgS2Vwb2NoX2Jhc2lzgVgrUmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QdnqYE1vbGRfYWRtaXNzaW9uWCtnSGFqS2FGazNUekZkelFuTW9GNVppS0lvV0xycGwyd2NyWXpFdU1UT1k42epgTm9sZF9tZW1iZXJzaGlw2epgRmFjdGl2ZdnqYEd2b3VjaGVzgqLZ6mBGbWVtYmVyWCC/O7bLl1y4MhCkPHfmeRmFsc6NV+SeFjUdzVM6PqvYodnqYElzaWduYXR1cmVYQD4YiZt+YB5+meS6nuSzSffS6AUlw475SbjI060/gyrsn1cJGpMlPEvS6EfpceL9CnoQvwKiQE1ppBTrNqp/hAqi2epgRm1lbWJlclggzaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9DZ6mBJc2lnbmF0dXJlWEBZvZROm/mlDNb8NhNLLfmK4QO9cEDnFiqBva+jQ5GphXCIzQlc80Lc/eqYYyeehBUZJPZs09uglbHEx5GURHUK2epgSnBvc3Nlc3Npb25YQPNwJbgSxxIXOUDEkOD662WZJe4NPxdDuFPR5vIvxg2g3vHepbcUiVX8y+aZMrh4nEEiNtUf212uZjqKbrBS0QQ=",
+                "op_id": "8uInyToVc1PvN-5D6OY6Fx5uaVaPb2_ooxFfy5Cb89Y"
+              }
+            ]
+          },
+          {
+            "claim_bytes": "glgddHJlZWhvdXNlLW1lbWJlci1rZXktY2xhaW0tdjGt2epgRGRlcHOBWCtSa0RxOUpsY3ItUjcxMXAyY2JkNmJnZklBb2pBZmdaU3huRTN1MWQ5OXZB2epgRWVwb2NoANnqYEVub25jZVggAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADZ6mBFc3BhY2VYlnJlcGxpY2E6dHJlZWhvdXNlOnNwYWNlOkNRYzBOSEtLM2k0Q3VwOVhTSHF1UWJ3SXlQQWFCbHRvX1Z0em9PdXZEMDgjYXV0aG9yaXR5OmJvdW5kZWQtY29udGludWF0aW9uLXYxI3Jvb3Q6M3doc3VfWDJRa2N2T18tNDZJZ1NBQnozbjBpaWJONjNoY1VSNkNlWEY2a9nqYEduZXdfcHViWCBHXtHGsOBqMMQ6vBEGQc5NM7tx+gBxqqeViJhEb1ajE9nqYEdvbGRfcHViWCAWC78vYrhF3ufzydqgRJpcoMeJiO2+tF6H8JDRLXBAvNnqYEdwYXJlbnRzgNnqYEdwcm9kdWN02epgSXRyZWVob3VzZdnqYEd2ZXJzaW9uAdnqYEh2b3VjaGVyc4Ki2epgRm1lbWJlclggvzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KHZ6mBJYWRtaXNzaW9uWCtmLVhZamt1WjZ6RkctbFEyMXI4QjBtMFpNSmRyMVg5eHp5N0o1WUJoWEY4otnqYEZtZW1iZXJYIM2glgz9RkvXTdJATDJkatEaoO4Pw2llMoMYB4X/lXvQ2epgSWFkbWlzc2lvblgrTkVGeFBFYjUyN0REclMwREYtSmVkMnlwQk1aa0Nhc3hKang0NS1NejRnRdnqYEtlcG9jaF9iYXNpc4FYK1JrRHE5Smxjci1SNzExcDJjYmQ2YmdmSUFvakFmZ1pTeG5FM3UxZDk5dkHZ6mBNb2xkX2FkbWlzc2lvblgrZ0hhakthRmszVHpGZHpRbk1vRjVaaUtJb1dMcnBsMndjcll6RXVNVE9ZONnqYE5vbGRfbWVtYmVyc2hpcNnqYEZhY3RpdmU=",
+            "claim_id": "XeHxdyiAyB-xDl8k-xUaXcstlnj1MwCs7te3vbJ2q1I",
+            "wrappers": [
+              {
+                "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                "cap_id": "KTxyEw8nUKYKQkbuX7X7FdhfweI-BMfHV88NcoQkPP4",
+                "certificate_bytes": "o9nqYEVjbGFpba3Z6mBEZGVwc4FYK1JrRHE5Smxjci1SNzExcDJjYmQ2YmdmSUFvakFmZ1pTeG5FM3UxZDk5dkHZ6mBFZXBvY2gA2epgRW5vbmNlWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANnqYEVzcGFjZViWcmVwbGljYTp0cmVlaG91c2U6c3BhY2U6Q1FjME5IS0szaTRDdXA5WFNIcXVRYndJeVBBYUJsdG9fVnR6b091dkQwOCNhdXRob3JpdHk6Ym91bmRlZC1jb250aW51YXRpb24tdjEjcm9vdDozd2hzdV9YMlFrY3ZPXy00NklnU0FCejNuMGlpYk42M2hjVVI2Q2VYRjZr2epgR25ld19wdWJYIEde0caw4GowxDq8EQZBzk0zu3H6AHGqp5WImERvVqMT2epgR29sZF9wdWJYIBYLvy9iuEXe5/PJ2qBEmlygx4mI7b60XofwkNEtcEC82epgR3BhcmVudHOA2epgR3Byb2R1Y3TZ6mBJdHJlZWhvdXNl2epgR3ZlcnNpb24B2epgSHZvdWNoZXJzgqLZ6mBGbWVtYmVyWCC/O7bLl1y4MhCkPHfmeRmFsc6NV+SeFjUdzVM6PqvYodnqYElhZG1pc3Npb25YK2YtWFlqa3VaNnpGRy1sUTIxcjhCMG0wWk1KZHIxWDl4enk3SjVZQmhYRjii2epgRm1lbWJlclggzaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9DZ6mBJYWRtaXNzaW9uWCtORUZ4UEViNTI3RERyUzBERi1KZWQyeXBCTVprQ2FzeEpqeDQ1LU16NGdF2epgS2Vwb2NoX2Jhc2lzgVgrUmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QdnqYE1vbGRfYWRtaXNzaW9uWCtnSGFqS2FGazNUekZkelFuTW9GNVppS0lvV0xycGwyd2NyWXpFdU1UT1k42epgTm9sZF9tZW1iZXJzaGlw2epgRmFjdGl2ZdnqYEd2b3VjaGVzgqLZ6mBGbWVtYmVyWCC/O7bLl1y4MhCkPHfmeRmFsc6NV+SeFjUdzVM6PqvYodnqYElzaWduYXR1cmVYQMTWrl4QY4XXXPzUeA6KZshLqP5O6gBwF/aFTJGGLO1fNZruBx7RFl4APwsBfHd1y6+jQRjD05mo1NgOBjJMowii2epgRm1lbWJlclggzaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9DZ6mBJc2lnbmF0dXJlWEDHoRoRxbfSqPGdtA1WUTcFnwOrUuduXjs3z7rHlOI+F4+OjfFW/AeZjOTmZ7XOJDT6b7piM5OEGxeMkCuP4mAA2epgSnBvc3Nlc3Npb25YQOSQZ6dNw1kWrIbVUWt4f0e7e3yDNQ+MaCBD2lyAaocuErmtI7Im4e9O2VqMcPjQkoj1XAmp2RnnxVpKow61AwY=",
+                "op_id": "Hx4OgTNuuqS06LJeIz8M7UhCYUMpzk-7hPdC48VHPNA"
+              }
+            ]
+          },
+          {
+            "claim_bytes": "glgddHJlZWhvdXNlLW1lbWJlci1rZXktY2xhaW0tdjGt2epgRGRlcHOBWCtSa0RxOUpsY3ItUjcxMXAyY2JkNmJnZklBb2pBZmdaU3huRTN1MWQ5OXZB2epgRWVwb2NoANnqYEVub25jZVggAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAzZ6mBFc3BhY2VYlnJlcGxpY2E6dHJlZWhvdXNlOnNwYWNlOkNRYzBOSEtLM2k0Q3VwOVhTSHF1UWJ3SXlQQWFCbHRvX1Z0em9PdXZEMDgjYXV0aG9yaXR5OmJvdW5kZWQtY29udGludWF0aW9uLXYxI3Jvb3Q6M3doc3VfWDJRa2N2T18tNDZJZ1NBQnozbjBpaWJONjNoY1VSNkNlWEY2a9nqYEduZXdfcHViWCBHXtHGsOBqMMQ6vBEGQc5NM7tx+gBxqqeViJhEb1ajE9nqYEdvbGRfcHViWCAWC78vYrhF3ufzydqgRJpcoMeJiO2+tF6H8JDRLXBAvNnqYEdwYXJlbnRzgNnqYEdwcm9kdWN02epgSXRyZWVob3VzZdnqYEd2ZXJzaW9uAdnqYEh2b3VjaGVyc4Ki2epgRm1lbWJlclggvzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KHZ6mBJYWRtaXNzaW9uWCtmLVhZamt1WjZ6RkctbFEyMXI4QjBtMFpNSmRyMVg5eHp5N0o1WUJoWEY4otnqYEZtZW1iZXJYIM2glgz9RkvXTdJATDJkatEaoO4Pw2llMoMYB4X/lXvQ2epgSWFkbWlzc2lvblgrTkVGeFBFYjUyN0REclMwREYtSmVkMnlwQk1aa0Nhc3hKang0NS1NejRnRdnqYEtlcG9jaF9iYXNpc4FYK1JrRHE5Smxjci1SNzExcDJjYmQ2YmdmSUFvakFmZ1pTeG5FM3UxZDk5dkHZ6mBNb2xkX2FkbWlzc2lvblgrZ0hhakthRmszVHpGZHpRbk1vRjVaaUtJb1dMcnBsMndjcll6RXVNVE9ZONnqYE5vbGRfbWVtYmVyc2hpcNnqYEZhY3RpdmU=",
+            "claim_id": "z1mWf9x0zb2Yl-o66cN5VlAldk0GGfcMgDZwRSNPNbs",
+            "wrappers": [
+              {
+                "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                "cap_id": "KTxyEw8nUKYKQkbuX7X7FdhfweI-BMfHV88NcoQkPP4",
+                "certificate_bytes": "o9nqYEVjbGFpba3Z6mBEZGVwc4FYK1JrRHE5Smxjci1SNzExcDJjYmQ2YmdmSUFvakFmZ1pTeG5FM3UxZDk5dkHZ6mBFZXBvY2gA2epgRW5vbmNlWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADNnqYEVzcGFjZViWcmVwbGljYTp0cmVlaG91c2U6c3BhY2U6Q1FjME5IS0szaTRDdXA5WFNIcXVRYndJeVBBYUJsdG9fVnR6b091dkQwOCNhdXRob3JpdHk6Ym91bmRlZC1jb250aW51YXRpb24tdjEjcm9vdDozd2hzdV9YMlFrY3ZPXy00NklnU0FCejNuMGlpYk42M2hjVVI2Q2VYRjZr2epgR25ld19wdWJYIEde0caw4GowxDq8EQZBzk0zu3H6AHGqp5WImERvVqMT2epgR29sZF9wdWJYIBYLvy9iuEXe5/PJ2qBEmlygx4mI7b60XofwkNEtcEC82epgR3BhcmVudHOA2epgR3Byb2R1Y3TZ6mBJdHJlZWhvdXNl2epgR3ZlcnNpb24B2epgSHZvdWNoZXJzgqLZ6mBGbWVtYmVyWCC/O7bLl1y4MhCkPHfmeRmFsc6NV+SeFjUdzVM6PqvYodnqYElhZG1pc3Npb25YK2YtWFlqa3VaNnpGRy1sUTIxcjhCMG0wWk1KZHIxWDl4enk3SjVZQmhYRjii2epgRm1lbWJlclggzaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9DZ6mBJYWRtaXNzaW9uWCtORUZ4UEViNTI3RERyUzBERi1KZWQyeXBCTVprQ2FzeEpqeDQ1LU16NGdF2epgS2Vwb2NoX2Jhc2lzgVgrUmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QdnqYE1vbGRfYWRtaXNzaW9uWCtnSGFqS2FGazNUekZkelFuTW9GNVppS0lvV0xycGwyd2NyWXpFdU1UT1k42epgTm9sZF9tZW1iZXJzaGlw2epgRmFjdGl2ZdnqYEd2b3VjaGVzgqLZ6mBGbWVtYmVyWCC/O7bLl1y4MhCkPHfmeRmFsc6NV+SeFjUdzVM6PqvYodnqYElzaWduYXR1cmVYQPt/H8SIDWnYGvKHmtF/BbIv9KGb3TP24Cmrp8zRWXY3QRfY5Zzr2hNymM6yi/vyUMGT/iKs8VhZ4F6bOAkCxgGi2epgRm1lbWJlclggzaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9DZ6mBJc2lnbmF0dXJlWEAnQ2C2OIVem25WN2hTV7fsYWgY03o4Mm+1IHRQlhOjuKeHeHdm6rem/JgENwh7o6jQV/1yB5ldmJmbYlb+thwG2epgSnBvc3Nlc3Npb25YQDSttgH5SJ5AX/mXwYLjpRE1o0gY/43aZ3zkREbgf4XspnvibXStZDALvP64GO4UiJ1onBQqfwIDQR48kMTF6w8=",
+                "op_id": "hjevDHNRH15zaVgGGwo0IPYp12Ht_6gGlfK7mVoLHio"
+              }
+            ]
+          }
+        ],
+        "state": {
+          "admin_actions": "attest_member_key_v1",
+          "invitations": [
+            {
+              "recipient": "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw=",
+              "threads": []
+            },
+            {
+              "recipient": "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A=",
+              "threads": []
+            },
+            {
+              "recipient": "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE=",
+              "threads": []
+            }
+          ],
+          "members": [
+            "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw=",
+            "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE=",
+            "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+          ],
+          "membership_events": [
+            {
+              "action": "admit",
+              "invitation": "Oj0IQyEVgvW-wDbnZHoaIjeIP1TrOFuSY3DqB7fu-2s",
+              "level": "member",
+              "recipient": "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw="
+            },
+            {
+              "action": "admit",
+              "invitation": "lj2lT-FiS04pbik6EZd1cUgOTaPLnN60DJvpbGbZIoE",
+              "level": "member",
+              "recipient": "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+            },
+            {
+              "action": "admit",
+              "invitation": "isfAJ4bp_7uZ9FMlNJGuuMJU5rqy4Ezqh-32GGmiyPI",
+              "level": "member",
+              "recipient": "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+            }
+          ],
+          "moderator_actions": null,
+          "name": "",
+          "revoked_invitations": [],
+          "threads": []
+        }
+      },
+      "frames": [
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "genesis"
+              ],
+              [
+                "delegation",
+                {
+                  "audience": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                  "id": "KTxyEw8nUKYKQkbuX7X7FdhfweI-BMfHV88NcoQkPP4",
+                  "issuer": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                  "live": true,
+                  "ops": [
+                    "admit_member",
+                    "attest_member_key_v1",
+                    "catalog_bootstrap_v1",
+                    "create_space",
+                    "create_thread",
+                    "issue_invitation",
+                    "remove_member",
+                    "revoke_invitation"
+                  ],
+                  "parent_id": null,
+                  "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+                  "roles": [
+                    "admin",
+                    "moderator"
+                  ],
+                  "sig": "/gdWHfYch4YWC+gw4Xeatu2xtUTWkHhrtOzoNB3SNJwe6akWWTNwD4Ra3adIUg16d3VzSb1YJzhyJ/WW8KvUAg=="
+                }
+              ],
+              [
+                "map",
+                []
+              ]
+            ]
+          ],
+          "cap": [
+            "nil"
+          ],
+          "deps": [],
+          "id": "hh5gFUIQG-Jgqwkc6NcVCBi9F8wxqv819CB1pNHTsIg",
+          "kind": "authority",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "r016Z2mz3jKeFxLtM4llPUfdqpkH28cSpY+F5DNxo400kmSwfzNElJkaRA5Fms9OBpDTM4Kiul29zKcLRF6gDA==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "genesis"
+              ],
+              [
+                "delegation",
+                {
+                  "audience": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                  "id": "qmJHQNH34PtSW7KHM6HmKHF5TWeGbBPJDf0cS8sWzGk",
+                  "issuer": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+                  "live": false,
+                  "ops": [],
+                  "parent_id": null,
+                  "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+                  "roles": [],
+                  "sig": "+ZriP4PuiYRsfIlQ8MNSlxKp6xTjY6edbSGZ23HXq5dXDLct7OEnIYWQp0SltL483oLBdLHO7M4MYPVI3N+HDQ=="
+                }
+              ],
+              [
+                "map",
+                [
+                  [
+                    [
+                      "atom",
+                      "__beacon__"
+                    ],
+                    [
+                      "map",
+                      [
+                        [
+                          [
+                            "atom",
+                            "mode"
+                          ],
+                          [
+                            "atom",
+                            "witnessed"
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "version"
+                          ],
+                          [
+                            "int",
+                            1
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "threshold"
+                          ],
+                          [
+                            "int",
+                            2
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "witnesses"
+                          ],
+                          [
+                            "list",
+                            [
+                              [
+                                "bin",
+                                "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw="
+                              ],
+                              [
+                                "bin",
+                                "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                              ],
+                              [
+                                "bin",
+                                "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                              ]
+                            ]
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "max_epoch_step"
+                          ],
+                          [
+                            "int",
+                            1
+                          ]
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "atom",
+                      "__continuation__"
+                    ],
+                    [
+                      "map",
+                      [
+                        [
+                          [
+                            "atom",
+                            "kind"
+                          ],
+                          [
+                            "atom",
+                            "space"
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "mode"
+                          ],
+                          [
+                            "atom",
+                            "bounded_continuation"
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "role"
+                          ],
+                          [
+                            "atom",
+                            "admin"
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "nominee"
+                          ],
+                          [
+                            "bin",
+                            "G7IMpoR6kuVS3l4vsgYevtBkRDKq8tpoeJjahGphq5w="
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "product"
+                          ],
+                          [
+                            "atom",
+                            "treehouse"
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "version"
+                          ],
+                          [
+                            "int",
+                            1
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "threshold"
+                          ],
+                          [
+                            "int",
+                            2
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "witnesses"
+                          ],
+                          [
+                            "list",
+                            [
+                              [
+                                "bin",
+                                "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw="
+                              ],
+                              [
+                                "bin",
+                                "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                              ],
+                              [
+                                "bin",
+                                "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                              ]
+                            ]
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "max_lease_epochs"
+                          ],
+                          [
+                            "int",
+                            7
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "nil"
+          ],
+          "deps": [
+            "hh5gFUIQG-Jgqwkc6NcVCBi9F8wxqv819CB1pNHTsIg"
+          ],
+          "id": "TZ7sQcq2Rl7dn_gm4wDnJs4Nwv3BfyKICmBgssmPV5Y",
+          "kind": "authority",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "/JSwryCH4wgT5G1YduhYJEFJTw/4k5InEf2Fd6NDhCSXrTT0rEgfILLWYbZRgN8LwWm/YW82D3nDM9+uuOkkDQ==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "issue_invitation"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "bin",
+                    "Rmd1L0wySzRSZDduODhuYW9FU2FYS0RIaVlqdHZyUmVoL0NRMFMxd1FMdz0="
+                  ],
+                  [
+                    "list",
+                    []
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "TZ7sQcq2Rl7dn_gm4wDnJs4Nwv3BfyKICmBgssmPV5Y"
+          ],
+          "id": "Oj0IQyEVgvW-wDbnZHoaIjeIP1TrOFuSY3DqB7fu-2s",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "2VNmA5kE8vXm5Jj43OCpzS79dhCtVaxAz0qHVUaF7tSQC6i8A+zwU8uKvTQXewvR6vgktlAUnjcLghxbbqHSDw==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "admit_member"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "bin",
+                    "T2owSVF5RVZndlctd0RiblpIb2FJamVJUDFUck9GdVNZM0RxQjdmdS0ycw=="
+                  ],
+                  [
+                    "bin",
+                    "Rmd1L0wySzRSZDduODhuYW9FU2FYS0RIaVlqdHZyUmVoL0NRMFMxd1FMdz0="
+                  ],
+                  [
+                    "bin",
+                    "bWVtYmVy"
+                  ],
+                  [
+                    "bin",
+                    "R2IxSFpIQzVydmljWHkwSXY2OU8zU1F0eFZyZEJJc2dsZ0s3bWxXMmROREQrcXN0dHFFdDRkclZtNmxaSXE4QU5DTW0zbENkSjMrVm9nelBHY2dmRGc9PQ=="
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "Oj0IQyEVgvW-wDbnZHoaIjeIP1TrOFuSY3DqB7fu-2s"
+          ],
+          "id": "gHajKaFk3TzFdzQnMoF5ZiKIoWLrpl2wcrYzEuMTOY8",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "sYf9LoUstuKXnNlB8pOT6DGPcuHDVfRPX9o1kdE/o8qrTW8eXi9/9SoR65EwMehyXYab4zgVV5ybx1hxHcMDDA==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "issue_invitation"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "bin",
+                    "emFDV0RQMUdTOWROMGtCTU1tUnEwUnFnN2cvRGFXVXlneGdIaGYrVmU5QT0="
+                  ],
+                  [
+                    "list",
+                    []
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "gHajKaFk3TzFdzQnMoF5ZiKIoWLrpl2wcrYzEuMTOY8"
+          ],
+          "id": "lj2lT-FiS04pbik6EZd1cUgOTaPLnN60DJvpbGbZIoE",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "Q5aKpq/o1uZtqnD/dIa2mI6Xz6wBMReGDNdm1oe6n2/k6LacDL8JUi9Zm8n7G4iji8c7Ie9kn1jhBcNLBPA8CA==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "admit_member"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "bin",
+                    "bGoybFQtRmlTMDRwYmlrNkVaZDFjVWdPVGFQTG5ONjBESnZwYkdiWklvRQ=="
+                  ],
+                  [
+                    "bin",
+                    "emFDV0RQMUdTOWROMGtCTU1tUnEwUnFnN2cvRGFXVXlneGdIaGYrVmU5QT0="
+                  ],
+                  [
+                    "bin",
+                    "bWVtYmVy"
+                  ],
+                  [
+                    "bin",
+                    "ZDhZQUpYTHVad05UWm9WRkVMM1ZQMTNNUmw5WWlaa0lNZFNyMFV5a0hCellCMGV6WXlKbzE3clBHYWphaWk2Qno5QXRFb3hFd0dXTlozZmVxb1V6Q0E9PQ=="
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "lj2lT-FiS04pbik6EZd1cUgOTaPLnN60DJvpbGbZIoE"
+          ],
+          "id": "NEFxPEb527DDrS0DF-Jed2ypBMZkCasxJjx45-Mz4gE",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "RCFV287OaRvn1K737fJ5kUHEoZJYlPTH63xrebJlyBxfyRZ/MvBTcUrOmnySe2+4AomdhAC/ka4DzjvTkJA2Aw==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "issue_invitation"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "bin",
+                    "dnp1Mnk1ZGN1RElRcER4MzVua1poYkhPalZma25oWTFIYzFUT2o2cjJLRT0="
+                  ],
+                  [
+                    "list",
+                    []
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "NEFxPEb527DDrS0DF-Jed2ypBMZkCasxJjx45-Mz4gE"
+          ],
+          "id": "isfAJ4bp_7uZ9FMlNJGuuMJU5rqy4Ezqh-32GGmiyPI",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "XhW8ozBZBzxtA7XQq+8O0Xh7d0MGzFDyboVGgKwCeXWarxGaqYPkCWXJhtk+Jvao1a81WoVrkqk1lxISTk7MBg==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "admit_member"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "bin",
+                    "aXNmQUo0YnBfN3VaOUZNbE5KR3V1TUpVNXJxeTRFenFoLTMyR0dtaXlQSQ=="
+                  ],
+                  [
+                    "bin",
+                    "dnp1Mnk1ZGN1RElRcER4MzVua1poYkhPalZma25oWTFIYzFUT2o2cjJLRT0="
+                  ],
+                  [
+                    "bin",
+                    "bWVtYmVy"
+                  ],
+                  [
+                    "bin",
+                    "WloyUVZ1dW9tdG5NZnhHWXo2eEpWVlNFTS9hbkhkbGhRcEd4M2czZkVPRXEyVzJDa0ZVNngzdWhNMDRGWGtQTThuSzg1Q21FaG50ZUdVOVR4ZUpqRHc9PQ=="
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "isfAJ4bp_7uZ9FMlNJGuuMJU5rqy4Ezqh-32GGmiyPI"
+          ],
+          "id": "f-XYjkuZ6zFG-lQ21r8B0m0ZMJdr1X9xzy7J5YBhXF8",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "IK3fK0KeKXANyapvC+e5d9OT0UsZ8lBLgfHm9cnEdGe1Ud5cWqnOHG8nJnjA4Ym+iAMmkpsnYAGVTGih1nCCDA==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "beacon"
+              ],
+              [
+                "int",
+                0
+              ]
+            ]
+          ],
+          "cap": [
+            "nil"
+          ],
+          "deps": [
+            "f-XYjkuZ6zFG-lQ21r8B0m0ZMJdr1X9xzy7J5YBhXF8"
+          ],
+          "id": "RkDq9Jlcr-R711p2cbd6bgfIAojAfgZSxnE3u1d99vA",
+          "kind": "authority",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "q4qpdovYLn/B4jCbh68dOZ+5XHAzv+SG5Lmz7UUNcb7pz6STvhVW8ndezcYsYI/gNc3E9vPHwbGE/lRtZXPGCw==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "attest_member_key_v1"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "map",
+                    [
+                      [
+                        [
+                          "atom",
+                          "deps"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "UmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QQ=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "epoch"
+                        ],
+                        [
+                          "int",
+                          0
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "nonce"
+                        ],
+                        [
+                          "bin",
+                          "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "space"
+                        ],
+                        [
+                          "bin",
+                          "cmVwbGljYTp0cmVlaG91c2U6c3BhY2U6Q1FjME5IS0szaTRDdXA5WFNIcXVRYndJeVBBYUJsdG9fVnR6b091dkQwOCNhdXRob3JpdHk6Ym91bmRlZC1jb250aW51YXRpb24tdjEjcm9vdDozd2hzdV9YMlFrY3ZPXy00NklnU0FCejNuMGlpYk42M2hjVVI2Q2VYRjZr"
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "new_pub"
+                        ],
+                        [
+                          "bin",
+                          "R17RxrDgajDEOrwRBkHOTTO7cfoAcaqnlYiYRG9WoxM="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_pub"
+                        ],
+                        [
+                          "bin",
+                          "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "parents"
+                        ],
+                        [
+                          "list",
+                          []
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "product"
+                        ],
+                        [
+                          "atom",
+                          "treehouse"
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "version"
+                        ],
+                        [
+                          "int",
+                          1
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "vouchers"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "map",
+                              [
+                                [
+                                  [
+                                    "atom",
+                                    "member"
+                                  ],
+                                  [
+                                    "bin",
+                                    "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                                  ]
+                                ],
+                                [
+                                  [
+                                    "atom",
+                                    "admission"
+                                  ],
+                                  [
+                                    "bin",
+                                    "Zi1YWWprdVo2ekZHLWxRMjFyOEIwbTBaTUpkcjFYOXh6eTdKNVlCaFhGOA=="
+                                  ]
+                                ]
+                              ]
+                            ],
+                            [
+                              "map",
+                              [
+                                [
+                                  [
+                                    "atom",
+                                    "member"
+                                  ],
+                                  [
+                                    "bin",
+                                    "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                                  ]
+                                ],
+                                [
+                                  [
+                                    "atom",
+                                    "admission"
+                                  ],
+                                  [
+                                    "bin",
+                                    "TkVGeFBFYjUyN0REclMwREYtSmVkMnlwQk1aa0Nhc3hKang0NS1NejRnRQ=="
+                                  ]
+                                ]
+                              ]
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "epoch_basis"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "UmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QQ=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_admission"
+                        ],
+                        [
+                          "bin",
+                          "Z0hhakthRmszVHpGZHpRbk1vRjVaaUtJb1dMcnBsMndjcll6RXVNVE9ZOA=="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_membership"
+                        ],
+                        [
+                          "atom",
+                          "active"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    "bin",
+                    "5JBnp03DWRashtVRa3h/R7t7fIM1D4xoIEPaXIBqhy4Sua0jsibh707ZWoxw+NCSiPVcCanZGefFWkqjDrUDBg=="
+                  ],
+                  [
+                    "list",
+                    [
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "member"
+                            ],
+                            [
+                              "bin",
+                              "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "signature"
+                            ],
+                            [
+                              "bin",
+                              "xNauXhBjhddc/NR4DopmyEuo/k7qAHAX9oVMkYYs7V81mu4HHtEWXgA/CwF8d3XLr6NBGMPTmajU2A4GMkyjCA=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "member"
+                            ],
+                            [
+                              "bin",
+                              "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "signature"
+                            ],
+                            [
+                              "bin",
+                              "x6EaEcW30qjxnbQNVlE3BZ8Dq1Lnbl47N8+6x5TiPhePjo3xVvwHmYzk5me1ziQ0+m+6YjOThBsXjJArj+JgAA=="
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "RkDq9Jlcr-R711p2cbd6bgfIAojAfgZSxnE3u1d99vA"
+          ],
+          "id": "Hx4OgTNuuqS06LJeIz8M7UhCYUMpzk-7hPdC48VHPNA",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "uOgReg0c16MzRNfiliaDK2VKvti88lfy95I5rhiq+rtyWckGGhGasijaYvSbuGd3QXyxmLqYRbZjf6menxkABw==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "attest_member_key_v1"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "map",
+                    [
+                      [
+                        [
+                          "atom",
+                          "deps"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "UmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QQ=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "epoch"
+                        ],
+                        [
+                          "int",
+                          0
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "nonce"
+                        ],
+                        [
+                          "bin",
+                          "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "space"
+                        ],
+                        [
+                          "bin",
+                          "cmVwbGljYTp0cmVlaG91c2U6c3BhY2U6Q1FjME5IS0szaTRDdXA5WFNIcXVRYndJeVBBYUJsdG9fVnR6b091dkQwOCNhdXRob3JpdHk6Ym91bmRlZC1jb250aW51YXRpb24tdjEjcm9vdDozd2hzdV9YMlFrY3ZPXy00NklnU0FCejNuMGlpYk42M2hjVVI2Q2VYRjZr"
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "new_pub"
+                        ],
+                        [
+                          "bin",
+                          "R17RxrDgajDEOrwRBkHOTTO7cfoAcaqnlYiYRG9WoxM="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_pub"
+                        ],
+                        [
+                          "bin",
+                          "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "parents"
+                        ],
+                        [
+                          "list",
+                          []
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "product"
+                        ],
+                        [
+                          "atom",
+                          "treehouse"
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "version"
+                        ],
+                        [
+                          "int",
+                          1
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "vouchers"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "map",
+                              [
+                                [
+                                  [
+                                    "atom",
+                                    "member"
+                                  ],
+                                  [
+                                    "bin",
+                                    "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                                  ]
+                                ],
+                                [
+                                  [
+                                    "atom",
+                                    "admission"
+                                  ],
+                                  [
+                                    "bin",
+                                    "Zi1YWWprdVo2ekZHLWxRMjFyOEIwbTBaTUpkcjFYOXh6eTdKNVlCaFhGOA=="
+                                  ]
+                                ]
+                              ]
+                            ],
+                            [
+                              "map",
+                              [
+                                [
+                                  [
+                                    "atom",
+                                    "member"
+                                  ],
+                                  [
+                                    "bin",
+                                    "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                                  ]
+                                ],
+                                [
+                                  [
+                                    "atom",
+                                    "admission"
+                                  ],
+                                  [
+                                    "bin",
+                                    "TkVGeFBFYjUyN0REclMwREYtSmVkMnlwQk1aa0Nhc3hKang0NS1NejRnRQ=="
+                                  ]
+                                ]
+                              ]
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "epoch_basis"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "UmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QQ=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_admission"
+                        ],
+                        [
+                          "bin",
+                          "Z0hhakthRmszVHpGZHpRbk1vRjVaaUtJb1dMcnBsMndjcll6RXVNVE9ZOA=="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_membership"
+                        ],
+                        [
+                          "atom",
+                          "active"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    "bin",
+                    "NK22AflInkBf+ZfBguOlETWjSBj/jdpnfORERuB/heyme+JtdK1kMAu8/rgY7hSInWicFCp/AgNBHjyQxMXrDw=="
+                  ],
+                  [
+                    "list",
+                    [
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "member"
+                            ],
+                            [
+                              "bin",
+                              "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "signature"
+                            ],
+                            [
+                              "bin",
+                              "+38fxIgNadga8oea0X8Fsi/0oZvdM/bgKaunzNFZdjdBF9jlnOvaE3KYzrKL+/JQwZP+IqzxWFngXps4CQLGAQ=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "member"
+                            ],
+                            [
+                              "bin",
+                              "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "signature"
+                            ],
+                            [
+                              "bin",
+                              "J0NgtjiFXptuVjdoU1e37GFoGNN6ODJvtSB0UJYTo7inh3h3Zuq3pvyYBDcIe6Oo0Ff9cgeZXZiZm2JW/rYcBg=="
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "RkDq9Jlcr-R711p2cbd6bgfIAojAfgZSxnE3u1d99vA"
+          ],
+          "id": "hjevDHNRH15zaVgGGwo0IPYp12Ht_6gGlfK7mVoLHio",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "ByTryZ5953RGbUTEwhzZ/DvaOprrj+DpBAP12BKshjarjqvPA+4/N4VO+AzWoy+BOzzrbZi848yTPWkbJpcbCA==",
+          "v": 1
+        },
+        {
+          "author": "ydIHs7j1tIRf2BYPIoeSHtDdxON1+iXCvLIvXkQOPOE=",
+          "body": [
+            "tuple",
+            [
+              [
+                "atom",
+                "attest_member_key_v1"
+              ],
+              [
+                "list",
+                [
+                  [
+                    "map",
+                    [
+                      [
+                        [
+                          "atom",
+                          "deps"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "SHg0T2dUTnV1cVMwNkxKZUl6OE03VWhDWVVNcHprLTdoUGRDNDhWSFBOQQ=="
+                            ],
+                            [
+                              "bin",
+                              "aGpldkRITlJIMTV6YVZnR0d3bzBJUFlwMTJIdF82Z0dsZks3bVZvTEhpbw=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "epoch"
+                        ],
+                        [
+                          "int",
+                          0
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "nonce"
+                        ],
+                        [
+                          "bin",
+                          "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "space"
+                        ],
+                        [
+                          "bin",
+                          "cmVwbGljYTp0cmVlaG91c2U6c3BhY2U6Q1FjME5IS0szaTRDdXA5WFNIcXVRYndJeVBBYUJsdG9fVnR6b091dkQwOCNhdXRob3JpdHk6Ym91bmRlZC1jb250aW51YXRpb24tdjEjcm9vdDozd2hzdV9YMlFrY3ZPXy00NklnU0FCejNuMGlpYk42M2hjVVI2Q2VYRjZr"
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "new_pub"
+                        ],
+                        [
+                          "bin",
+                          "R17RxrDgajDEOrwRBkHOTTO7cfoAcaqnlYiYRG9WoxM="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_pub"
+                        ],
+                        [
+                          "bin",
+                          "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "parents"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "WGVIeGR5aUF5Qi14RGw4ay14VWFYY3N0bG5qMU13Q3M3dGUzdmJKMnExSQ=="
+                            ],
+                            [
+                              "bin",
+                              "ejFtV2Y5eDB6YjJZbC1vNjZjTjVWbEFsZGswR0dmY01nRFp3UlNOUE5icw=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "product"
+                        ],
+                        [
+                          "atom",
+                          "treehouse"
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "version"
+                        ],
+                        [
+                          "int",
+                          1
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "vouchers"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "map",
+                              [
+                                [
+                                  [
+                                    "atom",
+                                    "member"
+                                  ],
+                                  [
+                                    "bin",
+                                    "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                                  ]
+                                ],
+                                [
+                                  [
+                                    "atom",
+                                    "admission"
+                                  ],
+                                  [
+                                    "bin",
+                                    "Zi1YWWprdVo2ekZHLWxRMjFyOEIwbTBaTUpkcjFYOXh6eTdKNVlCaFhGOA=="
+                                  ]
+                                ]
+                              ]
+                            ],
+                            [
+                              "map",
+                              [
+                                [
+                                  [
+                                    "atom",
+                                    "member"
+                                  ],
+                                  [
+                                    "bin",
+                                    "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                                  ]
+                                ],
+                                [
+                                  [
+                                    "atom",
+                                    "admission"
+                                  ],
+                                  [
+                                    "bin",
+                                    "TkVGeFBFYjUyN0REclMwREYtSmVkMnlwQk1aa0Nhc3hKang0NS1NejRnRQ=="
+                                  ]
+                                ]
+                              ]
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "epoch_basis"
+                        ],
+                        [
+                          "list",
+                          [
+                            [
+                              "bin",
+                              "UmtEcTlKbGNyLVI3MTFwMmNiZDZiZ2ZJQW9qQWZnWlN4bkUzdTFkOTl2QQ=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_admission"
+                        ],
+                        [
+                          "bin",
+                          "Z0hhakthRmszVHpGZHpRbk1vRjVaaUtJb1dMcnBsMndjcll6RXVNVE9ZOA=="
+                        ]
+                      ],
+                      [
+                        [
+                          "atom",
+                          "old_membership"
+                        ],
+                        [
+                          "atom",
+                          "active"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    "bin",
+                    "83AluBLHEhc5QMSQ4PrrZZkl7g0/F0O4U9Hm8i/GDaDe8d6ltxSJVfzL5pkyuHicQSI21R/bXa5mOopusFLRBA=="
+                  ],
+                  [
+                    "list",
+                    [
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "member"
+                            ],
+                            [
+                              "bin",
+                              "vzu2y5dcuDIQpDx35nkZhbHOjVfknhY1Hc1TOj6r2KE="
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "signature"
+                            ],
+                            [
+                              "bin",
+                              "PhiJm35gHn6Z5Lqe5LNJ99LoBSXDjvlJuMjTrT+DKuyfVwkakyU8S9LoR+lx4v0KehC/AqJATWmkFOs2qn+ECg=="
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "member"
+                            ],
+                            [
+                              "bin",
+                              "zaCWDP1GS9dN0kBMMmRq0Rqg7g/DaWUygxgHhf+Ve9A="
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "signature"
+                            ],
+                            [
+                              "bin",
+                              "Wb2UTpv5pQzW/DYTSy35iuEDvXBA5xYqgb2vo0ORqYVwiM0JXPNC3P3qmGMnnoQVGST2bNPboJWxxMeRlER1Cg=="
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "cap": [
+            "bin",
+            "S1R4eUV3OG5VS1lLUWtidVg3WDdGZGhmd2VJLUJNZkhWODhOY29Ra1BQNA=="
+          ],
+          "deps": [
+            "hjevDHNRH15zaVgGGwo0IPYp12Ht_6gGlfK7mVoLHio",
+            "Hx4OgTNuuqS06LJeIz8M7UhCYUMpzk-7hPdC48VHPNA",
+            "Hx4OgTNuuqS06LJeIz8M7UhCYUMpzk-7hPdC48VHPNA"
+          ],
+          "id": "8uInyToVc1PvN-5D6OY6Fx5uaVaPb2_ooxFfy5Cb89Y",
+          "kind": "command",
+          "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+          "sig": "2/vFLyLRHWaTaLWr1h6uqtkz8ovrlODimjV5ID2uW+D4ktQ/VNo+NB14X9S5S4nKgIRCYrAtRZXlMvNeKV6oCw==",
+          "v": 1
+        }
+      ],
+      "group": "resolution",
+      "name": "resolution_reversed_repeated",
+      "old_pub": "Fgu/L2K4Rd7n88naoESaXKDHiYjtvrReh/CQ0S1wQLw=",
+      "reason": null,
+      "replica": "replica:treehouse:space:CQc0NHKK3i4Cup9XSHquQbwIyPAaBlto_VtzoOuvD08#authority:bounded-continuation-v1#root:3whsu_X2QkcvO_-46IgSABz3n0iibN63hcUR6CeXF6k",
+      "wrapper_id": "8uInyToVc1PvN-5D6OY6Fx5uaVaPb2_ooxFfy5Cb89Y"
     }
   ],
   "producer": "beam",

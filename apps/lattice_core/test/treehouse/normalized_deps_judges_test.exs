@@ -80,5 +80,23 @@ defmodule Treehouse.NormalizedDepsJudgesTest do
         assert Authority.analyze(Space, copy_log).reasons[op.id] == nil
       end
     end
+
+    test "a reversed multi-dependency wrapper gives the same verdict" do
+      alias Treehouse.MemberContinuitySemanticVectors, as: Vectors
+      alias Lattice.Carrier.Wire
+
+      item = Enum.find(Vectors.corpus().cases, &(&1.name == "all_head_resolution"))
+      {:ok, ops} = Wire.decode_ops(item.frames)
+      {log, %{pending: []}} = Lattice.Sync.deliver(Log.new(item.replica), ops)
+      op = Enum.find(ops, &(match?({:attest_member_key_v1, _}, &1.body) and length(&1.deps) >= 2))
+      assert Authority.analyze(Space, log).reasons[op.id] == nil
+
+      for copy <- variants(op) do
+        assert_same_op(op, copy)
+        copy_log = %{log | ops: Map.put(log.ops, op.id, copy)}
+        assert :ok = Log.verify_authenticity(copy_log)
+        assert Authority.analyze(Space, copy_log).reasons[op.id] == nil
+      end
+    end
   end
 end
