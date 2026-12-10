@@ -8,7 +8,7 @@
 #
 # Usage:
 #   mix run scripts/demo_ecosystem_prepare.exs [--dir <path>] [--reset] [--base-port <port>]
-#       [--public-origin <url>] [--export-demo-seeds] [--derive-keys]
+#       [--public-origin <url>] [--export-demo-seeds] [--derive-keys] [--reset-token <token>]
 #
 # Security / honesty note:
 #   Demo-only fixture. Static route config; every seed is stored in a 0600 file under the output
@@ -29,6 +29,14 @@ defmodule DemoEcosystemPrepare do
   @default_base_port 4200
   @marker ".prepared.json"
   @fixture_entries ["manifest.json", "demo-endpoints.json", "identities", "logs"]
+  # Everything else a prepare writes into the directory. --reset deletes a directory only when every
+  # entry is one of these or a fixture entry, so a partly written fixture resets and a directory
+  # holding anything else does not.
+  @fixture_extra_entries ["public_seeds", "manifest.json.tmp", "demo-endpoints.json.tmp"]
+  @fixture_entry_patterns [
+    ~r/\Atreehouse-routes-[A-Za-z0-9_-]+\.json\z/,
+    ~r/\Atownship-pairing-[A-Za-z0-9_-]+\.json\z/
+  ]
   @log_names [
     {"treehouse_space", Treehouse.Space},
     {"treehouse_thread", Treehouse.Thread},
@@ -133,7 +141,7 @@ defmodule DemoEcosystemPrepare do
   defp unlock_dir(dir), do: File.rm_rf(lock_path(dir))
 
   defp prepare_locked(opts, dir) do
-    if opts.reset and File.exists?(dir) do
+    if (opts.reset or reset_token_requires_reset?(dir, opts.reset_token)) and File.exists?(dir) do
       reset!(dir)
     end
 
@@ -163,7 +171,8 @@ defmodule DemoEcosystemPrepare do
           opts.base_port || @default_base_port,
           opts.public_origin,
           opts.export_demo_seeds,
-          if(opts.derive_keys, do: :derived, else: :random)
+          if(opts.derive_keys, do: :derived, else: :random),
+          opts.reset_token
         )
 
         # This process wrote random keys. A derived key here means another prepare wrote into the
@@ -297,9 +306,23 @@ defmodule DemoEcosystemPrepare do
   defp derived_seed(version \\ "v2", filename, realm),
     do: :crypto.hash(:sha256, "lattice-demo-ecosystem:#{version}:#{filename}:#{realm}")
 
+  # A token resets the fixture once: when the marker already records it the run is an ordinary one.
+  # A fixture with no readable marker, or one that records another token (or none), is regenerated.
+  # The reset is not recorded until the new fixture's marker is written, last, so a crash in between
+  # leaves no marker and the next boot repeats the reset.
+  defp reset_token_requires_reset?(_dir, nil), do: false
+
+  defp reset_token_requires_reset?(dir, token) do
+    case prepared_marker(dir) do
+      {:ok, _port, %{"reset_token" => ^token}} -> false
+      _ -> true
+    end
+  end
+
   # --reset deletes recursively, so it only ever deletes a directory this script recognizes as its
-  # own: one holding the completion marker or the fixture's own entries, or an empty one. A mistaken
-  # --dir (the checkout, a home directory) is refused untouched.
+  # own: an empty one, or one whose every entry is a file or directory a prepare writes (a completed
+  # fixture and a partly generated one alike). A mistaken --dir (the checkout, a home directory) and
+  # a directory holding an unknown entry are refused untouched.
   defp reset!(dir) do
     entries = if File.dir?(dir), do: File.ls!(dir), else: :not_a_directory
 
@@ -307,7 +330,7 @@ defmodule DemoEcosystemPrepare do
       entries == :not_a_directory ->
         Mix.raise("#{dir} exists and is not a directory; --reset will not delete it.")
 
-      entries == [] or @marker in entries or Enum.all?(@fixture_entries, &(&1 in entries)) ->
+      Enum.all?(entries, &fixture_entry?/1) ->
         File.rm_rf!(dir)
 
       true ->
@@ -316,6 +339,11 @@ defmodule DemoEcosystemPrepare do
             "fixture's own files); --reset will not delete it. Remove it yourself or use another --dir."
         )
     end
+  end
+
+  defp fixture_entry?(name) do
+    name == @marker or name in @fixture_entries or name in @fixture_extra_entries or
+      Enum.any?(@fixture_entry_patterns, &Regex.match?(&1, name))
   end
 
   # The marker is written last, after every output, so its presence means the fixture is whole.
@@ -341,7 +369,8 @@ defmodule DemoEcosystemPrepare do
           base_port: :integer,
           public_origin: :string,
           export_demo_seeds: :boolean,
-          derive_keys: :boolean
+          derive_keys: :boolean,
+          reset_token: :string
         ]
       )
 
@@ -356,11 +385,15 @@ defmodule DemoEcosystemPrepare do
       public_origin: Keyword.get(parsed, :public_origin, System.get_env("DEMO_PUBLIC_ORIGIN")),
       export_demo_seeds:
         Keyword.get(parsed, :export_demo_seeds, System.get_env("DEMO_EXPORT_SEEDS") == "1"),
-      derive_keys: Keyword.get(parsed, :derive_keys, false)
+      derive_keys: Keyword.get(parsed, :derive_keys, false),
+      reset_token: Keyword.get(parsed, :reset_token) |> blank_to_nil()
     }
   end
 
-  defp prepare_fresh(dir, base_port, public_origin, export_demo_seeds, keys) do
+  defp blank_to_nil(value) when value in [nil, ""], do: nil
+  defp blank_to_nil(value), do: value
+
+  defp prepare_fresh(dir, base_port, public_origin, export_demo_seeds, keys, reset_token) do
     identities_dir = Path.join(dir, "identities")
     logs_dir = Path.join(dir, "logs")
 
@@ -494,7 +527,7 @@ defmodule DemoEcosystemPrepare do
     marker = %{
       "base_port" => base_port,
       "keys" => if(keys == :derived, do: "derived", else: "random"),
-      "reset_token" => nil
+      "reset_token" => reset_token
     }
 
     File.write!(Path.join(dir, @marker), Jason.encode!(marker) <> "\n")

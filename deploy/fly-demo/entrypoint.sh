@@ -75,6 +75,13 @@ PREP_ARGS=(--dir "$DEMO_DIR" --export-demo-seeds)
 if [[ -n "$PUBLIC_ORIGIN" ]]; then
   PREP_ARGS+=(--public-origin "$PUBLIC_ORIGIN")
 fi
+# A new DEMO_FIXTURE_RESET_TOKEN regenerates the fixture once (every key and replica id changes); a
+# token the marker already records, or none, keeps it. Set it with `fly deploy -e`. The reset runs
+# here, at the first boot of an image that refuses the old fixture, because that machine cannot be
+# reached to reset by hand. A crash mid-reset leaves no marker, so the next boot repeats it.
+if [[ -n "${DEMO_FIXTURE_RESET_TOKEN:-}" ]]; then
+  PREP_ARGS+=(--reset-token "$DEMO_FIXTURE_RESET_TOKEN")
+fi
 mix run --no-compile scripts/demo_ecosystem_prepare.exs "${PREP_ARGS[@]}"
 
 RELAY_IN="$(mktemp -u)"

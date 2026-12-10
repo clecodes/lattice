@@ -503,9 +503,16 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
        %{tmp_dir: dir} do
     fixture = prepare!(Path.join(dir, "check"), ["--export-demo-seeds"])
 
-    {out, status} = Slots.run_script(@check, ["--dir", fixture])
+    {out, status} = Slots.run_script(@check, ["--dir", fixture, "--require-exports"])
     assert status == 0, out
     assert out =~ "DEMO_FIXTURE_CHECK OK"
+
+    # Without exports the check still passes; with --require-exports it asks for all three.
+    bare = prepare!(Path.join(dir, "check-bare"))
+    {out, status} = Slots.run_script(@check, ["--dir", bare])
+    assert status == 0, out
+    {_out, status} = Slots.run_script(@check, ["--dir", bare, "--require-exports"])
+    assert status != 0
 
     root_hex =
       [fixture, "identities", "root.seed"] |> Path.join() |> File.read!() |> String.trim()
@@ -517,6 +524,25 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     {out, status} = Slots.run_script(@check, ["--dir", fixture])
     assert status != 0
     refute out =~ "DEMO_FIXTURE_CHECK OK"
+  end
+
+  test "the fixture check compares each persona key with the logs and each export with its identity",
+       %{tmp_dir: dir} do
+    random_seed = fn -> Base.encode16(:crypto.strong_rand_bytes(32), case: :lower) <> "\n" end
+
+    # An export that is not the key of its identity file, though it is no root.
+    exported = prepare!(Path.join(dir, "check-export"), ["--export-demo-seeds"])
+    export = Path.join([exported, "public_seeds", "neighbor.json"])
+    doc = export |> File.read!() |> Jason.decode!()
+    File.write!(export, Jason.encode!(%{doc | "seedHex" => String.trim(random_seed.())}))
+    {_out, status} = Slots.run_script(@check, ["--dir", exported])
+    assert status != 0
+
+    # A persona identity file swapped for another random key: the logs grant the old key.
+    swapped = prepare!(Path.join(dir, "check-identity"), ["--export-demo-seeds"])
+    File.write!(Path.join([swapped, "identities", "participant_steward.seed"]), random_seed.())
+    {_out, status} = Slots.run_script(@check, ["--dir", swapped])
+    assert status != 0
   end
 
   defp prepare!(dir, extra \\ []) do
