@@ -79,6 +79,11 @@ defmodule DemoEcosystemPrepare do
 
   # The lock sits beside the directory, so two names for one directory would take two locks.
   defp refuse_symlink!(dir) do
+    # A fixture directory named like a lock would share its path with another directory's lock.
+    if String.ends_with?(dir, ".prepare.lock") do
+      abort("#{dir} is named like a prepare lock; use another --dir. Nothing was written.")
+    end
+
     case File.lstat(dir) do
       {:ok, %File.Stat{type: :symlink}} ->
         abort("#{dir} is a symbolic link; pass the directory it points to. Nothing was written.")

@@ -164,31 +164,32 @@
     reverse_proxy 127.0.0.1:4120
   }
 
-  # Public demo endpoints manifest + demo testbed role seeds
+  # Public demo endpoints manifest + demo testbed role seeds. The entrypoint exports the
+  # directory it prepared and checked, so these are never served from another one.
   handle /demo-endpoints.json {
     header Cache-Control "no-store"
-    root * /data/demo_ecosystem
+    root * {$DEMO_ECOSYSTEM_DIR:/data/demo_ecosystem}
     file_server
   }
   handle /demo-seed/steward {
     header Cache-Control "no-store"
     header Content-Type "application/json"
     rewrite * /steward.json
-    root * /data/demo_ecosystem/public_seeds
+    root * {$DEMO_ECOSYSTEM_DIR:/data/demo_ecosystem}/public_seeds
     file_server
   }
   handle /demo-seed/neighbor {
     header Cache-Control "no-store"
     header Content-Type "application/json"
     rewrite * /neighbor.json
-    root * /data/demo_ecosystem/public_seeds
+    root * {$DEMO_ECOSYSTEM_DIR:/data/demo_ecosystem}/public_seeds
     file_server
   }
   handle /demo-seed/observer {
     header Cache-Control "no-store"
     header Content-Type "application/json"
     rewrite * /observer.json
-    root * /data/demo_ecosystem/public_seeds
+    root * {$DEMO_ECOSYSTEM_DIR:/data/demo_ecosystem}/public_seeds
     file_server
   }
   # Any other seed path is an explicit 404: it must never fall through to the SPA block below.

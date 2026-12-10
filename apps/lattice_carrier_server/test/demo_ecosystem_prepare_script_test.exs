@@ -229,6 +229,12 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     assert status != 0
     assert File.ls!(real) == []
     refute File.exists?(link <> ".prepare.lock")
+
+    # A directory named like another directory's lock is refused too.
+    lock_named = Path.join(dir, "other.prepare.lock")
+    {_out, status} = run(["--dir", lock_named, "--base-port", "#{free_port()}"], [])
+    assert status != 0
+    refute File.exists?(lock_named)
   end
 
   test "prepares racing for one directory leave keys that agree with the marker", %{tmp_dir: dir} do

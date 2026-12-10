@@ -54,8 +54,11 @@ PUBLIC_ORIGIN="${DEMO_PUBLIC_ORIGIN:-${FLY_HOST:+https://${FLY_HOST}}}"
 mkdir -p "$DEMO_DIR"
 # The canonical path, with no trailing slash, dot or symbolic link: the prepare lock is named from
 # it, and the prepare script refuses a directory named through a link.
-DEMO_DIR="$(CDPATH="" cd -- "$DEMO_DIR" && pwd -P)"
+DEMO_DIR="$(CDPATH="" cd -P -- "$DEMO_DIR" && pwd -P)"
 chmod 700 "$DEMO_DIR"
+# Caddy serves the endpoint summary and the public seeds from the directory prepared and checked
+# below, whatever DEMO_ECOSYSTEM_DIR was set to.
+export DEMO_ECOSYSTEM_DIR="$DEMO_DIR"
 
 # There is no adoption branch: a volume without the completion marker is refused by the prepare
 # script, and a fixture that was not prepared with random keys never serves a public origin or
