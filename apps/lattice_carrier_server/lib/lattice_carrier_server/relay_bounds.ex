@@ -76,15 +76,18 @@ defmodule LatticeCarrierServer.RelayBounds do
   The socket's own round trip: encode for the wire, as JSON, back from JSON, and
   decode as a peer would. Only an operation that comes back decoded with the same
   id can be served. `decode_op/1` refuses shapes the encoders let through (a body
-  nested past the wire depth, non-list deps, a non-binary id), and a legacy
-  `Lattice.Canonical.Atom` name decodes to the atom, so only the id is compared.
-  A raise anywhere is the same refusal.
+  nested past the wire depth, non-list deps, a non-binary id). A legacy
+  `Lattice.Canonical.Atom` name decodes to the atom, so the structs are not
+  compared; the content is: the decoded operation must hash to what the original
+  hashes to, since `decode_op/1` copies the id from the frame and a peer recomputes
+  it. A raise anywhere is the same refusal.
   """
   @spec wire_round_trip(term()) :: {:ok, map(), non_neg_integer()} | {:error, :unknown_atom}
   def wire_round_trip(%Lattice.Op{id: id} = op) do
     with {:ok, frame} <- Wire.encode_op_checked(op),
          json = Jason.encode!(frame),
-         {:ok, %Lattice.Op{id: ^id}} <- Wire.decode_op(Jason.decode!(json)) do
+         {:ok, %Lattice.Op{id: ^id} = decoded} <- Wire.decode_op(Jason.decode!(json)),
+         true <- Lattice.Op.recompute_id(decoded) == Lattice.Op.recompute_id(op) do
       {:ok, frame, byte_size(json)}
     else
       _refused -> {:error, :unknown_atom}

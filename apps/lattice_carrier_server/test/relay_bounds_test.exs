@@ -423,6 +423,32 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
     assert {:error, :stored_op_too_large} = Holder.relay(ctx.holder, identity.realm_id, small)
   end
 
+  test "an operation whose wire copy keeps its id but not its signed content is refused" do
+    suffix = System.unique_integer([:positive])
+    identity = Identity.from_seed("resident", "relay-bounds-merged-#{suffix}")
+    author = Identity.from_seed("author", "relay-bounds-merged-author-#{suffix}")
+
+    # Two spellings of one name sign as two entries and decode as one, so the decoded copy carries
+    # the original id over content a receiving replica rejects.
+    both =
+      Delegation.new(author, @replica, identity.pub,
+        ops: [:post, %Lattice.Canonical.Atom{name: "post"}]
+      )
+
+    for op <- [
+          Op.new(identity, @replica, [], :command, {:post, "x"}, cap: both),
+          Op.new(identity, @replica, [], :command, {:post, [both]})
+        ] do
+      assert Op.valid?(op)
+      assert {:ok, frame} = Wire.encode_op_checked(op)
+      assert {:ok, decoded} = frame |> Jason.encode!() |> Jason.decode!() |> Wire.decode_op()
+      assert decoded.id == op.id
+      refute Op.valid?(decoded)
+      assert {:error, :unknown_atom} = RelayBounds.wire_round_trip(op)
+      assert {:error, :op_unencodable} = RelayBounds.admit_op(op)
+    end
+  end
+
   @tag :tmp_dir
   test "a blocked holder refuses a copy of a stored operation that differs only by number type",
        %{tmp_dir: tmp_dir} do
