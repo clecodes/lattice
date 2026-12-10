@@ -1,0 +1,202 @@
+// TypeScript side of the differential judge check (plan 767).
+//
+// Usage: tsx test/support/judge_differential_peer.ts <corpus.json> <report.jsonl>
+//
+// The BEAM writes the corpus and judges it. This peer judges the same bytes with the
+// production TypeScript stages and appends one JSON Lines report line per case variant, as
+// it goes, so a crash loses one case and not the run. Each frame is the base64 of the exact
+// JSON text of one frame; it is parsed here with `JSON.parse`, so nothing crosses the
+// boundary already decoded.
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { carrierOpsToSemanticOps, decodeCarrierCommandJudgeFrame, decodeCarrierOpFrame, materialize, treehouseCommandDecoders, treehouseSpaceSchema, verifyCarrierOp, verifyEd25519, } from "../../src/index";
+const verifier = {
+    verify: async (author, bytes, signature) => verifyEd25519(signature, bytes, Buffer.from(author, "base64")),
+};
+const sha256Hex = (text) => createHash("sha256").update(text).digest("hex");
+const hex = (text) => Buffer.from(text, "utf8").toString("hex");
+const compareCodePoints = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+// Typed tree of a value, the same shape the BEAM projection emits. A string is the hex
+// of its UTF-8 bytes, a number or bigint is decimal text.
+function tree(value) {
+    if (value === null || value === undefined)
+        return ["a", "nil"];
+    if (typeof value === "boolean")
+        return ["a", String(value)];
+    if (typeof value === "number" || typeof value === "bigint")
+        return ["i", String(value)];
+    if (typeof value === "string")
+        return ["b", hex(value)];
+    if (Array.isArray(value))
+        return ["l", value.map(tree)];
+    if (value instanceof Set)
+        return ["s", [...value].map(tree).sort((a, b) => compareCodePoints(JSON.stringify(a), JSON.stringify(b)))];
+    if (value instanceof Map) {
+        const pairs = [...value].map(([k, v]) => [tree(k), tree(v)]);
+        return ["m", pairs.sort((a, b) => compareCodePoints(JSON.stringify(a[0]), JSON.stringify(b[0])))];
+    }
+    if (typeof value === "object") {
+        const pairs = Object.entries(value).map(([k, v]) => [tree(k), tree(v)]);
+        return ["m", pairs.sort((a, b) => compareCodePoints(JSON.stringify(a[0]), JSON.stringify(b[0])))];
+    }
+    return ["x", String(value)];
+}
+const digest = (value) => sha256Hex(JSON.stringify(value));
+// A holder is a public key: the materialized value is base64 text, compared as bytes.
+function holderTree(value) {
+    if (typeof value !== "string")
+        return tree(value);
+    const bytes = Buffer.from(value, "base64");
+    return bytes.toString("base64") === value ? ["b", bytes.toString("hex")] : tree(value);
+}
+function projectState(schema, state) {
+    const fields = {};
+    for (const [name, spec] of Object.entries(schema.fields)) {
+        const authority = spec.authority;
+        if (authority !== undefined)
+            fields[`holder:${authority}`] = digest(holderTree(state[name]));
+        else
+            fields[name] = digest(tree(state[name]));
+    }
+    const sorted = Object.keys(fields).sort(compareCodePoints).map((k) => [k, fields[k]]);
+    return { digest: digest(sorted), fields };
+}
+function sortKeys(value) {
+    if (Array.isArray(value))
+        return value.map(sortKeys);
+    if (value !== null && typeof value === "object") {
+        return Object.fromEntries(Object.keys(value).sort(compareCodePoints).map((k) => [k, sortKeys(value[k])]));
+    }
+    return value;
+}
+function schemaFor(corpus, profile) {
+    if (profile === "space")
+        return treehouseSpaceSchema;
+    const schema = corpus.profiles[profile]?.schema;
+    if (schema === null || schema === undefined)
+        throw new Error(`no schema for profile ${profile}`);
+    return schema;
+}
+async function admit(text, profile) {
+    let parsed;
+    try {
+        parsed = JSON.parse(text);
+    }
+    catch {
+        return { entry: { parse: false, admit: false, authentic: null, id: null }, frame: null };
+    }
+    let frame;
+    try {
+        frame = profile === "space" ? decodeCarrierCommandJudgeFrame(parsed) : decodeCarrierOpFrame(parsed);
+    }
+    catch {
+        return { entry: { parse: true, admit: false, authentic: null, id: null }, frame: null };
+    }
+    let authentic = false;
+    try {
+        authentic = (await verifyCarrierOp(frame, verifier)).valid;
+    }
+    catch {
+        authentic = false;
+    }
+    return { entry: { parse: true, admit: true, authentic, id: frame.id }, frame };
+}
+// Mirrors the BEAM log: frames for another replica are rejected, a bad signature is
+// structurally quarantined, and a frame whose dependencies never arrive stays pending.
+function deliver(replica, admitted) {
+    const verdicts = new Map();
+    const accepted = new Map();
+    let waiting = [];
+    const seen = new Set();
+    for (const { entry, frame } of admitted) {
+        if (frame === null || seen.has(frame.id))
+            continue;
+        seen.add(frame.id);
+        if (frame.replica !== replica)
+            verdicts.set(frame.id, { verdict: "rejected", reason: "wrong_replica" });
+        else if (entry.authentic !== true)
+            verdicts.set(frame.id, { verdict: "quarantined", reason: "bad_signature" });
+        else
+            waiting.push(frame);
+    }
+    let progressed = true;
+    while (progressed) {
+        progressed = false;
+        const still = [];
+        for (const frame of waiting) {
+            if (frame.deps.every((id) => accepted.has(id))) {
+                accepted.set(frame.id, frame);
+                progressed = true;
+            }
+            else
+                still.push(frame);
+        }
+        waiting = still;
+    }
+    for (const frame of waiting)
+        verdicts.set(frame.id, { verdict: "pending", reason: null });
+    return { verdicts, accepted: [...accepted.values()] };
+}
+async function judgeVariant(corpus, kase, variant) {
+    const report = { case: kase.id, variant: variant.name, crash: null, frames: [], ops: {}, state: null };
+    const texts = variant.frames.map((b64) => Buffer.from(b64, "base64").toString("utf8"));
+    const admitted = [];
+    for (const text of texts)
+        admitted.push(await admit(text, kase.profile));
+    report.frames = admitted.map((a) => a.entry);
+    let delivered;
+    try {
+        delivered = deliver(kase.replica, admitted);
+    }
+    catch {
+        report.crash = "deliver";
+        return report;
+    }
+    for (const [id, verdict] of delivered.verdicts)
+        report.ops[id] = verdict;
+    const schema = schemaFor(corpus, kase.profile);
+    const decoders = kase.profile === "space" ? treehouseCommandDecoders("Treehouse.Space") : undefined;
+    let ops = [];
+    let projection;
+    try {
+        ops = carrierOpsToSemanticOps(delivered.accepted, {}, decoders);
+        projection = materialize(schema, ops, undefined, null, kase.replica);
+    }
+    catch {
+        report.crash = "analyze";
+        return report;
+    }
+    const quarantined = new Set(projection.quarantine);
+    for (const op of ops) {
+        report.ops[op.id] = quarantined.has(op.id)
+            ? { verdict: "quarantined", reason: projection.quarantineReasons.get(op.id) ?? null }
+            : { verdict: "honoured", reason: null };
+    }
+    try {
+        report.state = projectState(schema, projection.state);
+    }
+    catch {
+        report.crash = "state";
+    }
+    return report;
+}
+async function main() {
+    const [corpusPath, outPath] = process.argv.slice(2);
+    if (corpusPath === undefined || outPath === undefined)
+        throw new Error("usage: judge_differential_peer <corpus> <report>");
+    const corpus = JSON.parse(readFileSync(corpusPath, "utf8"));
+    writeFileSync(outPath, "");
+    for (const kase of corpus.cases) {
+        for (const variant of kase.variants) {
+            let report;
+            try {
+                report = await judgeVariant(corpus, kase, variant);
+            }
+            catch {
+                report = { case: kase.id, variant: variant.name, crash: "judge", frames: [], ops: {}, state: null };
+            }
+            appendFileSync(outPath, `${JSON.stringify(sortKeys(report))}\n`);
+        }
+    }
+}
+await main();
