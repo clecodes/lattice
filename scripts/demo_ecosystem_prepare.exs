@@ -50,6 +50,9 @@ defmodule DemoEcosystemPrepare do
     "carrier_toolshed_shed" => "relay-toolshed-shed",
     "carrier_toolshed_tool" => "relay-toolshed-tool"
   }
+  # Derivations an older script used, so a seed carried over from an old fixture is recognized too.
+  @retired_identity_realms %{"participant_founder" => "demo-founder"}
+  @derivation_versions ["v1", "v2"]
 
   def run(argv) do
     opts = parse_args(argv)
@@ -150,7 +153,10 @@ defmodule DemoEcosystemPrepare do
         # This process wrote random keys. A derived key here means another prepare wrote into the
         # directory despite the lock, so the fixture is not marked whole.
         if publication_requested?(opts) do
-          refuse_derived_keys_on_disk!(dir, fn -> File.rm(Path.join(dir, @marker)) end)
+          refuse_derived_keys_on_disk!(dir, fn ->
+            File.rm(Path.join(dir, @marker))
+            File.rm_rf(Path.join(dir, "public_seeds"))
+          end)
         end
 
         :ok
@@ -203,9 +209,11 @@ defmodule DemoEcosystemPrepare do
     :ok
   end
 
-  # A derived key is public arithmetic over @identity_realms, so it is recomputed and compared with
-  # each seed file. A seed file this script does not know cannot be checked and is refused too.
-  # Only file names are reported, never a seed.
+  # A derived key is public arithmetic over the identity tables, so every one is recomputed (for
+  # each name and each derivation this script has used) and each seed file is compared with the whole
+  # set: a derived seed is refused under any file name. A seed file this script does not write
+  # cannot be vouched for and is refused too. This catches mistakes (a mislabelled marker, a copied
+  # file, an old volume), not someone who can write the directory. Only file names are reported.
   defp refuse_derived_keys_on_disk!(dir, before_abort) do
     identities = Path.join(dir, "identities")
 
@@ -215,18 +223,14 @@ defmodule DemoEcosystemPrepare do
         {:error, _} -> []
       end
 
+    derived = all_derived_seeds()
+
     refused =
       Enum.filter(files, fn file ->
-        name = String.replace_suffix(file, ".seed", "")
+        seed = File.read!(Path.join(identities, file)) |> String.trim() |> String.downcase()
 
-        case Map.fetch(@identity_realms, name) do
-          {:ok, realm} ->
-            File.read!(Path.join(identities, file)) |> String.trim() |> String.downcase() ==
-              Base.encode16(derived_seed(name, realm), case: :lower)
-
-          :error ->
-            true
-        end
+        not Map.has_key?(@identity_realms, String.replace_suffix(file, ".seed", "")) or
+          MapSet.member?(derived, seed)
       end)
 
     if refused != [] or files == [] do
@@ -246,8 +250,16 @@ defmodule DemoEcosystemPrepare do
     :ok
   end
 
-  defp derived_seed(filename, realm),
-    do: :crypto.hash(:sha256, "lattice-demo-ecosystem:v2:#{filename}:#{realm}")
+  defp all_derived_seeds do
+    for {name, realm} <- Map.merge(@identity_realms, @retired_identity_realms),
+        version <- @derivation_versions,
+        into: MapSet.new() do
+      Base.encode16(derived_seed(version, name, realm), case: :lower)
+    end
+  end
+
+  defp derived_seed(version \\ "v2", filename, realm),
+    do: :crypto.hash(:sha256, "lattice-demo-ecosystem:#{version}:#{filename}:#{realm}")
 
   # --reset deletes recursively, so it only ever deletes a directory this script recognizes as its
   # own: one holding the completion marker or the fixture's own entries, or an empty one. A mistaken

@@ -48,6 +48,8 @@ export DEMO_SLOTS="$SLOTS"
 SLOT_BASE_PORT=4220
 
 DEMO_DIR="${DEMO_ECOSYSTEM_DIR:-/data/demo_ecosystem}"
+# No trailing slash: the prepare lock is named from this path.
+while [[ "$DEMO_DIR" == */ && "$DEMO_DIR" != "/" ]]; do DEMO_DIR="${DEMO_DIR%/}"; done
 FLY_HOST="${PHX_HOST:-${FLY_APP_NAME:+${FLY_APP_NAME}.fly.dev}}"
 PUBLIC_ORIGIN="${DEMO_PUBLIC_ORIGIN:-${FLY_HOST:+https://${FLY_HOST}}}"
 
@@ -60,7 +62,7 @@ chmod 700 "$DEMO_DIR"
 
 # A prepare that died with the machine leaves its lock on the volume, and the script never removes a
 # lock it did not take. Nothing else in this container runs a prepare, so at boot the lock is stale.
-rm -rf "${DEMO_DIR%/}.prepare.lock"
+rm -rf "${DEMO_DIR}.prepare.lock"
 
 echo "Preparing demo ecosystem in ${DEMO_DIR} (public origin: ${PUBLIC_ORIGIN:-loopback})..."
 PREP_ARGS=(--dir "$DEMO_DIR" --export-demo-seeds)

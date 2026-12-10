@@ -288,6 +288,19 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     assert snapshot(derived) == mislabelled
     refute File.exists?(Path.join(derived, "public_seeds"))
 
+    # A derived seed is recognized under another identity's file name in a random fixture.
+    mixed = prepare!(Path.join(dir, "mixed"))
+
+    File.cp!(
+      Path.join([derived, "identities", "participant_neighbor.seed"]),
+      Path.join([mixed, "identities", "participant_observer.seed"])
+    )
+
+    {out, status} = run(["--dir", mixed, "--export-demo-seeds"], [])
+    assert status != 0
+    assert out =~ "participant_observer.seed"
+    refute File.exists?(Path.join(mixed, "public_seeds"))
+
     old = prepare!(Path.join(dir, "old"))
     port = marker(old)["base_port"]
     File.write!(Path.join(old, ".prepared.json"), Jason.encode!(%{"base_port" => port}))
