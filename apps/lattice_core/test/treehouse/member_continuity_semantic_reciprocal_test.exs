@@ -193,6 +193,26 @@ defmodule Treehouse.MemberContinuitySemanticReciprocalTest do
     assert File.read!(path) == File.read!(Path.join(@vectors, "beam_semantics.json"))
   end
 
+  @tag :tmp_dir
+  test "BEAM regenerates the normalized-dependency vector and every copy gets the same verdict",
+       %{
+         tmp_dir: dir
+       } do
+    path = Path.join(dir, "normalized.json")
+    Vectors.export_normalized_deps!(path)
+    committed = Path.join(@vectors, "../member_continuity_normalized_deps/beam.json")
+    assert File.read!(path) == File.read!(committed)
+
+    [first | rest] = committed |> File.read!() |> Jason.decode!() |> Map.fetch!("cases")
+    assert first["reason"] == nil
+    assert Enum.map([first | rest], & &1["name"]) == ["as_authored", "repeated"]
+
+    for copy <- rest do
+      assert copy["reason"] == first["reason"]
+      assert copy["expected"] == first["expected"]
+    end
+  end
+
   defp import!(replica, frames) do
     Code.ensure_loaded!(Treehouse.Space)
     Code.ensure_loaded!(Lattice.Authority)

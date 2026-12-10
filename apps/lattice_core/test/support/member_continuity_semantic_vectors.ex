@@ -267,6 +267,51 @@ defmodule Treehouse.MemberContinuitySemanticVectors do
     )
   end
 
+  @doc """
+  Plan 717: one honest wrapper op delivered with its stored dependency list as authored and repeated. Id and signature cover the normalized list, so every copy verifies; the verdict
+  and public summary must be the same for all of them in both runtimes.
+  """
+  def normalized_deps_corpus do
+    base = corpus().cases |> hd()
+    {:ok, ops} = Wire.decode_ops(base.frames)
+    {log, %{pending: []}} = Lattice.Sync.deliver(Log.new(base.replica), ops)
+    wrapper = Enum.find(ops, &match?({:attest_member_key_v1, _}, &1.body))
+    [_ | _] = wrapper.deps
+
+    cases =
+      for {name, deps} <- [
+            {"as_authored", wrapper.deps},
+            {"repeated", wrapper.deps ++ [hd(wrapper.deps)]}
+          ] do
+        copy = %{wrapper | deps: deps}
+        true = Op.valid?(copy) and copy.id == wrapper.id
+        copy_log = %{log | ops: Map.put(log.ops, wrapper.id, copy)}
+        :ok = Log.verify_authenticity(copy_log)
+        reason = Authority.analyze(Space, copy_log).reasons[wrapper.id]
+
+        base.name
+        |> vector_case(copy_log, Base.decode64!(base.old_pub))
+        |> Map.merge(%{
+          name: name,
+          wrapper_id: wrapper.id,
+          reason: reason && Atom.to_string(reason)
+        })
+      end
+
+    %{version: 1, producer: "beam", cases: cases}
+  end
+
+  def export_normalized_deps!(path) do
+    File.mkdir_p!(Path.dirname(path))
+
+    File.write!(
+      path,
+      Jason.encode!(stable(normalized_deps_corpus() |> Jason.encode!() |> Jason.decode!()),
+        pretty: true
+      ) <> "\n"
+    )
+  end
+
   defp stable(value) when is_map(value),
     do:
       Jason.OrderedObject.new(

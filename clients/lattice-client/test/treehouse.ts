@@ -12,7 +12,7 @@ import {
   canonicalBytesForCarrierOp,
   prepareTreehouseSpaceCreation, authorTreehouseRoleTransfer, treehouseSpaceInitialization,
   observeTreehouse,
-  authorTreehouseWitnessedSuccession,
+  authorTreehouseWitnessedSuccession, verifyCarrierOp,
 } from "../src/index";
 import type { CarrierOpFrame, Op, TreehouseCommand, TreehouseProduct } from "../src/index";
 
@@ -217,3 +217,33 @@ for (const command of [
 await authorTreehouseCommand({ product: "Treehouse.Space", replica: spaceGenesis.replica, deps: [spaceGenesis.id], signer, capId: spaceCap,
   command: { command: "create_thread", title: "tree \u{1F333} \u{10000}\u{10FFFF}", threadReplica: "thread:astral" } });
 console.log("PASS ill-formed UTF-16 text is refused before signing, matching BEAM's invalid-UTF-8 refusal");
+
+// Plan 717: a verdict depends on an op's dependency set. The id and signature cover the sorted,
+// de-duplicated list, so a relay may reorder or repeat the stored list of an honest op.
+{
+  const depsVariants = (frame: CarrierOpFrame): CarrierOpFrame[] => [
+    ...(frame.deps.length >= 2 ? [{ ...frame, deps: [...frame.deps].reverse() }] : []),
+    { ...frame, deps: [...frame.deps, frame.deps[0]!] },
+  ];
+  const verifier = { verify: async (pub: string, bytes: Uint8Array, sig: Uint8Array) => ed25519.verify(sig, bytes, Buffer.from(pub, "base64")) };
+  const sameOp = async (original: CarrierOpFrame, copy: CarrierOpFrame) => {
+    assert.equal(copy.id, original.id);
+    assert.equal((await verifyCarrierOp(copy, verifier)).valid, true);
+  };
+  const decodeSpace = (frames: CarrierOpFrame[]) => carrierOpsToSemanticOps(frames, {}, treehouseCommandDecoders("Treehouse.Space"));
+  const replica = "treehouse:ts:717";
+  const prepared = await prepareTreehouseSpaceCreation({ replica, name: "Canopy", signer });
+  const [normGenesis, normCreation] = prepared.pending as [CarrierOpFrame, CarrierOpFrame];
+  assert.equal(treehouseSpaceInitialization(decodeSpace([normGenesis, normCreation])), "ready");
+  for (const copy of depsVariants(normCreation)) {
+    await sameOp(normCreation, copy);
+    assert.equal(treehouseSpaceInitialization(decodeSpace([normGenesis, copy])), "ready");
+  }
+  const rival = await authorTreehouseCommand({ product: "Treehouse.Space", replica: normGenesis.replica, deps: [normGenesis.id], signer,
+    capId: carrierDelegationsFromFrames([normGenesis])[0]!.id, command: { command: "create_space", name: "Other" } });
+  for (const copy of [rival, ...depsVariants(rival)]) {
+    await sameOp(rival, copy);
+    await assert.rejects(() => prepareTreehouseSpaceCreation({ replica, name: "Canopy", signer, retained: [normGenesis, copy] }), /different_initialization/);
+  }
+  console.log("PASS reordered or repeated deps give the same Space initialization status and creation refusal");
+}
