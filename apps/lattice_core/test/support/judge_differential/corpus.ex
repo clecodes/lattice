@@ -53,7 +53,7 @@ defmodule JudgeDifferential.Corpus do
   @all_classes ["baseline" | @odd_classes]
   @baseline_count 8
   @odd_count 16
-  @planted_kinds ~w(decode verdict reason state crash no_result)
+  @planted_kinds ~w(decode verdict reason state crash variant)
   @past_max "18446744073709551616"
   @text_forms 9
   @text_posts ~w(bom surrogate sig_padding author_padding sig_whitespace)a
@@ -86,30 +86,71 @@ defmodule JudgeDifferential.Corpus do
 
   @doc """
   Build the corpus for `seeds`. Options: `:classes` (labels to keep), `:case` (one id),
-  `:planted` (add the six `planted` cases), `:profiles` (override the rotation, tests only).
+  `:planted` (add the six `planted` cases).
+
+  A slot whose odd input could not be applied (the mutation left the op, its frame and
+  every variant as the honest form had them) is left out, and counted per class under
+  `"skipped"`, which is not part of the corpus file.
   """
   @spec build([integer()], keyword()) :: map()
   def build(seeds, opts \\ []) do
     classes = Keyword.get(opts, :classes) || @all_classes
+    only = Keyword.get(opts, :case)
 
     # A case depends only on its seed, class and index: never on where the seed sits in
     # the list, so a single seed or a case id reproduces exactly what the full run made.
-    cases =
+    made =
       for seed <- Enum.uniq(seeds),
           class <- @all_classes,
           class in classes,
           idx <- 0..(count(class) - 1),
           do: make_case(seed, class, idx, Integer.mod(seed, @seed_slots) * count(class) + idx)
 
-    cases = cases ++ if(Keyword.get(opts, :planted, false), do: planted_cases(), else: [])
+    made = made ++ if(Keyword.get(opts, :planted, false), do: planted_cases(), else: [])
+    made = if only, do: Enum.filter(made, &(slot_id(&1) == only)), else: made
+    {skips, cases} = Enum.split_with(made, &match?({:skip, _, _}, &1))
 
-    cases =
-      case Keyword.get(opts, :case) do
-        nil -> cases
-        id -> Enum.filter(cases, &(&1["id"] == id))
-      end
+    cases
+    |> wrap()
+    |> Map.put("skipped", Enum.frequencies_by(skips, fn {:skip, class, _id} -> class end))
+  end
 
-    wrap(cases)
+  defp slot_id({:skip, _class, id}), do: id
+  defp slot_id(%{"id" => id}), do: id
+
+  @doc """
+  Drop seeded cases whose variants are byte-identical to an earlier case of the same
+  class. Earlier is by seed, then index, so the result does not depend on the order of
+  the seed list. Returns the corpus and the dropped ids, sorted.
+  """
+  @spec dedupe(map()) :: {map(), [String.t()]}
+  def dedupe(%{"cases" => cases} = corpus) do
+    {_seen, dropped} =
+      cases
+      |> Enum.filter(&order_key/1)
+      |> Enum.sort_by(&order_key/1)
+      |> Enum.reduce({MapSet.new(), []}, fn kase, {seen, dropped} ->
+        key = {kase["class"], :crypto.hash(:sha256, Json.encode(kase["variants"]))}
+
+        if MapSet.member?(seen, key),
+          do: {seen, [kase["id"] | dropped]},
+          else: {MapSet.put(seen, key), dropped}
+      end)
+
+    gone = MapSet.new(dropped)
+    kept = Enum.reject(cases, &MapSet.member?(gone, &1["id"]))
+    {%{corpus | "cases" => kept, "profiles" => profile_schemas(kept)}, Enum.sort(dropped)}
+  end
+
+  # `{seed, index}` of a seeded case id, nil for a fixed or planted one.
+  defp order_key(%{"id" => id}) do
+    with [seed, _class, idx] <- String.split(id, "/"),
+         {seed, ""} <- Integer.parse(seed),
+         {idx, ""} <- Integer.parse(idx) do
+      {seed, idx}
+    else
+      _ -> nil
+    end
   end
 
   @chain_spec [
@@ -165,7 +206,7 @@ defmodule JudgeDifferential.Corpus do
 
   @doc "The corpus as the exact bytes written to the corpus file."
   @spec encode(map()) :: binary()
-  def encode(corpus), do: Json.encode(corpus)
+  def encode(corpus), do: corpus |> Map.take(["format", "cases", "profiles"]) |> Json.encode()
 
   @doc "SHA-256 hex digest of the encoded cases of one seed (or `chain`)."
   @spec digest(map(), String.t()) :: String.t()
@@ -238,24 +279,43 @@ defmodule JudgeDifferential.Corpus do
       |> candidates(w, tpl, key, ctx)
       |> Enum.find_value(&build_odd(w, &1))
 
-    built = built || build_odd(w, Map.merge(tpl, %{post: nil, variants: []}))
-    finish_case(seed, class, idx, profile, built)
+    # No silent fallback to the honest form: a slot with nothing built is skipped.
+    case built do
+      nil -> {:skip, class, key}
+      built -> finish_case(seed, class, idx, profile, tpl, built)
+    end
   end
 
-  defp finish_case(seed, class, idx, profile, {w, odd, spec}) do
+  defp finish_case(seed, class, idx, profile, tpl, {w, odd, spec}) do
     w = probes(w, odd)
     ops = Log.topo_ops(Sim.log(w.sim, "root"))
     odd_index = Enum.find_index(ops, &(&1.id == odd.id))
     base = Enum.map(ops, &frame_map/1)
 
     primary = apply_post(base, odd_index, spec.post)
+    primary_text = Enum.map(primary, &frame_text/1)
 
-    variants =
-      [%{"name" => "base", "frames" => Enum.map(primary, &frame_text/1)}] ++
-        Enum.map(spec.variants, fn {name, transform} ->
-          frames = apply_post(base, odd_index, transform)
-          %{"name" => name, "frames" => Enum.map(frames, &frame_text/1)}
-        end)
+    # A variant whose bytes equal the base variant's changes nothing and is not kept.
+    extra =
+      for {name, transform} <- spec.variants,
+          frames = Enum.map(apply_post(base, odd_index, transform), &frame_text/1),
+          frames != primary_text,
+          do: %{"name" => name, "frames" => frames}
+
+    signed = {spec.author, spec.kind, spec.body, spec.cap, odd.deps}
+    pre? = signed != {tpl.author, tpl.kind, tpl.body, tpl.cap, tpl.deps}
+    post? = primary_text != Enum.map(base, &frame_text/1)
+
+    # A `deps` case is about its wire variants: with none left it is only the honest op.
+    applied? = (pre? or post? or extra != []) and (class != "deps" or extra != [])
+
+    if applied?,
+      do: odd_case(seed, class, idx, profile, w, odd_index, [primary_text | extra]),
+      else: {:skip, class, "#{seed}/#{class}/#{idx}"}
+  end
+
+  defp odd_case(seed, class, idx, profile, w, odd_index, [primary | extra]) do
+    variants = [%{"name" => "base", "frames" => primary} | extra]
 
     %{
       "id" => "#{seed}/#{class}/#{idx}",
@@ -294,9 +354,19 @@ defmodule JudgeDifferential.Corpus do
       w = world("matter", key)
       w = baseline_history(w, Enum.at(@planted_history, idx), key)
       frames = w.sim |> Sim.log("root") |> Log.topo_ops() |> Enum.map(&frame_text/1)
-      case_map("planted/#{kind}/#{idx}", "planted", "matter", w.sim.replica, frames, [])
+      kase = case_map("planted/#{kind}/#{idx}", "planted", "matter", w.sim.replica, frames, [])
+      planted_variants(kase, kind, frames)
     end
   end
+
+  # The `variant` case carries a second variant, the same frames in reverse order, so the
+  # planted peer can change a non-base variant alone.
+  defp planted_variants(kase, "variant", frames) do
+    reversed = encode_variant(%{"name" => "reversed", "frames" => Enum.reverse(frames)})
+    Map.update!(kase, "variants", &(&1 ++ [reversed]))
+  end
+
+  defp planted_variants(kase, _kind, _frames), do: kase
 
   defp apply_post(base, _odd_index, nil), do: base
 

@@ -7,8 +7,12 @@
 // it goes, so a crash loses one case and not the run. Each frame is the base64 of the exact
 // JSON text of one frame; it is parsed here with `JSON.parse`, so nothing crosses the
 // boundary already decoded.
+//
+// The projection functions are exported so a test can check them directly; `main` runs only
+// when this file is the entry point.
 import {appendFileSync, readFileSync, writeFileSync} from "node:fs";
 import {createHash} from "node:crypto";
+import {pathToFileURL} from "node:url";
 import {
   carrierOpsToSemanticOps,
   decodeCarrierCommandJudgeFrame,
@@ -46,9 +50,11 @@ const hex = (text: string): string => Buffer.from(text, "utf8").toString("hex");
 const compareCodePoints = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 // Typed tree of a value, the same shape the BEAM projection emits. A string is the hex
-// of its UTF-8 bytes, a number or bigint is decimal text.
-function tree(value: unknown): unknown {
-  if (value === null || value === undefined) return ["a", "nil"];
+// of its UTF-8 bytes, a number or bigint is decimal text. `undefined` (no value at all) is
+// `absent` and `null` is `nil`: the two hash differently, as on the BEAM.
+export function tree(value: unknown): unknown {
+  if (value === undefined) return ["absent"];
+  if (value === null) return ["a", "nil"];
   if (typeof value === "boolean") return ["a", String(value)];
   if (typeof value === "number" || typeof value === "bigint") return ["i", String(value)];
   if (typeof value === "string") return ["b", hex(value)];
@@ -65,7 +71,7 @@ function tree(value: unknown): unknown {
   return ["x", String(value)];
 }
 
-const digest = (value: unknown): string => sha256Hex(JSON.stringify(value));
+export const digest = (value: unknown): string => sha256Hex(JSON.stringify(value));
 
 // A holder is a public key: the materialized value is base64 text, compared as bytes.
 function holderTree(value: unknown, keyBytes?: number): unknown {
@@ -75,15 +81,17 @@ function holderTree(value: unknown, keyBytes?: number): unknown {
   return bytes.toString("base64") === value ? ["b", bytes.toString("hex")] : tree(value);
 }
 
-function projectState(schema: ReplicaSchema, state: Record<string, unknown>) {
+export function projectState(schema: ReplicaSchema, state: Record<string, unknown>) {
   const fields: Record<string, string> = {};
   for (const [name, spec] of Object.entries(schema.fields)) {
     const {authority, gatedBy} = spec as {authority?: string; gatedBy?: string};
-    if (authority !== undefined) fields[`holder:${authority}`] = digest(holderTree(state[name]));
+    // A field missing from the state reads as `undefined`, which projects as `absent`.
+    const value = Object.hasOwn(state, name) ? state[name] : undefined;
+    if (authority !== undefined) fields[`holder:${authority}`] = digest(holderTree(value));
     // A gated field may hold a public key (compared as bytes) or ordinary text: only a
     // canonical base64 string that decodes to exactly 32 bytes is a key.
-    else if (gatedBy !== undefined) fields[name] = digest(holderTree(state[name], 32));
-    else fields[name] = digest(tree(state[name]));
+    else if (gatedBy !== undefined) fields[name] = digest(holderTree(value, 32));
+    else fields[name] = digest(tree(value));
   }
   const sorted = Object.keys(fields).sort(compareCodePoints).map((k) => [k, fields[k]]);
   return {digest: digest(sorted), fields};
@@ -217,4 +225,4 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

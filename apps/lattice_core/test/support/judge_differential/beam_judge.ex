@@ -144,23 +144,43 @@ defmodule JudgeDifferential.BeamJudge do
   # --- State projection --------------------------------------------------------------
 
   defp project(module, log, analysis) do
-    state = Lattice.state(module, log)
+    project_state(module, Lattice.state(module, log), analysis.holders)
+  end
+
+  @doc """
+  The state projection. A field missing from `state`, or a role of the module missing from
+  `holders`, is `absent`, which hashes differently from an explicit `nil`.
+  """
+  @spec project_state(module(), map(), map()) :: map()
+  def project_state(module, state, holders) do
+    specs = module.__lattice_fields__()
 
     fields =
-      for {name, spec} <- module.__lattice_fields__(),
-          spec.kind in [:crdt, :authority],
-          into: %{} do
-        {clean(name), digest(tree(Map.get(state, name)))}
+      for {name, spec} <- specs, spec.kind in [:crdt, :authority], into: %{} do
+        {clean(name), digest(fetched(state, name))}
       end
 
+    roles = for({_name, %{kind: :authority, role: role}} <- specs, do: role) ++ Map.keys(holders)
+
     holders =
-      Map.new(analysis.holders, fn {role, pub} ->
-        {"holder:" <> Atom.to_string(role), digest(tree(pub))}
-      end)
+      for role <- Enum.uniq(roles), into: %{} do
+        {"holder:" <> Atom.to_string(role), digest(fetched(holders, role))}
+      end
 
     fields = Map.merge(fields, holders)
     %{"digest" => digest(fields |> Enum.sort() |> Enum.map(&Tuple.to_list/1)), "fields" => fields}
   end
+
+  defp fetched(map, key) do
+    case Map.fetch(map, key) do
+      {:ok, value} -> tree(value)
+      :error -> absent()
+    end
+  end
+
+  @doc "The tree of a value that is not there at all, as opposed to `nil`."
+  @spec absent() :: list()
+  def absent, do: ["absent"]
 
   defp clean(name), do: name |> Atom.to_string() |> String.trim_trailing("?")
 

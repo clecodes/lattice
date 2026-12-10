@@ -4,16 +4,23 @@ defmodule JudgeDifferential.Runner do
 
   The BEAM generates the corpus, both runtimes judge the same bytes, and the runner
   compares the two reports, applies the allowlist, prints a summary and returns an exit
-  code: 0 when every disagreement is pinned, 1 for a disagreement or count outside the
-  allowlist, 2 for a harness failure.
+  code: 0 when every disagreement is pinned, 1 for a disagreement, count or id set outside
+  the allowlist, 2 for a harness failure.
 
-  The summary holds only class labels, dimensions, counts and recorded digests. Case ids
-  and values go to `detail.json` in the output directory, which the workflow does not upload.
+  A disagreement is a record: one case variant, one kind of comparison and one dimension.
+  `cross` compares the BEAM and TypeScript reports of the same variant and keeps every
+  dimension that differs; `beam_variant` and `peer_variant` compare the base variant with
+  another variant inside one runtime. Records of one kind never hide records of another.
+
+  The summary holds only class labels, kinds, dimensions, counts, digests and case ids.
+  Case ids go to `detail.json` in the run's own directory, whose path the summary prints;
+  the workflow does not upload it.
   """
 
   alias JudgeDifferential.{BeamJudge, Corpus, Json, PlantedPeer}
 
   @dimensions ~w(crash decode verdict reason state)
+  @kinds ~w(cross beam_variant peer_variant)
   @peer_timeout 600_000
   @here __DIR__
   @repo Path.expand("../../../../..", @here)
@@ -44,35 +51,49 @@ defmodule JudgeDifferential.Runner do
     seeds = Enum.uniq(opts[:seeds] || load_seeds().seeds)
     filtered = opts[:class] != nil or opts[:case] != nil
 
-    corpus =
+    built =
       Corpus.build(seeds,
         classes: opts[:class],
         case: opts[:case],
         planted: opts[:peer] == "planted"
       )
 
-    fixed = fixed_corpus(opts, filtered)
+    fixed = fixed_corpus(opts)
+
+    # The recorded digests cover each seed's cases before duplicates are dropped, so a
+    # seed run alone still matches its digest.
+    digests = digest_report(built, fixed, seeds, opts, filtered)
+    {corpus, dropped} = Corpus.dedupe(built)
 
     corpus_path = Path.join(work, "corpus.json")
     File.write!(corpus_path, Corpus.encode(corpus))
 
     beam = BeamJudge.judge_file(corpus_path, Path.join(work, "beam.jsonl"))
     {peer, peer_status} = peer_lines(opts, corpus_path, beam, Path.join(work, "peer.jsonl"))
-
     {chain_beam, chain_peer, chain_status} = chain_lines(fixed, opts, work)
+
+    {beam, beam_bad} = checked("BEAM", corpus, beam)
+    {peer, peer_bad} = checked("peer", corpus, peer)
+    {chain_beam, chain_beam_bad} = checked("chain BEAM", fixed, chain_beam)
+    {chain_peer, chain_peer_bad} = checked("chain peer", fixed, chain_peer)
 
     result = compare(corpus, beam, peer)
     chain_result = if fixed, do: compare(fixed, chain_beam, chain_peer), else: empty_result()
     result = merge_results(result, chain_result)
 
-    known = load_known(opts[:known])
-    digests = digest_report(corpus, fixed, seeds, opts, filtered)
-    peer_problems = Enum.reject([peer_status, chain_status], &(&1 == :ok))
-    verdict = decide(result, known, digests, filtered, peer_problems)
+    peer_problems =
+      Enum.reject([peer_status, chain_status], &(&1 == :ok)) ++
+        beam_bad ++ peer_bad ++ chain_beam_bad ++ chain_peer_bad
 
-    write_atomically(Path.join(out_dir, "detail.json"), Json.encode(detail(result, verdict)))
-    lines = summary(result, known, verdict, digests)
-    {verdict.exit, lines}
+    verdict =
+      if opts[:case] != nil,
+        do: decide_case(result, peer_problems),
+        else: decide(result, opts, digests, filtered, peer_problems)
+
+    detail_path = Path.join(work, "detail.json")
+    write_atomically(detail_path, Json.encode(detail(result, verdict, corpus, dropped)))
+    lines = summary(result, verdict, digests, corpus, dropped, opts) ++ ["detail #{detail_path}"]
+    {verdict.exit, lines ++ ["exit #{verdict.exit}"]}
   end
 
   @doc "Run and print; used by the script. Returns the exit code."
@@ -81,6 +102,16 @@ defmodule JudgeDifferential.Runner do
     {code, lines} = run(argv)
     Enum.each(lines, &IO.puts/1)
     code
+  end
+
+  @doc "SHA-256 hex over the sorted record ids of one bucket, one id per line."
+  @spec ids_digest([String.t()]) :: String.t()
+  def ids_digest(ids) do
+    ids
+    |> Enum.sort()
+    |> Enum.join("\n")
+    |> then(&:crypto.hash(:sha256, &1))
+    |> Base.encode16(case: :lower)
   end
 
   # --- Options and files -------------------------------------------------------------
@@ -117,8 +148,8 @@ defmodule JudgeDifferential.Runner do
     "#{System.pid()}-#{System.os_time(:microsecond)}-#{System.unique_integer([:positive])}"
   end
 
-  # Every run works in a directory of its own below the output directory, so two runs that
-  # share `--out` cannot replace the bytes the other is about to read.
+  # Every run works and writes its detail in a directory of its own below the output
+  # directory, so two runs that share `--out` never replace each other's files.
   defp work_dir(out_dir) do
     File.mkdir_p!(out_dir)
     work = Path.join(out_dir, "run-#{unique_suffix()}")
@@ -133,17 +164,22 @@ defmodule JudgeDifferential.Runner do
   end
 
   # The fixed cases: `chain` runs by default with the Node peer, and both `chain` and
-  # `custody` run whenever they are asked for by class or by case id.
-  defp fixed_corpus(opts, filtered) do
+  # `custody` run whenever they are asked for. A case id and a class list must both match.
+  defp fixed_corpus(opts) do
+    selected = fn kind -> opts[:class] == nil or "#{kind}" in opts[:class] end
+
     kinds =
       cond do
         opts[:case] != nil ->
-          for kind <- [:chain, :custody], String.starts_with?(opts[:case], "#{kind}/"), do: kind
+          for kind <- [:chain, :custody],
+              String.starts_with?(opts[:case], "#{kind}/"),
+              selected.(kind),
+              do: kind
 
         opts[:class] != nil ->
-          for kind <- [:chain, :custody], "#{kind}" in opts[:class], do: kind
+          for kind <- [:chain, :custody], selected.(kind), do: kind
 
-        not filtered and opts[:peer] == "node" ->
+        opts[:peer] == "node" ->
           [:chain]
 
         true ->
@@ -164,12 +200,38 @@ defmodule JudgeDifferential.Runner do
     end
   end
 
+  # Returns `{entries, problems}`. An entry that does not have exactly the pin fields is a
+  # harness failure, never a pin.
   defp load_known(nil), do: load_known(Path.join(@here, "known.json"))
-  defp load_known("none"), do: []
+  defp load_known("none"), do: {[], []}
 
   defp load_known(path) do
-    if File.exists?(path), do: path |> File.read!() |> Jason.decode!(), else: []
+    with true <- File.exists?(path),
+         {:ok, entries} when is_list(entries) <- path |> File.read!() |> Jason.decode() do
+      bad = Enum.reject(entries, &pin?/1)
+      keys = entries |> Enum.filter(&pin?/1) |> Enum.map(&pin_key/1)
+      repeated = length(keys) - length(Enum.uniq(keys))
+
+      problems =
+        if(bad == [], do: [], else: ["allowlist has #{length(bad)} malformed entries"]) ++
+          if repeated == 0, do: [], else: ["allowlist repeats #{repeated} buckets"]
+
+      {Enum.filter(entries, &pin?/1), problems}
+    else
+      false -> {[], []}
+      _ -> {[], ["allowlist does not decode as a list"]}
+    end
   end
+
+  defp pin?(%{"class" => c, "kind" => k, "dimension" => d, "row" => r} = entry)
+       when is_binary(c) and k in @kinds and d in @dimensions and is_integer(r) do
+    map_size(entry) == 6 and is_integer(entry["records"]) and entry["records"] > 0 and
+      is_binary(entry["ids_sha256"]) and String.match?(entry["ids_sha256"], ~r/\A[0-9a-f]{64}\z/)
+  end
+
+  defp pin?(_), do: false
+
+  defp pin_key(entry), do: {entry["class"], entry["kind"], entry["dimension"]}
 
   # --- Peers -------------------------------------------------------------------------
 
@@ -198,7 +260,7 @@ defmodule JudgeDifferential.Runner do
     node = node_path || System.find_executable("node")
 
     if node == nil do
-      {[], "peer did not start: node is not on PATH"}
+      {{[], []}, "peer did not start: node is not on PATH"}
     else
       port =
         Port.open({:spawn_executable, node}, [
@@ -222,63 +284,142 @@ defmodule JudgeDifferential.Runner do
     end
   end
 
-  # The deadline is fixed when the peer starts: output from a wedged peer does not extend it.
+  # The deadline is fixed when the peer starts and checked on every pass, so output
+  # already queued from a wedged peer cannot carry the loop past it.
   defp await_port(port, os_pid, deadline) do
-    remaining = max(deadline - System.monotonic_time(:millisecond), 0)
+    remaining = deadline - System.monotonic_time(:millisecond)
 
-    receive do
-      {^port, {:data, _}} ->
-        await_port(port, os_pid, deadline)
+    if remaining <= 0 do
+      stop_port(port, os_pid)
+    else
+      receive do
+        {^port, {:data, _}} ->
+          await_port(port, os_pid, deadline)
 
-      {^port, {:exit_status, status}} ->
-        status
-    after
-      remaining ->
-        if os_pid, do: System.cmd("kill", [Integer.to_string(os_pid)])
-
-        try do
-          Port.close(port)
-        rescue
-          ArgumentError -> :ok
-        end
-
-        :timeout
+        {^port, {:exit_status, status}} ->
+          status
+      after
+        remaining -> stop_port(port, os_pid)
+      end
     end
+  end
+
+  defp stop_port(port, os_pid) do
+    if os_pid, do: System.cmd("kill", [Integer.to_string(os_pid)])
+
+    try do
+      Port.close(port)
+    rescue
+      ArgumentError -> :ok
+    end
+
+    :timeout
   end
 
   @doc """
-  Read a JSON Lines report. A line that does not decode (the peer died while writing it) is
-  dropped, so the complete lines before it still count and the lost case reports as `crash`.
+  Read a JSON Lines report. Returns `{lines, problems}`: a line that does not decode, and a
+  last line with no newline after it (the peer stopped while writing it), are problems that
+  fail the run as a harness failure. The complete lines before them are still returned.
   """
-  @spec read_lines(Path.t()) :: [map()]
+  @spec read_lines(Path.t()) :: {[map()], [String.t()]}
   def read_lines(path) do
     if File.exists?(path) do
-      path
-      |> File.stream!()
-      |> Stream.map(&String.trim/1)
-      |> Stream.reject(&(&1 == ""))
-      |> Enum.flat_map(fn line ->
-        case Jason.decode(line) do
-          {:ok, %{"case" => _, "variant" => _} = decoded} -> [decoded]
-          _ -> []
-        end
-      end)
+      bytes = File.read!(path)
+      cut = if bytes != "" and not String.ends_with?(bytes, "\n"), do: 1, else: 0
+
+      {lines, bad} =
+        bytes
+        |> String.split("\n")
+        |> Enum.reject(&(&1 == ""))
+        |> Enum.reduce({[], 0}, fn line, {acc, bad} ->
+          case Jason.decode(line) do
+            {:ok, decoded} -> {[decoded | acc], bad}
+            _ -> {acc, bad + 1}
+          end
+        end)
+
+      problems =
+        if(bad > 0, do: ["#{bad} report lines do not decode"], else: []) ++
+          if cut > 0, do: ["the report ends inside a line"], else: []
+
+      {Enum.reverse(lines), problems}
     else
-      []
+      {[], []}
     end
   end
 
+  # Every line must have the report shape and name a variant of the corpus once, and every
+  # variant of the corpus must have a line. Anything else is a harness failure: a pin can
+  # never absorb an incomplete or malformed report.
+  defp checked(_label, nil, _report), do: {[], []}
+
+  defp checked(label, corpus, report) do
+    {lines, read_problems} =
+      case report do
+        {lines, problems} -> {lines, problems}
+        lines when is_list(lines) -> {lines, []}
+      end
+
+    expected =
+      for kase <- corpus["cases"], variant <- kase["variants"], into: MapSet.new() do
+        {kase["id"], variant["name"]}
+      end
+
+    {good, malformed} = Enum.split_with(lines, &line?/1)
+    keys = Enum.map(good, &{&1["case"], &1["variant"]})
+    unknown = Enum.count(keys, &(not MapSet.member?(expected, &1)))
+    repeated = length(keys) - length(Enum.uniq(keys))
+    missing = MapSet.size(MapSet.difference(expected, MapSet.new(keys)))
+
+    problems =
+      Enum.map(read_problems, &"#{label} report: #{&1}") ++
+        count_problem(label, length(malformed), "lines without the report shape") ++
+        count_problem(label, unknown, "lines for no variant of the corpus") ++
+        count_problem(label, repeated, "repeated variant lines") ++
+        count_problem(label, missing, "variants with no line")
+
+    {good, problems}
+  end
+
+  defp count_problem(_label, 0, _what), do: []
+  defp count_problem(label, n, what), do: ["#{label} report: #{n} #{what}"]
+
+  defp line?(%{"case" => c, "variant" => v, "frames" => frames, "ops" => ops} = line)
+       when is_binary(c) and is_binary(v) and is_list(frames) and is_map(ops) do
+    (line["crash"] == nil or is_binary(line["crash"])) and Enum.all?(frames, &frame_entry?/1) and
+      Enum.all?(ops, &op_entry?/1) and state?(line["state"])
+  end
+
+  defp line?(_), do: false
+
+  defp frame_entry?(%{"parse" => p, "admit" => a, "authentic" => au, "id" => id})
+       when is_boolean(p) and is_boolean(a),
+       do: (is_boolean(au) or au == nil) and (is_binary(id) or id == nil)
+
+  defp frame_entry?(_), do: false
+
+  defp op_entry?({id, %{"verdict" => v} = entry}) when is_binary(id) and is_binary(v),
+    do: entry["reason"] == nil or is_binary(entry["reason"])
+
+  defp op_entry?(_), do: false
+
+  defp state?(nil), do: true
+
+  defp state?(%{"digest" => d, "fields" => fields}) when is_binary(d) and is_map(fields),
+    do: Enum.all?(fields, fn {k, v} -> is_binary(k) and is_binary(v) end)
+
+  defp state?(_), do: false
+
   # --- Comparison --------------------------------------------------------------------
 
-  defp empty_result, do: %{cases: %{}, reach: %{}, disagreements: %{}, beam_crashes: 0}
+  defp empty_result, do: %{cases: %{}, reach: %{}, records: []}
 
   defp merge_results(a, b) do
     %{
       cases: Map.merge(a.cases, b.cases),
       reach:
         Map.merge(a.reach, b.reach, fn _k, x, y -> Map.merge(x, y, fn _, p, q -> p + q end) end),
-      disagreements: Map.merge(a.disagreements, b.disagreements),
-      beam_crashes: a.beam_crashes + b.beam_crashes
+      records: a.records ++ b.records
     }
   end
 
@@ -287,75 +428,78 @@ defmodule JudgeDifferential.Runner do
     peer_by = index(peer)
 
     Enum.reduce(cases, empty_result(), fn kase, acc ->
-      dimension = case_dimension(kase, beam_by, peer_by)
-      acc = tally(acc, kase, dimension)
+      records = case_records(kase, beam_by, peer_by)
+      cases = Map.update(acc.cases, kase["class"], 1, &(&1 + 1))
+      acc = %{acc | cases: cases, records: acc.records ++ records}
       reach(acc, kase, beam_by)
     end)
   end
 
   defp index(lines), do: Map.new(lines, &{{&1["case"], &1["variant"]}, &1})
 
-  defp tally(acc, kase, dimension) do
-    class = kase["class"]
-    cases = Map.update(acc.cases, class, 1, &(&1 + 1))
-    crashes = acc.beam_crashes
-
-    case dimension do
-      nil ->
-        %{acc | cases: cases, beam_crashes: crashes}
-
-      dim ->
-        key = {class, dim}
-        found = Map.update(acc.disagreements, key, [kase["id"]], &[kase["id"] | &1])
-        %{acc | cases: cases, disagreements: found, beam_crashes: crashes}
-    end
-  end
-
-  defp case_dimension(kase, beam_by, peer_by) do
+  defp case_records(kase, beam_by, peer_by) do
+    id = kase["id"]
     names = Enum.map(kase["variants"], & &1["name"])
-
-    across =
-      for name <- names do
-        runtime_dimension(beam_by[{kase["id"], name}], peer_by[{kase["id"], name}])
-      end
-
     base = hd(names)
 
+    across =
+      for name <- names,
+          dim <- runtime_dimensions(beam_by[{id, name}], peer_by[{id, name}]),
+          do: {name, "cross", dim}
+
     within =
-      for name <- tl(names), side <- [beam_by, peer_by] do
-        within_dimension(side[{kase["id"], base}], side[{kase["id"], name}])
-      end
+      for name <- tl(names),
+          {side, kind} <- [{beam_by, "beam_variant"}, {peer_by, "peer_variant"}],
+          dim <- within_dimensions(side[{id, base}], side[{id, name}]),
+          do: {name, kind, dim}
 
-    (across ++ within)
-    |> Enum.reject(&is_nil/1)
-    |> Enum.min_by(&Enum.find_index(@dimensions, fn d -> d == &1 end), fn -> nil end)
-  end
-
-  # A variant missing from either report is a crash, including one missing from both.
-  defp runtime_dimension(nil, _peer), do: "crash"
-  defp runtime_dimension(_beam, nil), do: "crash"
-
-  defp runtime_dimension(beam, peer) do
-    cond do
-      beam["crash"] != nil or peer["crash"] != nil -> "crash"
-      frame_keys(beam) != frame_keys(peer) -> "decode"
-      verdicts(beam) != verdicts(peer) -> "verdict"
-      reasons(beam) != reasons(peer) -> "reason"
-      beam["state"] != peer["state"] -> "state"
-      true -> nil
+    for {variant, kind, dim} <- across ++ within do
+      %{
+        "case" => id,
+        "class" => kase["class"],
+        "variant" => variant,
+        "kind" => kind,
+        "dimension" => dim
+      }
     end
   end
 
-  defp within_dimension(nil, _), do: nil
-  defp within_dimension(_, nil), do: "crash"
+  # Every dimension that differs is kept. A crash, or a variant missing from either report,
+  # leaves nothing else to compare.
+  defp runtime_dimensions(nil, _peer), do: ["crash"]
+  defp runtime_dimensions(_beam, nil), do: ["crash"]
 
-  defp within_dimension(base, other) do
-    cond do
-      base["crash"] != other["crash"] -> "crash"
-      verdicts(base) != verdicts(other) -> "verdict"
-      reasons(base) != reasons(other) -> "reason"
-      base["state"] != other["state"] -> "state"
-      true -> nil
+  defp runtime_dimensions(beam, peer) do
+    if beam["crash"] != nil or peer["crash"] != nil do
+      ["crash"]
+    else
+      [
+        {"decode", frame_keys(beam) != frame_keys(peer)},
+        {"verdict", verdicts(beam) != verdicts(peer)},
+        {"reason", reasons(beam) != reasons(peer)},
+        {"state", beam["state"] != peer["state"]}
+      ]
+      |> Enum.filter(&elem(&1, 1))
+      |> Enum.map(&elem(&1, 0))
+    end
+  end
+
+  # A wire variant keeps every op id, so inside one runtime it must not change a verdict,
+  # a reason or the state.
+  defp within_dimensions(nil, _), do: []
+  defp within_dimensions(_, nil), do: ["crash"]
+
+  defp within_dimensions(base, other) do
+    if base["crash"] != other["crash"] do
+      ["crash"]
+    else
+      [
+        {"verdict", verdicts(base) != verdicts(other)},
+        {"reason", reasons(base) != reasons(other)},
+        {"state", base["state"] != other["state"]}
+      ]
+      |> Enum.filter(&elem(&1, 1))
+      |> Enum.map(&elem(&1, 0))
     end
   end
 
@@ -405,21 +549,58 @@ defmodule JudgeDifferential.Runner do
     end
   end
 
+  defp record_id(record), do: "#{record["case"]}:#{record["variant"]}"
+
+  defp buckets(records) do
+    records
+    |> Enum.group_by(&{&1["class"], &1["kind"], &1["dimension"]}, &record_id/1)
+    |> Map.new(fn {key, ids} -> {key, Enum.sort(ids)} end)
+  end
+
   # --- Decision ----------------------------------------------------------------------
 
-  defp decide(result, known, digests, filtered, peer_problems) do
-    pinned = Map.new(known, &{{&1["class"], &1["dimension"]}, &1})
-    counts = Map.new(result.disagreements, fn {k, ids} -> {k, length(ids)} end)
+  # A single case is a replay: the allowlist is not consulted, and any cross-runtime
+  # record fails it.
+  defp decide_case(result, peer_problems) do
+    harness = baseline_failures(result) ++ empty_failures(result) ++ peer_problems
+    cross = Enum.count(result.records, &(&1["kind"] == "cross"))
 
-    unpinned = for {k, n} <- counts, not Map.has_key?(pinned, k), do: {k, n}
-    wrong = for {k, n} <- counts, p = pinned[k], p["cases"] != n, do: {k, n, p["cases"]}
-    stale = for {k, _} <- pinned, not Map.has_key?(counts, k), do: k
+    exit =
+      cond do
+        harness != [] -> 2
+        cross > 0 -> 1
+        true -> 0
+      end
+
+    %{exit: exit, mode: :case, cross: cross, harness: harness}
+  end
+
+  defp decide(result, opts, digests, filtered, peer_problems) do
+    {known, known_problems} = load_known(opts[:known])
+
+    # With `--class`, only the selected classes' pins are checked; `--peer planted` selects
+    # the `planted` class as well.
+    selected = (opts[:class] || []) ++ if(opts[:peer] == "planted", do: ["planted"], else: [])
+    known = if opts[:class], do: Enum.filter(known, &(&1["class"] in selected)), else: known
+
+    pinned = Map.new(known, &{pin_key(&1), &1})
+    found = buckets(result.records)
+
+    unpinned = for {k, ids} <- found, not Map.has_key?(pinned, k), do: {k, length(ids)}
+
+    wrong =
+      for {k, ids} <- found,
+          p = pinned[k],
+          p["records"] != length(ids) or p["ids_sha256"] != ids_digest(ids),
+          do: {k, length(ids), p["records"]}
+
+    stale = for {k, _} <- pinned, not Map.has_key?(found, k), do: k
 
     harness =
-      baseline_failures(counts) ++
+      baseline_failures(result) ++
         reach_failures(result, filtered) ++
         digest_failures(digests) ++
-        empty_failures(result) ++ peer_problems
+        empty_failures(result) ++ known_problems ++ peer_problems
 
     exit =
       cond do
@@ -430,16 +611,22 @@ defmodule JudgeDifferential.Runner do
 
     %{
       exit: exit,
-      unpinned: unpinned,
-      wrong: wrong,
-      stale: stale,
-      harness: harness,
-      counts: counts
+      mode: :pinned,
+      pinned: pinned,
+      unpinned: Enum.sort(unpinned),
+      wrong: Enum.sort(wrong),
+      stale: Enum.sort(stale),
+      harness: harness
     }
   end
 
-  defp baseline_failures(counts),
-    do: for({{"baseline", dim}, n} <- counts, do: "baseline disagreement in #{dim}: #{n} cases")
+  defp baseline_failures(result) do
+    result.records
+    |> Enum.filter(&(&1["class"] == "baseline"))
+    |> Enum.frequencies_by(&{&1["kind"], &1["dimension"]})
+    |> Enum.sort()
+    |> Enum.map(fn {{kind, dim}, n} -> "baseline disagreement #{kind} #{dim}: #{n} records" end)
+  end
 
   defp reach_failures(_result, true), do: []
 
@@ -485,73 +672,119 @@ defmodule JudgeDifferential.Runner do
 
   # --- Output ------------------------------------------------------------------------
 
-  defp summary(result, known, verdict, digests) do
-    pinned = Map.new(known, &{{&1["class"], &1["dimension"]}, &1["row"]})
-    wrong = Enum.map(verdict.wrong, fn {key, _found, _want} -> key end)
-
-    class_lines =
-      for {class, total} <- Enum.sort(result.cases) do
-        bad =
-          for {{c, _}, ids} <- result.disagreements, c == class, reduce: 0 do
-            n -> n + length(ids)
-          end
-
-        "class #{class}: #{total} cases, #{bad} disagreements"
-      end
-
-    dim_lines =
-      for {{class, dim}, ids} <- Enum.sort(result.disagreements) do
-        status =
-          case pinned[{class, dim}] do
-            nil -> "unpinned"
-            row -> "pinned row #{row}"
-          end
-
-        line = "disagreement class=#{class} dimension=#{dim} cases=#{length(ids)} #{status}"
-
-        if status == "unpinned" or {class, dim} in wrong,
-          do: [line | case_id_lines(ids)],
-          else: [line]
-      end
-      |> List.flatten()
-
-    reach_lines =
-      for {class, outcomes} <- Enum.sort(result.reach) do
-        "reach class=#{class} " <>
-          Enum.map_join(Enum.sort(outcomes), " ", fn {k, v} -> "#{k}=#{v}" end)
-      end
-
-    digest_lines =
-      for {label, d} <- Enum.sort(digests.computed), do: "digest #{label} #{d}"
-
-    problems =
-      Enum.map(verdict.unpinned, fn {{c, d}, n} -> "unpinned: #{c} #{d} #{n}" end) ++
-        Enum.map(verdict.wrong, fn {{c, d}, n, want} ->
-          "count: #{c} #{d} found #{n} pinned #{want}"
-        end) ++
-        Enum.map(verdict.stale, fn {c, d} -> "stale entry: #{c} #{d}" end) ++
-        Enum.map(verdict.harness, &"harness: #{&1}")
-
-    class_lines ++
-      dim_lines ++ reach_lines ++ digest_lines ++ problems ++ ["exit #{verdict.exit}"]
+  defp summary(result, verdict, digests, corpus, dropped, opts) do
+    class_lines(result) ++
+      corpus_lines(corpus, dropped) ++
+      record_lines(result, verdict, opts) ++
+      reach_lines(result) ++
+      digest_lines(digests) ++ problem_lines(verdict)
   end
 
-  # Case ids only: a case is reproduced from its id, and the id names no input.
-  defp case_id_lines(ids) do
-    sorted = Enum.sort(ids)
-    shown = Enum.take(sorted, 100)
-    more = length(sorted) - length(shown)
+  defp class_lines(result) do
+    by_class = Enum.group_by(result.records, & &1["class"], & &1["case"])
 
-    Enum.map(shown, &"  case #{&1}") ++ if(more > 0, do: ["  (and #{more} more)"], else: [])
+    for {class, total} <- Enum.sort(result.cases) do
+      bad = by_class |> Map.get(class, []) |> Enum.uniq() |> length()
+      "class #{class}: #{total} cases, #{bad} disagreements"
+    end
   end
 
-  defp detail(result, verdict) do
+  defp corpus_lines(corpus, dropped) do
+    skipped =
+      for {class, n} <- Enum.sort(Map.get(corpus, "skipped", %{})),
+          do: "corpus skipped class=#{class} slots=#{n} (mutation not applied)"
+
+    skipped ++ ["corpus duplicates dropped=#{length(dropped)}"]
+  end
+
+  defp record_lines(result, %{mode: :case} = verdict, opts) do
+    records =
+      result.records
+      |> Enum.sort_by(&{&1["case"], &1["variant"], &1["kind"], &1["dimension"]})
+      |> Enum.map(fn r ->
+        "record case=#{r["case"]} variant=#{r["variant"]} kind=#{r["kind"]} " <>
+          "dimension=#{r["dimension"]}"
+      end)
+
+    tail =
+      if verdict.cross == 0,
+        do: "case #{opts[:case]}: no cross-runtime disagreement (allowlist not consulted)",
+        else:
+          "case #{opts[:case]}: #{verdict.cross} cross-runtime disagreements " <>
+            "(allowlist not consulted)"
+
+    records ++ [tail]
+  end
+
+  defp record_lines(result, verdict, _opts) do
+    bad =
+      MapSet.new(
+        Enum.map(verdict.unpinned, &elem(&1, 0)) ++ Enum.map(verdict.wrong, &elem(&1, 0))
+      )
+
+    for {{class, kind, dim} = key, ids} <- Enum.sort(buckets(result.records)) do
+      status =
+        case verdict.pinned[key] do
+          nil -> "unpinned"
+          pin -> "pinned row #{pin["row"]}"
+        end
+
+      line =
+        "disagreement class=#{class} kind=#{kind} dimension=#{dim} records=#{length(ids)} " <>
+          status
+
+      if MapSet.member?(bad, key), do: [line | record_id_lines(ids)], else: [line]
+    end
+    |> List.flatten()
+  end
+
+  defp reach_lines(result) do
+    for {class, outcomes} <- Enum.sort(result.reach) do
+      "reach class=#{class} " <>
+        Enum.map_join(Enum.sort(outcomes), " ", fn {k, v} -> "#{k}=#{v}" end)
+    end
+  end
+
+  defp digest_lines(digests),
+    do: for({label, d} <- Enum.sort(digests.computed), do: "digest #{label} #{d}")
+
+  defp problem_lines(%{mode: :case} = verdict), do: Enum.map(verdict.harness, &"harness: #{&1}")
+
+  defp problem_lines(verdict) do
+    Enum.map(verdict.unpinned, fn {{c, k, d}, n} -> "unpinned: #{c} #{k} #{d} #{n}" end) ++
+      Enum.map(verdict.wrong, fn {{c, k, d}, n, want} ->
+        "pin mismatch: #{c} #{k} #{d} found #{n} records pinned #{want}, or another id set"
+      end) ++
+      Enum.map(verdict.stale, fn {c, k, d} -> "stale entry: #{c} #{k} #{d}" end) ++
+      Enum.map(verdict.harness, &"harness: #{&1}")
+  end
+
+  # Record ids only (case id and variant): a case is reproduced from its id, and the id
+  # names no input.
+  defp record_id_lines(ids) do
+    shown = Enum.take(ids, 100)
+    more = length(ids) - length(shown)
+
+    Enum.map(shown, &"  record #{&1}") ++ if(more > 0, do: ["  (and #{more} more)"], else: [])
+  end
+
+  defp detail(result, verdict, corpus, dropped) do
     %{
-      "disagreements" =>
-        for(
-          {{c, d}, ids} <- result.disagreements,
-          do: %{"class" => c, "dimension" => d, "cases" => Enum.sort(ids)}
-        ),
+      "buckets" =>
+        for {{c, k, d}, ids} <- Enum.sort(buckets(result.records)) do
+          %{
+            "class" => c,
+            "kind" => k,
+            "dimension" => d,
+            "records" => length(ids),
+            "ids_sha256" => ids_digest(ids),
+            "ids" => ids
+          }
+        end,
+      "records" =>
+        Enum.sort_by(result.records, &{&1["case"], &1["variant"], &1["kind"], &1["dimension"]}),
+      "skipped" => Map.get(corpus, "skipped", %{}),
+      "dropped" => dropped,
       "harness" => verdict.harness
     }
   end

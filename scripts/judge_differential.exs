@@ -5,8 +5,9 @@
 # Options: --seeds 101,202  --class LABEL  --case ID  --known PATH|none  --out DIR
 #          --peer node|planted|beam
 #
-# Exit codes: 0 every disagreement is pinned, 1 a disagreement or count outside the
-# allowlist, 2 a harness failure.
+# Exit codes: 0 every disagreement is pinned, 1 a disagreement, count or id set outside
+# the allowlist (with --case: any cross-runtime disagreement; the allowlist is not read),
+# 2 a harness failure. The detail file is written in the run's own directory, printed last.
 {:ok, _} = Application.ensure_all_started(:jason)
 {:ok, _} = Application.ensure_all_started(:crypto)
 System.halt(JudgeDifferential.Runner.main(System.argv()))

@@ -2,8 +2,10 @@ defmodule JudgeDifferential.PlantedPeer do
   @moduledoc """
   A test double for the second runtime, chosen with `--peer planted`. It calls the BEAM
   judge and then changes the answer for the six `planted` cases, one per kind of
-  difference. It goes through the same runner and exit path as the Node peer, so the
-  harness is shown to report a difference before it is trusted to report none.
+  difference; the `variant` case is changed on its non-base variant only. It goes through
+  the same runner and exit path as the Node peer, so the harness is shown to report a
+  difference before it is trusted to report none. It never drops a line: a missing line
+  is a harness failure, shown with a stand-in peer process instead.
   """
 
   alias JudgeDifferential.Corpus
@@ -16,27 +18,31 @@ defmodule JudgeDifferential.PlantedPeer do
   def transform(lines) do
     Enum.flat_map(lines, fn line ->
       case String.split(line["case"], "/") do
-        ["planted", kind, _] -> plant(kind, line)
+        ["planted", kind, _] -> plant(kind, line["variant"], line)
         _ -> [line]
       end
     end)
   end
 
-  defp plant("decode", line) do
+  defp plant("variant", "base", line), do: [line]
+  defp plant("variant", _other, line), do: plant_state(line)
+
+  defp plant("decode", _variant, line) do
     [put_in(line, ["frames", Access.at(0), "admit"], not hd(line["frames"])["admit"])]
   end
 
-  defp plant("verdict", line) do
+  defp plant("verdict", _variant, line) do
     [Map.update!(line, "ops", &flip_one(&1, :verdict))]
   end
 
-  defp plant("reason", line) do
+  defp plant("reason", _variant, line) do
     [Map.update!(line, "ops", &flip_one(&1, :reason))]
   end
 
-  defp plant("state", line), do: [put_in(line, ["state", "digest"], String.duplicate("0", 64))]
-  defp plant("crash", line), do: [%{line | "crash" => "analyze"}]
-  defp plant("no_result", _line), do: []
+  defp plant("state", _variant, line), do: plant_state(line)
+  defp plant("crash", _variant, line), do: [%{line | "crash" => "analyze"}]
+
+  defp plant_state(line), do: [put_in(line, ["state", "digest"], String.duplicate("0", 64))]
 
   defp flip_one(ops, :verdict) do
     id = ops |> Map.keys() |> Enum.sort() |> hd()
