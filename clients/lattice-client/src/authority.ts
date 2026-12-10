@@ -10,7 +10,8 @@ import {
   verifyCarrierOp,
 } from "./codec";
 import { revokedAsOf } from "./capability";
-import { carrierOpsToSemanticOps, decodeCarrierOpFrame } from "./carrier";
+import { carrierOpsToSemanticOps, decodeCarrierCommandJudgeFrame, decodeCarrierOpFrame } from "./carrier";
+import type { CarrierOpFrame } from "./carrier";
 import { ancestors, canonicalOrder, index } from "./dag";
 import type {
   AuthorityDelegationEvidence,
@@ -46,8 +47,24 @@ export type ContinuationProfileObservation =
 export async function resolveContinuationProfileFromFrames(
   input: {replica: string; frames: readonly unknown[]},
 ): Promise<ContinuationProfileObservation> {
+  return resolveContinuationProfile(input, decodeCarrierOpFrame);
+}
+
+/**
+ * Row 336: the same observation over the command-judge frame reader, for a Space/Thread judge
+ * entry point that admits high-uint64 command arguments. Not exported from the package index.
+ */
+export async function resolveContinuationProfileFromJudgedFrames(
+  input: {replica: string; frames: readonly unknown[]},
+): Promise<ContinuationProfileObservation> {
+  return resolveContinuationProfile(input, decodeCarrierCommandJudgeFrame);
+}
+
+async function resolveContinuationProfile(
+  input: {replica: string; frames: readonly unknown[]}, read: (frame: unknown) => CarrierOpFrame,
+): Promise<ContinuationProfileObservation> {
   try {
-    const verified = await verifiedContinuationContext(input);
+    const verified = await verifiedContinuationContext(input, read);
     if (!verified.ok) return verified;
     const {replica, ids, ops, root, context} = verified;
     const pin = continuationPin(context, ids);
@@ -71,7 +88,7 @@ export async function resolveContinuationPinsFromFrames(
   input: {replica: string; frames: readonly unknown[]},
 ): Promise<ContinuationPinsObservation> {
   try {
-    const verified = await verifiedContinuationContext(input);
+    const verified = await verifiedContinuationContext(input, decodeCarrierOpFrame);
     if (!verified.ok) return verified;
     return {ok: true, pins: verified.context.pins.map(({opId, profile}) => ({opId, profile}))};
   } catch {
@@ -84,7 +101,7 @@ export async function resolveContinuationPinsFromFrames(
  * A frame whose terms the decoder cannot read (row 212: an integer above 2^53-1) refuses the
  * whole history, fail-closed, even where BEAM would admit it.
  */
-async function verifiedContinuationContext(input: {replica: string; frames: readonly unknown[]}): Promise<
+async function verifiedContinuationContext(input: {replica: string; frames: readonly unknown[]}, read: (frame: unknown) => CarrierOpFrame): Promise<
   {ok: true; replica: string; ids: ReadonlySet<string>; ops: Op[]; root: AuthorityRootEvidence | null;
     context: ContinuationContext} |
   {ok: false; reason: string}> {
@@ -92,7 +109,7 @@ async function verifiedContinuationContext(input: {replica: string; frames: read
   const family = continuationFamily(replica);
   if (family === "legacy") return {ok: false, reason: "unauthorized_continuation"};
   if (family === "unsupported") return {ok: false, reason: "unsupported_authority_profile"};
-  const decoded = frames.map(decodeCarrierOpFrame);
+  const decoded = frames.map((frame) => read(frame));
   const ops = carrierOpsToSemanticOps(decoded), byId = index(ops);
   const ids = new Set(decoded.map((frame) => frame.id));
   if (ids.size !== decoded.length || decoded.some((frame) => frame.replica !== replica ||
@@ -242,6 +259,8 @@ interface CollectedDelegation {
 /**
  * Decide which role-holder writes are honored from their causal position.
  * Multi-write histories without complete authority evidence remain fail-closed.
+ * `ancCache` memoizes causal ancestor sets keyed by op id; it is valid only for this `byId`,
+ * so a caller may share it with other judging of the same op set but never across snapshots.
  */
 export function analyzeAuthority(
   schema: ReplicaSchema,
@@ -250,6 +269,7 @@ export function analyzeAuthority(
   order: readonly string[],
   byId: ReadonlyMap<string, Op>,
   expectedReplica: string | undefined = undefined,
+  ancCache: Map<string, Set<string>> = new Map(),
 ): AuthorityAnalysis {
   const visible = order.map((id) => byId.get(id)!);
   const replica = authorityReplicaAnchor(visible, expectedReplica);
@@ -299,6 +319,7 @@ export function analyzeAuthority(
     byId as Map<string, Op>,
     root,
     delegations,
+    ancCache,
   );
   const continuation = continuationContext(replica, admitted, delegations, root, validBeacons);
   const states = new Map<string, RoleState>();
@@ -325,12 +346,12 @@ export function analyzeAuthority(
     honoredSuccessionIntroductions,
     validBeacons,
   };
-  const revocationAncestors = new Map<string, Set<string>>();
+  const revocationAncestors = ancCache;
 
   const roleDecision = (op: Op, evidence: AuthorityEvidence, state: RoleState) => {
     if (evidence.type === "succeed" &&
       (continuation.family !== "legacy" || evidence.proof.mode === "continuation")) {
-      const reason = continuationRejectionReason(op, evidence, state, continuation, byId) ??
+      const reason = continuationRejectionReason(op, evidence, state, continuation, byId, ancCache) ??
         // Row 193 (Elixir decide_continuation/8): an otherwise valid claim under its own
         // revoked delegation confers nothing; a revoked predecessor stays a historical ceiling.
         (revokedAsOf(op, evidence.delegation.id, byId as Map<string, Op>, revocation,
@@ -378,7 +399,7 @@ export function analyzeAuthority(
         // last-active tick, and only when the author holds the role at its deps.
         const heartbeat = op.authority;
         const state = states.get(heartbeat.role) ?? emptyRoleState();
-        const anc = ancestors(op.id, byId as Map<string, Op>);
+        const anc = ancestors(op.id, byId as Map<string, Op>, ancCache);
         const holderAtDeps = [...state.acquires]
           .reverse()
           .find((acquire) => anc.has(acquire.opId))?.holder;
@@ -392,7 +413,7 @@ export function analyzeAuthority(
       if (!authorityRoleWrite(schema, op)) {
         if (op.kind === "authority" && op.authority?.type === "succeed" &&
           (continuation.family !== "legacy" || op.authority.proof.mode === "continuation")) {
-          const reason = continuationRejectionReason(op, op.authority, emptyRoleState(), continuation, byId);
+          const reason = continuationRejectionReason(op, op.authority, emptyRoleState(), continuation, byId, ancCache);
           if (reason !== undefined) {
             quarantineReasons.set(op.id, reason);
             quarantinedWrites.add(op.id);
@@ -559,7 +580,8 @@ function continuationLeaseReason(d: AuthorityDelegationEvidence, epoch: number, 
 }
 
 function continuationRejectionReason(op: Op, evidence: Extract<AuthorityEvidence, {type: "succeed"}>,
-  state: RoleState, ctx: ContinuationContext, byId: ReadonlyMap<string, Op>): string | undefined {
+  state: RoleState, ctx: ContinuationContext, byId: ReadonlyMap<string, Op>,
+  ancCache: Map<string, Set<string>>): string | undefined {
   if (ctx.family === "unsupported") return "unsupported_authority_profile";
   if (ctx.family === "legacy") return "unauthorized_continuation";
   if (evidence.proof.mode !== "continuation") return "continuation_required";
@@ -567,7 +589,7 @@ function continuationRejectionReason(op: Op, evidence: Extract<AuthorityEvidence
   const expiry = evidence.delegation.expiresEpoch;
   if (cert === null || expiry !== undefined && (!Number.isSafeInteger(expiry) || expiry < 0)) return "malformed_term";
   const expected = continuationExpectedClaim(op, evidence.role, evidence.delegation, state.acquires,
-    ctx, ancestors(op.id, byId as Map<string, Op>), byId);
+    ctx, ancestors(op.id, byId as Map<string, Op>, ancCache), byId);
   if (!expected.ok) return expected.reason;
   if (cert.claim.epoch !== expected.claim.epoch || JSON.stringify(cert.claim.epochBasis) !== JSON.stringify(expected.claim.epochBasis)) return "invalid_continuation_epoch";
   const leaseReason = continuationLeaseReason(evidence.delegation, expected.claim.epoch, expected.profile.maxLeaseEpochs);
@@ -811,7 +833,7 @@ function authorityWriteHonored(
         delegation,
         delegations,
         honoredSuccessionIntroductions,
-        ancestors(op.id, byId as Map<string, Op>),
+        ancestors(op.id, byId as Map<string, Op>, revocationAncestors),
         op.field,
         byId,
       )) ||
@@ -836,7 +858,7 @@ function authorityWriteHonored(
   }
 
   if (evidence.type === "transfer" && evidence.role === op.field) {
-    const visible = ancestors(op.id, byId as Map<string, Op>);
+    const visible = ancestors(op.id, byId as Map<string, Op>, revocationAncestors);
     const predecessor = [...state.acquires]
       .reverse()
       .find((acquire) => visible.has(acquire.opId));
@@ -914,7 +936,7 @@ function authorityWriteRejectionReason(
         delegation,
         delegations,
         honoredSuccessionIntroductions,
-        ancestors(op.id, byId as Map<string, Op>),
+        ancestors(op.id, byId as Map<string, Op>, revocationAncestors),
         op.field,
         byId,
       )) ||
@@ -928,7 +950,7 @@ function authorityWriteRejectionReason(
     return "revoked_capability";
   }
 
-  const visible = ancestors(op.id, byId as Map<string, Op>);
+  const visible = ancestors(op.id, byId as Map<string, Op>, revocationAncestors);
   const holderAtDeps = [...state.acquires]
     .reverse()
     .find((acquire) => visible.has(acquire.opId))?.holder;
@@ -976,7 +998,7 @@ function successionRejectionReason(
     return "invalid_recovery_policy";
   }
 
-  const visible = ancestors(op.id, byId as Map<string, Op>);
+  const visible = ancestors(op.id, byId as Map<string, Op>, revocationAncestors);
   if (evidence.proof.mode === "legacy") {
     if (policy.mode === "invalid" && policy.shape === "unarmed") return "invalid_succession";
     if (policy.mode === "invalid" && policy.shape === "malformed_recovery") {

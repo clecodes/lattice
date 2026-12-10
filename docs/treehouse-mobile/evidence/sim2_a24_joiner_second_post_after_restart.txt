@@ -1,0 +1,36 @@
+device: C6AA2B68 (iPhone 17)
+at: 2026-11-30T22:52:04Z
+agent-device snapshot (accessibility tree), taken right after sim2_a24_joiner_second_post_after_restart.png
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 34 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [navigation-bar] "# General"
+    @e3 [button] "Threads"
+    @e4 [text] "# General"
+    @e5 [button] "Thread info"
+      @e6 [text] "Info"
+        @e7 [text] "Info"
+  @e8 [text] "Live"
+    @e9 [text] "Live"
+  @e10 [text] "Key check 2DV7dZShsu"
+    @e11 [text] "Key check 2DV7dZShsu"
+  @e12 [other] "Messages in General" [scrollable]
+    @e13 [scroll-area] [scrollable]
+      @e14 [text] "Today"
+        @e15 [text] "Today"
+      @e16 [other] "You. sim2-a1 first post from this phone's own key. On relay"
+        @e17 [text] "You"
+          @e18 [text] "You"
+        @e19 [text] "✓ On relay"
+          @e20 [text] "✓ On relay"
+      @e21 [other] "You. sim2-a2 second post after the relay restarted. On relay"
+        @e22 [text] "✓ On relay"
+          @e23 [text] "✓ On relay"
+      [content below scroll-area hidden]
+  @e28 [text-view] "Message text Write a message" [editable]
+    @e29 [other] "_UITextSelectionRangeAdjustmentContainerView" [unmeasured]
+      @e30 [other] "com.apple.text.grabber.leading" [unmeasured]
+      @e31 [other] "com.apple.text.grabber.leading" [unmeasured]
+  @e34 [button] "Post" [disabled]

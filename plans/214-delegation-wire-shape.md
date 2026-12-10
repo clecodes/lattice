@@ -53,7 +53,7 @@ Unchanged: body and cap integers keep their uint64 range; raw observations and s
 - A path-backed carrier log that already holds a lease above 2^53-1 (Plan 149 allowed it) can no
   longer be served: `Holder` pull pages refuse with `unportable_integer`, the same way an off-list
   atom does. Nothing has been deployed and no production path authors such a lease.
-- JSON number spelling (`3.0`, `1e3`) still diverges, wire-wide and before this change: row 286.
+- JSON number spelling (`3.0`, `1e3`) still diverges, wire-wide and before this change; recorded in the row 214 entry of `plans/README.md`, not yet its own row.
 - At `CatalogTrust` scan, a catalog history frame with a high lease or a non-canonical
   `author`/`sig` now fails `decode_op` and classifies as unsupported rather than invalid. For the
   high lease the public verdict is unchanged (`entry-high-lease-profile` peer fixture still gives

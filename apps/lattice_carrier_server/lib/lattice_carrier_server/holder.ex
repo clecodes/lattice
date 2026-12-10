@@ -15,7 +15,7 @@ defmodule LatticeCarrierServer.Holder do
 
   alias Lattice.Carrier.Wire
   alias Lattice.{Identity, Log, Op, Sync}
-  alias LatticeCarrierServer.{Durability, Secret}
+  alias LatticeCarrierServer.{DemoAdmission, Durability, Secret}
 
   @frontier_limit 64
   @default_persistence_timeout_ms 4_000
@@ -80,10 +80,15 @@ defmodule LatticeCarrierServer.Holder do
     GenServer.call(holder, {:read_page, kind, have_ids, cursor})
   end
 
-  @spec relay(GenServer.server(), String.t(), Lattice.Op.t()) ::
+  @doc """
+  Relay one signed op. `admission` is the demo admission row the caller's
+  session authenticated against (row 621, demo scaffolding), or nil; a demo
+  realm's relay is checked against that exact row, never a replacement.
+  """
+  @spec relay(GenServer.server(), String.t(), Lattice.Op.t(), integer() | nil) ::
           {:ok, Sync.report()} | {:error, term()}
-  def relay(holder, peer_realm, op) do
-    GenServer.call(holder, {:relay, peer_realm, op}, relay_call_timeout_ms())
+  def relay(holder, peer_realm, op, admission \\ nil) do
+    GenServer.call(holder, {:relay, peer_realm, op, admission}, relay_call_timeout_ms())
   end
 
   @doc "Prove the local courier's persistence path without replacing the served log."
@@ -156,7 +161,8 @@ defmodule LatticeCarrierServer.Holder do
   def init(opts) do
     identity = opts |> Keyword.fetch!(:identity) |> unwrap_identity()
     source = Keyword.fetch!(opts, :source)
-    relay_realms = Keyword.fetch!(opts, :relay_realms)
+    # Direct callers may pass any enumerable; the startup proofs match on a list.
+    relay_realms = opts |> Keyword.fetch!(:relay_realms) |> Enum.to_list()
     durability = Keyword.get(opts, :durability) || Durability.Posix
 
     owner = Keyword.get(opts, :release_owner)
@@ -164,7 +170,7 @@ defmodule LatticeCarrierServer.Holder do
 
     with {:ok, lease} <- startup_lease(owner, key),
          {:ok, log} <- load_source(source),
-         :ok <- rehearse_durability(source, relay_realms, durability),
+         :ok <- rehearse_durability(source, relay_realms, log, durability),
          :ok <- startup_complete(owner, lease, key) do
       {:ok,
        %{
@@ -337,15 +343,15 @@ defmodule LatticeCarrierServer.Holder do
       else: {:reply, {:error, :release_closed}, state}
   end
 
-  def handle_call({:relay, peer_realm, op}, _from, %{release_owner: owner} = state)
+  def handle_call({:relay, peer_realm, op, admission}, _from, %{release_owner: owner} = state)
       when owner != nil do
     if ReleaseGate.accepting?(owner),
-      do: relay_owned(peer_realm, op, state),
+      do: relay_owned(peer_realm, op, admission, state),
       else: {:reply, {:error, :release_closed}, state}
   end
 
-  def handle_call({:relay, peer_realm, op}, _from, state),
-    do: relay_owned(peer_realm, op, state)
+  def handle_call({:relay, peer_realm, op, admission}, _from, state),
+    do: relay_owned(peer_realm, op, admission, state)
 
   defp courier_write_proven(_state, :present), do: :ok
   defp courier_write_proven(%{courier_durability_proven: true}, :delivered), do: :ok
@@ -442,17 +448,112 @@ defmodule LatticeCarrierServer.Holder do
     end
   end
 
-  defp relay_owned(_realm, _op, %{persistence_fenced: true} = state),
+  defp relay_owned(_realm, _op, _admission, %{persistence_fenced: true} = state),
     do: {:reply, {:error, :persistence_ambiguous}, state}
 
-  defp relay_owned(peer_realm, op, state) do
-    if MapSet.member?(state.relay_realms, peer_realm) do
-      {log, report} = Sync.deliver(state.log, [op])
-      persist_relay(log, report, state)
-    else
-      {:reply, {:error, :read_only}, state}
+  defp relay_owned(peer_realm, op, admission, state) do
+    cond do
+      DemoAdmission.scoped?(elem(state.release_key, 1)) ->
+        relay_scoped(peer_realm, op, admission, state)
+
+      MapSet.member?(state.relay_realms, peer_realm) ->
+        {log, report} = Sync.deliver(state.log, [op])
+        persist_relay(log, report, state)
+
+      true ->
+        {:reply, {:error, :read_only}, state}
     end
   end
+
+  # Demo admission (row 621, demo scaffolding) covers this instance. Every realm
+  # meets the durable ceiling measured from the log itself (on a demo slot the
+  # lower slot limits, row 642); an admitted demo key also needs a live row
+  # with budget left, and is charged the growth of the file its relay
+  # persisted. That includes a structural quarantine entry (a bad signature)
+  # as well as an accepted operation: the budget is what bounds the bytes one
+  # key can add, so a write that reaches the disk is never free. A duplicate
+  # or a rejected frame persists nothing and costs nothing. The row must be the
+  # one the caller's session authenticated against: a relay queued here while
+  # that row lapsed and the key was re-admitted is refused, not charged to the
+  # replacement. On a demo slot the root is also checked against the exact
+  # candidate, so the slot ceiling is a hard cap. Anything
+  # else stays read_only, as without admission.
+  defp relay_scoped(peer_realm, op, session_admission, state) do
+    instance = elem(state.release_key, 1)
+    manifest? = MapSet.member?(state.relay_realms, peer_realm)
+
+    with {:ok, before} <- log_bytes(state.source),
+         {:ok, admission} <-
+           DemoAdmission.relay_check(
+             instance,
+             peer_realm,
+             manifest?,
+             session_admission,
+             {before, map_size(state.log.ops) + length(state.log.quarantine)}
+           ),
+         {log, report} = Sync.deliver(state.log, [op]),
+         :ok <-
+           admitted_candidate(instance, manifest?, peer_realm, admission, before, log, state.log) do
+      case persist_relay(log, report, state) do
+        {:reply, {:ok, report}, _next} = persisted when not manifest? ->
+          charge_growth(peer_realm, admission, before, state.source)
+          DemoAdmission.telemetry(:relay, relay_outcome(report))
+          persisted
+
+        result ->
+          result
+      end
+    else
+      {:error, reason} ->
+        DemoAdmission.telemetry(:relay, reason)
+        {:reply, {:error, :read_only}, state}
+    end
+  end
+
+  # An admitted relay is also checked against the exact bytes it would persist,
+  # so one op can never carry the log past the admitted cutoff or its row past
+  # the key budget. A manifest realm on a demo slot (the slot root, row 642) is
+  # checked against the slot ceiling the same way; on any other instance a
+  # manifest realm skips this check and nothing extra is serialized. An
+  # unchanged candidate (a duplicate or a rejected op) writes nothing and is
+  # not serialized.
+  defp admitted_candidate(_instance, _manifest?, _realm, _admission, _before, log, log), do: :ok
+
+  defp admitted_candidate({:demo_slot, _n} = instance, true, _realm, _admission, _before, log, _) do
+    DemoAdmission.root_candidate_check(instance, candidate_size(log))
+  end
+
+  defp admitted_candidate(_instance, true, _realm, _admission, _before, _log, _current), do: :ok
+
+  defp admitted_candidate(instance, false, realm, admission, before, log, _current) do
+    DemoAdmission.candidate_check(instance, realm, admission, before, candidate_size(log))
+  end
+
+  defp candidate_size(log),
+    do: {byte_size(Log.dump_bytes(log)), map_size(log.ops) + length(log.quarantine)}
+
+  defp log_bytes({:path, path}) do
+    case File.stat(path) do
+      {:ok, %File.Stat{size: size}} -> {:ok, size}
+      {:error, _reason} -> {:error, :unmeasured}
+    end
+  end
+
+  defp log_bytes(_source), do: {:error, :unmeasured}
+
+  # The admission is the row relay_check passed; a row replaced while the
+  # write was in flight is not charged.
+  defp charge_growth(peer_realm, admission, before, source) do
+    case log_bytes(source) do
+      {:ok, size} -> DemoAdmission.charge(peer_realm, admission, max(size - before, 0))
+      {:error, _reason} -> :ok
+    end
+  end
+
+  # A persisted relay reply also covers duplicates and rejected, quarantined
+  # or pending ops; only a non-empty accepted list reports :accepted.
+  defp relay_outcome(%{accepted: [_ | _]}), do: :accepted
+  defp relay_outcome(_report), do: :not_accepted
 
   @impl GenServer
   def handle_info({:DOWN, monitor, :process, subscriber, _reason}, state) do
@@ -652,19 +753,29 @@ defmodule LatticeCarrierServer.Holder do
   # serialization/IO, not a cryptographic replay on every participant relay.
   # Read at most the expected dump length plus one byte, including corrupt files.
   defp disk_matches(path, log) do
+    case compare_disk(path, log) do
+      :ok -> :ok
+      {:error, _reason} -> {:error, :disk_history_diverged}
+    end
+  end
+
+  # `:file.open/2` takes the binary path as raw bytes, so a valid filesystem
+  # path that is not UTF-8 is compared rather than raised on.
+  defp compare_disk(path, log) do
     expected = Log.dump_bytes(log)
 
-    with {:ok, file} <- :file.open(String.to_charlist(path), [:read, :binary, :raw]) do
+    with {:ok, file} <- :file.open(path, [:read, :binary, :raw]) do
       try do
         case :file.read(file, byte_size(expected) + 1) do
           {:ok, ^expected} -> :ok
-          _ -> {:error, :disk_history_diverged}
+          {:error, reason} -> {:error, {:unreadable, reason}}
+          _other -> {:error, :mismatch}
         end
       after
         :file.close(file)
       end
     else
-      {:error, _} -> {:error, :disk_history_diverged}
+      {:error, reason} -> {:error, {:unreadable, reason}}
     end
   end
 
@@ -798,20 +909,40 @@ defmodule LatticeCarrierServer.Holder do
   end
 
   # Only relay-enabled path holders persist, so only they must prove the
-  # durability sequence before serving.
-  defp rehearse_durability({:path, path}, [_realm | _realms], durability) do
+  # durability sequence before serving. Every relay compares the file with
+  # `Log.dump_bytes/1` of the in-memory log, so a file that does not
+  # re-serialize to its own bytes would boot ready and refuse every write;
+  # refuse that boot instead. The comparison runs under the same target lock
+  # as the rehearsal so no writer can change the file between the two.
+  defp rehearse_durability({:path, path}, [_realm | _realms], log, durability) do
     case Durability.with_target_lock(
            path,
-           fn -> Durability.rehearse_target(durability, path) end,
+           fn ->
+             with :ok <- verify_round_trip(path, log) do
+               Durability.rehearse_target(durability, path)
+             end
+           end,
            retries: 3
          ) do
       :ok -> :ok
+      {:error, {__MODULE__, :disk_encoding_drift}} -> {:error, :disk_encoding_drift}
       {:error, {Durability, :target_lock_aborted}} -> {:error, :target_lock_unavailable}
       {:error, reason} -> {:error, {:durability_unsupported, reason}}
     end
   end
 
-  defp rehearse_durability(_source, _relay_realms, _durability), do: :ok
+  defp rehearse_durability(_source, _relay_realms, _log, _durability), do: :ok
+
+  # A file the service cannot read is a durability failure, not drift. Drift is
+  # tagged with this module so an adapter error of the same name stays a
+  # durability failure.
+  defp verify_round_trip(path, log) do
+    case compare_disk(path, log) do
+      :ok -> :ok
+      {:error, :mismatch} -> {:error, {__MODULE__, :disk_encoding_drift}}
+      {:error, {:unreadable, reason}} -> {:error, reason}
+    end
+  end
 
   defp availability(log) do
     frontier = log |> Log.frontier() |> Enum.sort()

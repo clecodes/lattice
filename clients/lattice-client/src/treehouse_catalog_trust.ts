@@ -1,7 +1,8 @@
 import {parseCatalogArtifactJson} from "./treehouse_catalog_json";
 import {portableUint64Scalar} from "./uint64";
 import {verifyEd25519} from "./signature";
-import { withinCatalogRawObservationBounds, withinCatalogRawHistoriesBounds, withinCatalogRawEvidenceBounds } from "./treehouse_catalog_raw_bounds";
+import { catalogRawObservationMaxDepth, withinCatalogRawObservationBounds, withinCatalogRawHistoriesBounds, withinCatalogRawEvidenceBounds } from "./treehouse_catalog_raw_bounds";
+import {copyCatalogInput, CatalogInputResourceError} from "./treehouse_catalog_input_copy";
 import type { CatalogCutoff } from "./treehouse_catalog_codec";
 
 // This module proposes decisions over an adapter-owned complete snapshot. It
@@ -80,7 +81,11 @@ export type TreehouseCatalogRouteDecision =
   | {ok: true; candidate: VerifiedTreehouseCatalogRoute; installationRequired: true}
   | {ok: false; reason: TreehouseCatalogTrustReason | "thread_not_authorized" | "thread_unavailable"};
 
-/** Pure preparation only. The trusted adapter, not this caller flag, proves fresh storage. */
+/**
+ * Pure preparation only. The trusted adapter, not this caller flag, proves fresh storage.
+ * Input values and metadata responses must stay stable during synchronous capture.
+ * Changes after this call returns its Promise do not affect the captured input.
+ */
 export async function prepareTreehouseCatalogInstallation(input: {
   review: TreehouseCatalogBootstrapReview; history: TreehouseCatalogRawHistory;
   store: {kind: "verified_fresh"; expected: TreehouseCatalogStoreToken};
@@ -110,7 +115,12 @@ export async function prepareTreehouseCatalogInstallation(input: {
   } catch (error) { return rejection(error); }
 }
 
-/** Pure authenticated decision over a caller-supplied current retained store snapshot. */
+/**
+ * Pure authenticated decision over a caller-supplied current retained store snapshot.
+ * Input values and metadata responses must stay stable during synchronous capture.
+ * Callbacks that mutate the input during capture are unsupported and may cause refusal.
+ * Changes after this call returns its Promise do not affect the captured input.
+ */
 export async function evaluateTreehouseCatalogTrust(input: {
   installed: InstalledTreehouseCatalogTrustV1; expected: TreehouseCatalogStoreToken; incoming: TreehouseCatalogEvidencePage;
 }): Promise<TreehouseCatalogTrustDecision> {
@@ -118,14 +128,17 @@ export async function evaluateTreehouseCatalogTrust(input: {
     if (!closed(input, ["installed", "expected", "incoming"])) fail("malformed_catalog");
     let original: InstalledTreehouseCatalogTrustV1;
     try {
-      original = copyInput(ownValue(input, "installed"));
+      original = copyCatalogInput(ownValue(input, "installed"), "snapshot");
       if (!stateValid(original)) fail("trust_recovery_required");
     } catch { fail("trust_recovery_required"); }
     // Capture both origins synchronously. Incoming cloning errors must not hide
     // saved corruption, nor may callers mutate a page while saved validation awaits.
     let candidate: Pick<typeof input, "expected" | "incoming"> | undefined, candidateError: unknown;
-    try { candidate = copyInput({expected: ownValue(input, "expected"), incoming: ownValue(input, "incoming")}); }
-    catch (error) { candidateError = error; }
+    try {
+      const origins = {expected: ownValue(input, "expected"), incoming: ownValue(input, "incoming")};
+      try { candidate = copyCatalogInput(origins, "incoming"); }
+      catch (error) { throw error instanceof CatalogInputResourceError ? candidateResourceRefusal(origins) : error; }
+    } catch (error) { candidateError = error; }
     const checked = await evaluateSnapshot({installed: original, expected: {trustRevision: 0, historyGeneration: 0},
       incoming: {catalogs: [], rotations: [], histories: [], cutoffProofs: []}}, true);
     if (checked.kind === "reject") fail("trust_recovery_required");
@@ -196,9 +209,14 @@ async function evaluateSnapshot(value: {
 
     const catalogs = new Map<string, CatalogNode>(), rotations = new Map<string, RotationNode>();
     const retainedCatalogIds = new Set(original.catalogs.map((row) => row.id));
-    for (const saved of original.catalogs) addCatalog(catalogs, saved.json, bootstrap, original.review.bootstrapId, saved.id);
+    // Preflight the whole catalog collection before duplicate-signature checks.
+    // A later scope/shape fault cannot be hidden by an earlier signed-id conflict.
+    const parsedCatalogs = [
+      ...original.catalogs.map((saved) => catalogNode(saved.json, bootstrap, original.review.bootstrapId, saved.id)),
+      ...value.incoming.catalogs.map((json) => catalogNode(json, bootstrap, original.review.bootstrapId)),
+    ];
+    for (const node of parsedCatalogs) addCatalog(catalogs, node);
     for (const saved of original.rotations) addRotation(rotations, saved.json, bootstrap, original.review.bootstrapId, saved.id);
-    for (const json of value.incoming.catalogs) addCatalog(catalogs, json, bootstrap, original.review.bootstrapId);
     for (const json of value.incoming.rotations) addRotation(rotations, json, bootstrap, original.review.bootstrapId);
     const acceptedCatalogIds = new Set<string>(), acceptedBindingIds = new Set<string>();
     const pendingCatalogs = original.accepted === null ? [] : [original.accepted.catalog];
@@ -316,7 +334,7 @@ async function evaluateSnapshot(value: {
     else if (next.blocked === null && (heads.length > 1 || forks.length > 0)) next.blocked = block("catalog_fork", heads, forks, [], [], pendingIds);
     // Pending signed nodes are retained but their unproven entries reserve no route.
     const routesUsed = new Map<string, string>();
-    for (const node of catalogs.values()) if (node.pending.length === 0) for (const entry of node.envelope.catalog.entries) {
+    for (const node of [...catalogs.values()].sort(byId)) if (node.pending.length === 0) for (const entry of node.envelope.catalog.entries) {
       const previous = routesUsed.get(entry.route);
       if (previous !== undefined && previous !== entry.replica) fail("invalid_catalog_transition", [node.id]);
       routesUsed.set(entry.route, entry.replica);
@@ -360,8 +378,15 @@ async function evaluateSnapshot(value: {
     const routes = next.accepted === null ? [] : catalogRoutes(catalogs.get(next.accepted.catalog)!, bindings.get(next.accepted.binding)!, bootstrap);
     return issue(equal(next, original) ? "unchanged" : "propose", value.expected, next, reason, replacement, bootstrapIds, heads, catalogHeads, routes);
   } catch (error) {
-    if (!originalOnly && frozen !== undefined) return issue("retain_blocked", frozen.expected, frozen.next, frozen.next.blocked!.reason,
-      frozen.replacement, frozen.bootstrapIds, frozen.next.blocked!.bindings, [], []);
+    if (!originalOnly && frozen !== undefined) {
+      const decision = issue("retain_blocked", frozen.expected, frozen.next, frozen.next.blocked!.reason,
+        frozen.replacement, frozen.bootstrapIds, frozen.next.blocked!.bindings, [], []);
+      // Row 614: a sticky checkpoint becomes saved state, so it must pass the
+      // same original-only replay; otherwise the candidate refusal stands.
+      const reopened = await evaluateSnapshot({installed: frozen.next, expected: {trustRevision: 0, historyGeneration: 0},
+        incoming: {catalogs: [], rotations: [], histories: [], cutoffProofs: []}}, true);
+      if (reopened.kind !== "reject") return decision;
+    }
     return rejection(error);
   }
 }
@@ -404,26 +429,36 @@ function ownValue<T, K extends keyof T>(value: T, key: K): T[K] {
   if (descriptor === undefined || !Object.hasOwn(descriptor, "value")) fail("malformed_catalog");
   return descriptor.value;
 }
-function copyInput<T>(input: T): T {
-  const pending: {value: unknown; leave: boolean}[] = [{value: input, leave: false}];
-  const active = new Set<object>(), finished = new Set<object>();
-  while (pending.length > 0) {
-    const {value, leave} = pending.pop()!;
-    if (leave && typeof value === "object" && value !== null) { active.delete(value); finished.add(value); continue; }
-    if (value === null || typeof value === "string" || typeof value === "boolean" || typeof value === "number") continue;
-    if (typeof value !== "object" || active.has(value)) fail("malformed_catalog");
-    if (finished.has(value)) continue;
-    active.add(value); pending.push({value, leave: true});
-    if (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) fail("malformed_catalog");
-    for (const key of Reflect.ownKeys(value)) {
-      if (Array.isArray(value) && key === "length") continue;
-      if (typeof key !== "string") fail("malformed_catalog");
-      const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
-      if (!Object.hasOwn(descriptor, "value")) fail("malformed_catalog");
-      pending.push({value: descriptor.value, leave: false});
-    }
+// Used only after a proven resource refusal, while still synchronous. Read
+// bounded outer shape facts without getters; retain no caller data for later use.
+function shallowOwnData(value: unknown, names: readonly string[]): Record<string, unknown> | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return null;
+  const result: Record<string, unknown> = Object.create(null);
+  let count = 0;
+  for (const key in value) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (descriptor === undefined || !descriptor.enumerable) continue;
+    if (++count > names.length || !names.includes(key) || !Object.hasOwn(descriptor, "value")) return null;
+    result[key] = descriptor.value;
   }
-  return structuredClone(input);
+  return count === names.length ? result : null;
+}
+function candidateResourceRefusal(origins: {expected: unknown; incoming: unknown}): Refusal {
+  try {
+    const token = shallowOwnData(origins.expected, ["trustRevision", "historyGeneration"]);
+    const page = shallowOwnData(origins.incoming, ["catalogs", "rotations", "histories", "cutoffProofs"]);
+    if (!tokenValid(token) || page === null || !Object.values(page).every(Array.isArray)) return new Refusal("malformed_catalog");
+    const catalogCount = Object.getOwnPropertyDescriptor(page.catalogs, "length")?.value;
+    const rotationCount = Object.getOwnPropertyDescriptor(page.rotations, "length")?.value;
+    if (!safe(catalogCount) || !safe(rotationCount)) return new Refusal("malformed_catalog");
+    if (catalogCount + rotationCount > 32) return new Refusal("control_history_limit");
+    return new Refusal("invalid_verified_history");
+  } catch { return new Refusal("malformed_catalog"); }
+}
+function copyInput<T>(input: T): T {
+  return copyCatalogInput(input);
 }
 const safe = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 const text = (v: unknown): v is string => typeof v === "string" && v.length > 0 && new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(encoder.encode(v)) === v;
@@ -516,6 +551,7 @@ async function validateStoredBlock(state: InstalledTreehouseCatalogTrustV1, deri
     return false;
   };
   const independentBindings = saved.bindings.length > 1 && saved.bindings.every((a, i) => saved.bindings.slice(i + 1).every((b) => !bindingAncestor(a, b) && !bindingAncestor(b, a)));
+  if (saved.bindings.length > 1 && !independentBindings) fail("trust_recovery_required");
   const catalogConflict = (a: string, b: string): boolean => {
     const ca = catalogs.get(a)!.envelope.catalog, cb = catalogs.get(b)!.envelope.catalog;
     if (ca.binding !== cb.binding) return false;
@@ -526,7 +562,7 @@ async function validateStoredBlock(state: InstalledTreehouseCatalogTrustV1, deri
   if (saved.catalogs.some((a) => !saved.catalogs.some((b) => a !== b && catalogConflict(a, b)))) fail("trust_recovery_required");
   if (saved.reason === "control_history_limit") {
     if (!independentBindings || saved.bindings.length <= 2 || saved.bootstrapIds.length > 0) fail("trust_recovery_required");
-  } else if (!independentBindings && saved.catalogs.length === 0 && saved.bootstrapIds.length === 0) fail("trust_recovery_required");
+  } else if (saved.bindings.length > 2 || (saved.catalogs.length === 0 && saved.bootstrapIds.length === 0 && !independentBindings)) fail("trust_recovery_required");
 }
 async function validateBootstrapWitnesses(state: InstalledTreehouseCatalogTrustV1, histories: Map<string, ObservedHistory>) {
   const history = histories.get(state.review.space);
@@ -621,7 +657,7 @@ async function authenticatedRawHeader(value: unknown, replica: string): Promise<
       !text(value.id) || value.replica !== replica || typeof value.kind !== "string" || !Array.isArray(value.deps) || !value.deps.every((v) => typeof v === "string") ||
       !withinCatalogRawObservationBounds(value)) return null;
     const frame = value as unknown as CarrierOpFrame;
-    const bytes = canonicalBytesForCarrierOp(frame), key = canonicalBase64Bytes(frame.author,32), sig = canonicalBase64Bytes(frame.sig,64);
+    const bytes = canonicalBytesForCarrierOp(frame, catalogRawObservationMaxDepth), key = canonicalBase64Bytes(frame.author,32), sig = canonicalBase64Bytes(frame.sig,64);
     if (key === null || sig === null || await canonicalHash(bytes) !== frame.id || !verifyEd25519(sig,bytes,key)) return null;
     return {id: frame.id, deps: frame.deps};
   } catch { return null; }
@@ -685,7 +721,7 @@ async function mergeHistories(saved: readonly TreehouseCatalogRawHistory[], inco
   return observed;
 }
 // Compare the signed payload and signature while retaining the first raw values.
-function fingerprint(f: CarrierOpFrame): string { return `${f.id}:${hash(canonicalBytesForCarrierOp(f))}:${f.sig}`; }
+function fingerprint(f: CarrierOpFrame): string { return `${f.id}:${hash(canonicalBytesForCarrierOp(f, catalogRawObservationMaxDepth))}:${f.sig}`; }
 function hash(bytes: Uint8Array): string {
   const digest = sha256(bytes);
   let binary = ""; for (const n of digest) binary += String.fromCharCode(n);
@@ -713,12 +749,16 @@ function parseCatalog(json: string): CatalogEnvelope {
 interface CatalogNode {id: string; json: string; envelope: CatalogEnvelope; authenticated: boolean; pending: string[];}
 interface RotationNode {id: string; json: string; envelope: CatalogRotationEnvelope; authenticated: boolean;}
 interface Binding {id: string; generation: number; key: string; parent: string | null; prior: string | null; inventory: string | null; pending: string[];}
-function addCatalog(map: Map<string, CatalogNode>, json: string, bootstrap: CatalogBootstrap, bootstrapId: string, savedId?: string) {
+function catalogNode(json: string, bootstrap: CatalogBootstrap, bootstrapId: string, savedId?: string): CatalogNode {
   const envelope = parseCatalog(json), id = transportCatalogId(envelope.catalog);
   if (savedId !== undefined && savedId !== id) fail("trust_recovery_required");
   if (envelope.catalog.space !== bootstrap.space || envelope.catalog.bootstrap !== bootstrapId) fail("wrong_catalog_scope", [id]);
-  if (!map.has(id)) map.set(id, {id, json, envelope, authenticated: false, pending: []});
-  else if (map.get(id)!.envelope.signature !== envelope.signature) fail("invalid_catalog_signature", [id]);
+  return {id, json, envelope, authenticated: false, pending: []};
+}
+function addCatalog(map: Map<string, CatalogNode>, node: CatalogNode) {
+  const previous = map.get(node.id);
+  if (previous === undefined) map.set(node.id, node);
+  else if (previous.envelope.signature !== node.envelope.signature) fail("invalid_catalog_signature", [node.id]);
 }
 function addRotation(map: Map<string, RotationNode>, json: string, bootstrap: CatalogBootstrap, bootstrapId: string, savedId?: string) {
   const envelope = catalogRotationEnvelopeFromCarrierTerm(parseJson(json));

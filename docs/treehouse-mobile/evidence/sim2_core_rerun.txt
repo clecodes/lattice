@@ -1,0 +1,41 @@
+sim2 Core rerun, 2026-11-30T23:08:06Z, HEAD 8ae9d12a4, node v22.15.1
+$ npx tsx --preserve-symlinks --test test/core/loopback_demo.test.mts
+TAP version 13
+# (node:71335) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: the loopback demo server serves the manifest and seeds the demo code reads, in front of the local relay
+ok 1 - the loopback demo server serves the manifest and seeds the demo code reads, in front of the local relay
+  ---
+  duration_ms: 6140.145542
+  type: 'test'
+  ...
+# Subtest: the demo origin pointer is loopback only, and is read only inside src/demo
+ok 2 - the demo origin pointer is loopback only, and is read only inside src/demo
+  ---
+  duration_ms: 26.07175
+  type: 'test'
+  ...
+# Subtest: a join request's key in admit can dial the loopback relay with its default realm, and an absent key is refused
+ok 3 - a join request's key in admit can dial the loopback relay with its default realm, and an absent key is refused
+  ---
+  duration_ms: 4258.681708
+  type: 'test'
+  ...
+# Subtest: the loopback demo server forwards POST /demo/admit, and answers 405 without demo admission
+ok 4 - the loopback demo server forwards POST /demo/admit, and answers 405 without demo admission
+  ---
+  duration_ms: 4433.261083
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 15079.061083
+exit 0
+$ npx tsc --noEmit
+exit 0

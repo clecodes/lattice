@@ -16,16 +16,22 @@ const witnessedSuccessionArtifactDomain = "lattice-succession-witness-artifact-v
 /**
  * Encode the signed/hashable core of a BEAM carrier op frame using the same
  * narrow CBOR-shaped subset as `Lattice.Canonical.op_payload/1`.
+ *
+ * The body and the cap each get their own `maxTermDepth` container budget, as in
+ * `Lattice.Carrier.Wire.decode_op/1`; a deeper term throws `malformed carrier term depth`.
+ * `depthBudget` widens that budget only where a caller authenticates frames beyond wire
+ * admission on purpose: catalog raw observation (depth 65, `treehouse_catalog_raw_bounds.ts`)
+ * and test fixtures that sign over-deep frames. Wire paths must not pass it.
  */
-export function canonicalBytesForCarrierOp(frame) {
+export function canonicalBytesForCarrierOp(frame, depthBudget = maxTermDepth) {
     return encodeArray([
         encodeBinaryString(opTag),
         encodeBinaryString(frame.replica),
         encodeBytes(requireCanonicalBase64Bytes(frame.author, 32)),
         encodeArray(uniqueSorted(frame.deps).map(encodeBinaryString)),
         encodeAtom(frame.kind),
-        encodeCarrierTerm(frame.body),
-        encodeCarrierTerm(frame.cap),
+        encodeCarrierTerm(frame.body, depthBudget),
+        encodeCarrierTerm(frame.cap, depthBudget),
     ]);
 }
 /** Hash canonical signed bytes to the Lattice op id format. */
@@ -52,7 +58,7 @@ export async function verifyCarrierOp(frame, verifier) {
  * ignores malformed shapes (the decoders own those), except that an atom term's arity and
  * name type are checked here: the BEAM refuses the whole batch for a malformed atom term.
  */
-export function assertWireVocabularyTerm(term) {
+export function assertWireVocabularyTerm(term, depth = maxTermDepth) {
     if (!Array.isArray(term))
         return;
     const [tag, value] = term;
@@ -65,14 +71,20 @@ export function assertWireVocabularyTerm(term) {
         case "list":
         case "tuple":
         case "mapset":
+            // Entering a container spends one level, as `Lattice.Carrier.Wire` does; refuse on descent.
+            if (depth <= 0)
+                throw new Error("malformed carrier op");
             if (Array.isArray(value))
-                value.forEach(assertWireVocabularyTerm);
+                value.forEach((child) => assertWireVocabularyTerm(child, depth - 1));
             return;
         case "map":
+            if (depth <= 0)
+                throw new Error("malformed carrier op");
             if (Array.isArray(value)) {
-                for (const pair of value)
+                for (const pair of value) {
                     if (Array.isArray(pair))
-                        pair.forEach(assertWireVocabularyTerm);
+                        pair.forEach((child) => assertWireVocabularyTerm(child, depth - 1));
+                }
             }
             return;
         case "delegation":
@@ -244,7 +256,7 @@ export function carrierTermFromCanonicalBytes(input) {
     return term;
 }
 // Mirrors `Lattice.Carrier.Wire`'s @max_decode_depth container budget.
-const maxTermDepth = 64;
+export const maxTermDepth = 64;
 const maxJsonSafeInteger = BigInt(Number.MAX_SAFE_INTEGER);
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 function decodeCarrierTerm(reader, depth) {
@@ -454,7 +466,10 @@ function readByte(reader) {
     reader.offset++;
     return value;
 }
-function encodeCarrierTerm(term) {
+// Row 286: the encoder spends the same container budget as the decoders (`maxTermDepth`, BEAM
+// `@max_decode_depth`) and refuses on descent, so a hand-built, never-decoded frame fails with a
+// typed error instead of a stack RangeError. No admitted term changes its canonical bytes.
+function encodeCarrierTerm(term, depth = maxTermDepth) {
     const [tag] = term;
     switch (tag) {
         case "nil":
@@ -468,13 +483,13 @@ function encodeCarrierTerm(term) {
         case "atom":
             return encodeAtom(term[1]);
         case "list":
-            return encodeArray(term[1].map(encodeCarrierTerm));
+            return encodeArray(encodeChildren(term[1], depth));
         case "tuple":
-            return encodeTagged(tupleTag, encodeArray(term[1].map(encodeCarrierTerm)));
+            return encodeTagged(tupleTag, encodeArray(encodeChildren(term[1], depth)));
         case "map":
-            return encodeMap(term[1]);
+            return encodeMap(term[1], depth);
         case "mapset": {
-            const elements = term[1].map(encodeCarrierTerm).sort(compareBytes);
+            const elements = encodeChildren(term[1], depth).sort(compareBytes);
             for (let i = 1; i < elements.length; i++) {
                 if (compareBytes(elements[i - 1], elements[i]) === 0) {
                     throw new Error("duplicate canonical mapset element");
@@ -485,6 +500,15 @@ function encodeCarrierTerm(term) {
         case "delegation":
             return encodeDelegation(term[1]);
     }
+}
+function enterContainer(depth) {
+    if (depth <= 0)
+        throw new Error("malformed carrier term depth");
+    return depth - 1;
+}
+function encodeChildren(children, depth) {
+    const childDepth = enterContainer(depth);
+    return children.map((child) => encodeCarrierTerm(child, childDepth));
 }
 function encodeDelegation(delegation) {
     const fields = [
@@ -503,9 +527,10 @@ function encodeDelegation(delegation) {
     }
     return encodeTagged(delegationTermTag, encodeArray(fields));
 }
-function encodeMap(pairs) {
+function encodeMap(pairs, depth) {
+    const childDepth = enterContainer(depth);
     const encoded = pairs
-        .map(([key, value]) => [encodeCarrierTerm(key), encodeCarrierTerm(value)])
+        .map(([key, value]) => [encodeCarrierTerm(key, childDepth), encodeCarrierTerm(value, childDepth)])
         .sort(([left], [right]) => compareBytes(left, right));
     for (let i = 1; i < encoded.length; i++) {
         if (compareBytes(encoded[i - 1][0], encoded[i][0]) === 0) {

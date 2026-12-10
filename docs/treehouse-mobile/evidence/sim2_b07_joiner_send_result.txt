@@ -1,0 +1,55 @@
+device: C6AA2B68 (iPhone 17)
+at: 2026-11-30T22:56:22Z
+agent-device snapshot (accessibility tree), taken right after sim2_b07_joiner_send_result.png
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 49 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [text] "Group"
+    @e3 [text] "Group"
+  @e4 [text] "Live"
+    @e5 [text] "Live"
+  @e6 [text] "Key check 2DV7dZShsu"
+    @e7 [text] "Key check 2DV7dZShsu"
+  @e8 [scroll-area] [scrollable]
+    [content above scroll-area hidden]
+    @e9 [other] "relay-card"
+    @e10 [other] "Relay address: ws://127.0.0.1:62805, ws://127.0.0.1:62806"
+      @e11 [text] "ws://127.0.0.1:62805
+ws://127.0.0.1:62806"
+        @e12 [text] [same label as parent]
+    @e13 [text] "Live"
+      @e14 [text] "Live"
+    @e15 [text] "Group: Connected"
+      @e16 [text] "Group: Connected"
+    @e17 [other] "relay-routes"
+    @e18 [text] "General: Connected"
+      @e19 [text] "General: Connected"
+    @e20 [text] "Nothing waiting to send"
+      @e21 [text] "Nothing waiting to send"
+    @e22 [text] "Pause sync"
+      @e23 [text] "Pause sync"
+    @e24 [switch] "Pause sync" [unchecked]
+    @e25 [button] "Sync now"
+    @e26 [other] "relay-copy"
+    @e27 [text] "Demo: the relay lost its copy"
+      @e28 [text] [same label as parent]
+    @e29 [text] "If the relay lost what it held, this phone can send back what it holds and has checked. Nothing new is signed."
+      @e30 [text] [same label as parent]
+    @e31 [button] "Check the relay's copy"
+      @e32 [text] "Check the relay's copy"
+        @e33 [text] "Check the relay's copy"
+    @e34 [text] "Sent 14. The relay now holds everything this phone holds."
+      @e35 [text] [same label as parent]
+    @e36 [button] "Verify & audit"
+    @e37 [other] "safety-card"
+    @e38 [text] "Safety"
+      @e39 [text] "Safety"
+    @e40 [other] "Everything in this group is readable by the relay operator, who can also take the relay offline."
+    @e41 [other] "There is no recovery if this phone is lost. Its key can't be brought back."
+    @e42 [other] "If the admin's phone is lost, the group does not survive that today. Handing admin to someone else beforehand is the only handoff."
+    [content below scroll-area hidden]
+  @e47 [button] "Threads, tab, 1 of 3"
+  @e48 [button] "People, tab, 2 of 3"
+  @e49 [button] "Group, tab, 3 of 3" [selected]

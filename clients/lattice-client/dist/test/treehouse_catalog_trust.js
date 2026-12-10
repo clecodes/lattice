@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { trustFixture, fixtureId, fixtureSigner, signedCatalog, signedRotation } from "./support/export_treehouse_catalog_trust";
+import { reverseOrder, stickyFallbackCases } from "./support/catalog_sticky_fallback_cases";
 import { authorCarrierOpUnchecked } from "./support/unchecked_author";
 import { authorTreehouseCommand, authorTreehouseRoleTransfer, treehouseCatalogBootstrapsFromFrames, treehouseCommandDecoders, treehouseSpaceSchema, treehouseThreadSchema } from "../src/treehouse";
 import { authorCarrierDelegation, authorCarrierOp, canonicalBytesForCarrierTerm } from "../src/codec";
@@ -835,4 +836,88 @@ test("a no-op rotation compares with the resolved parent after a real key change
     assert.equal(returned.kind, "propose");
     assert.equal(returned.next.accepted?.generation, 2);
     assert.equal(returned.routes.length, 2);
+});
+test("row 286: raw observation still authenticates a signed depth-65 frame after the wire encode cap", async () => {
+    const f = await trustFixture(0);
+    const outcomes = [];
+    for (const depth of [64, 65, 66]) {
+        let body = ["nil"];
+        for (let i = 0; i < depth; i++)
+            body = ["list", [body]];
+        for (const deps of [[], [fixtureId("review-missing-dep")]]) {
+            const frame = await authorCarrierOpUnchecked({ replica: f.space.replica, signer: f.root, deps, kind: "command", body, cap: ["nil"] });
+            const result = await prepareTreehouseCatalogInstallation({ review: f.review, history: { replica: f.space.replica, frames: [frame], rejected: [] },
+                store: { kind: "verified_fresh", expected: { trustRevision: 0, historyGeneration: 0 } } });
+            outcomes.push(`${depth} ${deps.length > 0 ? "partial" : "complete"} ${result.kind}:${"reason" in result ? result.reason : ""}`);
+        }
+    }
+    assert.deepEqual(outcomes, [
+        "64 complete reject:trust_pending", "64 partial reject:trust_pending",
+        "65 complete reject:unsupported_cutoff", "65 partial reject:trust_pending",
+        "66 complete reject:invalid_verified_history", "66 partial reject:invalid_verified_history",
+    ]);
+});
+test("row 286: an over-depth frame that reuses a saved frame id is still invalid_verified_history", async () => {
+    // Incoming frames authenticate before the merge fingerprints them, so the collision changes nothing.
+    const f = await trustFixture(0), state = await prepare(f);
+    let body = ["nil"];
+    for (let i = 0; i < 66; i++)
+        body = ["list", [body]];
+    const deep = await authorCarrierOpUnchecked({ replica: f.space.replica, signer: f.root, deps: [], kind: "command", body, cap: ["nil"] });
+    const saved = f.histories[0].frames[0];
+    for (const frame of [deep, { ...deep, id: saved.id }]) {
+        refused(await evaluate(state, { histories: [{ replica: f.space.replica, frames: [frame], rejected: [] }] }), "invalid_verified_history");
+    }
+});
+test("row 614: a blocked fallback whose checkpoint fails original-only replay rejects with the candidate refusal and persists nothing", async () => {
+    const cases = await stickyFallbackCases();
+    assert.equal(cases.length, 9);
+    assert.deepEqual(cases.map((c) => c.role), ["step", "original", "step", "original", "step", "original", "step", "reopen", "control"]);
+    assert.equal(cases.some((c) => c.expectedReason === "trust_recovery_required"), false);
+    const pinned = {
+        "row614-r1-fork-route-conflict:step": ["reject", "invalid_catalog_transition"],
+        "row614-r1-fork-route-conflict:original": ["retain_blocked", "catalog_fork"],
+        "row614-r2-unrelated-candidate-failure:step": ["reject", "malformed_catalog"],
+        "row614-r2-unrelated-candidate-failure:original": ["retain_blocked", "catalog_fork"],
+        "row614-r3-authority-after-fork:step": ["reject", "invalid_catalog_transition"],
+        "row614-r3-authority-after-fork:original": ["retain_blocked", "authority_changed"],
+        "row614-n1-shared-refusal:step": ["retain_blocked", "authority_changed"],
+        "row614-n1-shared-refusal:reopen": ["retain_blocked", "authority_changed"],
+        "row614-r1-unblocked-control": ["reject", "invalid_catalog_transition"],
+    };
+    const decisions = new Map();
+    for (const [index, item] of cases.entries()) {
+        const decision = await evaluateTreehouseCatalogTrust({ installed: structuredClone(item.installed), expected, incoming: structuredClone(item.incoming) });
+        decisions.set(item.name, decision);
+        const label = `${item.name}: ${decision.kind}:${decision.reason}:${JSON.stringify(decision.detail)}`;
+        assert.equal(decision.kind, item.expectedKind, label);
+        assert.equal(decision.reason, item.expectedReason, label);
+        assert.deepEqual([decision.kind, decision.reason], pinned[item.name], label);
+        const reversed = await evaluateTreehouseCatalogTrust({ ...reverseOrder({ installed: item.installed, incoming: item.incoming }), expected });
+        assert.deepEqual([reversed.kind, reversed.reason, reversed.detail], [decision.kind, decision.reason, decision.detail], `${label} (reversed)`);
+        if (item.role === "step" && decision.kind === "reject") {
+            // Nothing is persisted: the next request reopens the step's own original state.
+            assert.equal(cases[index + 1].role, "original", label);
+            assert.deepEqual(cases[index + 1].installed, item.installed, label);
+        }
+        else if (item.role === "step") {
+            assert.equal(decision.kind, "retain_blocked", label);
+            if (decision.kind !== "retain_blocked")
+                continue;
+            assert.deepEqual(decision.next.catalogs, item.installed.catalogs, label);
+            assert.deepEqual(decision.next.blocked, item.installed.blocked, label);
+            assert.equal(item.installed.histories.some((h) => h.replica === item.completingReplica), false, label);
+            assert.equal(decision.next.histories.some((h) => h.replica === item.completingReplica), true, label);
+            assert.deepEqual(decision.routes, []);
+            // N1 completes the candidate replay instead of the fallback, so its heads are kept.
+            assert.notDeepEqual(decision.observed.catalogHeads, [], label);
+            assert.deepEqual(cases[index + 1].installed, decision.next, "the reopen request is this step's own saved state");
+        }
+        else if (item.role === "control") {
+            assert.equal(decision.detail.ids.length, 1, label);
+            assert.ok(item.siblingIds.includes(decision.detail.ids[0]), label);
+        }
+    }
+    // The frozen r1 step names the same candidate failure as the unfrozen control.
+    assert.deepEqual(decisions.get("row614-r1-fork-route-conflict:step").detail, decisions.get("row614-r1-unblocked-control").detail);
 });

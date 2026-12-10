@@ -1,0 +1,27 @@
+sim2 observer (lattice-client observeTreehouse over its own pull; imports no app code)
+beat: B2b after the wipe, phone redialled, before Check
+origin: http://127.0.0.1:4187
+at: 2026-11-30T22:55:38.266Z
+joiner key: 2DV7dZShsuRk76pFDAQtQlLT9JOJW8xctS86eN6pyzE=
+
+== space (Treehouse.Space)
+replica: replica:treehouse:space:QAqMsotIFKy1jCti#root:v9QA0OnXsURDEUtD_0ADiZxCYokeBQaiI60eKIGQ9o4
+frames pulled: 0; judge operationCount: 0; pulled frame bytes 0
+frame ids sorted (0), sha256 of the newline-joined list: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+honored ops in pull order:
+honored counts: {}
+delegations (grants) in frames: 0
+members (judge state): []
+joiner: issue_invitation 0, admit_member 0, revokes of the joiner's invitation 0; revoke_invitation in the Space 0
+not counted (0):
+
+== thread (Treehouse.Thread)
+replica: replica:treehouse:thread:Y-dLHW-tDDm5cvYN#root:v9QA0OnXsURDEUtD_0ADiZxCYokeBQaiI60eKIGQ9o4
+frames pulled: 0; judge operationCount: 0; pulled frame bytes 0
+frame ids sorted (0), sha256 of the newline-joined list: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+honored ops in pull order:
+honored counts: {}
+delegations (grants) in frames: 0
+thread grants with joiner audience: 0
+live posts in order (0):
+not counted (0):

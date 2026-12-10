@@ -1,3 +1,4 @@
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use lattice_mobile_core::{InMemoryCarrierKeySeedStore, ProductDatabase};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -36,7 +37,14 @@ fn failed_write_and_unknown_envelope_preserve_original_storage() {
         PreviewStore::at_directory(dir.path(), Arc::new(InMemoryCarrierKeySeedStore::default()))
             .unwrap();
     assert_eq!(missing.open().unwrap().key_status, "missing");
-    assert!(missing.sign("YWJj").is_err());
+    // An allowed carrier-session-v2 payload passes the guard, so the refusal is the missing key.
+    let mut session = vec![0x89, 0x52];
+    session.extend(b"carrier-session-v2");
+    session.push(1);
+    assert_eq!(
+        missing.sign(&BASE64.encode(session)),
+        Err("identity_unavailable".to_string())
+    );
 }
 #[test]
 fn native_boundary_reads_only_the_closed_n_minus_one_envelope_and_requires_current_writes() {
@@ -154,4 +162,28 @@ fn v1_record_opens_byte_identical_and_only_a_v2_commit_replaces_it() {
     v2["profiles"][0]["acked"] = json!([]);
     assert!(store.commit(3, &v2.to_string()).unwrap());
     assert_eq!(store.open().unwrap().record, Some(v2.to_string()));
+}
+
+#[test]
+fn history_cap_is_inclusive_and_an_over_cap_commit_leaves_the_record() {
+    use treehouse_tauri_shell::preview::HISTORY_BYTES;
+    let dir = tempfile::tempdir().unwrap();
+    let mut store =
+        PreviewStore::at_directory(dir.path(), Arc::new(InMemoryCarrierKeySeedStore::default()))
+            .unwrap();
+    let first = pending();
+    assert!(store.commit(0, &first.to_string()).unwrap());
+    let mut next = pending();
+    next["revision"] = json!(2);
+    // Trailing JSON whitespace keeps the envelope valid while it reaches the cap to the byte.
+    let text = next.to_string();
+    let at_cap = text.clone() + &" ".repeat(HISTORY_BYTES - text.len());
+    assert_eq!(at_cap.len(), HISTORY_BYTES);
+    assert_eq!(
+        store.commit(1, &format!("{at_cap} ")),
+        Err("preview_storage_limit".into())
+    );
+    assert_eq!(store.open().unwrap().record, Some(first.to_string()));
+    assert!(store.commit(1, &at_cap).unwrap());
+    assert_eq!(store.open().unwrap().record, Some(at_cap));
 }

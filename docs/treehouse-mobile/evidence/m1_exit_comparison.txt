@@ -1,0 +1,265 @@
+Treehouse Mobile M1 exit check, 2026-11-30 (Simulator tier)
+=============================================================
+
+Relay: https://lattice-demo-wss.fly.dev (public demo relay; not deployed, restarted or changed).
+Phone: iPhone 17 Pro simulator, iOS 26.5, dev build, Metro started with --clear and without CI,
+  EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN unset (unset means the public relay; demoOrigin() refuses any
+  non-loopback value, so the public origin cannot be passed explicitly). Demo identity: demo-founder
+  ("You", key check 3DUp7MrKxO). Group tab showed relay address wss://lattice-demo-wss.fly.dev.
+Browser: the branch's clients/lattice-browser-starter under Vite on http://127.0.0.1:5180/?role=neighbor,
+  DEMO_ECOSYSTEM_DIR pointing at a scratch copy of the relay's own /demo-endpoints.json and
+  /demo-seed/neighbor, so it dialled the public wss:// routes directly. Demo identity: demo-neighbor.
+  No screenshot shows the browser's relay address: every browser screenshot and the .yml carry the
+  starter's banner "Assisted Local Demo — Plaintext Loopback Relay", which is fixed text and contradicts
+  the claim on its face. That the starter reached the public relay is inferred: its 10-character id
+  prefixes and generation counters (gen#4, 5, 7, 8, 10) match the observer's pulls from the public
+  origin, and its neighbor-authored posts are on the public relay.
+Reference: clients/treehouse-mobile/test/support/m1_exit_observe.mts. Authors no ops and writes nothing
+  (it signs only the connection handshake as demo-founder, with the seed fetched from the relay at run
+  time); pulls every frame of the Space and Thread routes and materializes them with lattice-client's
+  observeTreehouse (the library the Core suite checks against Sim vectors). It never imports app code.
+  It is not Lattice.Sim. The phone's own projection (src/session/projections/replica_view.ts and
+  src/session/verify_held.ts) and the browser starter both call the same observeTreehouse, so observer,
+  phone and browser share one materializer: the judge, the order and the winning text are not checked
+  independently, and a bug in that library would agree three ways. What the observer does check
+  independently is the app's sync, store, outbox and timeline wrapper: that the phone held and rendered
+  the same frame set the relay holds. No Sim comparison of these frames ran.
+
+Offline period: the phone's Pause sync switch (Group tab), not a network cut. The browser stayed online.
+
+Beats
+-----
+1. start                 observer: Space 5 ops, Thread 4 ops, 1 live post, 0 not counted
+2. phone posts m1x-1     phone "On relay"; browser showed it with no manual action
+3. browser posts m1x-2   phone showed it with no manual sync
+4. phone Pause sync on; phone posts m1x-3 ("Saved on this phone"); browser posts m1x-4
+                         observer during pause: m1x-4 on the relay, m1x-3 absent; phone did not show m1x-4
+5. phone Pause sync off  phone: Live, m1x-3 "On relay", m1x-4 shown above m1x-3 with "Arrived later"
+                         under a "1 unread" divider (08); browser showed m1x-3 after m1x-4. The Group-tab
+                         state after resume has no screenshot: the file taken for it (06) was a black
+                         frame with a spinner and was removed. Observer block 04 has m1x-3 on the relay.
+6. phone edits m1x-3     phone "edited"; browser showed the edited text
+7. phone deletes m1x-1   phone "Message deleted" placeholder; browser dropped the post
+   (browser-side edit not run: the starter shows no Edit button for its own posts, see below)
+Stills cannot show "no manual sync" or "no action" (beats 2 and 3); those rest on the operator's
+account. The phone's paused screenshot (05, phone clock 07:56) cannot be ordered against the browser's
+m1x-4 post (observer during-pause pull 12:56:29Z); the "Arrived later" caption in 08 corroborates that
+m1x-4 arrived after the pause.
+
+Three-way comparison after beat 7 (order, post id, author, text, state)
+-----------------------------------------------------------------------
+#  id (observer, full)                           author         observer text                                  phone screen                                          browser screen
+1  cOC2YPBsmY3kO7gqaygeQsGJPVUWuzAMXxU7TP1L1jQ  demo-founder   Welcome to the unified Lattice demo relay!      You. Welcome to the unified ... On relay              3DUp7...  cOC2YPBsmY…  Welcome to the unified ...
+-  DaNX3GgOC-YqgVl4Fq2fT5zFsJhJTvoXdBX7XdWt5-Q  demo-founder   (absent: honored author_tombstone BoUXAA9h…)    You. Message deleted. On relay (placeholder)          (absent)
+2  JvBgprMPfjWC4cViHxB6ByYjEQgxW7Z24XCcmSxugbg  demo-neighbor  m1x-2 browser to phone                          Key check HBuLZGzkFX. m1x-2 browser to phone          HBuLZ...  JvBgprMPfj…  m1x-2 browser to phone
+3  A2MhU94njTzAgIbke9iP3YaJIg6ZbZOxX0HE21_Dz5Y  demo-neighbor  m1x-4 browser while phone paused                Key check HBuLZGzkFX. m1x-4 ... Arrived later          HBuLZ...  A2MhU94njT…  m1x-4 browser while phone paused
+4  VteIaATTnN6KnSKYdfER1HMNsNKRqfS1VO4EOwITkyQ  demo-founder   m1x-3 phone while paused, edited on phone       You. m1x-3 ..., edited on phone. edited. On relay     3DUp7...  VteIaATTnN…  m1x-3 phone while paused, edited on phone
+   (honored author_edit WsnSsdWqxG7L… targets VteIaATTnN…)
+Not counted by the judge: 0 (Space and Thread). Archived: false.
+Result: order, authors, text, the edit and the delete agree on all three. Ids: the browser shows a
+10-character prefix of each id and it matches the observer; the phone's thread screen shows no ids, so
+its posts are matched by their unique marker text. Id-level check on the phone: Verify & audit
+(m1_exit_11_phone_audit.png) shows Thread "Signed entries (ops): 10", frontier "BoUXAA9hs9uJ…" (the prefix
+of the observer's author_tombstone op id; the observer prints no frontier, so "the last op" is
+inferred), "Matches relay: Yes", "Every entry counts". The Space half is in
+m1_exit_12_phone_audit_space.png, taken at 13:21Z on the same app session after the run (Metro stopped,
+app still Live): Space "Signed entries (ops): 5", frontier "4-rg1h6FN07C…", Relay generation 5,
+"Matches relay: Yes", "Every entry counts". An observer re-run at 13:18:30Z matched the final block
+exactly, so the relay had not changed. That equals the observer's 10 and 5 ops with 0 not counted. The phone keeps the deleted post's slot as a placeholder by design (04);
+the observer and the browser list live posts only.
+
+Seen, not a defect of the check:
+- Member count: the phone says "2 members" and the browser says "Members 1". The observer's Space state
+  lists one admitted member (demo-neighbor) in `members` plus demo-founder as admin, so the phone counts
+  the admin and the starter does not.
+- The browser's final page text is in m1_exit_10_browser_snapshot.yml (Playwright accessibility snapshot).
+- m1_exit_09 does not exist: that phone screenshot failed silently; m1_exit_10_phone_after_edit_delete.png
+  shows the edit and the delete together.
+- The browser starter's Edit button is gated on `p.author === identity?.realm`, but observeTreehouse
+  returns the author's public key, so the starter never offers Edit (clients/lattice-browser-starter/
+  src/components/TreehouseApp.vue). Browser-originated edit and delete were therefore not exercised.
+- The phone's Threads row read "1 unread" with the preview of its own last post (m1x-3) after resume.
+
+Observer outputs, in order
+--------------------------
+
+######## m1_exit_01_start
+M1 exit observer (lattice-client observeTreehouse; not the app's projection)
+origin: https://lattice-demo-wss.fly.dev
+at: 2026-11-30T12:50:30.812Z
+
+== treehouse_space (Treehouse.Space)
+replica: replica:treehouse:space:v39Q93kd3UnKksFsj8xo1YUaO4KOmvw0muRh4KXaiDA#authority:bounded-continuation-v1#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek
+frames pulled: 5; judge operationCount: 5
+state: {"name":"Canopy Demo Space","members":["HBuLZ/GzkFX98XlhlhLrCiPqwwzv10lRvjAq7R2Mdi8="],"threads":[{"replica":"replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek","title":"General"}],"invitations":[{"recipient":"HBuLZ/GzkFX98XlhlhLrCiPqwwzv10lRvjAq7R2Mdi8=","threads":["replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek"]}],"revoked_invitations":[],"membership_events":[{"action":"admit","invitation":"ryKIkGWT191hjKnmeZhTQMheBxfaLj54p_EcVAnoKzs","level":"member","recipient":"HBuLZ/GzkFX98XlhlhLrCiPqwwzv10lRvjAq7R2Mdi8="}],"admin_actions":"admit_member","moderator_actions":null,"admin":"demo-founder","moderator":"demo-founder"}
+not counted (0):
+
+== treehouse_thread (Treehouse.Thread)
+replica: replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek
+frames pulled: 4; judge operationCount: 4
+archived (judge): false
+live posts in order (1):
+   1. cOC2YPBsmY3kO7gq demo-founder: "Welcome to the unified Lattice demo relay!"
+honored commands other than post:
+  8CJnX655wf9O-cuj0tC9O0D-EVGVNZiT0MlKURuGT_c demo-founder authority genesis moderator 
+  lJieKfqkajXd5yxdGdFxDhCH6TMS0xSxhRV2wjXIF8o demo-founder command create_thread 
+  _INxHsYkfqWDboZ84MhE2nGDR9FTVpSylwWihET__6Y demo-founder authority grant demo-neighbor 
+full post ids:
+  1. cOC2YPBsmY3kO7gqaygeQsGJPVUWuzAMXxU7TP1L1jQ
+capability founder post: yes
+capability founder author_edit: yes
+capability founder author_tombstone: yes
+capability neighbor post: yes
+capability neighbor author_edit: yes
+capability neighbor author_tombstone: yes
+not counted (0):
+
+######## m1_exit_02_both_ways
+M1 exit observer (lattice-client observeTreehouse; not the app's projection)
+origin: https://lattice-demo-wss.fly.dev
+at: 2026-11-30T12:54:39.398Z
+
+== treehouse_space (Treehouse.Space)
+replica: replica:treehouse:space:v39Q93kd3UnKksFsj8xo1YUaO4KOmvw0muRh4KXaiDA#authority:bounded-continuation-v1#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek
+frames pulled: 5; judge operationCount: 5
+state: {"name":"Canopy Demo Space","members":["HBuLZ/GzkFX98XlhlhLrCiPqwwzv10lRvjAq7R2Mdi8="],"threads":[{"replica":"replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek","title":"General"}],"invitations":[{"recipient":"HBuLZ/GzkFX98XlhlhLrCiPqwwzv10lRvjAq7R2Mdi8=","threads":["replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek"]}],"revoked_invitations":[],"membership_events":[{"action":"admit","invitation":"ryKIkGWT191hjKnmeZhTQMheBxfaLj54p_EcVAnoKzs","level":"member","recipient":"HBuLZ/GzkFX98XlhlhLrCiPqwwzv10lRvjAq7R2Mdi8="}],"admin_actions":"admit_member","moderator_actions":null,"admin":"demo-founder","moderator":"demo-founder"}
+not counted (0):
+
+== treehouse_thread (Treehouse.Thread)
+replica: replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek
+frames pulled: 6; judge operationCount: 6
+archived (judge): false
+live posts in order (3):
+   1. cOC2YPBsmY3kO7gq demo-founder: "Welcome to the unified Lattice demo relay!"
+   2. DaNX3GgOC-YqgVl4 demo-founder: "m1x-1 phone to browser"
+   3. JvBgprMPfjWC4cVi demo-neighbor: "m1x-2 browser to phone"
+honored commands other than post:
+  8CJnX655wf9O-cuj0tC9O0D-EVGVNZiT0MlKURuGT_c demo-founder authority genesis moderator 
+  lJieKfqkajXd5yxdGdFxDhCH6TMS0xSxhRV2wjXIF8o demo-founder command create_thread 
+  _INxHsYkfqWDboZ84MhE2nGDR9FTVpSylwWihET__6Y demo-founder authority grant demo-neighbor 
+full post ids:
+  1. cOC2YPBsmY3kO7gqaygeQsGJPVUWuzAMXxU7TP1L1jQ
+  2. DaNX3GgOC-YqgVl4Fq2fT5zFsJhJTvoXdBX7XdWt5-Q
+  3. JvBgprMPfjWC4cViHxB6ByYjEQgxW7Z24XCcmSxugbg
+capability founder post: yes
+capability founder author_edit: yes
+capability founder author_tombstone: yes
+capability neighbor post: yes
+capability neighbor author_edit: yes
+capability neighbor author_tombstone: yes
+not counted (0):
+
+######## m1_exit_03_during_pause
+M1 exit observer (lattice-client observeTreehouse; not the app's projection)
+origin: https://lattice-demo-wss.fly.dev
+at: 2026-11-30T12:56:29.533Z
+
+== treehouse_space (Treehouse.Space)
+replica: replica:treehouse:space:v39Q93kd3UnKksFsj8xo1YUaO4KOmvw0muRh4KXaiDA#authority:bounded-continuation-v1#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek
+frames pulled: 5; judge operationCount: 5
+state: {"name":"Canopy Demo Space","members":["HBuLZ/GzkFX98XlhlhLrCiPqwwzv10lRvjAq7R2Mdi8="],"threads":[{"replica":"replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek","title":"General"}],"invitations":[{"recipient":"HBuLZ/GzkFX98XlhlhLrCiPqwwzv10lRvjAq7R2Mdi8=","threads":["replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek"]}],"revoked_invitations":[],"membership_events":[{"action":"admit","invitation":"ryKIkGWT191hjKnmeZhTQMheBxfaLj54p_EcVAnoKzs","level":"member","recipient":"HBuLZ/GzkFX98XlhlhLrCiPqwwzv10lRvjAq7R2Mdi8="}],"admin_actions":"admit_member","moderator_actions":null,"admin":"demo-founder","moderator":"demo-founder"}
+not counted (0):
+
+== treehouse_thread (Treehouse.Thread)
+replica: replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek
+frames pulled: 7; judge operationCount: 7
+archived (judge): false
+live posts in order (4):
+   1. cOC2YPBsmY3kO7gq demo-founder: "Welcome to the unified Lattice demo relay!"
+   2. DaNX3GgOC-YqgVl4 demo-founder: "m1x-1 phone to browser"
+   3. JvBgprMPfjWC4cVi demo-neighbor: "m1x-2 browser to phone"
+   4. A2MhU94njTzAgIbk demo-neighbor: "m1x-4 browser while phone paused"
+honored commands other than post:
+  8CJnX655wf9O-cuj0tC9O0D-EVGVNZiT0MlKURuGT_c demo-founder authority genesis moderator 
+  lJieKfqkajXd5yxdGdFxDhCH6TMS0xSxhRV2wjXIF8o demo-founder command create_thread 
+  _INxHsYkfqWDboZ84MhE2nGDR9FTVpSylwWihET__6Y demo-founder authority grant demo-neighbor 
+full post ids:
+  1. cOC2YPBsmY3kO7gqaygeQsGJPVUWuzAMXxU7TP1L1jQ
+  2. DaNX3GgOC-YqgVl4Fq2fT5zFsJhJTvoXdBX7XdWt5-Q
+  3. JvBgprMPfjWC4cViHxB6ByYjEQgxW7Z24XCcmSxugbg
+  4. A2MhU94njTzAgIbke9iP3YaJIg6ZbZOxX0HE21_Dz5Y
+capability founder post: yes
+capability founder author_edit: yes
+capability founder author_tombstone: yes
+capability neighbor post: yes
+capability neighbor author_edit: yes
+capability neighbor author_tombstone: yes
+not counted (0):
+
+######## m1_exit_04_after_resume
+M1 exit observer (lattice-client observeTreehouse; not the app's projection)
+origin: https://lattice-demo-wss.fly.dev
+at: 2026-11-30T13:02:59.555Z
+
+== treehouse_space (Treehouse.Space)
+replica: replica:treehouse:space:v39Q93kd3UnKksFsj8xo1YUaO4KOmvw0muRh4KXaiDA#authority:bounded-continuation-v1#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek
+frames pulled: 5; judge operationCount: 5
+state: {"name":"Canopy Demo Space","members":["HBuLZ/GzkFX98XlhlhLrCiPqwwzv10lRvjAq7R2Mdi8="],"threads":[{"replica":"replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek","title":"General"}],"invitations":[{"recipient":"HBuLZ/GzkFX98XlhlhLrCiPqwwzv10lRvjAq7R2Mdi8=","threads":["replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek"]}],"revoked_invitations":[],"membership_events":[{"action":"admit","invitation":"ryKIkGWT191hjKnmeZhTQMheBxfaLj54p_EcVAnoKzs","level":"member","recipient":"HBuLZ/GzkFX98XlhlhLrCiPqwwzv10lRvjAq7R2Mdi8="}],"admin_actions":"admit_member","moderator_actions":null,"admin":"demo-founder","moderator":"demo-founder"}
+not counted (0):
+
+== treehouse_thread (Treehouse.Thread)
+replica: replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek
+frames pulled: 8; judge operationCount: 8
+archived (judge): false
+live posts in order (5):
+   1. cOC2YPBsmY3kO7gq demo-founder: "Welcome to the unified Lattice demo relay!"
+   2. DaNX3GgOC-YqgVl4 demo-founder: "m1x-1 phone to browser"
+   3. JvBgprMPfjWC4cVi demo-neighbor: "m1x-2 browser to phone"
+   4. A2MhU94njTzAgIbk demo-neighbor: "m1x-4 browser while phone paused"
+   5. VteIaATTnN6KnSKY demo-founder: "m1x-3 phone while paused"
+honored commands other than post:
+  8CJnX655wf9O-cuj0tC9O0D-EVGVNZiT0MlKURuGT_c demo-founder authority genesis moderator 
+  lJieKfqkajXd5yxdGdFxDhCH6TMS0xSxhRV2wjXIF8o demo-founder command create_thread 
+  _INxHsYkfqWDboZ84MhE2nGDR9FTVpSylwWihET__6Y demo-founder authority grant demo-neighbor 
+full post ids:
+  1. cOC2YPBsmY3kO7gqaygeQsGJPVUWuzAMXxU7TP1L1jQ
+  2. DaNX3GgOC-YqgVl4Fq2fT5zFsJhJTvoXdBX7XdWt5-Q
+  3. JvBgprMPfjWC4cViHxB6ByYjEQgxW7Z24XCcmSxugbg
+  4. A2MhU94njTzAgIbke9iP3YaJIg6ZbZOxX0HE21_Dz5Y
+  5. VteIaATTnN6KnSKYdfER1HMNsNKRqfS1VO4EOwITkyQ
+capability founder post: yes
+capability founder author_edit: yes
+capability founder author_tombstone: yes
+capability neighbor post: yes
+capability neighbor author_edit: yes
+capability neighbor author_tombstone: yes
+not counted (0):
+
+######## m1_exit_05_after_edit_delete
+M1 exit observer (lattice-client observeTreehouse; not the app's projection)
+origin: https://lattice-demo-wss.fly.dev
+at: 2026-11-30T13:09:28.900Z
+
+== treehouse_space (Treehouse.Space)
+replica: replica:treehouse:space:v39Q93kd3UnKksFsj8xo1YUaO4KOmvw0muRh4KXaiDA#authority:bounded-continuation-v1#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek
+frames pulled: 5; judge operationCount: 5
+state: {"name":"Canopy Demo Space","members":["HBuLZ/GzkFX98XlhlhLrCiPqwwzv10lRvjAq7R2Mdi8="],"threads":[{"replica":"replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek","title":"General"}],"invitations":[{"recipient":"HBuLZ/GzkFX98XlhlhLrCiPqwwzv10lRvjAq7R2Mdi8=","threads":["replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek"]}],"revoked_invitations":[],"membership_events":[{"action":"admit","invitation":"ryKIkGWT191hjKnmeZhTQMheBxfaLj54p_EcVAnoKzs","level":"member","recipient":"HBuLZ/GzkFX98XlhlhLrCiPqwwzv10lRvjAq7R2Mdi8="}],"admin_actions":"admit_member","moderator_actions":null,"admin":"demo-founder","moderator":"demo-founder"}
+not counted (0):
+
+== treehouse_thread (Treehouse.Thread)
+replica: replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek
+frames pulled: 10; judge operationCount: 10
+archived (judge): false
+live posts in order (4):
+   1. cOC2YPBsmY3kO7gq demo-founder: "Welcome to the unified Lattice demo relay!"
+   2. JvBgprMPfjWC4cVi demo-neighbor: "m1x-2 browser to phone"
+   3. A2MhU94njTzAgIbk demo-neighbor: "m1x-4 browser while phone paused"
+   4. VteIaATTnN6KnSKY demo-founder: "m1x-3 phone while paused, edited on phone"
+honored commands other than post:
+  8CJnX655wf9O-cuj0tC9O0D-EVGVNZiT0MlKURuGT_c demo-founder authority genesis moderator 
+  lJieKfqkajXd5yxdGdFxDhCH6TMS0xSxhRV2wjXIF8o demo-founder command create_thread 
+  _INxHsYkfqWDboZ84MhE2nGDR9FTVpSylwWihET__6Y demo-founder authority grant demo-neighbor 
+  WsnSsdWqxG7Lf-OQBdR7NHxN0Awl8zTPeAecJfupGeo demo-founder command author_edit ["VteIaATTnN6KnSKYdfER1HMNsNKRqfS1VO4EOwITkyQ","VteIaATTnN6KnSKYdfER1HMNsNKRqfS1VO4EOwITkyQ","m1x-3 phone while paused, edited on phone"]
+  BoUXAA9hs9uJljxo4yrwfYH908YfjS4-XphSEO1Z58g demo-founder command author_tombstone ["DaNX3GgOC-YqgVl4Fq2fT5zFsJhJTvoXdBX7XdWt5-Q","DaNX3GgOC-YqgVl4Fq2fT5zFsJhJTvoXdBX7XdWt5-Q"]
+full post ids:
+  1. cOC2YPBsmY3kO7gqaygeQsGJPVUWuzAMXxU7TP1L1jQ
+  2. JvBgprMPfjWC4cViHxB6ByYjEQgxW7Z24XCcmSxugbg
+  3. A2MhU94njTzAgIbke9iP3YaJIg6ZbZOxX0HE21_Dz5Y
+  4. VteIaATTnN6KnSKYdfER1HMNsNKRqfS1VO4EOwITkyQ
+capability founder post: yes
+capability founder author_edit: yes
+capability founder author_tombstone: yes
+capability neighbor post: yes
+capability neighbor author_edit: yes
+capability neighbor author_tombstone: yes
+not counted (0):

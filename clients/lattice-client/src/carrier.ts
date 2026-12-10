@@ -17,7 +17,7 @@ import type {
   WitnessedSuccessionSignatureEvidence,
 } from "./op";
 import { cmpHash } from "./op";
-import { assertWireVocabularyTerm, verifyCarrierOp } from "./codec";
+import { assertWireVocabularyTerm, maxTermDepth, verifyCarrierOp } from "./codec";
 import { WIRE_REPORT_REASONS, isWireVocabularyName } from "./wire_vocabulary";
 import { continuationFamily } from "./authority";
 import { continuationProfileFromCarrierTerm, continuationCertificateFromCarrierTerm } from "./continuation";
@@ -226,23 +226,28 @@ export function carrierDelegationsFromFrames(frames: readonly CarrierOpFrame[]):
   return frames.flatMap((frame) => carrierDelegationsFromTerm(frame.body));
 }
 
-function carrierDelegationsFromTerm(term: CarrierTerm): CarrierDelegation[] {
+function carrierDelegationsFromTerm(term: CarrierTerm, depth: number = maxTermDepth): CarrierDelegation[] {
   switch (term[0]) {
     case "delegation":
       return isCarrierDelegation(term[1]) ? [term[1]] : [];
     case "list":
     case "tuple":
     case "mapset":
+      // A non-throwing collector: stop descending; decodeCarrierOpFrame owns the refusal. Row 286
+      // kept this: the JSON frame store reloads frames undecoded, so a throw here would let one
+      // corrupt stored frame block cap selection for every other frame.
+      if (depth <= 0) return [];
       return Array.isArray(term[1])
-        ? term[1].flatMap(carrierDelegationsFromTerm)
+        ? term[1].flatMap((child) => carrierDelegationsFromTerm(child, depth - 1))
         : [];
     case "map":
+      if (depth <= 0) return [];
       return Array.isArray(term[1])
         ? term[1].flatMap((pair) =>
             Array.isArray(pair) && pair.length === 2
               ? [
-                  ...carrierDelegationsFromTerm(pair[0]),
-                  ...carrierDelegationsFromTerm(pair[1]),
+                  ...carrierDelegationsFromTerm(pair[0], depth - 1),
+                  ...carrierDelegationsFromTerm(pair[1], depth - 1),
                 ]
               : []
           )
@@ -299,6 +304,7 @@ export type DecodedTerm =
   | boolean
   | number
   | { type: "invalid_beacon_integer" }
+  | { type: "opaque_high_integer" }
   | { type: "legacy_beacon_epoch"; decimal: string }
   | BinTerm
   | AtomTerm
@@ -364,6 +370,13 @@ const tupleTag = 60_001;
 const carrierOpWireVersion = 1;
 const carrierSessionVersion = 2;
 
+/**
+ * One command's argument decoder. A decoder in an injected `CommandDecoderMap` may receive
+ * `{type: "opaque_high_integer"}` anywhere in its argument list (a wire uint64 above
+ * MAX_SAFE_INTEGER, which `decodeCarrierCommandJudgeFrame` admits in every command's argument
+ * list) and must refuse it like any other wrongly typed value (row 336). The built-in tables, used
+ * when no map is injected, never receive it.
+ */
 export interface CommandDecoder {
   arity: number;
   decode: (
@@ -1388,7 +1401,7 @@ function canRelay(client: CarrierSyncClient): client is CarrierSyncClient & Carr
 }
 
 function stableCausalCarrierFrames(frames: unknown[]): CarrierOpFrame[] {
-  const ops = frames.map((frame) => assertCarrierOpFrame(frame, false));
+  const ops = frames.map((frame) => assertCarrierOpFrame(frame, null));
   const firstIndexById = new Map<string, number>();
   for (const [index, op] of ops.entries()) {
     if (!firstIndexById.has(op.id)) firstIndexById.set(op.id, index);
@@ -1464,7 +1477,18 @@ export function carrierOpsToSemanticOps(
 }
 
 export function decodeCarrierOpFrame(frame: unknown): CarrierOpFrame {
-  return assertCarrierOpFrame(frame, true);
+  return assertCarrierOpFrame(frame, "catalog");
+}
+
+/**
+ * Frame admission for a Space/Thread command judge (row 336): like `decodeCarrierOpFrame`, but a
+ * canonical wire uint64 above MAX_SAFE_INTEGER is admitted in every command's argument list, as
+ * BEAM Wire.decode_ops does, so the injected decoder refuses that one op with BEAM's reason
+ * instead of the whole history failing. Product and catalog-trust readers keep
+ * `decodeCarrierOpFrame`, whose outcomes row 336 must not change.
+ */
+export function decodeCarrierCommandJudgeFrame(frame: unknown): CarrierOpFrame {
+  return assertCarrierOpFrame(frame, "all");
 }
 
 export function carrierOpToSemanticOp(
@@ -1472,13 +1496,13 @@ export function carrierOpToSemanticOp(
   realmByPubkey: Record<string, string> = {},
   commandDecoders?: CommandDecoderMap,
 ): Op {
-  const op = assertCarrierOpFrame(frame, false);
+  const op = assertCarrierOpFrame(frame, null);
   let payload: Payload;
   let cap: string | null;
   let structuralError: "malformed_term" | undefined;
   let authorityInputReason: Op["authorityInputReason"];
   try {
-    const body = decodeCarrierBody(op);
+    const body = decodeCarrierBody(op, commandDecoders === undefined ? "none" : "all");
     try {
       payload = payloadFromBody(op.kind, body, realmByPubkey, op.body, op.replica, commandDecoders);
     } catch (error) {
@@ -1604,17 +1628,39 @@ function canonicalTuple(values: unknown[]): Uint8Array {
 // Invalid reserved metadata stays local to the policy/certificate on BEAM.
 // Context preserves the raw frame. Only exact two-field legacy beacons retain
 // high uint64 epochs as decimal evidence; witnessed body/claim epochs stay safe integers.
-function decodeCarrierBody(op: CarrierOpFrame): DecodedTerm {
+// Which command names read their `{name, [arguments]}` list in the opaque integer context.
+type OpaqueCommandArguments = "none" | "catalog" | "all";
+
+function decodeCarrierBody(op: CarrierOpFrame, opaqueCommandArguments: OpaqueCommandArguments): DecodedTerm {
   const body = op.body;
+  // This function splits the body tuple (and genesis policy map) by hand, so it spends the
+  // levels those containers would have spent in a recursive decode of the same body.
+  const inner = maxTermDepth - 1;
+  const innermost = maxTermDepth - 2;
   if (op.kind === "authority" && body[0] === "tuple" && body.length === 2 &&
       Array.isArray(body[1]) && body[1].length === 2 && body[1][0]?.[0] === "atom" &&
       body[1][0][1] === "beacon") {
     const epoch = body[1][1]!;
     if (epoch[0] === "int" && epoch.length === 2 && typeof epoch[1] === "string" &&
         canonicalHighUint64Text(epoch[1])) {
-      return {type: "tuple", values: [decodeCarrierTerm(body[1][0]),
+      return {type: "tuple", values: [decodeCarrierTerm(body[1][0], "strict", inner),
         {type: "legacy_beacon_epoch", decimal: epoch[1]}]};
     }
+  }
+  // Row 336: an injected product decoder map and the command-judge frame reader decode every
+  // command's `{name, [arguments]}` list in the opaque context, so a wire uint64 above
+  // MAX_SAFE_INTEGER is admitted like BEAM Wire.decode_ops and the product decoder refuses it with
+  // BEAM's Authority reason. Without a map the built-in tables decode strictly (`malformed_term`).
+  // The generic frame reader (`decodeCarrierOpFrame`) keeps its pre-row-336 rule, opaque only for
+  // replace_catalog_v1, because catalog trust and product readers depend on its outcomes.
+  // The command-judge reader admits any head, as BEAM does; the head itself decodes strictly.
+  // Non-list arguments, caps and other positions stay strict (row 212).
+  if (opaqueCommandArguments !== "none" && op.kind === "command" && body[0] === "tuple" && body.length === 2 &&
+      Array.isArray(body[1]) && body[1].length === 2 && body[1][1]?.[0] === "list" &&
+      (opaqueCommandArguments === "all" || (body[1][0]?.[0] === "atom" && body[1][0].length === 2 &&
+        body[1][0][1] === "replace_catalog_v1"))) {
+    return { type: "tuple", values: [decodeCarrierTerm(body[1][0]!, "strict", inner),
+      decodeCarrierTerm(body[1][1], "opaque_integer", inner)] };
   }
   if (op.kind !== "authority" || body[0] !== "tuple" || body.length !== 2 ||
       !Array.isArray(body[1]) || body[1].length !== 3 || body[1][0]?.[0] !== "atom") {
@@ -1622,8 +1668,8 @@ function decodeCarrierBody(op: CarrierOpFrame): DecodedTerm {
   }
   if (body[1][0][1] === "beacon") {
     return { type: "tuple", values: [
-      decodeCarrierTerm(body[1][0]), decodeCarrierTerm(body[1][1]!),
-      decodeCarrierTerm(body[1][2]!, "beacon_certificate"),
+      decodeCarrierTerm(body[1][0], "strict", inner), decodeCarrierTerm(body[1][1]!, "strict", inner),
+      decodeCarrierTerm(body[1][2]!, "beacon_certificate", inner),
     ] };
   }
   if (body[1][0][1] !== "genesis") return decodeCarrierTerm(body);
@@ -1633,24 +1679,28 @@ function decodeCarrierBody(op: CarrierOpFrame): DecodedTerm {
     return decodeCarrierTerm(body);
   }
   return { type: "tuple", values: [
-    decodeCarrierTerm(body[1][0]), decodeCarrierTerm(body[1][1]!),
+    decodeCarrierTerm(body[1][0], "strict", inner), decodeCarrierTerm(body[1][1]!, "strict", inner),
     { type: "map", pairs: policies[1].map(([key, value]) => [
-      decodeCarrierTerm(key),
+      decodeCarrierTerm(key, "strict", innermost),
       key[0] === "atom" && key.length === 2 && key[1] === "__beacon__"
-        ? decodeCarrierTerm(value, "beacon_metadata") : decodeCarrierTerm(value),
+        ? decodeCarrierTerm(value, "beacon_metadata", innermost) : decodeCarrierTerm(value, "strict", innermost),
     ]) },
   ] };
 }
 
-type TermDecodeContext = "strict" | "beacon_metadata" | "beacon_certificate" | "beacon_claim";
+type TermDecodeContext = "strict" | "opaque_integer" | "beacon_metadata" | "beacon_certificate" | "beacon_claim";
 
-function decodeCarrierTerm(term: CarrierTerm, context: TermDecodeContext = "strict"): DecodedTerm {
+function decodeCarrierTerm(
+  term: CarrierTerm,
+  context: TermDecodeContext = "strict",
+  depth: number = maxTermDepth,
+): DecodedTerm {
   const [tag] = term;
   const expectedLength = tag === "nil" ? 1 : 2;
   if (term.length !== expectedLength) {
     throw new Error("malformed carrier term arity");
   }
-  const childContext = context === "strict" ? "strict" : "beacon_metadata";
+  const childContext = context === "strict" || context === "opaque_integer" ? context : "beacon_metadata";
 
   switch (tag) {
     case "nil":
@@ -1659,7 +1709,10 @@ function decodeCarrierTerm(term: CarrierTerm, context: TermDecodeContext = "stri
       if (typeof term[1] !== "boolean") throw new Error("malformed bool term");
       return term[1];
     case "int": {
-      if (context !== "strict" && typeof term[1] === "string" && canonicalHighUint64Text(term[1])) {
+      if (context === "opaque_integer" && typeof term[1] === "string" && canonicalHighUint64Text(term[1])) {
+        return { type: "opaque_high_integer" };
+      }
+      if (context !== "strict" && context !== "opaque_integer" && typeof term[1] === "string" && canonicalHighUint64Text(term[1])) {
         // An opaque invalid value cannot satisfy a numeric, binary or nullable field.
         return { type: "invalid_beacon_integer" };
       }
@@ -1675,14 +1728,17 @@ function decodeCarrierTerm(term: CarrierTerm, context: TermDecodeContext = "stri
       return { type: "atom", value: term[1] };
     }
     case "list": {
+      if (depth <= 0) throw new Error("malformed carrier term depth");
       if (!Array.isArray(term[1])) throw new Error("malformed list term");
-      return { type: "list", values: term[1].map((value) => decodeCarrierTerm(value, childContext)) };
+      return { type: "list", values: term[1].map((value) => decodeCarrierTerm(value, childContext, depth - 1)) };
     }
     case "tuple": {
+      if (depth <= 0) throw new Error("malformed carrier term depth");
       if (!Array.isArray(term[1])) throw new Error("malformed tuple term");
-      return { type: "tuple", values: term[1].map((value) => decodeCarrierTerm(value, childContext)) };
+      return { type: "tuple", values: term[1].map((value) => decodeCarrierTerm(value, childContext, depth - 1)) };
     }
     case "map": {
+      if (depth <= 0) throw new Error("malformed carrier term depth");
       if (!Array.isArray(term[1])) throw new Error("malformed map term");
       return {
         type: "map",
@@ -1697,15 +1753,16 @@ function decodeCarrierTerm(term: CarrierTerm, context: TermDecodeContext = "stri
             if (context === "beacon_claim" && key[1] === "epoch" && pair[1][0] === "int") valueContext = "strict";
           }
           return [
-            decodeCarrierTerm(key, childContext),
-            decodeCarrierTerm(pair[1], valueContext),
+            decodeCarrierTerm(key, childContext, depth - 1),
+            decodeCarrierTerm(pair[1], valueContext, depth - 1),
           ];
         }),
       };
     }
     case "mapset": {
+      if (depth <= 0) throw new Error("malformed carrier term depth");
       if (!Array.isArray(term[1])) throw new Error("malformed mapset term");
-      return { type: "mapset", values: term[1].map((value) => decodeCarrierTerm(value, childContext)) };
+      return { type: "mapset", values: term[1].map((value) => decodeCarrierTerm(value, childContext, depth - 1)) };
     }
     case "delegation": {
       if (!isCarrierDelegation(term[1])) {
@@ -1917,7 +1974,7 @@ function neutralPayload(command: string, commandError?: CommandError): Payload {
 
 function assertCarrierOpFrame(
   frame: unknown,
-  validateTerms: boolean,
+  validateTerms: Exclude<OpaqueCommandArguments, "none"> | null,
 ): CarrierOpFrame {
   if (!frame || typeof frame !== "object") throw new Error("malformed carrier op");
   const op = frame as Record<string, unknown>;
@@ -1945,8 +2002,8 @@ function assertCarrierOpFrame(
   try {
     base64ToBytes(carrierFrame.author);
     base64ToBytes(carrierFrame.sig);
-    if (validateTerms) {
-      decodeCarrierBody(carrierFrame);
+    if (validateTerms !== null) {
+      decodeCarrierBody(carrierFrame, validateTerms);
       decodeCarrierTerm(carrierFrame.cap);
     }
   } catch {

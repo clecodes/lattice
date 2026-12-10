@@ -1,0 +1,59 @@
+sim2 observer (lattice-client observeTreehouse over its own pull; imports no app code)
+beat: A2 after relay restart and second post
+origin: http://127.0.0.1:4187
+at: 2026-11-30T22:52:19.079Z
+joiner key: 2DV7dZShsuRk76pFDAQtQlLT9JOJW8xctS86eN6pyzE=
+
+== space (Treehouse.Space)
+replica: replica:treehouse:space:QAqMsotIFKy1jCti#root:v9QA0OnXsURDEUtD_0ADiZxCYokeBQaiI60eKIGQ9o4
+frames pulled: 7; judge operationCount: 7; pulled frame bytes 5242
+frame ids sorted (7), sha256 of the newline-joined list: 67517c7ba59d61360ba1ee96774f7a646b567a1972251dace59372e7e3ad34bc
+  id 8XOtZPGcNXZLkVIrTuFgl7i5ZYTaYS9dIfTfZe-1xy8
+  id OoO8VImDarSLwkKpi5_1vK9YOWs4QY4tmDgNnzWiv0c
+  id c34TL0Q57B1Noq3lpEv1bsdrX4coQpw7ZIvDkDWvlv4
+  id eISWe00YTvfomfffv2dmdqLkTYBTblQT3mmogl6hf2c
+  id fpcgA3LSHw0Ul8l6J4bPYj8xvXZ4u4pF-x9jLUQUmTk
+  id gLqQ7exOgMrm5HZU7m145V0CvnWYH2Vqd3vGNJjPbM0
+  id xL1PgjkBn8Dl7aJNMCIV4_EUNLfZenYg9MspCooQ3ck
+honored ops in pull order:
+  xL1PgjkBn8Dl7aJN by demo-founder: authority genesis admin []
+  OoO8VImDarSLwkKp by demo-founder: command create_space ["Canopy"]
+  8XOtZPGcNXZLkVIr by demo-founder: command create_thread ["replica:treehouse:thread:Y-dLHW-tDDm5cvYN#ro…","General"]
+  eISWe00YTvfomfff by demo-founder: command issue_invitation ["ZDojPTuFqV+MxexVnbO+Um6YMPfIxcwNU1CR5C0ni1Y=",["replica:treehouse:thread:Y-dLHW-tDDm5cvYN#root:v9QA0OnXsURDEUtD_0ADiZxCYokeBQaiI60eKIGQ9o4"]] (names demo-neighbor)
+  fpcgA3LSHw0Ul8l6 by demo-founder: command admit_member ["eISWe00YTvfomfffv2dmdqLkTYBTblQT3mmogl6hf2c","ZDojPTuFqV+MxexVnbO+Um6YMPfIxcwNU1CR5C0ni1Y=","member","pKUYHWAT6o4uEY9al9KSlOecUNG+x6sAbKZI2Y17XN9x…"] (names demo-neighbor)
+  c34TL0Q57B1Noq3l by demo-founder: command issue_invitation ["2DV7dZShsuRk76pFDAQtQlLT9JOJW8xctS86eN6pyzE=",["replica:treehouse:thread:Y-dLHW-tDDm5cvYN#root:v9QA0OnXsURDEUtD_0ADiZxCYokeBQaiI60eKIGQ9o4"]] (names joiner)
+  gLqQ7exOgMrm5HZU by demo-founder: command admit_member ["c34TL0Q57B1Noq3lpEv1bsdrX4coQpw7ZIvDkDWvlv4","2DV7dZShsuRk76pFDAQtQlLT9JOJW8xctS86eN6pyzE=","member","s/XKqjwYdqXZEGh4yRCaaaztl7v2rCTSD7u8TLw4Nf1k…"] (names joiner)
+honored counts: {"authority genesis admin":1,"command create_space":1,"command create_thread":1,"command issue_invitation":2,"command admit_member":2}
+delegations (grants) in frames: 1
+  to demo-founder from demo-founder ops ["admit_member","create_space","create_thread","issue_invitation","remove_member","revoke_invitation"]
+members (judge state): ["joiner","demo-neighbor"]
+joiner: issue_invitation 1, admit_member 1, revokes of the joiner's invitation 0; revoke_invitation in the Space 0
+not counted (0):
+
+== thread (Treehouse.Thread)
+replica: replica:treehouse:thread:Y-dLHW-tDDm5cvYN#root:v9QA0OnXsURDEUtD_0ADiZxCYokeBQaiI60eKIGQ9o4
+frames pulled: 6; judge operationCount: 6; pulled frame bytes 4543
+frame ids sorted (6), sha256 of the newline-joined list: 9358cb2b6be79cb5df4182772ae77512b32112464056a0ccce00d7898232b35e
+  id B7uC7967kTl-ZpDL_cpDPpO8rgIBoMy81NWw0s0WS5A
+  id BbN8mJZic7OZZGLPWD_cRJ1s_y7IHHQPNM9MnQbV8EY
+  id G3XwvImE8KmqRKKjizCv6l103HfBeAIQw6Gu5l-Fztk
+  id NSArMV4LyHRqBM-jCxNU1RmJWpDjdO2EsYDxromaRWA
+  id NtG5IEjwH9ww9VTQ0ctLwDquEMLRBmM3-6RbJGg_syA
+  id vEylFP01SPfUwH7w1nK3fgv1jSw2Ct58Mu4fuzV8UIk
+honored ops in pull order:
+  NtG5IEjwH9ww9VTQ by demo-founder: authority genesis moderator []
+  B7uC7967kTl-ZpDL by demo-founder: command create_thread ["General"]
+  BbN8mJZic7OZZGLP by demo-founder: authority grant ZDojPTuFqV+MxexVnbO+Um6YMPfIxcwNU1CR5C0ni1Y= []
+  NSArMV4LyHRqBM-j by demo-founder: authority grant 2DV7dZShsuRk76pFDAQtQlLT9JOJW8xctS86eN6pyzE= []
+  vEylFP01SPfUwH7w by joiner: command post ["sim2-a1 first post from this phone's own key"]
+  G3XwvImE8KmqRKKj by joiner: command post ["sim2-a2 second post after the relay restarte…"]
+honored counts: {"authority genesis moderator":1,"command create_thread":1,"authority grant ZDojPTuFqV+MxexVnbO+Um6YMPfIxcwNU1CR5C0ni1Y=":1,"authority grant 2DV7dZShsuRk76pFDAQtQlLT9JOJW8xctS86eN6pyzE=":1,"command post":2}
+delegations (grants) in frames: 3
+  to demo-founder from demo-founder ops ["archive_thread","author_edit","author_tombstone","create_thread","moderator_tombstone","post"]
+  to demo-neighbor from demo-founder ops ["author_edit","author_tombstone","post"]
+  to joiner from demo-founder ops ["author_edit","author_tombstone","post"]
+thread grants with joiner audience: 1
+live posts in order (2):
+  1. vEylFP01SPfUwH7w joiner: "sim2-a1 first post from this phone's own key"
+  2. G3XwvImE8KmqRKKj joiner: "sim2-a2 second post after the relay restarted"
+not counted (0):
