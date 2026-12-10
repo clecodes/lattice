@@ -13,52 +13,68 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { carrierOpsToSemanticOps, decodeCarrierCommandJudgeFrame, decodeCarrierOpFrame, materialize, treehouseCommandDecoders, treehouseSpaceSchema, verifyCarrierOp, verifyEd25519, } from "../../src/index";
+import { carrierOpsToSemanticOps, decodeCarrierCommandJudgeFrame, decodeCarrierOpFrame, materialize, TreehouseDecoderProductError, V01UnvalidatedAuthorityError, treehouseCommandDecoders, treehouseSpaceSchema, verifyCarrierOp, verifyEd25519, } from "../../src/index";
 const verifier = {
     verify: async (author, bytes, signature) => verifyEd25519(signature, bytes, Buffer.from(author, "base64")),
 };
 const sha256Hex = (text) => createHash("sha256").update(text).digest("hex");
 const hex = (text) => Buffer.from(text, "utf8").toString("hex");
 const compareCodePoints = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-// Typed tree of a value, the same shape the BEAM projection emits. A string is the hex
-// of its UTF-8 bytes, a number or bigint is decimal text, `null` is `nil`.
+// A value the projection cannot represent exactly, or two keys that would share one name:
+// the variant is reported as a crash in stage `project`, never as a best-effort tree.
+export class ProjectionError extends Error {
+}
+const byTree = (a, b) => compareCodePoints(JSON.stringify(a), JSON.stringify(b));
+// Typed tree of a value, the same shape the BEAM projection emits, and injective: two
+// values with different trees are different values. A string is the hex of its UTF-8
+// bytes, an integer (number or bigint) is decimal text, `null` is `nil`. Byte arrays, a
+// non-integer number and `undefined` have tags the BEAM never emits, so they always show
+// as a difference. Only plain objects, arrays, Maps and Sets are containers.
 export function tree(value) {
     if (value === undefined)
-        return ["absent"];
+        return ["undefined"];
     if (value === null)
         return ["a", "nil"];
     if (typeof value === "boolean")
         return ["a", String(value)];
-    if (typeof value === "number" || typeof value === "bigint")
-        return ["i", String(value)];
+    if (typeof value === "bigint")
+        return ["i", value.toString()];
+    if (typeof value === "number")
+        return Number.isInteger(value) ? ["i", BigInt(value).toString()] : ["f", String(value)];
     if (typeof value === "string")
         return ["b", hex(value)];
     if (Array.isArray(value))
         return ["l", value.map(tree)];
+    if (ArrayBuffer.isView(value))
+        return ["y", Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString("hex")];
+    if (value instanceof ArrayBuffer)
+        return ["y", Buffer.from(value).toString("hex")];
     if (value instanceof Set)
-        return ["s", [...value].map(tree).sort((a, b) => compareCodePoints(JSON.stringify(a), JSON.stringify(b)))];
-    if (value instanceof Map) {
-        const pairs = [...value].map(([k, v]) => [tree(k), tree(v)]);
-        return ["m", pairs.sort((a, b) => compareCodePoints(JSON.stringify(a[0]), JSON.stringify(b[0])))];
-    }
+        return ["s", [...value].map(tree).sort(byTree)];
+    if (value instanceof Map)
+        return ["m", [...value].map(([k, v]) => [tree(k), tree(v)]).sort((a, b) => byTree(a[0], b[0]))];
     if (typeof value === "object") {
+        const proto = Object.getPrototypeOf(value);
+        if (proto !== Object.prototype && proto !== null)
+            throw new ProjectionError("an object of an unknown class");
         const pairs = Object.entries(value).map(([k, v]) => [tree(k), tree(v)]);
-        return ["m", pairs.sort((a, b) => compareCodePoints(JSON.stringify(a[0]), JSON.stringify(b[0])))];
+        return ["m", pairs.sort((a, b) => byTree(a[0], b[0]))];
     }
-    return ["x", String(value)];
+    throw new ProjectionError(`a value of type ${typeof value}`);
 }
 export const digest = (value) => sha256Hex(JSON.stringify(value));
 // Representation table, TypeScript side. Each entry changes only the form in which this
-// runtime holds a value, never which value it holds. Every other state key passes through
-// under its own name, so a field only one runtime has shows as a difference.
+// runtime holds a value, never which value it holds. State fields and role holders are
+// kept in two separate maps (`field` and `holder`), so a field can never be read as a holder.
 export const representation = {
     // TypeScript keeps a role's holder in the state, under the schema's authority field; the
-    // BEAM keeps it in its authority analysis. Both emit it as `holder:<role>`. Where the
-    // holder is kept, not who it is.
-    holderKey: (role) => `holder:${role}`,
+    // BEAM keeps it in its authority analysis. Both emit it in the `holder` map under the
+    // role's name. Where the holder is kept, not who it is.
+    holderRole: (authority) => authority,
     // TypeScript carries a public key as base64 text, the BEAM as its raw bytes. In an
     // authority or gated field only, a canonical base64 string that decodes to exactly this
-    // many bytes is a key and is projected as those bytes; any other string stays text.
+    // many bytes is a key and is tagged `k`, as the BEAM tags a key of that size, so a key
+    // can only equal a key, never text or other bytes. Any other string stays text.
     keyBytes: 32,
 };
 function keyTree(value) {
@@ -67,25 +83,29 @@ function keyTree(value) {
     const bytes = Buffer.from(value, "base64");
     if (bytes.length !== representation.keyBytes || bytes.toString("base64") !== value)
         return tree(value);
-    return ["b", bytes.toString("hex")];
+    return ["k", bytes.toString("hex")];
+}
+function put(map, key, value) {
+    if (Object.hasOwn(map, key))
+        throw new ProjectionError("two keys share one name");
+    map[key] = value;
 }
 // The state projection: every key of the materialized state, as a typed tree. The schema
-// is consulted only for the representation table; it filters nothing. A key whose value is
-// `undefined` holds nothing and is left out, as a missing key is on the BEAM.
+// is consulted only for the representation table; it filters nothing. A key that is
+// present with the value `undefined` is kept, with its own tag.
 export function projectState(schema, state) {
-    const fields = {};
+    const field = {};
+    const holder = {};
     for (const [name, value] of Object.entries(state)) {
-        if (value === undefined)
-            continue;
         const spec = schema.fields[name];
         if (spec?.authority !== undefined)
-            fields[representation.holderKey(spec.authority)] = keyTree(value);
+            put(holder, representation.holderRole(spec.authority), keyTree(value));
         else if (spec?.gatedBy !== undefined)
-            fields[name] = keyTree(value);
+            put(field, name, keyTree(value));
         else
-            fields[name] = tree(value);
+            put(field, name, tree(value));
     }
-    return fields;
+    return { field, holder };
 }
 function sortKeys(value) {
     if (Array.isArray(value))
@@ -180,16 +200,29 @@ async function judgeVariant(corpus, kase, variant) {
     }
     for (const [id, verdict] of delivered.verdicts)
         report.ops[id] = verdict;
+    // What delivery decided is kept whatever happens after it.
+    for (const frame of delivered.accepted)
+        report.ops[frame.id] = { verdict: "accepted", reason: null };
     const schema = schemaFor(corpus, kase.profile);
     const decoders = kase.profile === "space" ? treehouseCommandDecoders("Treehouse.Space") : undefined;
     let ops = [];
-    let projection;
     try {
         ops = carrierOpsToSemanticOps(delivered.accepted, {}, decoders);
-        projection = materialize(schema, ops, undefined, null, kase.replica);
     }
     catch {
-        report.crash = "analyze";
+        report.crash = "convert";
+        return report;
+    }
+    // `materialize` judges and reduces in one call, and src/ offers no public way to run the
+    // judging alone, so a throw inside it is named by its error where that says the stage
+    // (`analyze`), and otherwise `materialize`: it may have come from judging or reduction.
+    let projection;
+    try {
+        projection = materialize(schema, ops, undefined, null, kase.replica);
+    }
+    catch (error) {
+        const judging = error instanceof V01UnvalidatedAuthorityError || error instanceof TreehouseDecoderProductError;
+        report.crash = judging ? "analyze" : "materialize";
         return report;
     }
     const quarantined = new Set(projection.quarantine);
@@ -202,7 +235,7 @@ async function judgeVariant(corpus, kase, variant) {
         report.state = projectState(schema, projection.state);
     }
     catch {
-        report.crash = "state";
+        report.crash = "project";
     }
     return report;
 }

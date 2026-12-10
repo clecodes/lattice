@@ -18,6 +18,15 @@ defmodule JudgeDifferential.Runner do
   record carries both document digests, and a label naming the parts that differ (`crash`,
   `decode`, `verdict`, `reason`, `state`), which is computed afterwards for the summary.
 
+  What this tool does not compare, so a green run says nothing about it:
+
+    * the decoded operation's content (the document holds each frame's decode result and
+      id, not the term each runtime decoded);
+    * why a frame is not authentic: a hash mismatch, a bad signature and a verifier that
+      threw all appear as `authentic: false`;
+    * the authority side tables (`holder_epochs`, `policies`, `audit`, `requests`);
+    * the materializer's winners and canonical order.
+
   The summary holds only class labels, kinds, labels, counts, digests and case ids.
   Case ids go to `detail.json` in the run's own directory, whose path the summary prints;
   the workflow does not upload it.
@@ -450,13 +459,17 @@ defmodule JudgeDifferential.Runner do
 
   defp op_entry?(_), do: false
 
-  # The state is a map from field name to a typed tree: text and lists of trees only.
+  # The state is two maps, `field` and `holder`, from a name to a typed tree: text and
+  # lists of trees only.
   defp state?(nil), do: true
 
-  defp state?(state) when is_map(state),
-    do: Enum.all?(state, fn {k, v} -> is_binary(k) and tree?(v) end)
+  defp state?(%{"field" => field, "holder" => holder} = state)
+       when is_map(field) and is_map(holder),
+       do: map_size(state) == 2 and named_trees?(field) and named_trees?(holder)
 
   defp state?(_), do: false
+
+  defp named_trees?(map), do: Enum.all?(map, fn {k, v} -> is_binary(k) and tree?(v) end)
 
   defp tree?(value) when is_binary(value), do: true
   defp tree?(value) when is_list(value), do: Enum.all?(value, &tree?/1)
@@ -786,9 +799,10 @@ defmodule JudgeDifferential.Runner do
       ids = bucket_ids(entries)
 
       status =
-        case verdict.pinned[key] do
-          nil -> "unpinned"
-          pin -> "pinned row #{pin["row"]}"
+        cond do
+          verdict.pinned[key] == nil -> "unpinned"
+          MapSet.member?(bad, key) -> "pin failed row #{verdict.pinned[key]["row"]}"
+          true -> "pinned row #{verdict.pinned[key]["row"]}"
         end
 
       line =

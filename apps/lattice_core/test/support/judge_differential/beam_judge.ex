@@ -38,7 +38,7 @@ defmodule JudgeDifferential.BeamJudge do
 
     with {:ok, texts} <- decode_frames(variant["frames"]),
          {:ok, module} <- Map.fetch(@modules, kase["profile"]) do
-      case stages(module, kase["replica"], texts) do
+      case stages(module, kase["replica"], texts, steps()) do
         {:ok, doc} -> Map.merge(base, doc)
         {:crash, stage, doc} -> Map.merge(base, Map.put(doc, "crash", stage))
       end
@@ -72,18 +72,44 @@ defmodule JudgeDifferential.BeamJudge do
 
   defp decode_frames(_), do: :error
 
-  # Each stage adds to the document; a crash keeps what the stages before it concluded.
-  defp stages(module, replica, texts) do
+  # The production stage functions; a test may replace one to make it fail.
+  @doc false
+  @spec steps() :: map()
+  def steps do
+    %{
+      deliver: &deliver/2,
+      analyze: &Authority.analyze/2,
+      state: &Lattice.state/2,
+      project: &project_state/3
+    }
+  end
+
+  @doc """
+  Judge the frame texts of one variant with `steps` (see `steps/0`). Returns the document
+  without its case and variant names. Each stage adds to the document; a crash names the
+  stage that threw and keeps what the stages before it concluded.
+  """
+  @spec judge_texts(module(), String.t(), [String.t()], map()) :: map()
+  def judge_texts(module, replica, texts, steps) do
+    case stages(module, replica, texts, steps) do
+      {:ok, doc} -> Map.put(doc, "crash", nil)
+      {:crash, stage, doc} -> Map.put(doc, "crash", stage)
+    end
+  end
+
+  defp stages(module, replica, texts, steps) do
     frames = Enum.map(texts, &frame_entry/1)
     ops = for {_entry, {:ok, op}} <- frames, do: op
     doc = %{"frames" => Enum.map(frames, &elem(&1, 0)), "ops" => %{}, "state" => nil}
 
-    with {:ok, log, report} <- guarded("deliver", doc, fn -> deliver(replica, ops) end),
-         doc = %{doc | "ops" => encode_verdicts(delivered(report))},
-         {:ok, analysis} <- guarded("analyze", doc, fn -> Authority.analyze(module, log) end),
+    with {:ok, log, report} <- guarded("deliver", doc, fn -> steps.deliver.(replica, ops) end),
+         doc = %{doc | "ops" => encode_verdicts(delivered(log, report))},
+         {:ok, analysis} <- guarded("analyze", doc, fn -> steps.analyze.(module, log) end),
          doc = %{doc | "ops" => encode_verdicts(verdicts(log, report, analysis))},
-         {:ok, state} <- guarded("state", doc, fn -> project(module, log, analysis) end) do
-      {:ok, %{doc | "state" => state}}
+         {:ok, state} <- guarded("state", doc, fn -> steps.state.(module, log) end),
+         {:ok, projected} <-
+           guarded("project", doc, fn -> steps.project.(module, state, analysis.holders) end) do
+      {:ok, %{doc | "state" => projected}}
     end
   end
 
@@ -119,27 +145,33 @@ defmodule JudgeDifferential.BeamJudge do
   defp entry(parse, admit, authentic, id),
     do: %{"parse" => parse, "admit" => admit, "authentic" => authentic, "id" => id}
 
-  # The verdicts the log decided on delivery, before any judging.
-  defp delivered(report) do
+  # What delivery decided, before any judging: every op the log accepted is `accepted`,
+  # and the rest are rejected, structurally quarantined or pending.
+  defp delivered(log, report) do
+    accepted = log |> Log.ops() |> Map.keys() |> Map.new(&{&1, {"accepted", nil}})
     rejected = Map.new(report.rejected, fn {id, reason} -> {id, {"rejected", reason}} end)
     structural = Map.new(report.quarantined, fn {id, reason} -> {id, {"quarantined", reason}} end)
     pending = Map.new(report.pending, &{&1, {"pending", nil}})
 
-    pending
+    accepted
+    |> Map.merge(pending)
     |> Map.merge(rejected)
     |> Map.merge(structural)
   end
 
+  # Judging replaces `accepted` with `honoured` or `quarantined`.
   defp verdicts(log, report, analysis) do
     log
-    |> Log.ops()
-    |> Map.keys()
-    |> Map.new(fn id ->
-      if MapSet.member?(analysis.quarantine, id),
-        do: {id, {"quarantined", Map.get(analysis.reasons, id)}},
-        else: {id, {"honoured", nil}}
+    |> delivered(report)
+    |> Map.new(fn
+      {id, {"accepted", nil}} ->
+        if MapSet.member?(analysis.quarantine, id),
+          do: {id, {"quarantined", Map.get(analysis.reasons, id)}},
+          else: {id, {"honoured", nil}}
+
+      other ->
+        other
     end)
-    |> Map.merge(delivered(report))
   end
 
   defp encode_verdicts(verdicts) do
@@ -150,22 +182,18 @@ defmodule JudgeDifferential.BeamJudge do
 
   # --- State projection --------------------------------------------------------------
 
-  defp project(module, log, analysis) do
-    project_state(Lattice.state(module, log), analysis.holders)
-  end
-
-  # Representation table, BEAM side. Each entry turns a BEAM name into the name the
-  # TypeScript projection uses for the same value; the values themselves are not changed.
-  # Every other key of the state map passes through under its own name, so a field only
-  # one runtime has shows as a difference.
+  # Representation table, BEAM side. Each entry changes only the form in which this runtime
+  # holds a value, never which value it holds. State fields and role holders are kept in two
+  # separate maps (`field` and `holder`), so a field can never be read as a holder.
   @representation %{
     # An Elixir field name may end in `?` (`clerk_locked?`); the TypeScript schema names
-    # the same field without it. Elixir naming, not a different field.
+    # the same field without it. Elixir naming, not a different field. Two state keys that
+    # would share one name are a `project` crash, never merged.
     predicate_suffix: "?",
-    # The BEAM keeps each role's holder in the authority analysis, not in the state map;
-    # TypeScript keeps it in the state under the schema's authority field. Both are
-    # emitted as `holder:<role>`. Where a holder is kept, not what it is.
-    holder_prefix: "holder:"
+    # A public key: a holder, or a 32-byte binary in an authority-gated field, is tagged
+    # `k` (TypeScript holds the same key as base64 text and tags it `k` too), so a key can
+    # only equal a key, never text or other bytes.
+    key_bytes: 32
   }
 
   @doc false
@@ -173,20 +201,34 @@ defmodule JudgeDifferential.BeamJudge do
   def representation, do: @representation
 
   @doc """
-  The state projection: every key of `state` and every role in `holders`, each value as a
-  typed tree. Nothing is filtered by a schema, and a missing key is simply not there.
+  The state projection of `module`'s `state` and the analysis `holders`:
+  `%{"field" => %{name => tree}, "holder" => %{role => tree}}`. Every key is kept, nothing
+  is filtered by the schema, and a missing key is simply not there. Raises when two keys
+  would share one name.
   """
-  @spec project_state(map(), map()) :: map()
-  def project_state(state, holders) do
-    fields = Map.new(state, fn {name, value} -> {state_key(name), tree(value)} end)
+  @spec project_state(module(), map(), map()) :: map()
+  def project_state(module, state, holders) do
+    gated = for {name, %{kind: :authority}} <- module.__lattice_fields__(), do: name
 
-    holders =
-      Map.new(holders, fn {role, pub} ->
-        {@representation.holder_prefix <> to_text(role), tree(pub)}
-      end)
+    fields =
+      for {name, value} <- state do
+        {state_key(name), if(name in gated, do: key_tree(value), else: tree(value))}
+      end
 
-    Map.merge(fields, holders)
+    holders = for {role, pub} <- holders, do: {to_text(role), key_tree(pub)}
+    %{"field" => unique(fields), "holder" => unique(holders)}
   end
+
+  defp unique(pairs) do
+    map = Map.new(pairs)
+    if map_size(map) != length(pairs), do: raise(ArgumentError, "two keys share one name")
+    map
+  end
+
+  defp key_tree(value) when is_binary(value) and byte_size(value) == @representation.key_bytes,
+    do: ["k", Base.encode16(value, case: :lower)]
+
+  defp key_tree(value), do: tree(value)
 
   defp state_key(name),
     do: name |> to_text() |> String.trim_trailing(@representation.predicate_suffix)

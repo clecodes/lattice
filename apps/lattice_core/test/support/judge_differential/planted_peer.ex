@@ -44,8 +44,8 @@ defmodule JudgeDifferential.PlantedPeer do
 
   # Changes the value of one existing state field; the set of fields stays the same.
   defp plant_state(line) do
-    field = line["state"] |> Map.keys() |> Enum.sort() |> hd()
-    [put_in(line, ["state", field], ["b", "00"])]
+    field = line["state"]["field"] |> Map.keys() |> Enum.sort() |> hd()
+    [put_in(line, ["state", "field", field], ["b", "00"])]
   end
 
   defp flip_one(ops, :verdict) do

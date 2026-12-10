@@ -131,8 +131,10 @@ defmodule Lattice2.JudgeDifferentialTest do
         pin -> pin
       end)
 
-    {code, _, _} = run(dir, @planted_argv ++ ["--known", known(dir, raised)])
+    {code, lines, _} = run(dir, @planted_argv ++ ["--known", known(dir, raised)])
     assert code == 1
+
+    assert "disagreement class=planted kind=cross label=decode records=1 pin failed row 767" in lines
 
     extra = %{hd(pins) | "class" => "baseline", "label" => "state"}
     {code, lines, _} = run(dir, @planted_argv ++ ["--known", known(dir, [extra | pins])])
@@ -380,23 +382,73 @@ defmodule Lattice2.JudgeDifferentialTest do
           {:custody_transfer, [to_pub | _]} <- [op.body],
           do: to_pub
 
-    assert line["state"]["holder"] == BeamJudge.tree(recipient)
+    assert line["state"]["field"]["holder"] == ["k", Base.encode16(recipient, case: :lower)]
   end
 
-  test "the BEAM projection keeps every key, and tells a missing key from nil" do
+  test "the BEAM projection keeps every key, in separate field and holder maps" do
+    key = :binary.copy(<<7>>, 32)
+
     projected =
-      BeamJudge.project_state(%{:clerk_locked? => true, :surprise => 1, :holder => nil}, %{
-        clerk: nil
-      })
+      BeamJudge.project_state(
+        Township.Matter,
+        %{:clerk_locked? => true, :surprise => 1, "holder:clerk" => nil},
+        %{clerk: key}
+      )
 
     assert projected == %{
-             "clerk_locked" => ["a", "true"],
-             "surprise" => ["i", "1"],
-             "holder" => ["a", "nil"],
-             "holder:clerk" => ["a", "nil"]
+             "field" => %{
+               "clerk_locked" => ["a", "true"],
+               "surprise" => ["i", "1"],
+               "holder:clerk" => ["a", "nil"]
+             },
+             "holder" => %{"clerk" => ["k", Base.encode16(key, case: :lower)]}
            }
 
-    refute Map.has_key?(BeamJudge.project_state(%{}, %{}), "holder")
+    refute Map.has_key?(BeamJudge.project_state(Toolshed.Tool, %{}, %{})["field"], "holder")
+  end
+
+  test "two state keys that share a projected name are a project crash, not a merge" do
+    texts = baseline_texts()
+    colliding = fn _module, _log -> %{:clerk_locked? => true, :clerk_locked => false} end
+    steps = %{BeamJudge.steps() | state: colliding}
+
+    doc = BeamJudge.judge_texts(Township.Matter, texts.replica, texts.frames, steps)
+
+    assert doc["crash"] == "project"
+    assert doc["state"] == nil
+    assert doc["ops"] |> Map.values() |> Enum.all?(&(&1["verdict"] in ~w(honoured quarantined)))
+  end
+
+  test "a key is tagged apart from text and other bytes, on the BEAM" do
+    key = :binary.copy(<<7>>, 32)
+    gated = BeamJudge.project_state(Toolshed.Tool, %{holder: key}, %{})["field"]["holder"]
+
+    plain =
+      BeamJudge.project_state(Toolshed.Tool, %{description: key}, %{})["field"]["description"]
+
+    assert gated == ["k", Base.encode16(key, case: :lower)]
+    assert plain == ["b", Base.encode16(key, case: :lower)]
+  end
+
+  test "a crash names the stage that threw and keeps what the stages before it decided" do
+    texts = baseline_texts()
+    boom = fn _module, _log -> raise "stage failed" end
+    run = &BeamJudge.judge_texts(Township.Matter, texts.replica, texts.frames, &1)
+
+    complete = run.(BeamJudge.steps())
+    in_state = run.(%{BeamJudge.steps() | state: boom})
+    in_analyze = run.(%{BeamJudge.steps() | analyze: boom})
+
+    # A state failure keeps every verdict judging reached.
+    assert in_state["crash"] == "state"
+    assert in_state["ops"] == complete["ops"]
+
+    # An analyze failure keeps what delivery decided: each op it accepted is `accepted`.
+    assert in_analyze["crash"] == "analyze"
+    assert Map.keys(in_analyze["ops"]) == Map.keys(complete["ops"])
+
+    assert in_analyze["ops"] |> Map.values() |> Enum.map(& &1["verdict"]) |> Enum.uniq() ==
+             ["accepted"]
   end
 
   describe "a stand-in peer process" do
@@ -534,7 +586,7 @@ defmodule Lattice2.JudgeDifferentialTest do
     end
 
     test "an extra state field on one side is a difference", %{tmp_dir: dir} do
-      peer = baseline_with(&put_in(&1, ["state", "surprise"], ["i", "1"]))
+      peer = baseline_with(&put_in(&1, ["state", "field", "surprise"], ["i", "1"]))
       script = stub_peer(dir, report(peer))
 
       {_code, _lines, detail} = run(dir, stub_argv(script, @baseline_argv))
@@ -576,10 +628,10 @@ defmodule Lattice2.JudgeDifferentialTest do
         Enum.map(by[id], fn
           %{"variant" => ^variant} = line ->
             [op | _] = line["ops"] |> Map.keys() |> Enum.sort()
-            [field | _] = line["state"] |> Map.keys() |> Enum.sort()
+            [field | _] = line["state"]["field"] |> Map.keys() |> Enum.sort()
 
             line
-            |> put_in(["state", field], ["b", "00"])
+            |> put_in(["state", "field", field], ["b", "00"])
             |> update_in(
               ["ops", op, "verdict"],
               &if(&1 == "honoured", do: "pending", else: "honoured")
@@ -660,54 +712,116 @@ defmodule Lattice2.JudgeDifferentialTest do
           %{"surprise" => 1}
         ]
 
-        input = Path.join(ctx.tmp_dir, "projection.json")
-        File.write!(input, Jason.encode!(%{"schema" => schema, "states" => states}))
+        out =
+          run_ts(ctx, %{"schema" => schema, "states" => states}, """
+          console.log(JSON.stringify(input.states.map((s) => peer.projectState(input.schema, s))));
+          """)
 
-        script = """
-        const {readFileSync} = await import("node:fs");
-        const peer = await import("./test/support/judge_differential_peer.ts");
-        const {schema, states} = JSON.parse(readFileSync(process.argv[1], "utf8"));
-        console.log(JSON.stringify(states.map((s) => peer.projectState(schema, s))));
-        """
-
-        client = Path.expand("../../../../clients/lattice-client", __DIR__)
-
-        {out, 0} =
-          System.cmd(
-            ctx.node,
-            ["--import", "tsx", "--input-type=module", "-e", script, input],
-            cd: client
-          )
-
-        assert Jason.decode!(out) == [
-                 BeamJudge.project_state(%{}, %{}),
-                 BeamJudge.project_state(%{holder: nil}, %{}),
-                 BeamJudge.project_state(%{holder: "abcd"}, %{}),
-                 BeamJudge.project_state(%{holder: key}, %{}),
-                 BeamJudge.project_state(%{}, %{custody: key}),
-                 BeamJudge.project_state(%{surprise: 1}, %{})
+        assert out == [
+                 BeamJudge.project_state(Toolshed.Tool, %{}, %{}),
+                 BeamJudge.project_state(Toolshed.Tool, %{holder: nil}, %{}),
+                 BeamJudge.project_state(Toolshed.Tool, %{holder: "abcd"}, %{}),
+                 BeamJudge.project_state(Toolshed.Tool, %{holder: key}, %{}),
+                 BeamJudge.project_state(Toolshed.Tool, %{}, %{custody: key}),
+                 BeamJudge.project_state(Toolshed.Tool, %{surprise: 1}, %{})
                ]
       end
     end
 
-    test "leaves out a key whose value is undefined, as a missing key", ctx do
+    test "tags a key apart from 32 characters of text", ctx do
       unless ctx[:skip] do
-        script = """
-        const peer = await import("./test/support/judge_differential_peer.ts");
-        const schema = {name: "T", fields: {title: {merge: "lww"}}};
-        console.log(JSON.stringify(peer.projectState(schema, {title: undefined})));
-        """
+        schema = Corpus.build_fixed([:custody])["profiles"]["tool"]["schema"]
+        text = String.duplicate("a", 32)
 
-        client = Path.expand("../../../../clients/lattice-client", __DIR__)
-
-        {out, 0} =
-          System.cmd(ctx.node, ["--import", "tsx", "--input-type=module", "-e", script],
-            cd: client
+        [as_text, as_key] =
+          run_ts(
+            ctx,
+            %{
+              "schema" => schema,
+              "states" => [%{"holder" => text}, %{"holder" => Base.encode64(text)}]
+            },
+            """
+            console.log(JSON.stringify(input.states.map((s) => peer.projectState(input.schema, s).field.holder)));
+            """
           )
 
-        assert Jason.decode!(out) == BeamJudge.project_state(%{}, %{})
+        assert as_text == ["b", Base.encode16(text, case: :lower)]
+        assert as_key == ["k", Base.encode16(text, case: :lower)]
       end
     end
+
+    test "tells a key present with an undefined value from a missing key", ctx do
+      unless ctx[:skip] do
+        [present, missing] =
+          run_ts(ctx, %{}, """
+          const schema = {name: "T", fields: {title: {merge: "lww"}}};
+          console.log(JSON.stringify([peer.projectState(schema, {title: undefined}), peer.projectState(schema, {})]));
+          """)
+
+        assert present == %{"field" => %{"title" => ["undefined"]}, "holder" => %{}}
+        assert missing == %{"field" => %{}, "holder" => %{}}
+      end
+    end
+
+    test "tells a byte array from a record, and refuses an object of an unknown class", ctx do
+      unless ctx[:skip] do
+        out =
+          run_ts(ctx, %{}, """
+          class Unknown {}
+          let refused = false;
+          try { peer.tree(new Unknown()); } catch (e) { refused = e instanceof peer.ProjectionError; }
+          console.log(JSON.stringify([peer.tree(Uint8Array.of(65)), peer.tree({"0": 65}), refused]));
+          """)
+
+        assert out == [["y", "41"], ["m", [[["b", "30"], ["i", "65"]]]], true]
+      end
+    end
+
+    test "refuses two authority fields that name one role, instead of merging them", ctx do
+      unless ctx[:skip] do
+        out =
+          run_ts(ctx, %{}, """
+          const schema = {name: "T", fields: {a: {authority: "r"}, b: {authority: "r"}}};
+          let refused = false;
+          try { peer.projectState(schema, {a: "x", b: "y"}); } catch (e) { refused = e instanceof peer.ProjectionError; }
+          console.log(JSON.stringify(refused));
+          """)
+
+        assert out == true
+      end
+    end
+  end
+
+  # Runs `body` in Node with `peer` (the peer module) and `input` (decoded from `input`)
+  # bound, and decodes the JSON it prints.
+  defp run_ts(ctx, input, body) do
+    path = Path.join(ctx.tmp_dir, "ts-input-#{System.unique_integer([:positive])}.json")
+    File.write!(path, Jason.encode!(input))
+
+    script = """
+    const {readFileSync} = await import("node:fs");
+    const peer = await import("./test/support/judge_differential_peer.ts");
+    const input = JSON.parse(readFileSync(process.argv[1], "utf8"));
+    #{body}
+    """
+
+    client = Path.expand("../../../../clients/lattice-client", __DIR__)
+
+    {out, 0} =
+      System.cmd(ctx.node, ["--import", "tsx", "--input-type=module", "-e", script, path],
+        cd: client
+      )
+
+    Jason.decode!(out)
+  end
+
+  # The frame texts and replica of one honest `matter` history.
+  defp baseline_texts do
+    kase =
+      Enum.find(Corpus.build([101], classes: ["baseline"])["cases"], &(&1["profile"] == "matter"))
+
+    frames = Enum.map(hd(kase["variants"])["frames"], &Base.decode64!/1)
+    %{replica: kase["replica"], frames: frames}
   end
 
   defp verdicts(line), do: Map.new(line["ops"], fn {id, v} -> {id, v["verdict"]} end)
