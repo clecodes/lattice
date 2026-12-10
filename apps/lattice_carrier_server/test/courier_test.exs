@@ -513,6 +513,66 @@ defmodule LatticeCarrierServer.CourierTest do
     assert Holder.op_ids(holder) == []
   end
 
+  @tag :tmp_dir
+  test "the courier is held to the relay entry cap of a relay-enabled holder", context do
+    author = Identity.from_seed("author", "courier-test-author")
+    stored = Op.new(author, @replica, [], :command, {:post, "stored"})
+    put_limits(max_log_entries: 1)
+    initial = Log.append!(Log.new(@replica), stored)
+    {holder, path, author} = holder(context, relay_realms: ["author"], initial_log: initial)
+    attach_refused()
+    assert :ok = Holder.prove_durability(holder)
+    assert {:ok, snapshot} = Holder.courier_snapshot(holder)
+    op = Op.new(author, @replica, [], :command, {:post, "second"})
+    before = File.read!(path)
+
+    assert {:error, :log_entries_cap} = Holder.courier(holder, op, reviewed(snapshot, op))
+    assert_receive {:relay_refused, %{reason: :log_entries_cap, side: :server}}, 1_000
+    assert File.read!(path) == before
+    assert Holder.op_ids(holder) == [stored.id]
+
+    assert {:ok, %{outcome: :present}} =
+             Holder.courier(holder, stored, reviewed(snapshot, stored))
+  end
+
+  @tag :tmp_dir
+  test "a stored operation over the size limit is still present to the courier", context do
+    author = Identity.from_seed("author", "courier-test-author")
+    op = oversized_op(author)
+    initial = Log.append!(Log.new(@replica), op)
+    {holder, path, _} = holder(context, initial_log: initial)
+    before = file_snapshot(path)
+    {:ok, snapshot} = Holder.served_snapshot(holder)
+    assert {:ok, %{outcome: :present}} = Holder.courier(holder, op, reviewed(snapshot, op))
+    assert file_snapshot(path) == before
+  end
+
+  defp put_limits(limits) do
+    previous = Application.get_env(:lattice_carrier_server, :relay_limits, :missing)
+    Application.put_env(:lattice_carrier_server, :relay_limits, limits)
+
+    on_exit(fn ->
+      if previous == :missing,
+        do: Application.delete_env(:lattice_carrier_server, :relay_limits),
+        else: Application.put_env(:lattice_carrier_server, :relay_limits, previous)
+    end)
+  end
+
+  defp attach_refused do
+    parent = self()
+    handler = {__MODULE__, make_ref()}
+
+    assert :ok =
+             Lattice.Carrier.Telemetry.attach(
+               handler,
+               [:lattice, :carrier, :relay_refused],
+               fn _e, _m, meta, pid -> send(pid, {:relay_refused, meta}) end,
+               parent
+             )
+
+    on_exit(fn -> Lattice.Carrier.Telemetry.detach(handler) end)
+  end
+
   defp oversized_op(author) do
     build = &Op.new(author, @replica, [], :command, {:post, String.duplicate("x", &1)})
 

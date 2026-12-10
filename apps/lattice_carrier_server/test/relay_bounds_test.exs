@@ -240,6 +240,112 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
   end
 
   @tag :tmp_dir
+  test "a replay of a stored operation over the admission limit needs no write and is not refused",
+       %{tmp_dir: tmp_dir} do
+    suffix = System.unique_integer([:positive])
+    identity = Identity.from_seed("resident", "relay-bounds-replay-#{suffix}")
+    author = Identity.from_seed("author", "relay-bounds-replay-author-#{suffix}")
+    base = Op.new(author, @replica, [], :command, {:post, "base"})
+    legacy = sized_op(identity, [base.id], 63_650, 63_600)
+    assert encoded_size(legacy) > RelayBounds.max_op_bytes()
+    path = Path.join(tmp_dir, "replay.log")
+
+    assert :ok =
+             @replica |> Log.new() |> Log.append!(base) |> Log.append!(legacy) |> Log.dump(path)
+
+    parent = self()
+
+    capture_log([level: :warning], fn ->
+      send(parent, {:ctx, boot(tmp_dir, "replay", path: path, identity: identity, base: base)})
+    end)
+
+    assert_receive {:ctx, ctx}
+    before = File.read!(path)
+    assert {:ok, %{accepted: []}} = Holder.relay(ctx.holder, identity.realm_id, legacy)
+    assert File.read!(path) == before
+  end
+
+  @tag :tmp_dir
+  test "an operation the server cannot encode for the wire is refused and nothing is stored", %{
+    tmp_dir: tmp_dir
+  } do
+    ctx = boot(tmp_dir, "unencodable")
+    attach_refused()
+    off_list = off_list_op(ctx.relay_identity, [ctx.base.id])
+    before = File.read!(ctx.path)
+
+    assert {:error, :op_unencodable} =
+             Holder.relay(ctx.holder, ctx.relay_identity.realm_id, off_list)
+
+    assert_receive {:relay_refused, %{reason: :op_unencodable, side: :server}}, 1_000
+    assert File.read!(ctx.path) == before
+    assert {:ok, %{"ops" => [_base]}} = Holder.read_page(ctx.holder, :pull, [], nil)
+  end
+
+  @tag :tmp_dir
+  test "a relay-enabled holder with a stored operation it cannot encode reports it, serves reads and refuses relays",
+       %{tmp_dir: tmp_dir} do
+    suffix = System.unique_integer([:positive])
+    identity = Identity.from_seed("resident", "relay-bounds-off-list-#{suffix}")
+    author = Identity.from_seed("author", "relay-bounds-off-list-author-#{suffix}")
+    base = Op.new(author, @replica, [], :command, {:post, "base"})
+    off_list = off_list_op(identity, [base.id])
+    path = Path.join(tmp_dir, "off_list.log")
+
+    assert :ok =
+             @replica |> Log.new() |> Log.append!(base) |> Log.append!(off_list) |> Log.dump(path)
+
+    attach_stored()
+    parent = self()
+
+    log =
+      capture_log(fn ->
+        send(
+          parent,
+          {:ctx, boot(tmp_dir, "off_list", path: path, identity: identity, base: base)}
+        )
+      end)
+
+    assert_receive {:ctx, ctx}
+    assert_receive {:stored, %{count: 1}}, 1_000
+    assert log =~ off_list.id
+    assert :ok = Holder.ready?(ctx.holder)
+    assert {:ok, %{"ids" => ids}} = Holder.read_page(ctx.holder, :frontier, [], nil)
+    assert off_list.id in ids
+
+    small = Op.new(identity, @replica, [base.id], :command, {:post, "small"})
+    assert {:error, :stored_op_too_large} = Holder.relay(ctx.holder, identity.realm_id, small)
+
+    # A replay of the stored operation writes nothing, so it answers as before.
+    assert {:ok, %{accepted: []}} = Holder.relay(ctx.holder, identity.realm_id, off_list)
+  end
+
+  @tag :tmp_dir
+  test "a blocked holder answers a realm with no relay right read_only, before the block", %{
+    tmp_dir: tmp_dir
+  } do
+    suffix = System.unique_integer([:positive])
+    identity = Identity.from_seed("resident", "relay-bounds-unlisted-#{suffix}")
+    stranger = Identity.from_seed("stranger", "relay-bounds-stranger-#{suffix}")
+    author = Identity.from_seed("author", "relay-bounds-unlisted-author-#{suffix}")
+    base = Op.new(author, @replica, [], :command, {:post, "base"})
+    huge = sized_op(identity, [base.id], 63_900, 63_800)
+    path = Path.join(tmp_dir, "unlisted.log")
+    assert :ok = @replica |> Log.new() |> Log.append!(base) |> Log.append!(huge) |> Log.dump(path)
+    parent = self()
+
+    capture_log(fn ->
+      send(parent, {:ctx, boot(tmp_dir, "unlisted", path: path, identity: identity, base: base)})
+    end)
+
+    assert_receive {:ctx, ctx}
+    attach_refused()
+    small = Op.new(stranger, @replica, [base.id], :command, {:post, "small"})
+    assert {:error, :read_only} = Holder.relay(ctx.holder, stranger.realm_id, small)
+    refute_receive {:relay_refused, _meta}, 200
+  end
+
+  @tag :tmp_dir
   test "the entry cap refuses the relay that would pass it and reads keep working", %{
     tmp_dir: tmp_dir
   } do
@@ -358,6 +464,28 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
              )
 
     on_exit(fn -> Telemetry.detach(handler) end)
+  end
+
+  defp attach_stored do
+    parent = self()
+    handler = {__MODULE__, make_ref()}
+
+    assert :ok =
+             Telemetry.attach(
+               handler,
+               [:lattice, :carrier, :stored_op_too_large],
+               &__MODULE__.handle_telemetry/4,
+               parent
+             )
+
+    on_exit(fn -> Telemetry.detach(handler) end)
+  end
+
+  # A valid signed operation naming an atom off the wire vocabulary.
+  defp off_list_op(identity, deps) do
+    op = Op.new(identity, @replica, deps, :command, {:post, [:definitely_not_listed]})
+    assert {:error, :unknown_atom} = Wire.encode_op_checked(op)
+    op
   end
 
   defp boot(tmp_dir, name, opts \\ []) do

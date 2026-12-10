@@ -5,7 +5,8 @@ defmodule LatticeCarrierServer.RelayBudget do
 
   Rows live in a public ETS table owned by `RelayBudget.Owner`. A take reads the
   row, computes the refill and swaps the exact old row with `:ets.select_replace/2`,
-  so concurrent sockets never grant more than the burst.
+  so concurrent sockets never grant more than the burst. A lost swap is retried
+  until the take succeeds or finds no token.
   """
 
   @table __MODULE__
@@ -14,7 +15,10 @@ defmodule LatticeCarrierServer.RelayBudget do
   @capacity @burst * @unit
   @refill_units_per_ms 12
   @idle_ms 10_000
-  @max_attempts 5
+  # Only a successful take writes the row, so every lost swap means another
+  # take was granted: lost races are bounded by the grants. The backstop only
+  # fails closed if that reasoning is ever broken.
+  @max_attempts 10_000
 
   @doc false
   @spec table() :: atom()

@@ -319,8 +319,8 @@ defmodule LatticeCarrierServer.Holder do
     with :ok <- courier_open(state),
          {:ok, current} <- snapshot_token(state),
          :ok <- match_review(token, current, op),
-         :ok <- RelayBounds.admit_op(op),
          {:ok, candidate, report, outcome} <- courier_candidate(state.log, op),
+         :ok <- courier_bounds(state, op, outcome, candidate),
          :ok <- courier_write_proven(state, outcome),
          {:ok, digest} <- courier_digest(candidate),
          true <- digest == token.candidate_digest do
@@ -334,7 +334,7 @@ defmodule LatticeCarrierServer.Holder do
       end
     else
       false -> {:reply, {:error, :invalid_courier_review}, state}
-      {:error, :op_too_large} -> relay_refused(:op_too_large, "courier", state)
+      {:error, {:relay_bounds, reason}} -> relay_refused(reason, "courier", state)
       {:error, reason} -> {:reply, {:error, reason}, state}
     end
   end
@@ -357,6 +357,22 @@ defmodule LatticeCarrierServer.Holder do
 
   def handle_call({:relay, peer_realm, op, admission}, _from, state),
     do: relay_owned(peer_realm, op, admission, state)
+
+  # A present operation writes nothing and answers as before. A delivered one
+  # meets the size limit on every holder and, on a relay-enabled holder, the
+  # same storage caps as a relay.
+  defp courier_bounds(_state, _op, :present, _candidate), do: :ok
+
+  defp courier_bounds(state, op, :delivered, candidate) do
+    with :ok <- bounds(RelayBounds.admit_op(op)) do
+      if relay_enabled?(state),
+        do: bounds(RelayBounds.candidate_check(state.log, candidate)),
+        else: :ok
+    end
+  end
+
+  defp relay_enabled?(state),
+    do: MapSet.size(state.relay_realms) > 0 or DemoAdmission.scoped?(elem(state.release_key, 1))
 
   defp courier_write_proven(_state, :present), do: :ok
   defp courier_write_proven(%{courier_durability_proven: true}, :delivered), do: :ok
@@ -456,25 +472,34 @@ defmodule LatticeCarrierServer.Holder do
   defp relay_owned(_realm, _op, _admission, %{persistence_fenced: true} = state),
     do: {:reply, {:error, :persistence_ambiguous}, state}
 
-  defp relay_owned(peer_realm, _op, _admission, %{relay_blocked: true} = state),
-    do: relay_refused(:stored_op_too_large, peer_realm, state)
-
   defp relay_owned(peer_realm, op, admission, state) do
     cond do
       DemoAdmission.scoped?(elem(state.release_key, 1)) ->
         relay_scoped(peer_realm, op, admission, state)
 
       MapSet.member?(state.relay_realms, peer_realm) ->
-        with :ok <- RelayBounds.admit_op(op),
+        with :ok <- relay_admit(op, state),
              {log, report} = Sync.deliver(state.log, [op]),
-             :ok <- RelayBounds.candidate_check(state.log, log) do
+             :ok <- bounds(RelayBounds.candidate_check(state.log, log)) do
           persist_relay(log, report, state)
         else
-          {:error, reason} -> relay_refused(reason, peer_realm, state)
+          {:error, {:relay_bounds, reason}} -> relay_refused(reason, peer_realm, state)
         end
 
       true ->
         {:reply, {:error, :read_only}, state}
+    end
+  end
+
+  # Runs once the realm is known to be allowed to relay. A replay of an
+  # operation stored exactly writes nothing, so it answers as it did before
+  # these bounds, on a blocked holder too. Anything else is refused by a block
+  # and then measured.
+  defp relay_admit(op, state) do
+    cond do
+      Map.get(state.log.ops, op.id) == op -> :ok
+      state.relay_blocked -> bounds({:error, :stored_op_too_large})
+      true -> bounds(RelayBounds.admit_op(op))
     end
   end
 
@@ -494,19 +519,19 @@ defmodule LatticeCarrierServer.Holder do
     {:reply, {:error, reason}, state}
   end
 
-  # Measured once at start for a relay-enabled holder. An operation too large
-  # to share a page with an emitted cursor blocks relays (reads stay served);
-  # one only over the admission limit is reported and still served.
+  # Measured once at start for a relay-enabled holder. An operation the wire
+  # cannot encode, or too large to share a page with an emitted cursor, blocks
+  # relays (reads stay served); one only over the admission limit is reported
+  # and still served.
   defp stored_op_report(_log, [], _route), do: false
 
   defp stored_op_report(log, _relay_realms, route) do
-    sizes =
-      for {id, op} <- log.ops, {:ok, size} <- [RelayBounds.encoded_size(op)], do: {id, size}
+    sizes = Enum.map(log.ops, fn {id, op} -> {id, RelayBounds.encoded_size(op)} end)
 
     unservable =
-      Enum.filter(sizes, fn {_id, size} -> size > RelayBounds.max_served_op_bytes() end)
+      Enum.reject(sizes, fn {_id, size} -> fits?(size, RelayBounds.max_served_op_bytes()) end)
 
-    oversized = Enum.filter(sizes, fn {_id, size} -> size > RelayBounds.max_op_bytes() end)
+    oversized = Enum.reject(sizes, fn {_id, size} -> fits?(size, RelayBounds.max_op_bytes()) end)
 
     cond do
       unservable != [] ->
@@ -536,9 +561,15 @@ defmodule LatticeCarrierServer.Holder do
     end
   end
 
+  defp fits?({:ok, size}, limit), do: size <= limit
+  defp fits?(:unmeasured, _limit), do: false
+
   defp describe_ops(ops) do
-    ops |> Enum.take(5) |> Enum.map_join(", ", fn {id, size} -> "#{id} (#{size} bytes)" end)
+    ops |> Enum.take(5) |> Enum.map_join(", ", &describe_op/1)
   end
+
+  defp describe_op({id, {:ok, size}}), do: "#{id} (#{size} bytes)"
+  defp describe_op({id, :unmeasured}), do: "#{id} (not encodable for the wire)"
 
   # Demo admission (row 621, demo scaffolding) covers this instance. Every realm
   # meets the durable ceiling measured from the log itself (on a demo slot the
@@ -566,7 +597,7 @@ defmodule LatticeCarrierServer.Holder do
              session_admission,
              {before, map_size(state.log.ops) + length(state.log.quarantine)}
            ),
-         :ok <- bounds(RelayBounds.admit_op(op)),
+         :ok <- relay_admit(op, state),
          {log, report} = Sync.deliver(state.log, [op]),
          :ok <-
            admitted_candidate(instance, manifest?, peer_realm, admission, before, log, state.log),

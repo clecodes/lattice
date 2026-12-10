@@ -33,7 +33,11 @@ defmodule LatticeCarrierServer.RelayBounds do
   }
 
   @type refusal ::
-          :op_too_large | :quarantine_full | :log_entries_cap | :log_bytes_cap
+          :op_too_large
+          | :op_unencodable
+          | :quarantine_full
+          | :log_entries_cap
+          | :log_bytes_cap
 
   @doc false
   @spec page_budget() :: pos_integer()
@@ -57,8 +61,7 @@ defmodule LatticeCarrierServer.RelayBounds do
 
   @doc """
   The size the server would put in a pull page for `op`, or `:unmeasured` for an
-  operation the wire encoder refuses (it can never be served, and cannot arrive
-  over a socket).
+  operation the wire encoder refuses (it can never be served).
   """
   @spec encoded_size(Lattice.Op.t()) :: {:ok, non_neg_integer()} | :unmeasured
   def encoded_size(op) do
@@ -68,14 +71,16 @@ defmodule LatticeCarrierServer.RelayBounds do
     end
   end
 
-  @spec admit_op(Lattice.Op.t()) :: :ok | {:error, :op_too_large}
+  @doc """
+  Admit `op` only if it can be served: it encodes for the wire and fits one
+  page with a full-length cursor. It cannot arrive unencodable over a socket,
+  but a direct `Holder` caller could otherwise store an operation no pull serves.
+  """
+  @spec admit_op(Lattice.Op.t()) :: :ok | {:error, :op_too_large | :op_unencodable}
   def admit_op(op) do
     case encoded_size(op) do
-      {:ok, size} when size > 0 ->
-        if size > max_op_bytes(), do: {:error, :op_too_large}, else: :ok
-
-      _unmeasured ->
-        :ok
+      {:ok, size} -> if size > max_op_bytes(), do: {:error, :op_too_large}, else: :ok
+      :unmeasured -> {:error, :op_unencodable}
     end
   end
 

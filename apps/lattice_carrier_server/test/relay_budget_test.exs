@@ -42,36 +42,73 @@ defmodule LatticeCarrierServer.RelayBudgetTest do
 
   test "two realms on one instance have separate budgets" do
     instance = {:budget, System.unique_integer([:positive])}
-    drain(instance, "realm-a")
-    assert {:error, :rate_limited} = RelayBudget.take(instance, "realm-a")
-    assert :ok = RelayBudget.take(instance, "realm-b")
+    now = drain(instance, "realm-a")
+    assert {:error, :rate_limited} = RelayBudget.take(instance, "realm-a", now)
+    assert :ok = RelayBudget.take(instance, "realm-b", now)
   end
 
   test "one realm on two instances has separate budgets" do
     suffix = System.unique_integer([:positive])
-    drain({:budget, suffix, 1}, "realm-a")
-    assert {:error, :rate_limited} = RelayBudget.take({:budget, suffix, 1}, "realm-a")
-    assert :ok = RelayBudget.take({:budget, suffix, 2}, "realm-a")
+    now = drain({:budget, suffix, 1}, "realm-a")
+    assert {:error, :rate_limited} = RelayBudget.take({:budget, suffix, 1}, "realm-a", now)
+    assert :ok = RelayBudget.take({:budget, suffix, 2}, "realm-a", now)
   end
 
-  test "concurrent takes never grant more than the burst" do
+  test "concurrent takes grant exactly the burst and lose no token to a race" do
     instance = {:budget, System.unique_integer([:positive])}
+    # One fixed instant: no refill, so the count depends only on the bucket arithmetic.
+    now = RelayBudget.now()
 
     granted =
       1..400
-      |> Enum.map(fn _ -> Task.async(fn -> RelayBudget.take(instance, "realm-a") end) end)
+      |> Enum.map(fn _ -> Task.async(fn -> RelayBudget.take(instance, "realm-a", now) end) end)
       |> Task.await_many(10_000)
       |> Enum.count(&(&1 == :ok))
 
-    # 120 burst plus whatever refills while the tasks run.
-    assert granted >= 100
-    assert granted <= 125
+    assert granted == 120
   end
 
-  test "a drained budget refills" do
+  test "as many concurrent takes as tokens are all granted, however many races they lose" do
+    now = RelayBudget.now()
+    parent = self()
+
+    # Released together, so each take races the others for the same row. With
+    # no surplus contender, a take that gave up while tokens remained would show.
+    for round <- 1..20 do
+      instance = {:budget, System.unique_integer([:positive]), round}
+
+      pids =
+        for _ <- 1..120 do
+          spawn_link(fn ->
+            receive do
+              :go -> send(parent, {:taken, RelayBudget.take(instance, "realm-a", now)})
+            end
+          end)
+        end
+
+      Enum.each(pids, &send(&1, :go))
+
+      results =
+        for _ <- pids do
+          receive do
+            {:taken, result} -> result
+          after
+            10_000 -> flunk("a take did not answer")
+          end
+        end
+
+      assert Enum.all?(results, &(&1 == :ok)),
+             "round #{round}: #{inspect(Enum.frequencies(results))}"
+
+      assert {:error, :rate_limited} = RelayBudget.take(instance, "realm-a", now)
+    end
+  end
+
+  test "a drained budget refills over wall-clock time" do
     instance = {:budget, System.unique_integer([:positive])}
     drain(instance, "realm-a")
-    assert :ok = eventually(fn -> RelayBudget.take(instance, "realm-a") end, 40)
+    # One token takes about 84 ms; allow several seconds for a loaded scheduler.
+    assert :ok = eventually(fn -> RelayBudget.take(instance, "realm-a") end, 200)
   end
 
   test "an idle row is swept and the budget is full again" do
@@ -102,7 +139,7 @@ defmodule LatticeCarrierServer.RelayBudgetTest do
       :ok ->
         :ok
 
-      error when attempts > 0 ->
+      _error when attempts > 0 ->
         Process.sleep(25)
         eventually(fun, attempts - 1)
 
