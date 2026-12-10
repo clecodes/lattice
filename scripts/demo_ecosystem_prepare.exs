@@ -61,33 +61,72 @@ defmodule DemoEcosystemPrepare do
 
   defp lock_path(dir), do: String.trim_trailing(dir, "/") <> ".prepare.lock"
 
-  # An atomic mkdir beside the fixture (not inside it: --reset deletes the fixture). A lock whose
-  # recorded process is gone is stale and replaced once; a live one refuses, writing nothing.
-  defp lock_dir!(dir, retry? \\ true) do
+  # The lock is a directory beside the fixture (not inside it: --reset deletes the fixture). It is
+  # built under a private name with its pid already written, then renamed into place, so a lock that
+  # exists always names its holder and taking it is one atomic step. A lock whose holder is gone is
+  # replaced only by a process holding the reaper mutex, which re-checks the holder under the mutex:
+  # a lock another process has just taken is live and survives. A live holder refuses, writing nothing.
+  defp lock_dir!(dir, attempts \\ 50) do
     lock = lock_path(dir)
     File.mkdir_p!(Path.dirname(lock))
 
-    case File.mkdir(lock) do
-      :ok ->
-        File.write!(Path.join(lock, "pid"), System.pid())
+    cond do
+      attempts == 0 ->
+        abort(
+          "cannot take the prepare lock #{lock}: its reaper mutex #{lock}.reap is held. If no " <>
+            "prepare is running, remove both. Nothing was written."
+        )
+
+      acquire_atomic(lock) == :ok ->
         Process.put(:locked_dir, dir)
 
-      {:error, :eexist} ->
-        if retry? and stale_lock?(lock) do
-          File.rm_rf!(lock)
-          lock_dir!(dir, false)
-        else
-          abort(
-            "another prepare is using #{dir} (lock #{lock}). Wait for it, or remove the lock " <>
-              "if no prepare is running. Nothing was written."
-          )
-        end
+      stale_lock?(lock) ->
+        reap_stale(lock)
+        lock_dir!(dir, attempts - 1)
 
-      {:error, reason} ->
-        abort("cannot take the prepare lock #{lock}: #{inspect(reason)}")
+      true ->
+        abort(
+          "another prepare is using #{dir} (lock #{lock}). Wait for it, or remove the lock " <>
+            "if no prepare is running. Nothing was written."
+        )
     end
   end
 
+  # :ok when `path` now holds a directory containing this process's pid; :exists when it was taken.
+  defp acquire_atomic(path) do
+    tmp = path <> "." <> System.pid() <> ".tmp"
+    File.rm_rf!(tmp)
+    File.mkdir_p!(tmp)
+    File.write!(Path.join(tmp, "pid"), System.pid())
+
+    case File.rename(tmp, path) do
+      :ok ->
+        :ok
+
+      {:error, _taken} ->
+        File.rm_rf!(tmp)
+        :exists
+    end
+  end
+
+  defp reap_stale(lock) do
+    mutex = lock <> ".reap"
+
+    case acquire_atomic(mutex) do
+      :ok ->
+        try do
+          if stale_lock?(lock), do: File.rm_rf!(lock)
+        after
+          File.rm_rf(mutex)
+        end
+
+      :exists ->
+        Process.sleep(100)
+    end
+  end
+
+  # A lock with no readable pid cannot come from this script (it never publishes one without), so it
+  # is an abandoned or hand-made directory and counts as stale.
   defp stale_lock?(lock) do
     case File.read(Path.join(lock, "pid")) do
       {:ok, pid} ->
@@ -95,7 +134,7 @@ defmodule DemoEcosystemPrepare do
         pid == "" or not match?({_, 0}, System.cmd("kill", ["-0", pid], stderr_to_stdout: true))
 
       _ ->
-        false
+        true
     end
   end
 

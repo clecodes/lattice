@@ -637,6 +637,8 @@ export function pickCapabilityForCommand(
   pubkeyBase64: string,
   commandName: string,
   realmByPubkey: Record<string, string>,
+  /** A lease due epoch the chosen delegation must still cover (a bounded one that lapses sooner cannot parent it). */
+  coversEpoch?: number,
 ): string | null {
   const { entries, analysis } = honoredDelegations(product, frames, realmByPubkey);
 
@@ -644,6 +646,7 @@ export function pickCapabilityForCommand(
   for (const { delegation: d } of entries) {
     if (d.audience !== pubkeyBase64) continue;
     if (!d.ops.includes(commandName)) continue;
+    if (coversEpoch !== undefined && d.expires_epoch !== undefined && d.expires_epoch < coversEpoch) continue;
     // The command judge checks the whole chain: a revoked or lapsed ancestor refuses the child too.
     if (delegationFrontierRefusal(d.id, analysis.security) !== null) continue;
     chosen = d;
@@ -737,6 +740,7 @@ export async function authorToolshedBorrowHandoff(input: {
     input.publicKeyBase64,
     "note_condition",
     realmByPubkey,
+    due,
   );
   if (leaseParentId === null) {
     throw new Error("No capability carrying note_condition is held for this tool: the borrow lease cannot be issued.");

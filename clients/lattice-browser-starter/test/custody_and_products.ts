@@ -1074,6 +1074,40 @@ async function testBorrowHandoff() {
   assert.equal(quarantineReasonFor("Toolshed.Tool", after, lease.id, realmByPubkey), null);
   assert.equal(observeToolshedTool(after, realmByPubkey).loan?.dueEpoch, 4);
 
+  // A bounded grant of the same command that lapses before the due epoch is not a usable parent:
+  // the handoff keeps the unbounded root delegation instead of aborting.
+  const rootId = pickRootDelegationId("Toolshed.Tool", full.frames, founder.publicKeyBase64, realmByPubkey);
+  assert.ok(rootId);
+  const shortGrant = await authorCarrierDelegation({
+    replica,
+    audiencePubkey: founder.publicKeyBase64,
+    parentId: rootId,
+    ops: ["note_condition"],
+    roles: [],
+    live: false,
+    expiresEpoch: 2,
+    signer: founder.signer,
+  });
+  const withShort = {
+    ...full,
+    frames: [
+      ...full.frames,
+      await authorCarrierOp({
+        replica,
+        deps: frontierIds(full.frames),
+        signer: founder.signer,
+        kind: "authority",
+        cap: ["nil"],
+        body: ["tuple", [["atom", "grant"], ["delegation", shortGrant]]],
+      }),
+    ],
+  };
+  const [, shortLease] = await handoff(withShort, 4);
+  assert.equal(
+    quarantineReasonFor("Toolshed.Tool", [...withShort.frames, shortLease], shortLease.id, realmByPubkey),
+    null,
+  );
+
   // A root without note_condition can transfer custody but holds nothing to hang the lease from, so
   // the handoff is refused before anything is stored.
   const narrow = await logWithRequest(["describe", "custody_transfer"]);

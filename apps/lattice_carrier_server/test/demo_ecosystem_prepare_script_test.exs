@@ -214,6 +214,38 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     refute File.exists?(lock), "the lock outlived the prepare"
   end
 
+  test "an abandoned lock with no recorded holder is replaced, and concurrent prepares never overlap",
+       %{tmp_dir: dir} do
+    target = Path.join(dir, "abandoned")
+    lock = target <> ".prepare.lock"
+
+    # A prepare killed before its holder was recorded, or a hand-made lock directory.
+    File.mkdir_p!(lock)
+    fixture = prepare!(target)
+    assert marker(fixture)["keys"] == "random"
+    refute File.exists?(lock), "the lock outlived the prepare"
+
+    # Two derived and two random prepares race for one directory beside a stale lock: whichever wins,
+    # the marker agrees with how the keys were made and no lock or reaper mutex is left behind.
+    raced = Path.join(dir, "raced")
+    raced_lock = raced <> ".prepare.lock"
+    File.mkdir_p!(raced_lock)
+    File.write!(Path.join(raced_lock, "pid"), "2147483646")
+    port = free_port()
+
+    results =
+      [["--derive-keys"], [], ["--derive-keys"], []]
+      |> Enum.map(fn extra ->
+        Task.async(fn -> run(["--dir", raced, "--base-port", "#{port}"] ++ extra, []) end)
+      end)
+      |> Enum.map(&Task.await(&1, 300_000))
+
+    assert Enum.any?(results, fn {_out, status} -> status == 0 end)
+    refute File.exists?(raced_lock), "the lock outlived the prepares"
+    refute File.exists?(raced_lock <> ".reap"), "the reaper mutex outlived the prepares"
+    assert marker(raced)["keys"] in ["random", "derived"]
+  end
+
   test "export and a public origin are refused on a fixture not tagged random", %{tmp_dir: dir} do
     derived = prepare!(Path.join(dir, "derived"), ["--derive-keys"])
     before_bytes = snapshot(derived)
