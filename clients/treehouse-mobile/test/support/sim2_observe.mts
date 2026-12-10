@@ -2,7 +2,7 @@
 // and Thread, for beats A (own-key join over demo admission) and B (relay loss).
 //
 // It authors no ops and writes nothing; it signs only the carrier connection handshake, as the loopback demo's
-// founder identity, whose seed it fetches from the loopback server at run time (never printed). It pulls every
+// steward identity, whose seed it fetches from the loopback server at run time (never printed). It pulls every
 // frame of both routes, prints every frame id in full (sorted) with a sha256 of the sorted id list, the frames'
 // total size, and what lattice-client's observeTreehouse honors. It imports no app code and nothing from
 // test/support. The phones use the same lattice-client judge, so the judge itself is shared with the app and not
@@ -42,7 +42,7 @@ interface Manifest {
 }
 
 const manifest = (await (await fetch(`${origin}/demo-endpoints.json`, { cache: "no-store" })).json()) as Manifest;
-const seed = (await (await fetch(`${origin}/demo-seed/founder`, { cache: "no-store" })).json()) as {
+const seed = (await (await fetch(`${origin}/demo-seed/steward`, { cache: "no-store" })).json()) as {
   realm: string;
   seedHex: string;
 };

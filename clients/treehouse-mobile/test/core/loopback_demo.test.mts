@@ -27,7 +27,7 @@ test("the loopback demo server serves the manifest and seeds the demo code reads
   for (const ep of manifest.endpoints) assert.match(ep.ws_url, /^ws:\/\/127\.0\.0\.1:\d+\/carrier$/);
 
   // Each served seed yields the key the manifest names (compared by public key, never by seed).
-  for (const role of ["founder", "neighbor"] as const) {
+  for (const role of ["steward", "neighbor"] as const) {
     const identity = await loadDemoIdentity(server.origin, role);
     assert.equal(identity.publicKeyBase64, manifest.participants[role]!.pubkey);
     assert.equal(demoRealmByPubkey(manifest)[identity.publicKeyBase64], identity.realm);
@@ -180,4 +180,27 @@ test("the loopback demo server forwards POST /demo/admit, and answers 405 withou
   } finally {
     client.close();
   }
+});
+
+test("the loopback server serves steward and neighbor, answers 404 for founder, and its steward is not the Space root", async (t) => {
+  const { startLoopbackDemo } = await import("../support/loopback_demo");
+  const { fetchDemoEndpoints } = await import("../../src/demo/manifest");
+  const { loadDemoIdentity } = await import("../../src/demo/identities");
+  const server = await startLoopbackDemo({ port: 0, observer: true });
+  t.after(() => server.stop());
+  const manifest = await fetchDemoEndpoints(server.origin);
+  for (const role of ["steward", "neighbor"] as const) {
+    const identity = await loadDemoIdentity(server.origin, role);
+    assert.equal(identity.publicKeyBase64, manifest.participants[role]!.pubkey, role);
+  }
+  assert.equal((await fetch(`${server.origin}/demo-seed/founder`)).status, 404);
+  // The root is listed so clients can label its ops, and its seed is not served.
+  assert.equal((await fetch(`${server.origin}/demo-seed/root`)).status, 404);
+  // The Space's genesis author is the unpublished root, not the published steward.
+  const steward = manifest.participants["steward"]!.pubkey;
+  const seen = await server.observe(steward);
+  assert.ok(seen.spaceFrames.length > 0);
+  assert.notEqual(seen.spaceFrames[0]!.author, steward);
+  assert.notEqual(seen.spaceFrames[0]!.author, manifest.participants["neighbor"]!.pubkey);
+  assert.equal(seen.spaceFrames[0]!.author, manifest.participants["root"]!.pubkey);
 });

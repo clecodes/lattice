@@ -327,3 +327,53 @@ test("a stream whose cancel never settles still reports its HTTP status or too_l
   const streamedOver = await settles(fetchDemoSeed("https://demo.example", "founder", stuckCancel(200, null, MAX_SEED_BYTES + 1)));
   assert.match(String((streamedOver?.error as Error | undefined)?.message), /^demo_seed_fetch_failed:founder:too_large$/);
 });
+
+test("the steward identity falls back to the founder seed only when the steward seed is not served", async (t) => {
+  const { createServer } = await import("node:http");
+  const { randomBytes } = await import("node:crypto");
+  const { ed25519 } = await import("@noble/curves/ed25519.js");
+  const { loadDemoIdentity } = await import("../../src/demo/identities");
+  // A loopback server of this test's own (never a public host): the two seeds are random and disposable, and only
+  // public keys are compared.
+  const seeds = { steward: randomBytes(32), founder: randomBytes(32) };
+  const publicKey = (seed: Uint8Array) => Buffer.from(ed25519.getPublicKey(seed)).toString("base64");
+  let stewardReply: { status: number; body: string } = { status: 404, body: "{}" };
+  const requested: string[] = [];
+  const server = createServer((req, res) => {
+    const path = (req.url ?? "").split("?")[0]!;
+    requested.push(path);
+    const send = (status: number, body: string) => {
+      res.writeHead(status, { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) });
+      res.end(body);
+    };
+    if (path === "/demo-seed/steward") return send(stewardReply.status, stewardReply.body);
+    if (path === "/demo-seed/founder") return send(200, JSON.stringify({ realm: "demo-founder", seedHex: seeds.founder.toString("hex") }));
+    send(404, "{}");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const load = async () => (await loadDemoIdentity(origin, "steward")).publicKeyBase64;
+
+  // A 404 and a non-JSON 200 are "not served": the founder seed is used.
+  stewardReply = { status: 404, body: "{}" };
+  assert.equal(await load(), publicKey(seeds.founder));
+  stewardReply = { status: 200, body: "<html>app shell</html>" };
+  assert.equal(await load(), publicKey(seeds.founder));
+  // A valid reply is the steward, and the founder seed is not requested.
+  stewardReply = { status: 200, body: JSON.stringify({ realm: "demo-steward", seedHex: seeds.steward.toString("hex") }) };
+  requested.length = 0;
+  assert.equal(await load(), publicKey(seeds.steward));
+  assert.deepEqual(requested, ["/demo-seed/steward"]);
+  // Anything else is a failure, not "not served": the founder seed is neither requested nor used.
+  for (const [reply, reason] of [
+    [{ status: 503, body: "{}" }, "503"],
+    [{ status: 200, body: JSON.stringify({ realm: "demo-steward", seedHex: "not hex" }) }, "invalid_shape"],
+    [{ status: 200, body: JSON.stringify({ pad: "x".repeat(8_192) }) }, "too_large"],
+  ] as const) {
+    stewardReply = reply;
+    requested.length = 0;
+    await assert.rejects(load(), new RegExp(`^Error: demo_seed_fetch_failed:steward:${reason}$`));
+    assert.deepEqual(requested, ["/demo-seed/steward"], reason);
+  }
+});

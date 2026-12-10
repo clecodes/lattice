@@ -24,7 +24,7 @@ actually built and verified lives only in [PROGRESS.md](PROGRESS.md).
 1. **A phone that makes its own key cannot reach the relay yet.** The relay admits transport
    realms from a static manifest (`trusted_peers`, `relay_realms`). Tested 2026-11-25: a fresh
    device key was refused on both demo routes with `unauthenticated` and pulled nothing. The
-   live demo lets `demo-founder` and `demo-neighbor` submit and lists `demo-observer` as a
+   live demo, once the row 763 deploy lands (until then it serves the founder), lets `demo-steward` (a delegated admin; the group's root key is not published) and `demo-neighbor` submit and lists `demo-observer` as a
    third participant. Joining a group, starting a group and adding a thread all need
    server-side admission or provisioning that does not exist as a self-service path. This is
    the main substrate gap; see [05](05-capability-matrix.md).
