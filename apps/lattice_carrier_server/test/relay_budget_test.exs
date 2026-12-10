@@ -71,19 +71,22 @@ defmodule LatticeCarrierServer.RelayBudgetTest do
   test "a drained budget refills" do
     instance = {:budget, System.unique_integer([:positive])}
     drain(instance, "realm-a")
-    assert {:error, :rate_limited} = RelayBudget.take(instance, "realm-a")
     assert :ok = eventually(fn -> RelayBudget.take(instance, "realm-a") end, 40)
   end
 
   test "an idle row is swept and the budget is full again" do
     instance = {:budget, System.unique_integer([:positive])}
-    drain(instance, "realm-a")
-    assert {:error, :rate_limited} = RelayBudget.take(instance, "realm-a")
-    assert RelayBudget.sweep(RelayBudget.now()) == 0
-    assert {:error, :rate_limited} = RelayBudget.take(instance, "realm-a")
-    assert RelayBudget.sweep(RelayBudget.now() + 11_000) >= 1
+    key = :erlang.term_to_binary({instance, "realm-a"})
+    now = drain(instance, "realm-a")
 
-    for _ <- 1..120, do: assert(:ok = RelayBudget.take(instance, "realm-a"))
+    # Every test in this application shares the table, so look only at this test's own row.
+    RelayBudget.sweep(now)
+    assert [_row] = :ets.lookup(RelayBudget.table(), key)
+    assert {:error, :rate_limited} = RelayBudget.take(instance, "realm-a", now)
+
+    RelayBudget.sweep(now + 11_000)
+    assert [] = :ets.lookup(RelayBudget.table(), key)
+    for _ <- 1..120, do: assert(:ok = RelayBudget.take(instance, "realm-a", now + 11_000))
   end
 
   defp drain(instance, realm) do
@@ -91,6 +94,7 @@ defmodule LatticeCarrierServer.RelayBudgetTest do
     now = RelayBudget.now()
     for _ <- 1..120, do: assert(:ok = RelayBudget.take(instance, realm, now))
     assert {:error, :rate_limited} = RelayBudget.take(instance, realm, now)
+    now
   end
 
   defp eventually(fun, attempts) do
