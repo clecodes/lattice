@@ -46,6 +46,69 @@ defmodule LatticeCarrierServer.RelayBudgetTest do
     assert reasons == ["rate_limited", "rate_limited", "rate_limited"]
   end
 
+  @tag :tmp_dir
+  test "a realm refusal keeps the socket's own debit", %{tmp_dir: tmp_dir} do
+    suffix = System.unique_integer([:positive])
+    author = Identity.from_seed("author", "relay-budget-debit-author-#{suffix}")
+    server_identity = Identity.from_seed("town-node", "relay-budget-debit-server-#{suffix}")
+    relay_identity = Identity.from_seed("resident", "relay-budget-debit-client-#{suffix}")
+    base = Op.new(author, @replica, [], :command, {:post, "base"})
+    path = Path.join(tmp_dir, "matter.log")
+    instance = {:relay_budget_debit, suffix}
+    assert :ok = @replica |> Log.new() |> Log.append!(base) |> Log.dump(path)
+
+    start_supervised!(
+      {LatticeCarrierServer,
+       instance: instance,
+       identity: server_identity,
+       trusted_peers: %{relay_identity.realm_id => relay_identity.pub},
+       relay_realms: [relay_identity.realm_id],
+       source: {:path, path},
+       listener: [ip: {127, 0, 0, 1}, port: 0]}
+    )
+
+    # Drain the realm at an instant an hour ahead, so it refuses every take below.
+    later = RelayBudget.now() + 3_600_000
+    for _ <- 1..120, do: assert(:ok = RelayBudget.take(instance, relay_identity.realm_id, later))
+
+    parent = self()
+    realm = relay_identity.realm_id
+    handler = {__MODULE__, make_ref()}
+
+    assert :ok =
+             Lattice.Carrier.Telemetry.attach(
+               handler,
+               [:lattice, :carrier, :rate_limited],
+               fn _event, _measurements, meta, pid ->
+                 if meta.peer_realm == realm, do: send(pid, {:rate_limited, meta.scope})
+               end,
+               parent
+             )
+
+    on_exit(fn -> Lattice.Carrier.Telemetry.detach(handler) end)
+
+    client = authenticated_client(instance, server_identity, relay_identity)
+    count = 300
+    started = System.monotonic_time(:millisecond)
+    reasons = burst(client, count)
+    elapsed = System.monotonic_time(:millisecond) - started
+    assert :ok = Client.close(client)
+    assert Enum.all?(reasons, &(&1 == "rate_limited"))
+
+    scopes =
+      Enum.frequencies(
+        for _ <- 1..count do
+          assert_receive {:rate_limited, scope}, 1_000
+          scope
+        end
+      )
+
+    # The socket burst is 120; it refills 12 tokens a second while the burst runs.
+    assert Map.get(scopes, :realm, 0) <= 120 + div(elapsed * 12, 1_000) + 1
+    assert Map.get(scopes, :socket, 0) >= 1
+    assert Map.get(scopes, :realm, 0) + Map.get(scopes, :socket, 0) == count
+  end
+
   test "two realms on one instance have separate budgets" do
     instance = {:budget, System.unique_integer([:positive])}
     now = drain(instance, "realm-a")

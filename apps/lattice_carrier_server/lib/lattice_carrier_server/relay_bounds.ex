@@ -61,22 +61,47 @@ defmodule LatticeCarrierServer.RelayBounds do
 
   @doc """
   The size the server would put in a pull page for `op`, or `:unmeasured` for an
-  operation it cannot encode (it can never be served).
+  operation that does not survive the socket's round trip (it can never be
+  served to a peer).
   """
-  @spec encoded_size(Lattice.Op.t()) :: {:ok, non_neg_integer()} | :unmeasured
+  @spec encoded_size(term()) :: {:ok, non_neg_integer()} | :unmeasured
   def encoded_size(op) do
-    case encode_checked(op) do
+    case wire_round_trip(op) do
       {:ok, _frame, bytes} -> {:ok, bytes}
       _refused -> :unmeasured
     end
   end
 
   @doc """
+  The socket's own round trip: encode for the wire, as JSON, back from JSON, and
+  decode as a peer would. Only an operation that comes back decoded with the same
+  id can be served. `decode_op/1` refuses shapes the encoders let through (a body
+  nested past the wire depth, non-list deps, a non-binary id), and a legacy
+  `Lattice.Canonical.Atom` name decodes to the atom, so only the id is compared.
+  A raise anywhere is the same refusal.
+  """
+  @spec wire_round_trip(term()) :: {:ok, map(), non_neg_integer()} | {:error, :unknown_atom}
+  def wire_round_trip(%Lattice.Op{id: id} = op) do
+    with {:ok, frame} <- Wire.encode_op_checked(op),
+         json = Jason.encode!(frame),
+         {:ok, %Lattice.Op{id: ^id}} <- Wire.decode_op(Jason.decode!(json)) do
+      {:ok, frame, byte_size(json)}
+    else
+      _refused -> {:error, :unknown_atom}
+    end
+  rescue
+    _error -> {:error, :unknown_atom}
+  end
+
+  def wire_round_trip(_term), do: {:error, :unknown_atom}
+
+  @doc """
   The wire frame for `op` and its size as JSON, or the encoder's refusal. Both
   encoders raise on some terms the listing check lets through: a negative
   integer, a float, a delegation with a malformed field, a string that is not
   UTF-8. A validly signed stored operation can hold one, so a raise is the same
-  refusal here and neither a relay nor a read stops the holder.
+  refusal here and neither a relay nor a read stops the holder. A pull page uses
+  this, not `wire_round_trip/1`, so a read does not decode every operation.
   """
   @spec encode_checked(Lattice.Op.t()) ::
           {:ok, map(), non_neg_integer()} | {:error, :unknown_atom}
@@ -89,11 +114,12 @@ defmodule LatticeCarrierServer.RelayBounds do
   end
 
   @doc """
-  Admit `op` only if it can be served: it encodes for the wire and fits one
-  page with a full-length cursor. It cannot arrive unencodable over a socket,
-  but a direct `Holder` caller could otherwise store an operation no pull serves.
+  Admit `op` only if it can be served: it survives the socket's round trip and
+  fits one page with a full-length cursor. It cannot arrive unencodable over a
+  socket, but a direct `Holder` caller could otherwise store an operation no
+  pull serves.
   """
-  @spec admit_op(Lattice.Op.t()) :: :ok | {:error, :op_too_large | :op_unencodable}
+  @spec admit_op(term()) :: :ok | {:error, :op_too_large | :op_unencodable}
   def admit_op(op) do
     case encoded_size(op) do
       {:ok, size} -> if size > max_op_bytes(), do: {:error, :op_too_large}, else: :ok

@@ -19,7 +19,9 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
     server_identity = Identity.from_seed("town-node", "relay-bounds-server-#{suffix}")
     relay_identity = Identity.from_seed("resident", "relay-bounds-client-#{suffix}")
     base = Op.new(author, @replica, [], :command, {:post, "base"})
-    big = sized_op(relay_identity, [base.id], 63_900, 63_892)
+    # The largest size the relay admits, so it is stored and then served.
+    limit = RelayBounds.max_op_bytes()
+    big = sized_op(relay_identity, [base.id], limit, limit - 8)
     tail = Op.new(relay_identity, @replica, [big.id], :command, {:post, "tail"})
     path = Path.join(tmp_dir, "matter.log")
     instance = {:relay_bounds, suffix}
@@ -59,6 +61,8 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
     assert :ok = WebSocket.close(connection)
 
     holder = Holder.via(instance)
+    # At least one relay was stored, so the pages below hold a relayed operation.
+    assert length(Holder.op_ids(holder)) >= 2
 
     sizes =
       holder
@@ -300,6 +304,86 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
     assert_receive {:relay_refused, %{reason: :op_unencodable, side: :server}}, 1_000
     assert File.read!(ctx.path) == before
     assert {:ok, %{"ops" => [_base]}} = Holder.read_page(ctx.holder, :pull, [], nil)
+  end
+
+  @tag :tmp_dir
+  test "a direct relay of a term no peer would decode is refused and the holder keeps serving",
+       %{tmp_dir: tmp_dir} do
+    ctx = boot(tmp_dir, "malformed_term")
+    realm = ctx.relay_identity.realm_id
+    signed = Op.new(ctx.relay_identity, @replica, [ctx.base.id], :command, {:post, "shape"})
+    before = File.read!(ctx.path)
+
+    for term <- [%{signed | deps: nil}, %{signed | id: 1}, {:post, "not an operation"}] do
+      assert {:error, :op_unencodable} = Holder.relay(ctx.holder, realm, term)
+      assert :ok = Holder.ready?(ctx.holder)
+    end
+
+    assert File.read!(ctx.path) == before
+  end
+
+  @tag :tmp_dir
+  test "a signed operation nested past the wire depth is refused", %{tmp_dir: tmp_dir} do
+    ctx = boot(tmp_dir, "deep")
+    deep = deep_op(ctx.relay_identity, [ctx.base.id])
+    before = File.read!(ctx.path)
+
+    assert {:error, :op_unencodable} =
+             Holder.relay(ctx.holder, ctx.relay_identity.realm_id, deep)
+
+    assert File.read!(ctx.path) == before
+    assert :ok = Holder.ready?(ctx.holder)
+  end
+
+  @tag :tmp_dir
+  test "a signed operation whose JSON encoding raises is refused, not a crash", %{
+    tmp_dir: tmp_dir
+  } do
+    ctx = boot(tmp_dir, "json_raise")
+    author = ctx.relay_identity
+    # The op signature covers the altered delegation, so the operation is valid.
+    delegation = %{Delegation.new(author, @replica, author.pub, ops: [:post]) | id: <<255>>}
+    raising = Op.new(author, @replica, [ctx.base.id], :command, {:post, [delegation]})
+    assert Op.valid?(raising)
+    assert {:ok, frame} = Wire.encode_op_checked(raising)
+    assert_raise Jason.EncodeError, fn -> Jason.encode!(frame) end
+    before = File.read!(ctx.path)
+
+    assert {:error, :op_unencodable} = Holder.relay(ctx.holder, author.realm_id, raising)
+    assert File.read!(ctx.path) == before
+    assert :ok = Holder.ready?(ctx.holder)
+  end
+
+  @tag :tmp_dir
+  test "a relay-enabled holder with a stored operation nested past the wire depth reports it and refuses relays",
+       %{tmp_dir: tmp_dir} do
+    suffix = System.unique_integer([:positive])
+    identity = Identity.from_seed("resident", "relay-bounds-stored-deep-#{suffix}")
+    author = Identity.from_seed("author", "relay-bounds-stored-deep-author-#{suffix}")
+    base = Op.new(author, @replica, [], :command, {:post, "base"})
+    deep = deep_op(identity, [base.id])
+    path = Path.join(tmp_dir, "stored_deep.log")
+    assert :ok = @replica |> Log.new() |> Log.append!(base) |> Log.append!(deep) |> Log.dump(path)
+    attach_stored()
+    parent = self()
+
+    log =
+      capture_log(fn ->
+        send(
+          parent,
+          {:ctx, boot(tmp_dir, "stored_deep", path: path, identity: identity, base: base)}
+        )
+      end)
+
+    assert_receive {:ctx, ctx}
+    assert_receive {:stored, %{count: 1}}, 1_000
+    assert log =~ deep.id
+    assert :ok = Holder.ready?(ctx.holder)
+    assert {:ok, %{"ids" => ids}} = Holder.read_page(ctx.holder, :frontier, [], nil)
+    assert deep.id in ids
+
+    small = Op.new(identity, @replica, [base.id], :command, {:post, "small"})
+    assert {:error, :stored_op_too_large} = Holder.relay(ctx.holder, identity.realm_id, small)
   end
 
   @tag :tmp_dir
@@ -578,6 +662,19 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
   defp off_list_op(identity, deps) do
     op = Op.new(identity, @replica, deps, :command, {:post, [:definitely_not_listed]})
     assert {:error, :unknown_atom} = Wire.encode_op_checked(op)
+    op
+  end
+
+  # A valid signed operation one list past the wire's decode depth: it encodes,
+  # but no peer decodes it.
+  defp deep_op(identity, deps) do
+    body = Enum.reduce(1..65, "x", fn _, acc -> [acc] end)
+    op = Op.new(identity, @replica, deps, :command, {:post, body})
+    assert {:ok, frame} = Wire.encode_op_checked(op)
+
+    assert {:error, :malformed_op} =
+             frame |> Jason.encode!() |> Jason.decode!() |> Wire.decode_op()
+
     op
   end
 

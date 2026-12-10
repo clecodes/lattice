@@ -398,14 +398,18 @@ defmodule LatticeCarrierServer.WebSocket do
      |> Map.delete(:subscription_holder)}
   end
 
+  # A realm refusal keeps the socket's own debit, so a connection past its own
+  # burst is refused by its socket and stops consulting the shared bucket.
   defp authenticated_request("relay", message, state) do
-    with {:socket, {:ok, state}} <- {:socket, take_relay_token(state)},
-         {:realm, :ok} <-
-           {:realm, RelayBudget.take(Map.get(state, :instance), state.peer_realm)} do
-      {handle_message("relay", message, state), state}
-    else
-      {:socket, {:error, state}} -> relay_rate_limited(state, :socket)
-      {:realm, {:error, :rate_limited}} -> relay_rate_limited(state, :realm)
+    case take_relay_token(state) do
+      {:ok, state} ->
+        case RelayBudget.take(Map.get(state, :instance), state.peer_realm) do
+          :ok -> {handle_message("relay", message, state), state}
+          {:error, :rate_limited} -> relay_rate_limited(state, :realm)
+        end
+
+      {:error, state} ->
+        relay_rate_limited(state, :socket)
     end
   end
 

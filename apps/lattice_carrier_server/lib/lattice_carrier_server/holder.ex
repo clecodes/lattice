@@ -318,6 +318,7 @@ defmodule LatticeCarrierServer.Holder do
   def handle_call({:courier, op, token}, _from, state) do
     with :ok <- courier_open(state),
          {:ok, current} <- snapshot_token(state),
+         :ok <- courier_shape(state.log, op),
          :ok <- match_review(token, current, op),
          {:ok, candidate, report, outcome} <- courier_candidate(state.log, op),
          :ok <- courier_write_proven(state, outcome),
@@ -358,10 +359,27 @@ defmodule LatticeCarrierServer.Holder do
   def handle_call({:relay, peer_realm, op, admission}, _from, state),
     do: relay_owned(peer_realm, op, admission, state)
 
+  # Runs before the review is matched: `Op.valid?/1` and `Sync.deliver/2` can
+  # raise on a malformed struct. An operation stored exactly is present and
+  # answers as before; anything else must survive the socket's round trip.
+  defp courier_shape(log, %Op{} = op) do
+    cond do
+      Map.get(log.ops, op.id) === op -> :ok
+      match?({:ok, _, _}, RelayBounds.wire_round_trip(op)) -> :ok
+      true -> bounds({:error, :op_unencodable})
+    end
+  end
+
+  defp courier_shape(_log, _term), do: bounds({:error, :op_unencodable})
+
   # A present operation writes nothing and answers as before. A delivered one
   # meets the size limit on every holder and, on a relay-enabled holder, the
-  # same storage caps as a relay.
+  # boot-time block and the same storage caps as a relay.
   defp courier_bounds(_state, _op, :present, _candidate), do: :ok
+
+  # Only a holder with relay realms is measured at boot, so a block implies one.
+  defp courier_bounds(%{relay_blocked: true}, _op, :delivered, _candidate),
+    do: bounds({:error, :stored_op_too_large})
 
   defp courier_bounds(state, op, :delivered, candidate) do
     with :ok <- bounds(RelayBounds.admit_op(op)) do
@@ -495,14 +513,17 @@ defmodule LatticeCarrierServer.Holder do
   # operation stored exactly writes nothing, so it answers as it did before
   # these bounds, on a blocked holder too. Anything else is refused by a block
   # and then measured. The comparison is strict: `1` and `1.0` are different
-  # operations, and the second would write quarantine evidence.
-  defp relay_admit(op, state) do
+  # operations, and the second would write quarantine evidence. A term that is
+  # not an operation is refused here, before anything reads its fields.
+  defp relay_admit(%Op{} = op, state) do
     cond do
       Map.get(state.log.ops, op.id) === op -> :ok
       state.relay_blocked -> bounds({:error, :stored_op_too_large})
       true -> bounds(RelayBounds.admit_op(op))
     end
   end
+
+  defp relay_admit(_term, _state), do: bounds({:error, :op_unencodable})
 
   defp relay_refused(reason, peer_realm, state) do
     realm =

@@ -567,6 +567,52 @@ defmodule LatticeCarrierServer.CourierTest do
     assert file_snapshot(path) == before
   end
 
+  @tag :tmp_dir
+  test "a malformed operation struct is refused without stopping the holder", context do
+    {holder, path, author} = holder(context, relay_realms: ["author"])
+    attach_refused()
+    assert {:ok, snapshot} = Holder.courier_snapshot(holder)
+    signed = Op.new(author, @replica, [], :command, {:post, "malformed"})
+    malformed = %{signed | deps: nil}
+    # `reviewed/2` would raise on this struct, so the token is built by hand.
+    token = %{snapshot: snapshot.token, op_id: malformed.id, candidate_digest: <<0::256>>}
+    before = File.read!(path)
+
+    assert {:error, :op_unencodable} = Holder.courier(holder, malformed, token)
+    assert_receive {:relay_refused, %{reason: :op_unencodable, side: :server}}, 1_000
+    assert :ok = Holder.ready?(holder)
+    assert File.read!(path) == before
+  end
+
+  @tag :tmp_dir
+  test "a blocked relay-enabled holder refuses a new courier operation and still answers present",
+       context do
+    author = Identity.from_seed("author", "courier-test-author")
+    # A valid signed operation naming an atom off the wire vocabulary blocks relays at boot.
+    stored = Op.new(author, @replica, [], :command, {:post, [:definitely_not_listed]})
+    assert :unmeasured = LatticeCarrierServer.RelayBounds.encoded_size(stored)
+    initial = Log.append!(Log.new(@replica), stored)
+
+    {holder, path, author} =
+      ExUnit.CaptureLog.with_log(fn ->
+        holder(context, relay_realms: ["author"], initial_log: initial)
+      end)
+      |> elem(0)
+
+    assert :sys.get_state(holder).relay_blocked
+    attach_refused()
+    assert {:ok, snapshot} = Holder.courier_snapshot(holder)
+    op = Op.new(author, @replica, [], :command, {:post, "new"})
+    before = File.read!(path)
+
+    assert {:error, :stored_op_too_large} = Holder.courier(holder, op, reviewed(snapshot, op))
+    assert_receive {:relay_refused, %{reason: :stored_op_too_large, side: :server}}, 1_000
+    assert File.read!(path) == before
+
+    assert {:ok, %{outcome: :present}} =
+             Holder.courier(holder, stored, reviewed(snapshot, stored))
+  end
+
   defp put_limits(limits) do
     previous = Application.get_env(:lattice_carrier_server, :relay_limits, :missing)
     Application.put_env(:lattice_carrier_server, :relay_limits, limits)
