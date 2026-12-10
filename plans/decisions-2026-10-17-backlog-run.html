@@ -5073,6 +5073,12 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Reason</dt><dd>Plan 760 said to scan the workflow text because the repository has no YAML parser. Three review rounds showed that does not converge: the scanner first missed YAML forms, and once hardened it refused ordinary edits. A real parser makes the check short and exact, and adds no dependency to any lockfile.</dd>
 <dt>Status</dt><dd>Assumed under operator delegation (2026-12-09), reversible. Departs from plan 760 as written.</dd>
 </dl></section>
+<section id="d1009"><h2><span>D-1009</span> Codex reviews moved to Sol 6.2; which of its findings a slice fixes</h2><dl>
+<dt>When</dt><dd>2026-12-09, security remediation run</dd>
+<dt>Decision</dt><dd>The operator's standing instruction moved Codex reviews from Sol 6.1 to Sol 6.2 on 2026-12-09, and this run's helper was still on 6.1 for its first rounds. A Sol 6.1 pass is not counted as a review: every open slice gets a Sol 6.2 read of its final head. Sol 6.2 reports far more per read, so each finding is sorted by one rule. A slice fixes a finding when a party in the slice's stated threat model can trigger it (a socket peer, a public visitor, a stored log at boot, the container entrypoint), when the change itself broke something that worked on <code>main</code>, or when it makes the slice's stated property false. Anything else (it needs write access to the server's disk, a direct call from inside the VM, a developer's own flag, or an author who sets out to defeat a tripwire) is recorded in the pull request or a follow-up row with the reason. After the fixes, one more Sol 6.2 read; a further finding that an outside party can trigger goes to the operator as a design question.</dd>
+<dt>Reason</dt><dd>Fixing every reported input one at a time did not converge on rows 760, 762 and 763, and the working policy makes a third round on one class of finding a design question. The rule names the boundary each slice defends, so the reviews can be read against it.</dd>
+<dt>Status</dt><dd>Assumed under operator delegation (2026-12-09), reversible. D-1008 (row 763) is held with that row's plan file until it is deployed (D-1005).</dd>
+</dl></section>
 </main>
 </body>
 </html>
