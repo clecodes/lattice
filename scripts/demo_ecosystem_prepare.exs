@@ -65,7 +65,11 @@ defmodule DemoEcosystemPrepare do
     # restores one, so a log it wrote may name an atom from any of them: load the same set here, or
     # a publication refresh could refuse a log the relay itself reads.
     _ = Application.load(:lattice_core)
-    for mod <- List.wrap(Application.spec(:lattice_core, :modules)), do: Code.ensure_loaded(mod)
+
+    case Application.spec(:lattice_core, :modules) do
+      [_ | _] = mods -> Enum.each(mods, &Code.ensure_loaded!/1)
+      _none -> abort("the lattice_core module list is not available; no log was read.")
+    end
 
     # Refused before anything is deleted or written.
     refuse_derived_publication!(opts)

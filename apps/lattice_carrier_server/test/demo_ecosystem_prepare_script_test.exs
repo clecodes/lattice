@@ -428,6 +428,26 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     assert snapshot(fixture) == settled
   end
 
+  test "a refresh reads a log that names an atom from a core module the script does not call", %{
+    tmp_dir: dir
+  } do
+    fixture = prepare!(Path.join(dir, "atoms"))
+    path = Path.join([fixture, "logs", "township_matter.log"])
+    {:ok, log} = Log.restore(path)
+
+    # The relay loads every lattice_core module, so it stores an op whose body names any atom one
+    # of them defines. `cast_vouch` is defined only by Lattice.Attestation, which the script never
+    # calls: a fresh VM that has not loaded that module refuses the dump.
+    op =
+      Op.new(Slots.disposable(), log.replica, Log.frontier(log), :command, {:post, :cast_vouch})
+
+    assert :ok = log |> Log.append!(op) |> Log.dump(path)
+
+    args = ["--dir", fixture, "--export-demo-seeds", "--public-origin", "https://demo.example"]
+    {out, status} = run(args, [])
+    assert status == 0, out
+  end
+
   # --- helpers ------------------------------------------------------------------------------
 
   defp prepare!(dir, extra \\ []) do
