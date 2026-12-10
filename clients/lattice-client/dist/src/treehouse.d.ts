@@ -93,6 +93,13 @@ export declare function treehouseCatalogBootstrapsFromFrames(input: {
     replica: string;
     frames: readonly unknown[];
 }): Promise<TreehouseCatalogBootstrapsResult>;
+/**
+ * A rival creation for the creation helpers: the frame's structure matches the BEAM pattern
+ * `%Op{kind: :command, body: {:create_space, [_]}}` on this genesis. It is matched on the frame,
+ * not on the decoded command, so a term the semantic decoder reads differently (another arity, a
+ * binary command name, an unreadable cap) is classified as the BEAM classifies it.
+ */
+export declare function rivalSpaceCreation(frame: CarrierOpFrame, genesisId: string): boolean;
 /** Observe retained semantic history; decoding must have used the Space product. */
 export declare function treehouseSpaceInitialization(ops: Op[]): TreehouseInitialization;
 /** Pure root-only preparation. Returned pending frames have not been persisted. */

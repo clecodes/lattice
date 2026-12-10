@@ -136,11 +136,23 @@ export async function treehouseCatalogBootstrapsFromFrames(input) {
         return invalid;
     }
 }
-// The creation helpers count the same rivals as the BEAM pattern `{:create_space, [_]}`: any
-// one-argument create_space on this genesis, well-formed or not; another arity is not one.
 function sameSingleDep(deps, id) {
     const normalized = normalizeDeps(deps);
     return normalized.length === 1 && normalized[0] === id;
+}
+/**
+ * A rival creation for the creation helpers: the frame's structure matches the BEAM pattern
+ * `%Op{kind: :command, body: {:create_space, [_]}}` on this genesis. It is matched on the frame,
+ * not on the decoded command, so a term the semantic decoder reads differently (another arity, a
+ * binary command name, an unreadable cap) is classified as the BEAM classifies it.
+ */
+export function rivalSpaceCreation(frame, genesisId) {
+    const body = frame.body;
+    if (frame.kind !== "command" || body[0] !== "tuple" || body[1].length !== 2)
+        return false;
+    const [head, args] = body[1];
+    return head[0] === "atom" && head[1] === "create_space" && args[0] === "list" && args[1].length === 1 &&
+        sameSingleDep(frame.deps, genesisId);
 }
 /** Observe retained semantic history; decoding must have used the Space product. */
 export function treehouseSpaceInitialization(ops) {
@@ -171,8 +183,8 @@ export async function prepareTreehouseSpaceCreation(input) {
     if (retained.some((frame) => frame.deps.some((id) => !ids.has(id))))
         throw new Error("incomplete_retained_history");
     const ops = carrierOpsToSemanticOps(retained, {}, treehouseCommandDecoders("Treehouse.Space"));
-    if (ops.some((op) => (op.kind === "authority" && op.authority?.type === "genesis" && op.id !== genesis.id) ||
-        (op.kind === "command" && op.command === "create_space" && op.commandError !== "bad_command_arity" && sameSingleDep(op.deps, genesis.id) && op.id !== name.id)))
+    if (ops.some((op) => op.kind === "authority" && op.authority?.type === "genesis" && op.id !== genesis.id) ||
+        retained.some((frame) => rivalSpaceCreation(frame, genesis.id) && frame.id !== name.id))
         throw new Error("different_initialization");
     return { replica: genesis.replica, profile: "legacy_root_only", status: treehouseSpaceInitialization(ops), pending: [genesis, name].filter((frame) => !ids.has(frame.id)) };
 }

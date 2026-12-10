@@ -12,7 +12,7 @@ import { materialize } from "./materialize";
 import { bindTownshipReplica, authorTownshipGenesis } from "./township";
 import { continuationFamily, continuationProfileBindingMatches, resolveContinuationPinsFromFrames, resolveContinuationProfileFromFrames } from "./authority";
 import { continuationProfileId, continuationProfileToCarrierTerm, normalizeContinuationProfile } from "./continuation";
-import { authorTreehouseCommand, treehouseCatalogBootstrapsFromFrames, treehouseCommandDecoders, treehouseSpaceInitialization, treehouseSpaceSchema } from "./treehouse";
+import { authorTreehouseCommand, rivalSpaceCreation, treehouseCatalogBootstrapsFromFrames, treehouseCommandDecoders, treehouseSpaceInitialization, treehouseSpaceSchema } from "./treehouse";
 import { catalogBootstrapToCarrierTerm, normalizeCatalogBootstrap } from "./treehouse_catalog_codec";
 const AUTHORITY_SEGMENT = "#authority:bounded-continuation-v1";
 const NONCE_REPLICA = /^replica:treehouse:space:([A-Za-z0-9_-]{43})$/;
@@ -71,7 +71,7 @@ export async function prepareTreehouseBoundedSpaceCreation(input) {
             body[1][0][0] === "atom" && body[1][0][1] === "genesis";
     };
     if (retained.some((frame) => structuralGenesis(frame) && frame.id !== genesis.id && !pins.has(frame.id)) ||
-        ops.some((op) => op.kind === "command" && op.command === "create_space" && op.commandError !== "bad_command_arity" && normalizeDeps(op.deps).length === 1 && normalizeDeps(op.deps)[0] === genesis.id && op.id !== created.id)) {
+        retained.some((frame) => rivalSpaceCreation(frame, genesis.id) && frame.id !== created.id)) {
         throw new Error("different_initialization");
     }
     return { replica: genesis.replica, profile: "bounded_root_only", status: treehouseSpaceInitialization(ops),

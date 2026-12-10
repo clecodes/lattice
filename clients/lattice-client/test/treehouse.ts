@@ -254,5 +254,16 @@ console.log("PASS ill-formed UTF-16 text is refused before signing, matching BEA
     assert.equal(again.status, "incomplete");
     assert.deepEqual(again.pending, [normCreation]);
   }
+  // A binary command name is not the atom the BEAM pattern matches, with or without an argument.
+  const noArgs: CarrierOpFrame["body"][] = [];
+  const oneArg: CarrierOpFrame["body"][] = [["bin", "T3RoZXI="]];
+  for (const args of [noArgs, oneArg]) {
+    const binaryHead = await authorCarrierOp({ replica: normGenesis.replica, deps: [normGenesis.id], signer, kind: "command", cap: rival.cap,
+      body: ["tuple", [["bin", Buffer.from("create_space").toString("base64")], ["list", args]]] });
+    for (const copy of [binaryHead, ...depsVariants(binaryHead)]) {
+      const again = await prepareTreehouseSpaceCreation({ replica, name: "Canopy", signer, retained: [normGenesis, copy] });
+      assert.deepEqual(again.pending, [normCreation]);
+    }
+  }
   console.log("PASS reordered or repeated deps give the same Space initialization status and creation refusal");
 }
