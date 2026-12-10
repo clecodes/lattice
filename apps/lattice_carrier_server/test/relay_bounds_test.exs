@@ -283,6 +283,61 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
   end
 
   @tag :tmp_dir
+  test "an operation whose encoding raises is refused and the holder keeps serving", %{
+    tmp_dir: tmp_dir
+  } do
+    ctx = boot(tmp_dir, "raising")
+    attach_refused()
+    signed = Op.new(ctx.relay_identity, @replica, [ctx.base.id], :command, {:post, 1})
+    raising = %{signed | body: {:post, -1}}
+    assert_raise ArgumentError, fn -> Wire.encode_op_checked(raising) end
+    before = File.read!(ctx.path)
+
+    assert {:error, :op_unencodable} =
+             Holder.relay(ctx.holder, ctx.relay_identity.realm_id, raising)
+
+    assert_receive {:relay_refused, %{reason: :op_unencodable, side: :server}}, 1_000
+    assert File.read!(ctx.path) == before
+    assert {:ok, %{"ops" => [_base]}} = Holder.read_page(ctx.holder, :pull, [], nil)
+  end
+
+  @tag :tmp_dir
+  test "a blocked holder refuses a copy of a stored operation that differs only by number type",
+       %{tmp_dir: tmp_dir} do
+    suffix = System.unique_integer([:positive])
+    identity = Identity.from_seed("resident", "relay-bounds-loose-#{suffix}")
+    author = Identity.from_seed("author", "relay-bounds-loose-author-#{suffix}")
+    base = Op.new(author, @replica, [], :command, {:post, "base"})
+    off_list = off_list_op(identity, [base.id])
+    stored = Op.new(identity, @replica, [base.id], :command, {:post, 1})
+    path = Path.join(tmp_dir, "loose.log")
+
+    assert :ok =
+             @replica
+             |> Log.new()
+             |> Log.append!(base)
+             |> Log.append!(off_list)
+             |> Log.append!(stored)
+             |> Log.dump(path)
+
+    parent = self()
+
+    capture_log(fn ->
+      send(parent, {:ctx, boot(tmp_dir, "loose", path: path, identity: identity, base: base)})
+    end)
+
+    assert_receive {:ctx, ctx}
+    forged = %{stored | body: {:post, 1.0}}
+    assert forged == stored
+    refute forged === stored
+    before = File.read!(path)
+
+    assert {:error, :stored_op_too_large} = Holder.relay(ctx.holder, identity.realm_id, forged)
+    assert File.read!(path) == before
+    assert {:ok, %{accepted: []}} = Holder.relay(ctx.holder, identity.realm_id, stored)
+  end
+
+  @tag :tmp_dir
   test "a relay-enabled holder with a stored operation it cannot encode reports it, serves reads and refuses relays",
        %{tmp_dir: tmp_dir} do
     suffix = System.unique_integer([:positive])

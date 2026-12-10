@@ -514,6 +514,26 @@ defmodule LatticeCarrierServer.CourierTest do
   end
 
   @tag :tmp_dir
+  test "a courier call with a wrong review is refused as before, ahead of the relay caps",
+       context do
+    author = Identity.from_seed("author", "courier-test-author")
+    stored = Op.new(author, @replica, [], :command, {:post, "stored"})
+    put_limits(max_log_entries: 1)
+    initial = Log.append!(Log.new(@replica), stored)
+    {holder, path, author} = holder(context, relay_realms: ["author"], initial_log: initial)
+    attach_refused()
+    assert :ok = Holder.prove_durability(holder)
+    assert {:ok, snapshot} = Holder.courier_snapshot(holder)
+    op = Op.new(author, @replica, [], :command, {:post, "second"})
+    review = %{reviewed(snapshot, op) | candidate_digest: <<0::256>>}
+    before = File.read!(path)
+
+    assert {:error, :invalid_courier_review} = Holder.courier(holder, op, review)
+    refute_receive {:relay_refused, _meta}, 200
+    assert File.read!(path) == before
+  end
+
+  @tag :tmp_dir
   test "the courier is held to the relay entry cap of a relay-enabled holder", context do
     author = Identity.from_seed("author", "courier-test-author")
     stored = Op.new(author, @replica, [], :command, {:post, "stored"})

@@ -34,10 +34,13 @@ defmodule LatticeCarrierServer.RelayBudgetTest do
     assert :ok = Client.close(first)
 
     second = authenticated_client(instance, server_identity, relay_identity)
-    reasons = burst(second, 60)
+    # One fewer than a full bucket: a budget reset by the reconnect grants all
+    # of them. The shared one refuses some unless the machine stalls for the
+    # ten seconds a full refill takes.
+    reasons = burst(second, 119)
     assert :ok = Client.close(second)
 
-    assert Enum.count(reasons, &(&1 == "rate_limited")) >= 30
+    assert Enum.any?(reasons, &(&1 == "rate_limited"))
   end
 
   test "two realms on one instance have separate budgets" do

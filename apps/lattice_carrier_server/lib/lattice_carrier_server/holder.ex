@@ -320,10 +320,10 @@ defmodule LatticeCarrierServer.Holder do
          {:ok, current} <- snapshot_token(state),
          :ok <- match_review(token, current, op),
          {:ok, candidate, report, outcome} <- courier_candidate(state.log, op),
-         :ok <- courier_bounds(state, op, outcome, candidate),
          :ok <- courier_write_proven(state, outcome),
          {:ok, digest} <- courier_digest(candidate),
-         true <- digest == token.candidate_digest do
+         true <- digest == token.candidate_digest,
+         :ok <- courier_bounds(state, op, outcome, candidate) do
       case persist_relay(candidate, report, state) do
         {:reply, {:ok, _}, next} ->
           receipt = Map.merge(availability(candidate), %{reference_id: op.id, outcome: outcome})
@@ -494,10 +494,11 @@ defmodule LatticeCarrierServer.Holder do
   # Runs once the realm is known to be allowed to relay. A replay of an
   # operation stored exactly writes nothing, so it answers as it did before
   # these bounds, on a blocked holder too. Anything else is refused by a block
-  # and then measured.
+  # and then measured. The comparison is strict: `1` and `1.0` are different
+  # operations, and the second would write quarantine evidence.
   defp relay_admit(op, state) do
     cond do
-      Map.get(state.log.ops, op.id) == op -> :ok
+      Map.get(state.log.ops, op.id) === op -> :ok
       state.relay_blocked -> bounds({:error, :stored_op_too_large})
       true -> bounds(RelayBounds.admit_op(op))
     end

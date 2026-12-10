@@ -69,6 +69,12 @@ defmodule LatticeCarrierServer.RelayBounds do
       {:ok, frame} -> {:ok, byte_size(Jason.encode!(frame))}
       _refused -> :unmeasured
     end
+  rescue
+    # The encoder raises on a term its listing check let through (a negative
+    # integer, a float). Such an operation can never be served either. Only a
+    # direct caller can offer one: no delivery stores it, and a log file that
+    # holds one is refused at boot as an invalid structure.
+    _error -> :unmeasured
   end
 
   @doc """
