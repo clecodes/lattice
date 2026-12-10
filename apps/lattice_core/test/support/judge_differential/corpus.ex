@@ -557,10 +557,10 @@ defmodule JudgeDifferential.Corpus do
   end
 
   defp candidates("arity", _w, tpl, key, _idx) do
-    tuples = tuple_paths({tpl.body, tpl.cap})
+    term = [tpl.body, tpl.cap]
 
-    for {path, size} <- tuples, extra <- [:grow, :shrink], size > 0 or extra == :grow do
-      {body, cap} = change_arity({tpl.body, tpl.cap}, path, extra, key)
+    for {path, size} <- tuple_paths(term), change <- [:grow, :shrink], size > 0 or change == :grow do
+      [body, cap] = change_arity(term, path, change, key)
       Map.merge(tpl, %{body: body, cap: cap, post: nil, variants: []})
     end
     |> rotate(key)
