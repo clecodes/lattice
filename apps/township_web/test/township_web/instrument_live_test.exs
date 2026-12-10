@@ -1338,7 +1338,13 @@ defmodule TownshipWeb.InstrumentLiveTest do
   test "an unverified source renders only an explicit unavailable state", %{conn: conn} do
     previous = Application.fetch_env!(:township_web, :instrument_source)
     Application.put_env(:township_web, :instrument_source, FailingSource)
-    on_exit(fn -> Application.put_env(:township_web, :instrument_source, previous) end)
+    # The page reuses the result verified at start, so the swapped source needs a refresh.
+    TownshipWeb.InstrumentSource.refresh()
+
+    on_exit(fn ->
+      Application.put_env(:township_web, :instrument_source, previous)
+      TownshipWeb.InstrumentSource.refresh()
+    end)
 
     {:ok, view, _html} = live(conn, "/township")
     degraded = render(view)
