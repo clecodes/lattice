@@ -22,7 +22,11 @@ pinned behaviour with a committed vector. The fix is in the judges.
 
 The invariant to reach: a Treehouse verdict or status depends on an op's dependency **set**. Two
 copies of one op that differ only in the order or repetition of `deps` give the same result in
-the BEAM and in TypeScript, and an op that is accepted today is still accepted.
+the BEAM and in TypeScript. An op accepted today is still accepted, with two exceptions that
+follow from the invariant (as built, PR #312): a wrapper whose stored list repeats an entry was
+refused and is now judged like the author's list; and where two wrappers compete for one target,
+a repeated entry on one stored copy used to drop that copy and let the other through, and now
+both are refused, as they already are when neither copy is altered.
 
 ## Current state
 
@@ -65,7 +69,7 @@ Sites that only test membership or walk the graph (`Enum.all?(deps, ...)`, `fram
 export PATH="$HOME/.nvm/versions/node/v22.15.1/bin:$HOME/.asdf/installs/erlang/28.3.1/bin:$HOME/.asdf/installs/elixir/1.19.5-otp-28/bin:$PATH"
 ~/.asdf/shims/mix deps.get                       # fresh worktree
 (cd apps/lattice_core && ~/.asdf/shims/mix test test/treehouse)
-(cd clients/lattice-client && npm ci && npm run typecheck && npm test)
+(cd clients/lattice-client && npm ci && npm run typecheck && npm run treehouse && npm run member:continuity && npm run conformance)
 ~/.asdf/shims/mix format --check-formatted
 ```
 
