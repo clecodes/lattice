@@ -307,6 +307,15 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     assert out =~ "participant_observer.seed"
     refute File.exists?(Path.join(mixed, "public_seeds"))
 
+    # A fixture without the current personas is refused on any rerun, published or not.
+    stale = prepare!(Path.join(dir, "stale"))
+    File.rm!(Path.join([stale, "identities", "participant_steward.seed"]))
+    stale_bytes = snapshot(stale)
+    {out, status} = run(["--dir", stale], [])
+    assert status != 0
+    assert out =~ "predates the current personas"
+    assert snapshot(stale) == stale_bytes
+
     old = prepare!(Path.join(dir, "old"))
     port = marker(old)["base_port"]
     File.write!(Path.join(old, ".prepared.json"), Jason.encode!(%{"base_port" => port}))

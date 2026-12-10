@@ -47,18 +47,20 @@ fi
 export DEMO_SLOTS="$SLOTS"
 SLOT_BASE_PORT=4220
 
-DEMO_DIR="${DEMO_ECOSYSTEM_DIR:-/data/demo_ecosystem}"
+# The fixture lives at one fixed path on the volume. Caddy serves the endpoint summary and the public
+# seeds from it, and the prepare lock is its sibling. Another DEMO_ECOSYSTEM_DIR is refused rather
+# than followed: Caddy would keep serving this path, and a path under the web root would publish
+# every seed file.
+DEMO_DIR="/data/demo_ecosystem"
+if [[ -n "${DEMO_ECOSYSTEM_DIR:-}" && "$DEMO_ECOSYSTEM_DIR" != "$DEMO_DIR" ]]; then
+  echo "DEMO_ECOSYSTEM_DIR is not supported in this image: the fixture is always ${DEMO_DIR}." >&2
+  exit 1
+fi
 FLY_HOST="${PHX_HOST:-${FLY_APP_NAME:+${FLY_APP_NAME}.fly.dev}}"
 PUBLIC_ORIGIN="${DEMO_PUBLIC_ORIGIN:-${FLY_HOST:+https://${FLY_HOST}}}"
 
 mkdir -p "$DEMO_DIR"
-# The canonical path, with no trailing slash, dot or symbolic link: the prepare lock is named from
-# it, and the prepare script refuses a directory named through a link.
-DEMO_DIR="$(CDPATH="" cd -P -- "$DEMO_DIR" && pwd -P)"
 chmod 700 "$DEMO_DIR"
-# Caddy serves the endpoint summary and the public seeds from the directory prepared and checked
-# below, whatever DEMO_ECOSYSTEM_DIR was set to.
-export DEMO_ECOSYSTEM_DIR="$DEMO_DIR"
 
 # There is no adoption branch: a volume without the completion marker is refused by the prepare
 # script, and a fixture that was not prepared with random keys never serves a public origin or

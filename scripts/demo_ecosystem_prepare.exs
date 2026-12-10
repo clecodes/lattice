@@ -129,6 +129,7 @@ defmodule DemoEcosystemPrepare do
 
     case prepared_marker(dir) do
       {:ok, prepared_port, marker} when opts.base_port in [nil, prepared_port] ->
+        require_current_personas!(dir)
         require_random_keys!(dir, marker, opts)
         IO.puts("Demo ecosystem already prepared at #{dir} (pass --reset to regenerate).")
         refresh_publication(dir, prepared_port, opts.public_origin, opts.export_demo_seeds)
@@ -195,6 +196,26 @@ defmodule DemoEcosystemPrepare do
   end
 
   defp refuse_derived_publication!(_opts), do: :ok
+
+  # A fixture from before the steward persona has a marker but not the identities the launchers and
+  # the starter now ask for; it would start and then answer every seed request with a 404.
+  defp require_current_personas!(dir) do
+    missing =
+      Enum.reject(
+        @personas,
+        &File.exists?(Path.join([dir, "identities", "participant_#{&1}.seed"]))
+      )
+
+    if missing != [] do
+      abort(
+        "the fixture in #{dir} has no #{Enum.join(missing, ", ")} identity: it predates the " <>
+          "current personas. Pass --reset to regenerate it (this discards the demo logs). " <>
+          "Nothing was written."
+      )
+    end
+
+    :ok
+  end
 
   # An existing fixture serves a public origin or exports seeds only when its marker says its keys
   # were random (a derived fixture, an old marker and an adopted volume all lack that) and no key on
