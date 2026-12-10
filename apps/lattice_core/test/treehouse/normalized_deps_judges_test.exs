@@ -60,6 +60,23 @@ defmodule Treehouse.NormalizedDepsJudgesTest do
       end
     end
 
+    test "a create_space of another arity is not a competing creation, on either copy", ctx do
+      no_argument =
+        Op.new(ctx.root, ctx.replica, [ctx.genesis.id], :command, {:create_space, []},
+          cap: elem(ctx.genesis.body, 1).id
+        )
+
+      for copy <- [no_argument | variants(no_argument)] do
+        assert_same_op(no_argument, copy)
+        retained = log(ctx, [ctx.genesis, copy])
+
+        assert {:ok, %{status: :incomplete, pending: [creation]}} =
+                 Space.prepare_bounded_creation(ctx.root, ctx.input, "Canopy", retained)
+
+        assert creation.id == ctx.creation.id
+      end
+    end
+
     defp log(ctx, ops), do: Log.from_ops(ctx.replica, Map.new(ops, &{&1.id, &1}))
 
     defp initialization(ctx, creation),

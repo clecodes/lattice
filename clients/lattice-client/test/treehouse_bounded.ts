@@ -211,6 +211,16 @@ await rejects(() => prepareTreehouseBoundedSpaceCreation({ replica: vector.nonce
     await rejects(() => prepareTreehouseBoundedSpaceCreation({ replica: vector.nonce_replica, name: vector.name, signer: root,
       retained: [...withPin, copy] }), "different_initialization");
   }
+  // A create_space of another arity is not a rival creation, on either copy, as in the BEAM.
+  const noArgument = await authorCarrierOp({ replica: rivalCreate.replica, deps: rivalCreate.deps, signer: root, kind: "command", cap: rivalCreate.cap,
+    body: ["tuple", [["atom", "create_space"], ["list", []]]] });
+  const without = await prepareTreehouseBoundedSpaceCreation({ replica: vector.nonce_replica, name: vector.name, signer: root, retained: withPin });
+  for (const copy of [noArgument, { ...noArgument, deps: [...noArgument.deps, noArgument.deps[0]!] }]) {
+    assert.equal(copy.id, noArgument.id);
+    const again = await prepareTreehouseBoundedSpaceCreation({ replica: vector.nonce_replica, name: vector.name, signer: root, retained: [...withPin, copy] });
+    assert.equal(again.status, without.status);
+    assert.deepEqual(again.pending.map((frame) => frame.id), without.pending.map((frame) => frame.id));
+  }
 }
 // PR review: a revoked root capability yields no bootstrap; an op that would quarantine never leaves.
 const revocation = await authorTownshipRevocation({ replica: vector.replica, deps: [pin.id], signer: root, delegationId: carrierDelegationsFromFrames([creation.pending[0]!])[0]!.id });

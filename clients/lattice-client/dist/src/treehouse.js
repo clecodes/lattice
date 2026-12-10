@@ -136,6 +136,8 @@ export async function treehouseCatalogBootstrapsFromFrames(input) {
         return invalid;
     }
 }
+// The creation helpers count the same rivals as the BEAM pattern `{:create_space, [_]}`: any
+// one-argument create_space on this genesis, well-formed or not; another arity is not one.
 function sameSingleDep(deps, id) {
     const normalized = normalizeDeps(deps);
     return normalized.length === 1 && normalized[0] === id;
@@ -170,7 +172,7 @@ export async function prepareTreehouseSpaceCreation(input) {
         throw new Error("incomplete_retained_history");
     const ops = carrierOpsToSemanticOps(retained, {}, treehouseCommandDecoders("Treehouse.Space"));
     if (ops.some((op) => (op.kind === "authority" && op.authority?.type === "genesis" && op.id !== genesis.id) ||
-        (op.kind === "command" && op.command === "create_space" && sameSingleDep(op.deps, genesis.id) && op.id !== name.id)))
+        (op.kind === "command" && op.command === "create_space" && op.commandError !== "bad_command_arity" && sameSingleDep(op.deps, genesis.id) && op.id !== name.id)))
         throw new Error("different_initialization");
     return { replica: genesis.replica, profile: "legacy_root_only", status: treehouseSpaceInitialization(ops), pending: [genesis, name].filter((frame) => !ids.has(frame.id)) };
 }

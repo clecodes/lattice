@@ -82,7 +82,7 @@ export async function prepareTreehouseBoundedSpaceCreation(input: {
       body[1][0]![0] === "atom" && body[1][0]![1] === "genesis";
   };
   if (retained.some((frame) => structuralGenesis(frame) && frame.id !== genesis.id && !pins.has(frame.id)) ||
-    ops.some((op) => op.kind === "command" && op.command === "create_space" && normalizeDeps(op.deps).length === 1 && normalizeDeps(op.deps)[0] === genesis.id && op.id !== created.id)) {
+    ops.some((op) => op.kind === "command" && op.command === "create_space" && op.commandError !== "bad_command_arity" && normalizeDeps(op.deps).length === 1 && normalizeDeps(op.deps)[0] === genesis.id && op.id !== created.id)) {
     throw new Error("different_initialization");
   }
   return { replica: genesis.replica, profile: "bounded_root_only", status: treehouseSpaceInitialization(ops),

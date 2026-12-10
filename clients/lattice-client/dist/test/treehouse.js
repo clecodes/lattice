@@ -221,5 +221,14 @@ console.log("PASS ill-formed UTF-16 text is refused before signing, matching BEA
         await sameOp(rival, copy);
         await assert.rejects(() => prepareTreehouseSpaceCreation({ replica, name: "Canopy", signer, retained: [normGenesis, copy] }), /different_initialization/);
     }
+    // A create_space of another arity is not a rival creation, on either copy, as in the BEAM.
+    const noArgument = await authorCarrierOp({ replica: normGenesis.replica, deps: [normGenesis.id], signer, kind: "command", cap: rival.cap,
+        body: ["tuple", [["atom", "create_space"], ["list", []]]] });
+    for (const copy of [noArgument, ...depsVariants(noArgument)]) {
+        await sameOp(noArgument, copy);
+        const again = await prepareTreehouseSpaceCreation({ replica, name: "Canopy", signer, retained: [normGenesis, copy] });
+        assert.equal(again.status, "incomplete");
+        assert.deepEqual(again.pending, [normCreation]);
+    }
     console.log("PASS reordered or repeated deps give the same Space initialization status and creation refusal");
 }
