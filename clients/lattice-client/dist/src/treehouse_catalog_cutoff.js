@@ -1,3 +1,4 @@
+import { diag } from "./diag";
 import { verifyEd25519 } from "./signature";
 import { canonicalUint64Scalar, portableUint64Scalar } from "./uint64";
 import { canonicalBase64Bytes, canonicalBytesForCarrierOp, canonicalBytesForCarrierTerm, canonicalHash } from "./codec";
@@ -206,7 +207,8 @@ export async function deriveTreehouseCatalogCutoff(input) {
                 ["list", ops.map((op) => recordTerm(op))], ["list", rejected.map((op) => recordTerm(op, true))]]]);
         return { ok: true, cutoff: { replica: snapshot.replica, frontier, logDigest: await canonicalHash(bytes) }, canonicalBytes: bytes, ops, rejected };
     }
-    catch {
+    catch (e) {
+        diag("cutoff:derive:catch(209)", e);
         return invalid;
     }
 }
@@ -224,13 +226,15 @@ async function inspectFrame(raw, replica, accepted) {
         portable = body && cap;
     }
     catch (error) {
+        diag("cutoff:term:catch(221)", error);
         return error instanceof UnsupportedCutoff ? "unsupported" : accepted ? "invalid" : "unsupported";
     }
     let bytes;
     try {
         bytes = canonicalBytesForCarrierOp(raw);
     }
-    catch {
+    catch (e) {
+        diag("cutoff:canonicalBytes:catch(224)", e);
         return accepted ? "invalid" : "unsupported";
     }
     const hashMatches = await canonicalHash(bytes) === raw.id;
@@ -238,7 +242,9 @@ async function inspectFrame(raw, replica, accepted) {
     try {
         signatureMatches = sig.length === 64 && verifyEd25519(sig, bytes, author);
     }
-    catch { /* invalid signature is retained evidence */ }
+    catch (e) {
+        diag("cutoff:verifyEd25519:catch(227)", e); /* invalid signature is retained evidence */
+    }
     if ((hashMatches && signatureMatches) !== accepted)
         return "invalid";
     // Check representable authenticity before a portability refusal can hide it.

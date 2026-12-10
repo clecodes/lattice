@@ -1,3 +1,4 @@
+import { diag } from "./diag";
 import { canonicalUint64Scalar } from "./uint64";
 // Raw observation is wider than wire admission (64 generic composites), so a
 // signed depth-65 refusal can still be authenticated. Neither result is authority.
@@ -39,28 +40,39 @@ function withinJsonBounds(frame, maxDepth) {
                 pending.pop();
                 continue;
             }
-            if (++nodes > CATALOG_RAW_NODE_LIMIT)
+            if (++nodes > CATALOG_RAW_NODE_LIMIT) {
+                diag("raw_bounds:nodes", undefined, String(nodes));
                 return false;
+            }
             const value = next.value;
             if (typeof value === "string") {
-                if (/[\uD800-\uDFFF]/u.test(value) || value.length > MAX_STRING_BYTES - bytes)
+                if (/[\uD800-\uDFFF]/u.test(value) || value.length > MAX_STRING_BYTES - bytes) {
+                    diag("raw_bounds:str_surrogate_or_len", undefined, `len=${value.length} bytes=${bytes}`);
                     return false;
+                }
                 bytes += encoder.encode(value).length;
-                if (bytes > MAX_STRING_BYTES)
+                if (bytes > MAX_STRING_BYTES) {
+                    diag("raw_bounds:bytes_over", undefined, `bytes=${bytes} maxDepth=${maxDepth}`);
                     return false;
+                }
             }
             else if (value !== null && typeof value === "object") {
-                if (pending.length > maxDepth || active.has(value))
+                if (pending.length > maxDepth || active.has(value)) {
+                    diag("raw_bounds:depth_or_cycle", undefined, `pending=${pending.length} maxDepth=${maxDepth}`);
                     return false;
+                }
                 active.add(value);
                 pending.push({ values: Array.isArray(value) ? value.values() : fields(value), owner: value });
             }
-            else if (value !== null && typeof value !== "number" && typeof value !== "boolean")
+            else if (value !== null && typeof value !== "number" && typeof value !== "boolean") {
+                diag("raw_bounds:bad_type", undefined, typeof value);
                 return false;
+            }
         }
         return true;
     }
-    catch {
+    catch (e) {
+        diag("raw_bounds:withinJsonBounds:catch", e);
         return false;
     }
 }
@@ -120,7 +132,8 @@ export function withinCatalogRawObservationBounds(frame) {
         }
         return true;
     }
-    catch {
+    catch (e) {
+        diag("raw_bounds:observation:catch", e);
         return false;
     }
 }

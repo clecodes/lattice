@@ -1,3 +1,4 @@
+import { diag } from "./diag";
 import { parseCatalogArtifactJson } from "./treehouse_catalog_json";
 import { portableUint64Scalar } from "./uint64";
 import { verifyEd25519 } from "./signature";
@@ -54,6 +55,7 @@ export async function prepareTreehouseCatalogInstallation(input) {
         return issue("propose", value.store.expected, next, null, true, ids, [selected.id], [], []);
     }
     catch (error) {
+        diag("trust:prepare:catch", error);
         return rejection(error);
     }
 }
@@ -73,7 +75,8 @@ export async function evaluateTreehouseCatalogTrust(input) {
             if (!stateValid(original))
                 fail("trust_recovery_required");
         }
-        catch {
+        catch (e) {
+            diag("trust:eval:saved_copy_or_valid_catch(133)", e);
             fail("trust_recovery_required");
         }
         // Capture both origins synchronously. Incoming cloning errors must not hide
@@ -89,17 +92,21 @@ export async function evaluateTreehouseCatalogTrust(input) {
             }
         }
         catch (error) {
+            diag("trust:eval:candidate_catch(141)", error);
             candidateError = error;
         }
         const checked = await evaluateSnapshot({ installed: original, expected: { trustRevision: 0, historyGeneration: 0 },
             incoming: { catalogs: [], rotations: [], histories: [], cutoffProofs: [] } }, true);
-        if (checked.kind === "reject")
+        if (checked.kind === "reject") {
+            diag("trust:eval:firstpass_reject(144)", undefined, JSON.stringify({ reason: checked.reason, detail: checked.detail }));
             fail("trust_recovery_required");
+        }
         if (candidate === undefined)
             throw candidateError;
         return await evaluateSnapshot({ installed: original, ...candidate }, false);
     }
     catch (error) {
+        diag("trust:eval:outer_catch(147)", error);
         return rejection(error);
     }
 }
@@ -401,6 +408,7 @@ async function evaluateSnapshot(value, originalOnly) {
             if (reopened.kind !== "reject")
                 return decision;
         }
+        diag("trust:snapshot:catch(380)", error, `originalOnly=${originalOnly}`);
         return rejection(error);
     }
 }
@@ -426,7 +434,7 @@ class Refusal extends Error {
         this.info = info;
     }
 }
-function fail(reason, ids = []) { throw new Refusal(reason, detail(ids)); }
+function fail(reason, ids = []) { diag("trust:fail:" + reason, new Error("fail " + reason)); throw new Refusal(reason, detail(ids)); }
 function rejection(error) {
     return error instanceof Refusal ? { kind: "reject", reason: error.reason, detail: error.info } : { kind: "reject", reason: "malformed_catalog", detail: detail() };
 }
@@ -485,7 +493,8 @@ function candidateResourceRefusal(origins) {
             return new Refusal("control_history_limit");
         return new Refusal("invalid_verified_history");
     }
-    catch {
+    catch (e) {
+        diag("trust:candidateResourceRefusal:catch(451)", e);
         return new Refusal("malformed_catalog");
     }
 }
@@ -715,7 +724,8 @@ async function observeHistory(raw) {
     try {
         frames = raw.frames.map(decodeCarrierOpFrame);
     }
-    catch {
+    catch (e) {
+        diag("trust:decodeFrames:catch(625)", e);
         fail("unsupported_cutoff");
     }
     const product = family === "space" ? "Treehouse.Space" : "Treehouse.Thread";
@@ -754,7 +764,8 @@ async function authenticatedRawHeader(value, replica) {
             return null;
         return { id: frame.id, deps: frame.deps };
     }
-    catch {
+    catch (e) {
+        diag("trust:catch_null(656)", e);
         return null;
     }
 }

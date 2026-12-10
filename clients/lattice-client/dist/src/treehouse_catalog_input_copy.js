@@ -1,5 +1,6 @@
+import { diag } from "./diag";
 import { CATALOG_RAW_NODE_LIMIT, CATALOG_RAW_STRING_LIMIT, CATALOG_RAW_EVIDENCE_DEPTH_LIMIT } from "./treehouse_catalog_raw_bounds";
-function malformed() { throw new Error("malformed_catalog"); }
+function malformed() { const e = new Error("malformed_catalog"); diag("input_copy:malformed", e); throw e; }
 export class CatalogInputResourceError extends Error {
 }
 const metricBits = BigInt(Math.ceil(Math.log2(Math.max(CATALOG_RAW_NODE_LIMIT, CATALOG_RAW_STRING_LIMIT) + 2)));
@@ -92,6 +93,7 @@ function stringBytes(value) {
 }
 function exhaust(budget) {
     const error = new CatalogInputResourceError();
+    diag("input_copy:exhaust", error, JSON.stringify({ n: budget.nodes, b: budget.bytes }));
     budget.failure = error;
     throw error;
 }
@@ -132,6 +134,7 @@ function* children(value, frame, budget, memo) {
         keys = Reflect.ownKeys(value);
     }
     catch (error) {
+        diag("input_copy:ownKeys:catch(121)", error);
         if (!array || !(error instanceof RangeError))
             throw error;
         // Preserve the operator-approved engine-ceiling exception. This early
@@ -185,6 +188,7 @@ export function copyCatalogInput(input, evidenceBounds) {
         return capture(input, evidenceBounds, budget);
     }
     catch (error) {
+        diag("input_copy:copyCatalogInput:catch(168)", error);
         // Caller metadata may throw an error from another capture. Only this
         // walk's own measured overflow can change the owner's refusal priority.
         if (error instanceof CatalogInputResourceError && error !== budget?.failure)
