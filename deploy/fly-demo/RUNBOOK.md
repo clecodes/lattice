@@ -489,7 +489,20 @@ repeats or finishes the reset.
 2. Snapshot (section 1). It holds derivable keys: keep it to read, never to serve.
 3. Record the five current `peer_pubkey` values:
    `curl -s https://lattice-demo-wss.fly.dev/demo-endpoints.json | jq -c '[.endpoints[].peer_pubkey]'`.
-4. Deploy with a token nobody used before, for example the date and time. The marker remembers
+4. List the fixture directory on the serving machine, before the deploy, while it can still be
+   reached:
+
+   ```sh
+   fly ssh console -a lattice-demo-wss --machine 85762e9f022508 -C 'ls -A /data/demo_ecosystem'
+   ```
+
+   The reset deletes the directory only when it recognizes every entry, and refuses it untouched
+   otherwise, which leaves the new machine down and out of reach of `fly ssh`. Every name listed
+   must be one of: `manifest.json`, `demo-endpoints.json`, `identities`, `logs`, `public_seeds`,
+   `slots` (a directory), `.prepared.json`, `manifest.json.tmp`, `demo-endpoints.json.tmp`, or a
+   file named `treehouse-routes-<name>.json` or `township-pairing-<name>.json`. If anything else
+   is there, stop: move it out of the directory (it is in the snapshot) and list again.
+5. Deploy with a token nobody used before, for example the date and time. The marker remembers
    only the latest token, so a token used for an earlier reset regenerates the fixture again and
    discards everything relayed since. `-e` lasts for that deploy only; a later plain `fly deploy`
    has no token, which keeps the fixture:
@@ -498,7 +511,7 @@ repeats or finishes the reset.
    fly deploy -a lattice-demo-wss --image <new ref> -e DEMO_FIXTURE_RESET_TOKEN=<new value>
    ```
 
-5. Checks, in this order. Stop at the first that fails.
+6. Checks, in this order. Stop at the first that fails.
    - `/livez` answers 200 (section 4 loop), and the in-VM `/readyz` answers 204.
    - `/demo-seed/founder` answers 404 (not 200 with the SPA page); `/demo-seed/steward`,
      `/demo-seed/neighbor` and `/demo-seed/observer` answer 200.
@@ -519,7 +532,7 @@ repeats or finishes the reset.
      holds no path.
    - Plan 762's cap check passes on all five instances.
    - Then the starter and mobile smokes (their own docs); never against another host.
-6. A phone or browser profile that holds a group or routes from the old fixture cannot connect
+7. A phone or browser profile that holds a group or routes from the old fixture cannot connect
    until it fetches the endpoint file and the persona seed again. That is expected.
 
 Rollback is not supported after the reset (section 6).

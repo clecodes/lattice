@@ -31,7 +31,8 @@ defmodule Lattice2.WitnessedBeaconRestoreTest do
     assert :ok = Log.dump(log, path)
 
     script = """
-    # Only application vocabulary is owned by the host. Log owns beacon vocabulary.
+    # Log owns the beacon vocabulary. The host names its application vocabulary here, as hosts
+    # did before a restore also loaded the closed carrier list (the next test covers that).
     _host_vocabulary = [:clerk, :admit, :post, :set_summary, :set_title, :close_matter,
       :reopen_matter, :remove_member, :link_election]
     case Lattice.Log.restore(#{inspect(path)}) do

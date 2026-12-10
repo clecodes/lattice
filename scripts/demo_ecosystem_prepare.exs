@@ -353,10 +353,11 @@ defmodule DemoEcosystemPrepare do
   # The lock directory is this run's own (lock_dir!/1 made it, and fails when it exists), so it
   # holds no earlier discarded copy.
   #
-  # Where the directory cannot be moved (a mount point), it is deleted in place, in an order a
+  # Where the directory cannot be moved (a mount point), it is emptied in place, in an order a
   # later run can finish: the marker is first overwritten with one that says no fixture is whole
   # (prepared_marker/1 does not read it as complete, reset!/1 still sees a marker) and is removed
-  # last, after everything else.
+  # last, after everything else. The directory itself stays: a mount point cannot be removed, and
+  # an empty directory is where a fresh prepare starts.
   defp discard!(dir) do
     discarded = Path.join(lock_path(dir), "discarded")
 
@@ -365,9 +366,10 @@ defmodule DemoEcosystemPrepare do
         File.rm_rf!(discarded)
 
       {:error, _reason} ->
-        File.write!(Path.join(dir, @marker), ~s({"resetting":true}\n))
+        marker = Path.join(dir, @marker)
+        File.write!(marker, ~s({"resetting":true}\n))
         for entry <- File.ls!(dir), entry != @marker, do: File.rm_rf!(Path.join(dir, entry))
-        File.rm_rf!(dir)
+        File.rm!(marker)
     end
   end
 

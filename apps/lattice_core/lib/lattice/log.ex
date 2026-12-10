@@ -409,8 +409,10 @@ defmodule Lattice.Log do
   # booted server VM loads modules lazily — so the decoder must bring the dump
   # format's substrate vocabulary with it before decoding: the struct modules a
   # dump embeds intern their own atom chunks when loaded, and the policy-map
-  # keys below belong to no single module. App-level atoms (roles, command
-  # names) remain the responsibility of the application modules the host loads.
+  # keys below belong to no single module. The closed carrier vocabulary comes
+  # too (see below): it is every atom a relayed op can name. An atom outside
+  # that list (a product's own role or command name that never crosses the
+  # wire) remains the responsibility of the application modules the host loads.
   defp ensure_dump_vocabulary do
     Enum.each([Op, Lattice.Authority.Delegation, MapSet], fn module ->
       {:module, ^module} = Code.ensure_loaded(module)
