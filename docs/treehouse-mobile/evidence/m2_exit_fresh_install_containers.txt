@@ -1,0 +1,18 @@
+M2 exit: on-disk timestamps backing the fresh joiner install on C6AA2B68 (iPhone 17, iOS 26.5).
+Read on 2026-11-30 after the run, from ~/Library/Developer/CoreSimulator/Devices/C6AA2B68-BF84-4706-9127-874888FA318F/data
+with stat and xattr only (the simulator was not booted or touched). Times are EST (UTC-5).
+
+Treehouse containers (com.apple.containermanager.identifier = net.treetopdevs.treehouse.mobile):
+  Containers/Bundle/Application/1303C18A-F3EB-4241-99F4-4BB9E730F8DD  born 2026-11-30 14:34:09  (holds Treehouse.app)
+  Containers/Data/Application/319616E9-651D-4C7A-9A99-348300DF418C    born 2026-11-30 14:34:08
+No other Treehouse bundle or data container exists on this device, so the app that created the key at 14:57
+(still 03) and joined ran on the install made at 14:34.
+
+Keychain:
+  Library/Keychains/keychain-2-debug.db-shm  modified 2026-11-30 14:33:43  (just before the install; consistent
+  with `simctl keychain reset` at that time, which this file cannot prove by itself)
+  Library/Keychains/keychain-2-debug.db-wal  modified 2026-11-30 15:11:01  (after the run)
+
+Still 01 (Welcome) is clocked 14:36; stills 02 to 04 are clocked 14:57. No file shows what happened in the 21-minute
+gap; the operator's notes place the one agent-device "Daemon request timed out" stall early on the joiner
+(m2_exit_record.md, Setup), which presumably accounts for it. No Treehouse container was created in it.

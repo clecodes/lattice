@@ -254,6 +254,8 @@ ValidatedOriginal pass: canonical history union, early security checkpoint,
 shared graph/cutoff evaluation, accepted watermark and route candidates, sticky
 freeze fallback and wholly unadmitted overflow. Reciprocal controls use fresh
 TypeScript and independent BEAM inputs plus Rust-authored frames/catalogs.
+The sticky fallback is issued only if its checkpoint replays original-only;
+otherwise the candidate refusal is returned (row 614, D-990).
 This remains private, without IPC or installation.
 Numeric source adoption is implemented; complete aggregate resource and publication
 gates remain required. No installed-app completion is claimed.
@@ -361,7 +363,7 @@ Before exposing the full owner, account peak simultaneous owned JSON, merged
 history/frame serialization, parsed catalog preflight rows, proof indexes and policy views;
 a finite input cap alone is not proof of acceptable native memory/CPU cost.
 Measure encoded dense-array and wide-object pages without caller-owned incoming trees; keep logical node and policy-view maxima separate.
-Exact transport and pure-value node profiles pass. A valid TypeScript reopen refused during the full repository check and passed in a fresh diagnostic replay. The native PR waits on source failure resolution.
+Exact transport and pure-value node profiles pass. A valid TypeScript reopen refused during the full repository check and passed in a fresh diagnostic replay. That refusal is plan index row 611; it stays open and does not gate this plan (D-991).
 Prove genuine ordinary/frozen/fallback logical maxima and +1 refusals; measure repeated proof/view costs. In one immutable
 proof-observation context, reuse only exactly matching validated raw rows; changed
 metadata and new histories must revalidate. Preserve first raw representation and

@@ -1,5 +1,5 @@
-//! Internal retained-fold integration. No public evaluator, IPC or installation
-//! entry point exists until original-state and historical witness replay close.
+//! Internal retained fold: original-only replay, historical witness replay and the
+//! incoming fold. No public evaluator, IPC or installation entry point exists yet.
 use super::{
     artifact::Artifact,
     chains::{self, ChainError, ChainObservation},
@@ -413,6 +413,12 @@ struct OriginalEvidence {
 /// block have all replayed. A candidate origin cannot construct this receipt.
 struct ValidatedOriginal {
     evidence: OriginalEvidence,
+}
+impl ValidatedOriginal {
+    /// Release the replayed snapshot without copying it.
+    fn into_raw(self) -> Value {
+        self.evidence.snapshot.into_raw()
+    }
 }
 impl OriginalEvidence {
     fn read(bytes: &[u8]) -> Result<Self, ChainError> {

@@ -1,0 +1,160 @@
+- generic [ref=e3]:
+  - generic [ref=e4]:
+    - generic [ref=e5]:
+      - strong [ref=e6]: Assisted Local Demo
+      - text: — Browser IndexedDB Custody · Plaintext Loopback Relay · Static Routes · No E2EE or Native Keychain
+    - generic [ref=e7]:
+      - text: "Tip: open a second tab with"
+      - link "?role=neighbor" [ref=e8] [cursor=pointer]:
+        - /url: "?role=neighbor"
+  - banner [ref=e9]:
+    - generic [ref=e10]:
+      - heading "Lattice Multi-App Ecosystem" [level=1] [ref=e11]
+      - paragraph [ref=e12]:
+        - text: One signed op-log substrate ·
+        - code [ref=e13]: "@treetopdevs/lattice-client"
+        - text: +
+        - code [ref=e14]: "@treetopdevs/lattice-shell-kit"
+    - generic [ref=e15]:
+      - generic [ref=e16]:
+        - generic [ref=e17]: "Identity:"
+        - combobox "Identity:" [ref=e18]:
+          - option "demo-founder (root/clerk/steward)"
+          - option "demo-neighbor (member/borrower)" [selected]
+          - option "demo-observer (read-only)"
+          - option "ephemeral browser key"
+      - generic [ref=e19]: demo-neighbor · HBuLZGzkFX
+      - button "Online (Live Push)" [ref=e63] [cursor=pointer]
+      - button "Sync Now" [ref=e21] [cursor=pointer]
+      - button "Clear Cache" [ref=e22] [cursor=pointer]
+  - generic [ref=e64]:
+    - generic [ref=e65]: "treehouse_space: live · gen#5"
+    - generic [ref=e66]: "treehouse_thread: live · gen#10"
+    - generic [ref=e67]: "township_matter: live · gen#8"
+    - generic [ref=e68]: "toolshed_shed: live · gen#6"
+    - generic [ref=e69]: "toolshed_tool: live · gen#4"
+  - navigation "Demo apps" [ref=e23]:
+    - button "Treehouse (Group Chat)" [ref=e24] [cursor=pointer]
+    - button "Township (Civic Matter)" [ref=e25] [cursor=pointer]
+    - button "Toolshed (Tool Lending)" [ref=e26] [cursor=pointer]
+  - generic [ref=e27]:
+    - generic [ref=e28]:
+      - heading "Treehouse Space Canopy Demo Space" [level=2] [ref=e70]:
+        - generic [ref=e30]: Treehouse Space
+        - generic [ref=e31]: Canopy Demo Space
+      - generic [ref=e32]: replica:treehouse:space:v39Q93kd3UnKksFsj8xo1YUaO4KOmvw0muRh4KXaiDA#authority:bounded-continuation-v1#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek
+      - generic [ref=e71]:
+        - generic [ref=e72]:
+          - generic [ref=e73]:
+            - generic [ref=e74]: Members
+            - generic [ref=e75]: "1"
+          - generic [ref=e76]: demo-neighbor
+        - generic [ref=e78]:
+          - generic [ref=e79]:
+            - generic [ref=e80]: Linked Threads
+            - generic [ref=e81]: "1"
+          - generic [ref=e176]: "{ \"replica\": \"replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:AshzywOrCfNitAXFofPhGw3x4ElM5ZY-UlMp1u8Ggek\", \"title\": \"General\" }"
+      - paragraph [ref=e33]:
+        - text: Interoperates directly over the same carrier routes with the native Treehouse desktop app (
+        - code [ref=e34]: scripts/demo_ecosystem_treehouse.sh
+        - text: ).
+    - generic [ref=e35]:
+      - 'heading "Treehouse Thread: General open" [level=2] [ref=e83]':
+        - generic [ref=e37]: "Treehouse Thread: General"
+        - generic [ref=e38]: open
+      - generic [ref=e168]: Signed and queued Treehouse post.
+      - generic [ref=e84]:
+        - generic [ref=e85]:
+          - generic [ref=e86]:
+            - strong [ref=e87]: 3DUp7MrKxORBhH5fLUCJnaG+2DuSqlnWyoiyOYnD8K4=
+            - generic [ref=e88]: cOC2YPBsmY…
+          - generic [ref=e89]: Welcome to the unified Lattice demo relay!
+        - generic [ref=e151]:
+          - generic [ref=e152]:
+            - strong [ref=e153]: HBuLZ/GzkFX98XlhlhLrCiPqwwzv10lRvjAq7R2Mdi8=
+            - generic [ref=e154]: JvBgprMPfj…
+          - generic [ref=e155]: m1x-2 browser to phone
+        - generic [ref=e160]:
+          - generic [ref=e161]:
+            - strong [ref=e162]: HBuLZ/GzkFX98XlhlhLrCiPqwwzv10lRvjAq7R2Mdi8=
+            - generic [ref=e163]: A2MhU94njT…
+          - generic [ref=e164]: m1x-4 browser while phone paused
+        - generic [ref=e169]:
+          - generic [ref=e170]:
+            - strong [ref=e171]: 3DUp7MrKxORBhH5fLUCJnaG+2DuSqlnWyoiyOYnD8K4=
+            - generic [ref=e172]: VteIaATTnN…
+          - generic [ref=e173]: m1x-3 phone while paused, edited on phone
+      - generic [ref=e39]:
+        - textbox "Write a signed Treehouse post…" [ref=e40]
+        - button "Post" [disabled] [ref=e41]
+      - generic [ref=e42]:
+        - generic [ref=e43]: post cap ready
+        - button "Test Unauthorized Archive (Quarantine)" [ref=e44] [cursor=pointer]
+  - generic [ref=e45]:
+    - heading "Live DAG, Authority & Quarantine Inspector Treehouse.Space (treehouse_space)" [level=2] [ref=e46]:
+      - generic [ref=e47]: Live DAG, Authority & Quarantine Inspector
+      - combobox [ref=e48]:
+        - option "Treehouse.Space (treehouse_space)" [selected]
+        - option "Treehouse.Thread (treehouse_thread)"
+        - option "Township.Matter (township_matter)"
+        - option "Toolshed.Shed (toolshed_shed)"
+        - option "Toolshed.Tool (toolshed_tool)"
+    - generic [ref=e49]:
+      - generic [ref=e50]: "ops: 5"
+      - generic [ref=e51]: "honored: 5"
+      - generic [ref=e52]: "quarantined: 0"
+      - generic [ref=e91]: "admin: demo-founder"
+      - generic [ref=e92]: "moderator: demo-founder"
+    - generic [ref=e93]:
+      - generic [ref=e94]: Active & Historical Delegations
+      - generic [ref=e96]:
+        - generic [ref=e97]:
+          - generic [ref=e98]: R2RoUud8_TeA…
+          - generic [ref=e99]: demo-founder → demo-founder
+          - generic [ref=e100]: unleased
+        - generic [ref=e101]: ops=[admit_member, attest_member_key_v1, catalog_bootstrap_v1, create_space, create_thread, issue_invitation, remove_member, replace_catalog_v1, revoke_invitation] roles=[admin, moderator]
+    - table [ref=e54]:
+      - rowgroup [ref=e55]:
+        - row [ref=e56]:
+          - columnheader "Op ID" [ref=e57]
+          - columnheader "Author" [ref=e58]
+          - columnheader "Kind" [ref=e59]
+          - columnheader "Command" [ref=e60]
+          - columnheader "Cap" [ref=e61]
+          - columnheader "Status" [ref=e62]
+      - rowgroup [ref=e102]:
+        - row [ref=e103]:
+          - cell "mNiks3NYTu…" [ref=e104]
+          - cell "demo-founder" [ref=e105]
+          - cell "authority" [ref=e106]
+          - cell "genesis admin" [ref=e107]
+          - cell "—" [ref=e108]
+          - cell "honored" [ref=e109]
+        - row [ref=e111]:
+          - cell "M5bAF-Ipxt…" [ref=e112]
+          - cell "demo-founder" [ref=e113]
+          - cell "command" [ref=e114]
+          - cell "create_space" [ref=e115]
+          - cell "R2RoUud8_T" [ref=e116]
+          - cell "honored" [ref=e117]
+        - row [ref=e119]:
+          - cell "n9FJk5IvO8…" [ref=e120]
+          - cell "demo-founder" [ref=e121]
+          - cell "command" [ref=e122]
+          - cell "create_thread" [ref=e123]
+          - cell "R2RoUud8_T" [ref=e124]
+          - cell "honored" [ref=e125]
+        - row [ref=e127]:
+          - cell "ryKIkGWT19…" [ref=e128]
+          - cell "demo-founder" [ref=e129]
+          - cell "command" [ref=e130]
+          - cell "issue_invitation" [ref=e131]
+          - cell "R2RoUud8_T" [ref=e132]
+          - cell "honored" [ref=e133]
+        - row [ref=e135]:
+          - cell "4-rg1h6FN0…" [ref=e136]
+          - cell "demo-founder" [ref=e137]
+          - cell "command" [ref=e138]
+          - cell "admit_member" [ref=e139]
+          - cell "R2RoUud8_T" [ref=e140]
+          - cell "honored" [ref=e141]

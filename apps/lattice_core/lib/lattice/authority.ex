@@ -86,6 +86,8 @@ defmodule Lattice.Authority do
   # Separates a replica *name* from the root-key commitment bound into its id.
   @root_marker "#root:"
   @witnessed_beacon_horizon 9_007_199_254_740_991
+  # Every key of a `%Delegation{}` (including `:__struct__`); the signature-check memo key.
+  @delegation_keys Map.keys(Delegation.__struct__())
 
   @type analysis :: %{
           quarantine: MapSet.t(Op.id()),
@@ -646,21 +648,17 @@ defmodule Lattice.Authority do
     {commitment, genesis_ids, succession_ids} = deleg_context(log, ordered)
     delegations = collect_delegations(ordered)
     supported? = Continuation.family(log.replica) != :unsupported
-    beacons = live_beacons(log, ordered, delegations, commitment, genesis_ids, succession_ids)
 
+    {beacons, deleg_valid} =
+      live_beacons(log, ordered, delegations, commitment, genesis_ids, succession_ids)
+
+    # `deleg_valid` holds each collected delegation's validation verdict from
+    # the same pass, so a requested id costs a lookup, not a second validation.
     Map.new(delegation_ids, fn id ->
       active? =
         case Map.fetch(delegations, id) do
           {:ok, %{deleg: %Delegation{} = d}} ->
-            supported? and
-              validate_delegation(
-                d,
-                delegations,
-                commitment,
-                genesis_ids,
-                succession_ids,
-                log.replica
-              ) == :ok and
+            supported? and Map.fetch!(deleg_valid, id) == :ok and
               not chain_lapsed?(d, delegations, beacons)
 
           _ ->
@@ -671,7 +669,8 @@ defmodule Lattice.Authority do
     end)
   end
 
-  # The beacons `expired?/2` accepts, computed once.
+  # The beacons `expired?/2` accepts, computed once, with the delegation
+  # verdicts they were judged against.
   defp live_beacons(log, ordered, delegations, commitment, genesis_ids, succession_ids) do
     ancestors = Dag.all_ancestors(Log.ops(log))
 
@@ -681,7 +680,7 @@ defmodule Lattice.Authority do
     root = resolve_root(ordered, delegations, deleg_valid, commitment)
     beacon_policies = collect_beacon_policy_sources(ordered, delegations, deleg_valid, root)
     {beacons, _beacon_q} = collect_beacons(ordered, ancestors, root, beacon_policies)
-    beacons
+    {beacons, deleg_valid}
   end
 
   # `expired?/2`'s predicate against an already-computed beacon set.
@@ -872,20 +871,42 @@ defmodule Lattice.Authority do
   # same grant appended by two realms). Track valid introducing op ids separately from
   # invalid same-id forgeries so an early bad signature cannot poison the genuine
   # delegation, while the forged op is still quarantined for audit.
+  #
+  # `checked` memoizes `valid_sig?/1` per delegation's struct fields (never per id:
+  # a same-id forgery differs in some field), so re-introducing identical bytes in
+  # many ops costs one signature check, not one per op. Extra map keys, which
+  # `valid_sig?/1` never reads, are dropped from the key.
   defp collect_delegations(ordered) do
-    Enum.reduce(ordered, %{}, fn op, acc ->
-      case delegation_in(op) do
-        nil ->
-          acc
+    {acc, _checked} =
+      Enum.reduce(ordered, {%{}, %{}}, fn op, {acc, checked} ->
+        case delegation_in(op) do
+          nil ->
+            {acc, checked}
 
-        %Delegation{} = d ->
-          collect_delegation_intro(acc, d, op.id)
-      end
-    end)
+          %Delegation{} = d ->
+            {valid?, checked} = checked_sig(checked, d)
+            {collect_delegation_intro(acc, d, op.id, valid?), checked}
+        end
+      end)
+
+    acc
   end
 
-  defp collect_delegation_intro(acc, %Delegation{} = d, op_id) do
-    if Delegation.valid_sig?(d) do
+  defp checked_sig(checked, %Delegation{} = d) do
+    key = Map.take(d, @delegation_keys)
+
+    case checked do
+      %{^key => valid?} ->
+        {valid?, checked}
+
+      _ ->
+        valid? = Delegation.valid_sig?(d)
+        {valid?, Map.put(checked, key, valid?)}
+    end
+  end
+
+  defp collect_delegation_intro(acc, %Delegation{} = d, op_id, valid?) do
+    if valid? do
       collect_valid_delegation_intro(acc, d, op_id)
     else
       collect_invalid_delegation_intro(acc, d, op_id)
@@ -988,36 +1009,98 @@ defmodule Lattice.Authority do
   end
 
   defp validate_delegations(delegations, commitment, genesis_ids, succession_ids, log_replica) do
-    Map.new(delegations, fn
-      {id, %{deleg: %Delegation{} = d}} ->
-        {id,
-         validate_delegation(d, delegations, commitment, genesis_ids, succession_ids, log_replica)}
+    {results, _memo} =
+      Enum.reduce(delegations, {%{}, %{}}, fn
+        {id, %{deleg: %Delegation{} = d}}, {results, memo} ->
+          {result, memo} =
+            validate_delegation_memo(
+              d,
+              delegations,
+              commitment,
+              genesis_ids,
+              succession_ids,
+              log_replica,
+              memo
+            )
 
-      {id, %{deleg: nil}} ->
-        {id, {:error, :bad_delegation_sig}}
-    end)
+          {Map.put(results, id, result), memo}
+
+        {id, %{deleg: nil}}, {results, memo} ->
+          {Map.put(results, id, {:error, :bad_delegation_sig}), memo}
+      end)
+
+    results
   end
 
-  defp validate_delegation(
+  # One delegation's verdict without a shared memo (single-id entry points).
+  defp validate_delegation(d, delegations, commitment, genesis_ids, succession_ids, log_replica) do
+    {result, _memo} =
+      validate_delegation_memo(
+        d,
+        delegations,
+        commitment,
+        genesis_ids,
+        succession_ids,
+        log_replica,
+        %{}
+      )
+
+    result
+  end
+
+  # A delegation's verdict depends only on itself and its ancestors (its id is a
+  # content hash covering `parent_id`, so chains are acyclic), never on which child
+  # asked. `memo` maps id => verdict so each signature is checked once per analysis.
+  defp validate_delegation_memo(
+         %Delegation{id: id} = d,
+         delegations,
+         commitment,
+         genesis_ids,
+         succession_ids,
+         log_replica,
+         memo
+       ) do
+    case memo do
+      %{^id => result} ->
+        {result, memo}
+
+      _ ->
+        {result, memo} =
+          compute_delegation(
+            d,
+            delegations,
+            commitment,
+            genesis_ids,
+            succession_ids,
+            log_replica,
+            memo
+          )
+
+        {result, Map.put(memo, id, result)}
+    end
+  end
+
+  defp compute_delegation(
          %Delegation{} = d,
          delegations,
          commitment,
          genesis_ids,
          succession_ids,
-         log_replica
+         log_replica,
+         memo
        ) do
     cond do
       not Delegation.valid_sig?(d) ->
-        {:error, :bad_delegation_sig}
+        {{:error, :bad_delegation_sig}, memo}
 
       # A capability scoped to one replica is honored only on that replica's log.
       # Matches `cap_ok/9` and `verify_chain/2`: replica mismatch always rejects,
       # including on legacy unbound log names.
       d.replica != log_replica ->
-        {:error, :wrong_replica}
+        {{:error, :wrong_replica}, memo}
 
       is_nil(d.parent_id) ->
-        validate_rootless_delegation(d, commitment, genesis_ids, succession_ids)
+        {validate_rootless_delegation(d, commitment, genesis_ids, succession_ids), memo}
 
       true ->
         validate_child_delegation(
@@ -1026,7 +1109,8 @@ defmodule Lattice.Authority do
           commitment,
           genesis_ids,
           succession_ids,
-          log_replica
+          log_replica,
+          memo
         )
     end
   end
@@ -1061,27 +1145,29 @@ defmodule Lattice.Authority do
          commitment,
          genesis_ids,
          succession_ids,
-         log_replica
+         log_replica,
+         memo
        ) do
     case Map.fetch(delegations, d.parent_id) do
       {:ok, %{deleg: %Delegation{} = parent}} ->
-        parent_validation =
-          validate_delegation(
+        {parent_validation, memo} =
+          validate_delegation_memo(
             parent,
             delegations,
             commitment,
             genesis_ids,
             succession_ids,
-            log_replica
+            log_replica,
+            memo
           )
 
-        validate_attenuation(d, parent, parent_validation)
+        {validate_attenuation(d, parent, parent_validation), memo}
 
       {:ok, %{deleg: nil}} ->
-        {:error, :invalid_parent}
+        {{:error, :invalid_parent}, memo}
 
       :error ->
-        {:error, :missing_parent}
+        {{:error, :missing_parent}, memo}
     end
   end
 
@@ -1110,9 +1196,13 @@ defmodule Lattice.Authority do
         {op_id, reason}
       end
 
+    # A valid introduction already implies a verified signature: collection
+    # records an op id in `op_ids` only after `valid_sig?/1` held for that op's
+    # delegation, so no per-op recheck is needed here. Only `:authority` ops are
+    # collected, so other kinds are skipped before any field of `d` is read.
     invalid_genesis =
-      for %Op{id: op_id, body: {:genesis, %Delegation{} = d, _policies}} <- ordered,
-          Delegation.valid_sig?(d),
+      for %Op{id: op_id, kind: :authority, body: {:genesis, %Delegation{} = d, _policies}} <-
+            ordered,
           valid_delegation_intro?(delegations, d, op_id),
           reason = invalid_genesis_reason(d, deleg_valid[d.id], commitment),
           not is_nil(reason),

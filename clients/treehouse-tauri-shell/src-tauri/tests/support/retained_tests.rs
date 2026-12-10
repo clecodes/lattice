@@ -740,15 +740,15 @@ fn json_number_values_equal(a: &Value, b: &Value) -> bool {
     }
 }
 
-fn assert_full_decisions(requests: &[Value], max_bytes: usize) {
-    assert_full_decisions_by(requests, max_bytes, |a, b| a == b);
+fn assert_full_decisions(requests: &[Value], max_bytes: usize) -> Vec<Value> {
+    assert_full_decisions_by(requests, max_bytes, |a, b| a == b)
 }
 
 fn assert_full_decisions_by(
     requests: &[Value],
     max_bytes: usize,
     equal: fn(&Value, &Value) -> bool,
-) {
+) -> Vec<Value> {
     let request = serde_json::json!({"cases":&requests});
     let ts: Value = serde_json::from_slice(&catalog_peer::output(
         "ts",
@@ -933,6 +933,7 @@ fn assert_full_decisions_by(
             panic!("full native decision differs: {}", request["name"]);
         }
     }
+    ts.to_vec()
 }
 
 #[test]
@@ -1631,55 +1632,12 @@ fn complete_original_replay_matches_both_actual_public_owners_before_incoming() 
         requests.push(json!({"name":name,"input":input}));
     }
     assert_eq!(requests.len(), 67);
-    let input = json!({"cases":&requests});
-    let ts: Value = serde_json::from_slice(&catalog_peer::output(
-        "ts",
-        "resolver-consume",
-        Some(&input),
-        32 * 1024 * 1024,
-    ))
-    .unwrap();
-    let beam: Value = serde_json::from_slice(&catalog_peer::output(
-        "beam",
-        "resolver-consume",
-        Some(&input),
-        32 * 1024 * 1024,
-    ))
-    .unwrap();
-    let ts_rows = ts["results"].as_array().unwrap();
-    let beam_rows = beam["results"].as_array().unwrap();
-    assert_eq!(ts_rows.len(), requests.len());
-    assert_eq!(beam_rows.len(), requests.len());
-    for ((request, ts), beam) in requests.iter().zip(ts_rows).zip(beam_rows) {
-        if ts["decision"] != beam["decision"] {
-            std::fs::write(
-                "/tmp/lattice-native-original-source-mismatch-request.json",
-                serde_json::to_vec(&json!({"cases":[request]})).unwrap(),
-            )
-            .unwrap();
-            std::fs::write(
-                "/tmp/lattice-native-original-source-mismatch-ts.json",
-                serde_json::to_vec(ts).unwrap(),
-            )
-            .unwrap();
-            std::fs::write(
-                "/tmp/lattice-native-original-source-mismatch-beam.json",
-                serde_json::to_vec(beam).unwrap(),
-            )
-            .unwrap();
-            panic!(
-                "actual owners disagree for {}: TS {}/{}; BEAM {}/{}",
-                request["name"],
-                ts["decision"]["kind"],
-                ts["decision"]["reason"],
-                beam["decision"]["kind"],
-                beam["decision"]["reason"]
-            );
-        }
-    }
+    // Exercise the integration boundaries, not only the sealed validator, so a future
+    // union shortcut cannot bypass saved-state replay on either plane.
+    let ts_rows = assert_full_decisions(&requests, 32 * 1024 * 1024);
     let mut accepted = 0;
     let mut rejected = 0;
-    for (request, row) in requests.iter().zip(ts["results"].as_array().unwrap()) {
+    for (request, row) in requests.iter().zip(&ts_rows) {
         let result =
             OriginalEvidence::read(&serde_json::to_vec(&request["input"]["installed"]).unwrap())
                 .and_then(OriginalEvidence::validate);
@@ -1711,3 +1669,78 @@ fn complete_original_replay_matches_both_actual_public_owners_before_incoming() 
     assert!(accepted >= 20);
     assert!(rejected >= 16);
 }
+
+// Row 614: a blocked fallback is issued only when its checkpoint replays
+// original-only; otherwise the candidate refusal is returned and nothing is
+// persisted, so the step's own original state still reopens.
+#[test]
+fn row614_unreplayable_sticky_fallback_rejects_in_all_three_owners() {
+    let table: Value = serde_json::from_slice(&catalog_peer::output(
+        "ts",
+        "sticky-fallback-produce",
+        None,
+        32 * 1024 * 1024,
+    ))
+    .unwrap();
+    let requests: Vec<Value> = table["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|case| {
+            let mut case = case.clone();
+            case.as_object_mut().unwrap().remove("decision");
+            case
+        })
+        .collect();
+    assert_eq!(requests.len(), 18);
+    assert_full_decisions(&requests, 32 * 1024 * 1024);
+    let empty = br#"{"catalogs":[],"rotations":[],"histories":[],"cutoffProofs":[]}"#;
+    let evaluate = |installed: &Value, expected: &Value, incoming: &[u8]| {
+        incoming::evaluate(&serde_json::to_vec(installed).unwrap(), expected, incoming)
+    };
+    let (mut sticky, mut refused) = (0, 0);
+    for (index, request) in requests.iter().enumerate() {
+        let name = request["name"].as_str().unwrap();
+        let Some(case) = name.strip_suffix(":step") else {
+            continue;
+        };
+        let input = &request["input"];
+        let step = evaluate(
+            &input["installed"],
+            &input["expected"],
+            &serde_json::to_vec(&input["incoming"]).unwrap(),
+        );
+        assert_eq!(step["kind"], request["expectedKind"], "{name}");
+        assert_eq!(step["reason"], request["expectedReason"], "{name}");
+        let after = &requests[index + 1];
+        if step["kind"] == "retain_blocked" {
+            assert_eq!(after["name"], format!("{case}:reopen"));
+            assert_eq!(step["next"], after["input"]["installed"], "{name}");
+            let own = evaluate(&step["next"], &input["expected"], empty);
+            assert_eq!(own["kind"], after["expectedKind"], "{name} own reopen");
+            assert_eq!(own["reason"], after["expectedReason"], "{name} own reopen");
+            sticky += 1;
+        } else {
+            assert_eq!(step["kind"], "reject", "{name}");
+            assert_eq!(after["name"], format!("{case}:original"));
+            assert_eq!(after["input"]["installed"], input["installed"], "{name}");
+            let original = evaluate(&input["installed"], &input["expected"], empty);
+            assert_eq!(original["kind"], "retain_blocked", "{name} original");
+            assert_eq!(
+                original["reason"], after["expectedReason"],
+                "{name} original"
+            );
+            refused += 1;
+        }
+    }
+    assert_eq!((sticky, refused), (1, 3));
+    let recovery: Vec<&str> = requests
+        .iter()
+        .filter(|r| r["expectedReason"] == "trust_recovery_required")
+        .map(|r| r["name"].as_str().unwrap())
+        .collect();
+    assert!(recovery.is_empty(), "{recovery:?}");
+}
+
+#[path = "retained_review_findings_tests.rs"]
+mod review_findings;

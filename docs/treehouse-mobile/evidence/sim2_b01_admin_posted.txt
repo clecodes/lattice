@@ -1,0 +1,33 @@
+device: 0CD290A4 (iPhone 17 Pro)
+at: 2026-11-30T22:54:00Z
+agent-device snapshot (accessibility tree), taken right after sim2_b01_admin_posted.png
+Warning: ios snapshots are slow in this run: p95 1900ms over 58 captures. Possible causes: device load, app or dev server stuck, helper fallback, or stale daemon.
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 30 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [navigation-bar] "# General"
+    @e3 [button] "Threads"
+    @e4 [text] "# General"
+    @e5 [button] "Thread info"
+  @e6 [text] "Live"
+    @e7 [text] "Live"
+  @e8 [text] "Key check ZSNNbXNdm3"
+    @e9 [text] "Key check ZSNNbXNdm3"
+  @e10 [other] "Messages in General" [scrollable]
+    @e11 [scroll-area] [scrollable]
+      @e12 [text] "Today"
+        @e13 [text] "Today"
+      @e14 [text] "1 unread from here"
+      @e15 [other] "Robin. sim2-a1 first post from this phone's own key"
+      @e16 [other] "Robin. sim2-a2 second post after the relay restarted"
+      @e17 [other] "You. sim2-b1 admin post before the relay loss. On relay"
+        @e18 [text] "✓ On relay"
+          @e19 [text] "✓ On relay"
+      [content below scroll-area hidden]
+  @e24 [text-view] "Message text Write a message" [editable]
+    @e25 [other] "_UITextSelectionRangeAdjustmentContainerView" [unmeasured]
+      @e26 [other] "com.apple.text.grabber.leading" [unmeasured]
+      @e27 [other] "com.apple.text.grabber.leading" [unmeasured]
+  @e30 [button] "Post" [disabled]

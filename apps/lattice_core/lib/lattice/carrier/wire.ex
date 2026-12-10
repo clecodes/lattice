@@ -252,7 +252,7 @@ defmodule Lattice.Carrier.Wire do
   def encode_push_result(report), do: Map.put(encode_report(report), "type", "push_result")
 
   @spec decode_report(map()) ::
-          {:ok, Lattice.Sync.report()} | {:error, :malformed_term}
+          {:ok, Lattice.Sync.outcome()} | {:error, :malformed_term}
   def decode_report(%{
         "accepted" => accepted,
         "quarantined" => quarantined,

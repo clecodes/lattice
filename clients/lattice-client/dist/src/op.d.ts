@@ -209,5 +209,7 @@ export interface CustodyConsentEvidence {
 }
 /** Compare two opaque ordering keys. Returns >0 if a>b. */
 export declare function cmpHash(a: string, b: string): number;
+/** Sorted, de-duplicated dependency list: the form an op id and signature commit to. */
+export declare function normalizeDeps(deps: readonly string[]): string[];
 /** BEAM binary order for product values; opaque legacy ordering stays unchanged. */
 export declare function compareUtf8(a: string, b: string): number;

@@ -5,7 +5,10 @@ use super::{super::json, page_header, proof_metadata};
 use serde_json::{Map, Value};
 
 fn refusal(reason: &'static str) -> &'static str {
-    if reason == "observation_limit" {
+    // Both source owners refuse an unpaired surrogate as unreadable evidence after
+    // their page row checks: TypeScript parses the escape and then refuses the
+    // string; BEAM reaches the same refusal for an invalid UTF-8 binary.
+    if reason == "observation_limit" || reason == "observation_unreadable" {
         "invalid_verified_history"
     } else {
         "malformed_catalog"
@@ -73,7 +76,18 @@ mod tests {
     use serde_json::json;
     fn owned(bytes: &[u8]) -> Result<Value, &'static str> {
         page_header::validate(bytes)?;
-        let value = json::parse_observation(bytes).map_err(refusal)?;
+        let value = json::parse_observation(bytes).map_err(|reason| {
+            // The owned parser does not classify faults. Reuse the scan's
+            // first-fault classification, which json.rs pins against serde
+            // and review finding B4 pins against TS.
+            refusal(
+                if json::validate_observation(bytes) == Err("observation_unreadable") {
+                    "observation_unreadable"
+                } else {
+                    reason
+                },
+            )
+        })?;
         if !json::within_observation(&value, 205) {
             return Err("invalid_verified_history");
         }
@@ -128,6 +142,9 @@ mod tests {
         for raw in [
             r#"[{"x":0,"x":1}]"#,
             r#"["\ud800"]"#,
+            r#"[{"x":"\ud800"},{"x":0,"x":1}]"#,
+            r#"[{"x":0,"x":1},{"x":"\ud800"}]"#,
+            r#"[1e999,{"x":"\ud800"}]"#,
             "[1e999]",
             "[false,]",
             r#"{"unexpected":{"x":0,"x":1}}"#,
