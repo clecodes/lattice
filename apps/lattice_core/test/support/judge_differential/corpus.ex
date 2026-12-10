@@ -58,6 +58,9 @@ defmodule JudgeDifferential.Corpus do
   @text_forms 9
   @text_posts ~w(bom surrogate sig_padding author_padding sig_whitespace)a
   @delegation_posts ~w(drop extra empty_ops wrong_type)a
+
+  # The sweep of a class is positioned by the seed alone, in this many slots.
+  @seed_slots 8
   @uint_menu [
     9_007_199_254_740_990,
     9_007_199_254_740_991,
@@ -89,12 +92,14 @@ defmodule JudgeDifferential.Corpus do
   def build(seeds, opts \\ []) do
     classes = Keyword.get(opts, :classes) || @all_classes
 
+    # A case depends only on its seed, class and index: never on where the seed sits in
+    # the list, so a single seed or a case id reproduces exactly what the full run made.
     cases =
-      for {seed, seed_index} <- Enum.with_index(seeds),
+      for seed <- Enum.uniq(seeds),
           class <- @all_classes,
           class in classes,
           idx <- 0..(count(class) - 1),
-          do: make_case(seed, class, idx, seed_index * count(class) + idx)
+          do: make_case(seed, class, idx, rem(seed, @seed_slots) * count(class) + idx)
 
     cases = cases ++ if(Keyword.get(opts, :planted, false), do: planted_cases(), else: [])
 
@@ -116,13 +121,46 @@ defmodule JudgeDifferential.Corpus do
     {:dependency, 10_000}
   ]
 
+  @doc "The fixed `chain` specification: kind and depth of each case, by case index."
+  @spec chain_spec() :: [{:delegation | :dependency, pos_integer()}]
+  def chain_spec, do: @chain_spec
+
   @doc "The fixed `chain` cases at fixed depths (run in their own peer process)."
-  @spec build_chain([{:delegation | :dependency, pos_integer()}]) :: map()
-  def build_chain(spec \\ @chain_spec) do
+  @spec build_chain([{:delegation | :dependency, pos_integer()}], String.t() | nil) :: map()
+  def build_chain(spec \\ @chain_spec, only \\ nil) do
     spec
     |> Enum.with_index()
+    |> Enum.reject(fn {_, idx} -> only != nil and "chain/chain/#{idx}" != only end)
     |> Enum.map(fn {{kind, depth}, idx} -> chain_case(kind, depth, idx) end)
     |> wrap()
+  end
+
+  @doc """
+  Fixed cases, built only when asked for: `:chain` (the deep cases, `only` picks one id) and
+  `:custody` (one honest custody handoff whose recipient lands in state).
+  """
+  @spec build_fixed([:chain | :custody], String.t() | nil) :: map()
+  def build_fixed(kinds, only \\ nil) do
+    chain = if :chain in kinds, do: build_chain(@chain_spec, only)["cases"], else: []
+    custody = if :custody in kinds, do: [custody_case()], else: []
+
+    (chain ++ custody)
+    |> Enum.filter(&(only == nil or &1["id"] == only))
+    |> wrap()
+  end
+
+  defp custody_case do
+    w = world("tool", "custody/handoff/0")
+    member = Sim.identity(w.sim, "member")
+    clerk = Sim.identity(w.sim, "clerk")
+    consent = Consent.sign_custody(member, w.sim.replica, w.request.id, clerk.pub)
+
+    {sim, _} =
+      Sim.command(w.sim, "clerk", :custody_transfer, [member.pub, w.request.id, consent])
+
+    sim = Sim.sync_all(sim)
+    frames = sim |> Sim.log("root") |> Log.topo_ops() |> Enum.map(&frame_text/1)
+    case_map("custody/handoff/0", "custody", "tool", sim.replica, frames, [])
   end
 
   @doc "The corpus as the exact bytes written to the corpus file."

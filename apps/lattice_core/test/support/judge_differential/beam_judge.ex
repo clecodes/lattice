@@ -30,16 +30,47 @@ defmodule JudgeDifferential.BeamJudge do
     for kase <- cases, variant <- kase["variants"], do: judge_variant(kase, variant)
   end
 
+  # One variant that cannot be read or judged is reported as a crash and never stops the
+  # batch behind it.
   defp judge_variant(kase, variant) do
-    texts = Enum.map(variant["frames"], &Base.decode64!/1)
-    module = Map.fetch!(@modules, kase["profile"])
     base = %{"case" => kase["id"], "variant" => variant["name"], "crash" => nil}
+    empty = %{"frames" => [], "ops" => %{}, "state" => nil}
 
-    case stages(module, kase["replica"], texts) do
-      {:ok, result} -> Map.merge(base, result)
-      {:crash, stage, partial} -> Map.merge(base, Map.put(partial, "crash", stage))
+    with {:ok, texts} <- decode_frames(variant["frames"]),
+         {:ok, module} <- Map.fetch(@modules, kase["profile"]) do
+      case stages(module, kase["replica"], texts) do
+        {:ok, result} -> Map.merge(base, result)
+        {:crash, stage, partial} -> Map.merge(base, Map.put(partial, "crash", stage))
+      end
+    else
+      _ -> Map.merge(base, Map.put(empty, "crash", "corpus"))
+    end
+  rescue
+    _error ->
+      %{
+        "case" => kase["id"],
+        "variant" => variant["name"],
+        "crash" => "judge",
+        "frames" => [],
+        "ops" => %{},
+        "state" => nil
+      }
+  end
+
+  defp decode_frames(frames) when is_list(frames) do
+    Enum.reduce_while(frames, {:ok, []}, fn frame, {:ok, acc} ->
+      case is_binary(frame) && Base.decode64(frame) do
+        {:ok, text} -> {:cont, {:ok, [text | acc]}}
+        _ -> {:halt, :error}
+      end
+    end)
+    |> case do
+      {:ok, acc} -> {:ok, Enum.reverse(acc)}
+      other -> other
     end
   end
+
+  defp decode_frames(_), do: :error
 
   defp stages(module, replica, texts) do
     frames = Enum.map(texts, &frame_entry/1)

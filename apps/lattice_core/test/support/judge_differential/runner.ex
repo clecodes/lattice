@@ -38,10 +38,10 @@ defmodule JudgeDifferential.Runner do
   @spec run([String.t()]) :: {0 | 1 | 2, [String.t()]}
   def run(argv) do
     opts = parse(argv)
-    out_dir = out_dir(opts)
-    File.mkdir_p!(out_dir)
+    out_dir = opts |> out_dir() |> Path.expand()
+    work = work_dir(out_dir)
 
-    seeds = opts[:seeds] || load_seeds().seeds
+    seeds = Enum.uniq(opts[:seeds] || load_seeds().seeds)
     filtered = opts[:class] != nil or opts[:case] != nil
 
     corpus =
@@ -51,25 +51,26 @@ defmodule JudgeDifferential.Runner do
         planted: opts[:peer] == "planted"
       )
 
-    chain = if opts[:peer] == "node" and not filtered, do: Corpus.build_chain(), else: nil
+    fixed = fixed_corpus(opts, filtered)
 
-    corpus_path = Path.join(out_dir, "corpus.json")
+    corpus_path = Path.join(work, "corpus.json")
     File.write!(corpus_path, Corpus.encode(corpus))
 
-    beam = BeamJudge.judge_file(corpus_path, Path.join(out_dir, "beam.jsonl"))
-    peer = peer_lines(opts[:peer], corpus_path, beam, out_dir)
+    beam = BeamJudge.judge_file(corpus_path, Path.join(work, "beam.jsonl"))
+    {peer, peer_status} = peer_lines(opts, corpus_path, beam, Path.join(work, "peer.jsonl"))
 
-    {chain_beam, chain_peer} = chain_lines(chain, out_dir)
+    {chain_beam, chain_peer, chain_status} = chain_lines(fixed, opts, work)
 
     result = compare(corpus, beam, peer)
-    chain_result = if chain, do: compare(chain, chain_beam, chain_peer), else: empty_result()
+    chain_result = if fixed, do: compare(fixed, chain_beam, chain_peer), else: empty_result()
     result = merge_results(result, chain_result)
 
     known = load_known(opts[:known])
-    digests = digest_report(corpus, chain, seeds, opts, filtered)
-    verdict = decide(result, known, digests, filtered)
+    digests = digest_report(corpus, fixed, seeds, opts, filtered)
+    peer_problems = Enum.reject([peer_status, chain_status], &(&1 == :ok))
+    verdict = decide(result, known, digests, filtered, peer_problems)
 
-    File.write!(Path.join(out_dir, "detail.json"), Json.encode(detail(result, verdict)))
+    write_atomically(Path.join(out_dir, "detail.json"), Json.encode(detail(result, verdict)))
     lines = summary(result, known, verdict, digests)
     {verdict.exit, lines}
   end
@@ -93,13 +94,14 @@ defmodule JudgeDifferential.Runner do
           case: :string,
           known: :string,
           out: :string,
-          peer: :string
+          peer: :string,
+          node: :string
         ]
       )
 
     opts
     |> Keyword.update(:seeds, nil, fn s ->
-      s |> String.split(",") |> Enum.map(&String.to_integer/1)
+      s |> String.split(",") |> Enum.map(&String.to_integer/1) |> Enum.uniq()
     end)
     |> Keyword.update(:class, nil, &String.split(&1, ","))
     |> Keyword.put_new(:peer, "node")
@@ -107,7 +109,48 @@ defmodule JudgeDifferential.Runner do
 
   defp out_dir(opts) do
     opts[:out] ||
-      Path.join(System.tmp_dir!(), "judge-differential-#{System.unique_integer([:positive])}")
+      Path.join(System.tmp_dir!(), "judge-differential-#{unique_suffix()}")
+  end
+
+  # Not repeated across fresh BEAMs: `System.unique_integer/1` restarts at a low counter.
+  defp unique_suffix do
+    "#{System.pid()}-#{System.os_time(:microsecond)}-#{System.unique_integer([:positive])}"
+  end
+
+  # Every run works in a directory of its own below the output directory, so two runs that
+  # share `--out` cannot replace the bytes the other is about to read.
+  defp work_dir(out_dir) do
+    File.mkdir_p!(out_dir)
+    work = Path.join(out_dir, "run-#{unique_suffix()}")
+    File.mkdir!(work)
+    work
+  end
+
+  defp write_atomically(path, bytes) do
+    tmp = path <> ".#{unique_suffix()}.tmp"
+    File.write!(tmp, bytes)
+    File.rename!(tmp, path)
+  end
+
+  # The fixed cases: `chain` runs by default with the Node peer, and both `chain` and
+  # `custody` run whenever they are asked for by class or by case id.
+  defp fixed_corpus(opts, filtered) do
+    kinds =
+      cond do
+        opts[:case] != nil ->
+          for kind <- [:chain, :custody], String.starts_with?(opts[:case], "#{kind}/"), do: kind
+
+        opts[:class] != nil ->
+          for kind <- [:chain, :custody], "#{kind}" in opts[:class], do: kind
+
+        not filtered and opts[:peer] == "node" ->
+          [:chain]
+
+        true ->
+          []
+      end
+
+    if kinds == [], do: nil, else: Corpus.build_fixed(kinds, opts[:case])
   end
 
   defp load_seeds do
@@ -130,43 +173,53 @@ defmodule JudgeDifferential.Runner do
 
   # --- Peers -------------------------------------------------------------------------
 
-  defp peer_lines("beam", corpus_path, _beam, out_dir),
-    do: BeamJudge.judge_file(corpus_path, Path.join(out_dir, "peer.jsonl"))
-
-  defp peer_lines("planted", _corpus_path, beam, _out_dir), do: PlantedPeer.transform(beam)
-
-  defp peer_lines("node", corpus_path, _beam, out_dir) do
-    run_node(corpus_path, Path.join(out_dir, "peer.jsonl"))
+  # Returns `{report lines, :ok | problem text}`. A peer that did not exit cleanly is a
+  # harness failure even when its report is complete.
+  defp peer_lines(opts, corpus_path, beam, out_path) do
+    case opts[:peer] do
+      "beam" -> {BeamJudge.judge_file(corpus_path, out_path), :ok}
+      "planted" -> {PlantedPeer.transform(beam), :ok}
+      "node" -> run_node(opts[:node], corpus_path, out_path)
+    end
   end
 
-  defp chain_lines(nil, _out_dir), do: {[], []}
+  defp chain_lines(nil, _opts, _work), do: {[], [], :ok}
 
-  defp chain_lines(chain, out_dir) do
-    path = Path.join(out_dir, "chain.json")
+  defp chain_lines(chain, opts, work) do
+    path = Path.join(work, "chain.json")
     File.write!(path, Corpus.encode(chain))
-
-    {BeamJudge.judge_file(path, Path.join(out_dir, "chain-beam.jsonl")),
-     run_node(path, Path.join(out_dir, "chain-peer.jsonl"))}
+    beam = BeamJudge.judge_file(path, Path.join(work, "chain-beam.jsonl"))
+    {peer, status} = peer_lines(opts, path, beam, Path.join(work, "chain-peer.jsonl"))
+    {beam, peer, status}
   end
 
-  defp run_node(corpus_path, out_path) do
+  defp run_node(node_path, corpus_path, out_path) do
     File.rm(out_path)
-    node = System.find_executable("node") || raise "node is not on PATH"
+    node = node_path || System.find_executable("node")
 
-    port =
-      Port.open({:spawn_executable, node}, [
-        :binary,
-        :exit_status,
-        :stderr_to_stdout,
-        {:cd, @client},
-        {:args,
-         ["--import", "tsx", "test/support/judge_differential_peer.ts", corpus_path, out_path]}
-      ])
+    if node == nil do
+      {[], "peer did not start: node is not on PATH"}
+    else
+      port =
+        Port.open({:spawn_executable, node}, [
+          :binary,
+          :exit_status,
+          :stderr_to_stdout,
+          {:cd, @client},
+          {:args,
+           ["--import", "tsx", "test/support/judge_differential_peer.ts", corpus_path, out_path]}
+        ])
 
-    {:os_pid, os_pid} = Port.info(port, :os_pid)
-    status = await_port(port, os_pid)
-    if status != 0, do: IO.puts(:stderr, "peer exited with status #{inspect(status)}")
-    read_lines(out_path)
+      os_pid =
+        case Port.info(port, :os_pid) do
+          {:os_pid, pid} -> pid
+          _ -> nil
+        end
+
+      status = await_port(port, os_pid)
+      problem = if status == 0, do: :ok, else: "peer exited with status #{inspect(status)}"
+      {read_lines(out_path), problem}
+    end
   end
 
   defp await_port(port, os_pid) do
@@ -175,18 +228,28 @@ defmodule JudgeDifferential.Runner do
       {^port, {:exit_status, status}} -> status
     after
       @peer_timeout ->
-        System.cmd("kill", [Integer.to_string(os_pid)])
+        if os_pid, do: System.cmd("kill", [Integer.to_string(os_pid)])
         :timeout
     end
   end
 
-  defp read_lines(path) do
+  @doc """
+  Read a JSON Lines report. A line that does not decode (the peer died while writing it) is
+  dropped, so the complete lines before it still count and the lost case reports as `crash`.
+  """
+  @spec read_lines(Path.t()) :: [map()]
+  def read_lines(path) do
     if File.exists?(path) do
       path
       |> File.stream!()
       |> Stream.map(&String.trim/1)
       |> Stream.reject(&(&1 == ""))
-      |> Enum.map(&Jason.decode!/1)
+      |> Enum.flat_map(fn line ->
+        case Jason.decode(line) do
+          {:ok, %{"case" => _, "variant" => _} = decoded} -> [decoded]
+          _ -> []
+        end
+      end)
     else
       []
     end
@@ -289,7 +352,7 @@ defmodule JudgeDifferential.Runner do
   defp reasons(line), do: Map.new(line["ops"], fn {id, v} -> {id, v["reason"]} end)
 
   defp reach(acc, %{"class" => class} = kase, beam_by)
-       when class != "baseline" and class != "planted" do
+       when class not in ["baseline", "planted", "custody"] do
     outcome =
       with line when not is_nil(line) <- beam_by[{kase["id"], "base"}],
            [index] <- kase["odd"],
@@ -330,7 +393,7 @@ defmodule JudgeDifferential.Runner do
 
   # --- Decision ----------------------------------------------------------------------
 
-  defp decide(result, known, digests, filtered) do
+  defp decide(result, known, digests, filtered, peer_problems) do
     pinned = Map.new(known, &{{&1["class"], &1["dimension"]}, &1})
     counts = Map.new(result.disagreements, fn {k, ids} -> {k, length(ids)} end)
 
@@ -339,7 +402,10 @@ defmodule JudgeDifferential.Runner do
     stale = for {k, _} <- pinned, not Map.has_key?(counts, k), do: k
 
     harness =
-      baseline_failures(counts) ++ reach_failures(result, filtered) ++ digest_failures(digests)
+      baseline_failures(counts) ++
+        reach_failures(result, filtered) ++
+        digest_failures(digests) ++
+        empty_failures(result) ++ peer_problems
 
     exit =
       cond do
@@ -371,14 +437,23 @@ defmodule JudgeDifferential.Runner do
         do: "class #{class} reaches no #{name} outcome"
   end
 
+  defp empty_failures(%{cases: cases}) when map_size(cases) == 0, do: ["no cases were selected"]
+  defp empty_failures(_), do: []
+
   defp digest_failures(%{mismatch: mismatch}),
     do: Enum.map(mismatch, &"corpus digest differs for #{&1}")
+
+  defp chain_digest?(nil), do: false
+
+  defp chain_digest?(%{"cases" => cases}),
+    do: Enum.any?(cases, &String.starts_with?(&1["id"], "chain/"))
 
   defp digest_report(corpus, chain, seeds, opts, filtered) do
     recorded = load_seeds().digests
 
     labels =
-      Enum.map(seeds, &Integer.to_string/1) ++ if(chain, do: ["chain"], else: [])
+      Enum.map(seeds, &Integer.to_string/1) ++
+        if(chain_digest?(chain), do: ["chain"], else: [])
 
     computed =
       for label <- labels, into: %{} do
@@ -398,6 +473,7 @@ defmodule JudgeDifferential.Runner do
 
   defp summary(result, known, verdict, digests) do
     pinned = Map.new(known, &{{&1["class"], &1["dimension"]}, &1["row"]})
+    wrong = Enum.map(verdict.wrong, fn {key, _found, _want} -> key end)
 
     class_lines =
       for {class, total} <- Enum.sort(result.cases) do
@@ -417,8 +493,13 @@ defmodule JudgeDifferential.Runner do
             row -> "pinned row #{row}"
           end
 
-        "disagreement class=#{class} dimension=#{dim} cases=#{length(ids)} #{status}"
+        line = "disagreement class=#{class} dimension=#{dim} cases=#{length(ids)} #{status}"
+
+        if status == "unpinned" or {class, dim} in wrong,
+          do: [line | case_id_lines(ids)],
+          else: [line]
       end
+      |> List.flatten()
 
     reach_lines =
       for {class, outcomes} <- Enum.sort(result.reach) do
@@ -439,6 +520,15 @@ defmodule JudgeDifferential.Runner do
 
     class_lines ++
       dim_lines ++ reach_lines ++ digest_lines ++ problems ++ ["exit #{verdict.exit}"]
+  end
+
+  # Case ids only: a case is reproduced from its id, and the id names no input.
+  defp case_id_lines(ids) do
+    sorted = Enum.sort(ids)
+    shown = Enum.take(sorted, 100)
+    more = length(sorted) - length(shown)
+
+    Enum.map(shown, &"  case #{&1}") ++ if(more > 0, do: ["  (and #{more} more)"], else: [])
   end
 
   defp detail(result, verdict) do

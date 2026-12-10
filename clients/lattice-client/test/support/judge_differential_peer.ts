@@ -77,8 +77,10 @@ function holderTree(value: unknown): unknown {
 function projectState(schema: ReplicaSchema, state: Record<string, unknown>) {
   const fields: Record<string, string> = {};
   for (const [name, spec] of Object.entries(schema.fields)) {
-    const authority = (spec as {authority?: string}).authority;
+    const {authority, gatedBy} = spec as {authority?: string; gatedBy?: string};
     if (authority !== undefined) fields[`holder:${authority}`] = digest(holderTree(state[name]));
+    // A field gated by an authority role holds a public key: compared as bytes, like a holder.
+    else if (gatedBy !== undefined) fields[name] = digest(holderTree(state[name]));
     else fields[name] = digest(tree(state[name]));
   }
   const sorted = Object.keys(fields).sort(compareCodePoints).map((k) => [k, fields[k]]);

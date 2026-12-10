@@ -52,9 +52,12 @@ function holderTree(value) {
 function projectState(schema, state) {
     const fields = {};
     for (const [name, spec] of Object.entries(schema.fields)) {
-        const authority = spec.authority;
+        const { authority, gatedBy } = spec;
         if (authority !== undefined)
             fields[`holder:${authority}`] = digest(holderTree(state[name]));
+        // A field gated by an authority role holds a public key: compared as bytes, like a holder.
+        else if (gatedBy !== undefined)
+            fields[name] = digest(holderTree(state[name]));
         else
             fields[name] = digest(tree(state[name]));
     }
