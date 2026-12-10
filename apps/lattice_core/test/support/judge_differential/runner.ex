@@ -216,19 +216,32 @@ defmodule JudgeDifferential.Runner do
           _ -> nil
         end
 
-      status = await_port(port, os_pid)
+      status = await_port(port, os_pid, System.monotonic_time(:millisecond) + @peer_timeout)
       problem = if status == 0, do: :ok, else: "peer exited with status #{inspect(status)}"
       {read_lines(out_path), problem}
     end
   end
 
-  defp await_port(port, os_pid) do
+  # The deadline is fixed when the peer starts: output from a wedged peer does not extend it.
+  defp await_port(port, os_pid, deadline) do
+    remaining = max(deadline - System.monotonic_time(:millisecond), 0)
+
     receive do
-      {^port, {:data, _}} -> await_port(port, os_pid)
-      {^port, {:exit_status, status}} -> status
+      {^port, {:data, _}} ->
+        await_port(port, os_pid, deadline)
+
+      {^port, {:exit_status, status}} ->
+        status
     after
-      @peer_timeout ->
+      remaining ->
         if os_pid, do: System.cmd("kill", [Integer.to_string(os_pid)])
+
+        try do
+          Port.close(port)
+        rescue
+          ArgumentError -> :ok
+        end
+
         :timeout
     end
   end
@@ -318,8 +331,9 @@ defmodule JudgeDifferential.Runner do
     |> Enum.min_by(&Enum.find_index(@dimensions, fn d -> d == &1 end), fn -> nil end)
   end
 
-  defp runtime_dimension(beam, nil), do: if(beam, do: "crash", else: nil)
+  # A variant missing from either report is a crash, including one missing from both.
   defp runtime_dimension(nil, _peer), do: "crash"
+  defp runtime_dimension(_beam, nil), do: "crash"
 
   defp runtime_dimension(beam, peer) do
     cond do

@@ -43,10 +43,12 @@ function tree(value) {
 }
 const digest = (value) => sha256Hex(JSON.stringify(value));
 // A holder is a public key: the materialized value is base64 text, compared as bytes.
-function holderTree(value) {
+function holderTree(value, keyBytes) {
     if (typeof value !== "string")
         return tree(value);
     const bytes = Buffer.from(value, "base64");
+    if (keyBytes !== undefined && bytes.length !== keyBytes)
+        return tree(value);
     return bytes.toString("base64") === value ? ["b", bytes.toString("hex")] : tree(value);
 }
 function projectState(schema, state) {
@@ -55,9 +57,10 @@ function projectState(schema, state) {
         const { authority, gatedBy } = spec;
         if (authority !== undefined)
             fields[`holder:${authority}`] = digest(holderTree(state[name]));
-        // A field gated by an authority role holds a public key: compared as bytes, like a holder.
+        // A gated field may hold a public key (compared as bytes) or ordinary text: only a
+        // canonical base64 string that decodes to exactly 32 bytes is a key.
         else if (gatedBy !== undefined)
-            fields[name] = digest(holderTree(state[name]));
+            fields[name] = digest(holderTree(state[name], 32));
         else
             fields[name] = digest(tree(state[name]));
     }

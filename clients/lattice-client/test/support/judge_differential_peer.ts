@@ -68,9 +68,10 @@ function tree(value: unknown): unknown {
 const digest = (value: unknown): string => sha256Hex(JSON.stringify(value));
 
 // A holder is a public key: the materialized value is base64 text, compared as bytes.
-function holderTree(value: unknown): unknown {
+function holderTree(value: unknown, keyBytes?: number): unknown {
   if (typeof value !== "string") return tree(value);
   const bytes = Buffer.from(value, "base64");
+  if (keyBytes !== undefined && bytes.length !== keyBytes) return tree(value);
   return bytes.toString("base64") === value ? ["b", bytes.toString("hex")] : tree(value);
 }
 
@@ -79,8 +80,9 @@ function projectState(schema: ReplicaSchema, state: Record<string, unknown>) {
   for (const [name, spec] of Object.entries(schema.fields)) {
     const {authority, gatedBy} = spec as {authority?: string; gatedBy?: string};
     if (authority !== undefined) fields[`holder:${authority}`] = digest(holderTree(state[name]));
-    // A field gated by an authority role holds a public key: compared as bytes, like a holder.
-    else if (gatedBy !== undefined) fields[name] = digest(holderTree(state[name]));
+    // A gated field may hold a public key (compared as bytes) or ordinary text: only a
+    // canonical base64 string that decodes to exactly 32 bytes is a key.
+    else if (gatedBy !== undefined) fields[name] = digest(holderTree(state[name], 32));
     else fields[name] = digest(tree(state[name]));
   }
   const sorted = Object.keys(fields).sort(compareCodePoints).map((k) => [k, fields[k]]);

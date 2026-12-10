@@ -99,7 +99,7 @@ defmodule JudgeDifferential.Corpus do
           class <- @all_classes,
           class in classes,
           idx <- 0..(count(class) - 1),
-          do: make_case(seed, class, idx, rem(seed, @seed_slots) * count(class) + idx)
+          do: make_case(seed, class, idx, Integer.mod(seed, @seed_slots) * count(class) + idx)
 
     cases = cases ++ if(Keyword.get(opts, :planted, false), do: planted_cases(), else: [])
 

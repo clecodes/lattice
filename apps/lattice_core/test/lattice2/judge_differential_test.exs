@@ -108,6 +108,16 @@ defmodule Lattice2.JudgeDifferentialTest do
     assert one["cases"] == Enum.filter(alone["cases"], &(&1["id"] == "202/text/0"))
   end
 
+  test "a negative seed builds a corpus the BEAM judge agrees with itself on", %{tmp_dir: dir} do
+    assert Corpus.build([-1], classes: ["baseline"])["cases"] != []
+
+    {code, lines, _} =
+      run(dir, ["--peer", "beam", "--class", "baseline", "--seeds", "-1", "--known", "none"])
+
+    assert code == 0
+    assert "class baseline: 8 cases, 0 disagreements" in lines
+  end
+
   test "a repeated seed is one seed", %{tmp_dir: dir} do
     classes = ["baseline", "text"]
     assert Corpus.build([101, 101], classes: classes) == Corpus.build([101], classes: classes)
