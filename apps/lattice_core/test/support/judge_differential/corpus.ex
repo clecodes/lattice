@@ -43,7 +43,6 @@ defmodule JudgeDifferential.Corpus do
   alias JudgeDifferential.Json
   alias Lattice.Authority.Delegation
   alias Lattice.Canonical
-  alias Lattice.Canonical.Atom, as: CanonicalAtom
   alias Lattice.Carrier.Wire
   alias Lattice.{Identity, Log, Op, Sim}
 
@@ -734,7 +733,8 @@ defmodule JudgeDifferential.Corpus do
 
   defp change_arity(term, path, :grow, key) do
     extra = choose([nil, 0, "x", :extra], key <> "/extra")
-    put_at(term, path, Tuple.append(get_at(term, path), extra))
+    tuple = get_at(term, path)
+    put_at(term, path, Tuple.insert_at(tuple, tuple_size(tuple), extra))
   end
 
   defp change_arity(term, path, :shrink, _key) do
