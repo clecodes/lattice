@@ -79,8 +79,10 @@ fi
 # token the marker already records, or none, keeps it. Set it with `fly deploy -e`. The reset runs
 # here, at the first boot of an image that refuses the old fixture, because that machine cannot be
 # reached to reset by hand. A crash mid-reset leaves no marker, so the next boot repeats it.
+# The token is passed as one --name=value word: as a separate word, a token that starts with a
+# dash would be read as a switch and stop the boot.
 if [[ -n "${DEMO_FIXTURE_RESET_TOKEN:-}" ]]; then
-  PREP_ARGS+=(--reset-token "$DEMO_FIXTURE_RESET_TOKEN")
+  PREP_ARGS+=("--reset-token=${DEMO_FIXTURE_RESET_TOKEN}")
 fi
 mix run --no-compile scripts/demo_ecosystem_prepare.exs "${PREP_ARGS[@]}"
 

@@ -223,6 +223,10 @@ hashes() { # <volume>: sha256 of manifest, endpoints, every log, and any slot cl
   vol_sh "$1" "cd ${FIXTURE} && sha256sum manifest.json demo-endpoints.json logs/*.log && if [ -d slots ]; then find slots -type f \\( -name log -o -name claims.json \\) | sort | xargs -r sha256sum; fi"
 }
 
+seed_hashes() { # <volume>: every entry under public_seeds with its type, and the sha256 of each file
+  vol_sh "$1" "cd ${FIXTURE} && if [ -L public_seeds ] || { [ -e public_seeds ] && [ ! -d public_seeds ]; }; then echo public-seeds-is-not-a-directory; elif [ -d public_seeds ]; then find public_seeds | sort | while IFS= read -r e; do if [ -L \"\$e\" ]; then echo \"link \$e\"; elif [ -d \"\$e\" ]; then echo \"dir \$e\"; elif [ -f \"\$e\" ]; then echo \"file \$e\"; else echo \"other \$e\"; fi; done; find public_seeds -type f | sort | xargs -r sha256sum; else echo no-public-seeds; fi"
+}
+
 slot_hashes() { # <volume>: sha256 of the slot claims and logs only
   vol_sh "$1" "cd ${FIXTURE}/slots && find . -type f \\( -name log -o -name claims.json \\) | sort | xargs -r sha256sum"
 }
@@ -465,6 +469,9 @@ if [[ -n "$LIVE_LOGS" ]]; then
 fi
 R3_OLD_KEYS="$(vol_sh "$VOL_B" "cat ${FIXTURE}/demo-endpoints.json" | jq -c '[.endpoints[].peer_pubkey]')"
 hashes "$VOL_B" >"$WORK/r3-before"
+# The old image exports its seeds, so the directory is already there: the refused boot must leave
+# it as it found it, file for file.
+seed_hashes "$VOL_B" >"$WORK/r3-seeds-before"
 
 # No token: the new image refuses the old fixture and changes nothing on the volume.
 R3_REFUSED=lattice-rehearsal-r3-refused
@@ -480,7 +487,8 @@ logs_have "$R3_REFUSED" "no completion marker" || {
 }
 hashes "$VOL_B" >"$WORK/r3-refused"
 diff -q "$WORK/r3-before" "$WORK/r3-refused" >/dev/null || fail "the refused boot changed a fixture file: $(diff "$WORK/r3-before" "$WORK/r3-refused")"
-vol_sh "$VOL_B" "test ! -e ${FIXTURE}/public_seeds" || fail "the refused boot exported seeds"
+seed_hashes "$VOL_B" >"$WORK/r3-seeds-refused"
+diff -q "$WORK/r3-seeds-before" "$WORK/r3-seeds-refused" >/dev/null || fail "the refused boot changed the exported seeds: $(diff "$WORK/r3-seeds-before" "$WORK/r3-seeds-refused" | sed 's/^\([<>]\) [0-9a-f]* /\1 /')"
 
 # A new token: the fixture is regenerated (new keys, a marker that records the token), then served.
 R3=lattice-rehearsal-r3

@@ -156,6 +156,11 @@ fly deploy -a lattice-demo-wss --image <new ref>
 
 Expect a short outage: one volume means one machine. `fly.toml` sets `DEMO_ADMISSION = "1"`.
 
+**The first deploy of the row 763 image does not use this command.** The volume then holds the old
+fixture, which the new image refuses, so this command leaves the machine down. Use section 10: it
+gives the deploy command with `DEMO_FIXTURE_RESET_TOKEN` and its own checks. Every later deploy
+uses the command above.
+
 ## 4. Health checks
 
 ```sh
@@ -187,10 +192,13 @@ Expect 404. A 204 means the image still proxies readiness publicly: the deploy d
   - "Demo admission ON";
   - "Demo admit listener ready".
 - `fly ssh console -a lattice-demo-wss --machine 85762e9f022508 -C 'cat /data/demo_ecosystem/.prepared.json'` shows
-  `"keys":"random"` and the `reset_token` of the deploy (`null` when none was given).
+  `"keys":"random"` and the `reset_token` of the latest reset (`null` only if the fixture was never
+  reset under a token; a deploy without a token keeps the one already recorded).
 - Re-run the op-count one-liner from step 0. Every count must be at least step 0's: the logs
   are append-only and public writers are live, so a higher count is a relayed op, not a fault.
-  A lower count, or a quarantined count that grew, is a fault.
+  A lower count, or a quarantined count that grew, is a fault. This comparison does not apply to a
+  deploy that resets the fixture (section 10): the reset replaces every log, so the counts start
+  again from the seeded ops and section 10's checks take its place.
 
 ## 5. Admit smoke with a throwaway key
 
@@ -470,7 +478,8 @@ The new image refuses the old fixture, and a machine that does not boot cannot b
 `fly ssh`, so the reset cannot follow the deploy. It runs at the first boot of the new image,
 requested by a new `DEMO_FIXTURE_RESET_TOKEN`. The prepare script regenerates the fixture once
 per token, records the token in the marker, and keeps the fixture on every later boot with the
-same token or none. A crash mid-reset leaves no marker, so the next boot repeats the reset.
+same token or none. A crash mid-reset leaves no marker, so the next boot under the same token
+repeats or finishes the reset.
 
 1. Rehearsal: `deploy/fly-demo/rehearse.sh` ends with `REHEARSAL OK` (section 0; needs Docker).
    R3 (old volume refused, then reset under a token) and R9 (in-image fixture check and publication
@@ -480,8 +489,10 @@ same token or none. A crash mid-reset leaves no marker, so the next boot repeats
 2. Snapshot (section 1). It holds derivable keys: keep it to read, never to serve.
 3. Record the five current `peer_pubkey` values:
    `curl -s https://lattice-demo-wss.fly.dev/demo-endpoints.json | jq -c '[.endpoints[].peer_pubkey]'`.
-4. Deploy with a token nobody used before. `-e` lasts for that deploy only; a later plain
-   `fly deploy` has no token, which keeps the fixture:
+4. Deploy with a token nobody used before, for example the date and time. The marker remembers
+   only the latest token, so a token used for an earlier reset regenerates the fixture again and
+   discards everything relayed since. `-e` lasts for that deploy only; a later plain `fly deploy`
+   has no token, which keeps the fixture:
 
    ```sh
    fly deploy -a lattice-demo-wss --image <new ref> -e DEMO_FIXTURE_RESET_TOKEN=<new value>

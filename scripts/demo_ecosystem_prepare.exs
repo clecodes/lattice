@@ -33,6 +33,10 @@ defmodule DemoEcosystemPrepare do
   # entry is one of these or a fixture entry, so a partly written fixture resets and a directory
   # holding anything else does not.
   @fixture_extra_entries ["public_seeds", "manifest.json.tmp", "demo-endpoints.json.tmp"]
+  # The relay's own entry: it keeps the demo slots in a directory inside the fixture. Without it a
+  # fixture with slots and no marker (the old image's volume) could not reset. Only a directory
+  # of this name counts.
+  @relay_entry "slots"
   @fixture_entry_patterns [
     ~r/\Atreehouse-routes-[A-Za-z0-9_-]+\.json\z/,
     ~r/\Atownship-pairing-[A-Za-z0-9_-]+\.json\z/
@@ -309,7 +313,7 @@ defmodule DemoEcosystemPrepare do
   # A token resets the fixture once: when the marker already records it the run is an ordinary one.
   # A fixture with no readable marker, or one that records another token (or none), is regenerated.
   # The reset is not recorded until the new fixture's marker is written, last, so a crash in between
-  # leaves no marker and the next boot repeats the reset.
+  # leaves no marker and the next boot repeats or finishes the reset (see reset!/1).
   defp reset_token_requires_reset?(_dir, nil), do: false
 
   defp reset_token_requires_reset?(dir, token) do
@@ -331,8 +335,8 @@ defmodule DemoEcosystemPrepare do
       entries == :not_a_directory ->
         Mix.raise("#{dir} exists and is not a directory; --reset will not delete it.")
 
-      @marker in entries or Enum.all?(entries, &fixture_entry?/1) ->
-        File.rm_rf!(dir)
+      @marker in entries or Enum.all?(entries, &fixture_entry?(dir, &1)) ->
+        discard!(dir)
 
       true ->
         Mix.raise(
@@ -342,8 +346,34 @@ defmodule DemoEcosystemPrepare do
     end
   end
 
-  defp fixture_entry?(name) do
+  # The directory leaves its path in one step, into this prepare's own lock directory, and is
+  # deleted there. A reset cut short therefore leaves either the fixture as it was or no fixture:
+  # never a half-deleted one that has lost its marker and that the next run must recognize again.
+  # What is left of the discarded copy goes with the lock (unlock_dir/1, or the entrypoint at boot).
+  # The lock directory is this run's own (lock_dir!/1 made it, and fails when it exists), so it
+  # holds no earlier discarded copy.
+  #
+  # Where the directory cannot be moved (a mount point), it is deleted in place, in an order a
+  # later run can finish: the marker is first overwritten with one that says no fixture is whole
+  # (prepared_marker/1 does not read it as complete, reset!/1 still sees a marker) and is removed
+  # last, after everything else.
+  defp discard!(dir) do
+    discarded = Path.join(lock_path(dir), "discarded")
+
+    case File.rename(dir, discarded) do
+      :ok ->
+        File.rm_rf!(discarded)
+
+      {:error, _reason} ->
+        File.write!(Path.join(dir, @marker), ~s({"resetting":true}\n))
+        for entry <- File.ls!(dir), entry != @marker, do: File.rm_rf!(Path.join(dir, entry))
+        File.rm_rf!(dir)
+    end
+  end
+
+  defp fixture_entry?(dir, name) do
     name == @marker or name in @fixture_entries or name in @fixture_extra_entries or
+      (name == @relay_entry and File.dir?(Path.join(dir, name))) or
       Enum.any?(@fixture_entry_patterns, &Regex.match?(&1, name))
   end
 
@@ -355,7 +385,9 @@ defmodule DemoEcosystemPrepare do
       {:ok, port, marker}
     else
       _ ->
-        if Enum.any?(@fixture_entries, &File.exists?(Path.join(dir, &1))),
+        # A marker that is there but does not say the fixture is whole (a reset cut short writes
+        # one, see discard!/1) is an unfinished fixture too, whatever else is left beside it.
+        if Enum.any?([@marker | @fixture_entries], &File.exists?(Path.join(dir, &1))),
           do: :incomplete,
           else: :absent
     end

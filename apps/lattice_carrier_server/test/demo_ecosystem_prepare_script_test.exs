@@ -180,7 +180,7 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     assert model.custody.holder == neighbor.pub
     refute model.custody.available?
     assert %{due_epoch: 1, overdue?: true} = model.loan
-    assert Enum.all?(model.requests, & &1.resolved?)
+    assert [%{resolved?: true}] = model.requests
     assert model.evidence.quarantine == []
 
     lease = Enum.find(delegations_of(log, neighbor.pub), &(&1.expires_epoch != nil))
@@ -554,6 +554,8 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     {out, status} = Slots.run_script(@check, ["--dir", fixture])
     assert status != 0
     refute out =~ "DEMO_FIXTURE_CHECK OK"
+    # Named, because the same edit also trips the export-against-identity check.
+    assert out =~ "export observer.json holds the key of a replica root"
   end
 
   test "the fixture check compares each persona key with the logs and each export with its identity",
@@ -570,13 +572,20 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
 
     # A persona identity file swapped for another random key, then republished so the summary and
     # the exports agree with the swap: the logs and the relay's trusted peers still name the old key.
-    for role <- ["steward", "observer"] do
+    # Each failure is named: the stale trusted-peer list alone would also fail the check, and the
+    # grant comparison is what ties a published persona key to the logs.
+    for {role, named} <- [
+          {"steward", "steward was handed no role in"},
+          {"neighbor", "neighbor holds no root grant in"},
+          {"observer", "are not the three persona keys"}
+        ] do
       swapped = prepare!(Path.join(dir, "check-identity-#{role}"), ["--export-demo-seeds"])
       File.write!(Path.join([swapped, "identities", "participant_#{role}.seed"]), random_seed.())
       origin = ["--export-demo-seeds", "--public-origin", "https://demo.example"]
       {_out, 0} = Slots.run_script(@prepare, ["--dir", swapped] ++ origin)
-      {_out, status} = Slots.run_script(@check, ["--dir", swapped])
+      {out, status} = Slots.run_script(@check, ["--dir", swapped])
       assert status != 0, "a swapped #{role} identity passed the check"
+      assert out =~ named, out
     end
   end
 
@@ -644,6 +653,69 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
 
     assert status != 0
     assert File.exists?(Path.join(unknown, "notes.txt"))
+  end
+
+  test "a reset refuses a whole unmarked fixture holding an unknown entry, and finishes one cut short",
+       %{tmp_dir: dir} do
+    # Every standard output is present, the marker is not, and one entry is not the fixture's.
+    whole = prepare!(Path.join(dir, "whole-unknown"))
+    port = "#{marker(whole)["base_port"]}"
+    File.rm!(Path.join(whole, ".prepared.json"))
+    File.write!(Path.join(whole, "notes.txt"), "mine")
+    before = snapshot(whole)
+
+    for extra <- [["--reset"], ["--reset-token", "u1"]] do
+      {_out, status} = Slots.run_script(@prepare, ["--dir", whole, "--base-port", port] ++ extra)
+      assert status != 0
+      assert snapshot(whole) == before
+      assert File.read!(Path.join(whole, "notes.txt")) == "mine"
+    end
+
+    # A reset cut short after the marker went and before the relay's slots did: the same token
+    # finishes it, and nothing of the discarded copy is left beside the fixture.
+    cut = Path.join(dir, "cut-short")
+    File.mkdir_p!(Path.join([cut, "slots", "slot_01"]))
+    File.write!(Path.join([cut, "slots", "claims.json"]), "{}")
+    args = ["--dir", cut, "--base-port", port]
+
+    {out, status} = Slots.run_script(@prepare, args ++ ["--reset-token", "c1"])
+    assert status == 0, out
+    refute File.exists?(Path.join(cut, "slots"))
+    assert marker(cut)["reset_token"] == "c1"
+    refute File.exists?(cut <> ".prepare.lock")
+
+    # The same for a directory that could not be moved aside and was being deleted in place: its
+    # marker says a reset is under way. A run that asks for no reset refuses it and leaves it alone.
+    in_place = Path.join(dir, "cut-short-in-place")
+    File.mkdir_p!(Path.join([in_place, "slots", "slot_01"]))
+    File.write!(Path.join(in_place, ".prepared.json"), ~s({"resetting":true}\n))
+    in_place_args = ["--dir", in_place, "--base-port", port]
+
+    {_out, status} = Slots.run_script(@prepare, in_place_args)
+    assert status != 0
+    assert File.dir?(Path.join([in_place, "slots", "slot_01"]))
+
+    {out, status} = Slots.run_script(@prepare, in_place_args ++ ["--reset-token", "c1"])
+    assert status == 0, out
+    refute File.exists?(Path.join(in_place, "slots"))
+    assert marker(in_place)["reset_token"] == "c1"
+
+    # A file named like the relay's directory is not the relay's: the directory is refused.
+    stray = Path.join(dir, "stray-slots-file")
+    File.mkdir_p!(Path.join(stray, "identities"))
+    File.write!(Path.join(stray, "slots"), "mine")
+    {_out, status} = Slots.run_script(@prepare, ["--dir", stray, "--base-port", port, "--reset"])
+    assert status != 0
+    assert File.read!(Path.join(stray, "slots")) == "mine"
+
+    # A token that starts with a dash resets too, passed as one word, which is how the image's
+    # entrypoint passes it: as a separate word it would be read as a switch and stop the boot.
+    {out, status} = Slots.run_script(@prepare, args ++ ["--reset-token=--dash"])
+    assert status == 0, out
+    assert marker(cut)["reset_token"] == "--dash"
+
+    entrypoint = File.read!(Path.expand("../../../deploy/fly-demo/entrypoint.sh", __DIR__))
+    assert entrypoint =~ ~s|PREP_ARGS+=("--reset-token=${DEMO_FIXTURE_RESET_TOKEN}")|
   end
 
   defp prepare!(dir, extra \\ []) do
