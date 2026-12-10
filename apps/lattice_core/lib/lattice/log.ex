@@ -417,6 +417,10 @@ defmodule Lattice.Log do
     end)
 
     _ = known_dump_policy_atoms()
+    # A relay stores any op the wire decoder admits, and that decoder creates an atom for every
+    # name on the closed vocabulary. Some listed names appear in no other module, so a restore
+    # that did not bring the list with it would refuse a log the relay had accepted.
+    _ = Lattice.Carrier.WireVocabulary.atoms()
     :ok
   end
 
