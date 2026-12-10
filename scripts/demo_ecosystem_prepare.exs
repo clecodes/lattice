@@ -61,6 +61,12 @@ defmodule DemoEcosystemPrepare do
     # The judge decodes product terms by their modules, so load them before any log is restored.
     for {_name, mod} <- @log_names, do: Code.ensure_loaded!(mod)
 
+    # A log is restored with atom creation off. The relay loads every lattice_core module before it
+    # restores one, so a log it wrote may name an atom from any of them: load the same set here, or
+    # a publication refresh could refuse a log the relay itself reads.
+    _ = Application.load(:lattice_core)
+    for mod <- List.wrap(Application.spec(:lattice_core, :modules)), do: Code.ensure_loaded(mod)
+
     # Refused before anything is deleted or written.
     refuse_derived_publication!(opts)
 
