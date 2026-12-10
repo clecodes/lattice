@@ -11,8 +11,8 @@ defmodule JudgeDifferential.BeamJudge do
   """
 
   alias JudgeDifferential.Json
-  alias Lattice.Carrier.Wire
   alias Lattice.{Authority, Log, Op, Sync}
+  alias Lattice.Carrier.Wire
 
   @modules %{"matter" => Township.Matter, "space" => Treehouse.Space, "tool" => Toolshed.Tool}
 

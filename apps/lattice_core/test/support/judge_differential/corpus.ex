@@ -41,10 +41,12 @@ defmodule JudgeDifferential.Corpus do
   """
 
   alias JudgeDifferential.Json
+  alias Lattice.Authority.Consent
   alias Lattice.Authority.Delegation
   alias Lattice.Canonical
   alias Lattice.Carrier.Wire
   alias Lattice.{Identity, Log, Op, Sim}
+  alias Treehouse.MemberContinuitySemanticFixture, as: Fixture
 
   @format 1
   @odd_classes ~w(text uint arity deps map delegation cap genesis)
@@ -53,6 +55,9 @@ defmodule JudgeDifferential.Corpus do
   @odd_count 16
   @planted_kinds ~w(decode verdict reason state crash no_result)
   @past_max "18446744073709551616"
+  @text_forms 9
+  @text_posts ~w(bom surrogate sig_padding author_padding sig_whitespace)a
+  @delegation_posts ~w(drop extra empty_ops wrong_type)a
   @uint_menu [
     9_007_199_254_740_990,
     9_007_199_254_740_991,
@@ -62,16 +67,6 @@ defmodule JudgeDifferential.Corpus do
     9_223_372_036_854_775_808,
     18_446_744_073_709_551_614,
     18_446_744_073_709_551_615
-  ]
-  @text_menu [
-    <<0xFF>>,
-    <<0xEF, 0xBB, 0xBF, "x">>,
-    <<0xC0, 0xAF>>,
-    <<0xED, 0xA0, 0x80>>,
-    <<"a", 0, "b">>,
-    <<0xF4, 0x90, 0x80, 0x80>>,
-    <<"e", 0xCC, 0x81>>,
-    <<0xE2, 0x80, 0xAE, "x">>
   ]
 
   @doc "The odd class labels, in report order."
@@ -95,11 +90,11 @@ defmodule JudgeDifferential.Corpus do
     classes = Keyword.get(opts, :classes) || @all_classes
 
     cases =
-      for seed <- seeds,
+      for {seed, seed_index} <- Enum.with_index(seeds),
           class <- @all_classes,
           class in classes,
           idx <- 0..(count(class) - 1),
-          do: make_case(seed, class, idx)
+          do: make_case(seed, class, idx, seed_index * count(class) + idx)
 
     cases = cases ++ if(Keyword.get(opts, :planted, false), do: planted_cases(), else: [])
 
@@ -112,12 +107,21 @@ defmodule JudgeDifferential.Corpus do
     wrap(cases)
   end
 
-  @doc "The fixed `chain` cases at the given depths (run in their own peer process)."
-  @spec build_chain([pos_integer()]) :: map()
-  def build_chain(depths \\ [8, 32, 64, 128, 192, 256]) do
-    depths
+  @chain_spec [
+    {:delegation, 16},
+    {:delegation, 128},
+    {:delegation, 256},
+    {:dependency, 1_000},
+    {:dependency, 4_000},
+    {:dependency, 10_000}
+  ]
+
+  @doc "The fixed `chain` cases at fixed depths (run in their own peer process)."
+  @spec build_chain([{:delegation | :dependency, pos_integer()}]) :: map()
+  def build_chain(spec \\ @chain_spec) do
+    spec
     |> Enum.with_index()
-    |> Enum.map(fn {depth, idx} -> chain_case(depth, idx) end)
+    |> Enum.map(fn {{kind, depth}, idx} -> chain_case(kind, depth, idx) end)
     |> wrap()
   end
 
@@ -163,30 +167,37 @@ defmodule JudgeDifferential.Corpus do
 
   @profiles ["matter", "space", "tool"]
 
-  defp profile_for(idx), do: Enum.at(@profiles, rem(idx, length(@profiles)))
+  defp profile_for(n), do: Enum.at(@profiles, rem(n, length(@profiles)))
 
-  defp make_case(seed, "baseline", idx) do
+  defp make_case(seed, "baseline", idx, n) do
     key = "#{seed}/baseline/#{idx}"
-    profile = profile_for(idx)
+    profile = profile_for(n)
     w = world(profile, key)
-    w = baseline_history(w, div(idx, length(@profiles)) + seed, key)
+    w = baseline_history(w, div(n, length(@profiles)), key)
     ops = Log.topo_ops(Sim.log(w.sim, "root"))
     frames = ops |> Enum.map(&frame_text/1) |> maybe_reverse(idx)
 
     case_map("#{seed}/baseline/#{idx}", "baseline", profile, w.sim.replica, frames, [])
   end
 
-  defp make_case(seed, class, idx) do
+  # `n` numbers the cases of a class across all seeds. It sweeps the profile first, then
+  # the target within a profile, then (as `sel`) the odd value and position within a
+  # target, so a class visits every combination in a fixed order rather than by chance.
+  defp make_case(seed, class, idx, n) do
     key = "#{seed}/#{class}/#{idx}"
-    profile = profile_for(idx)
-    w = world(profile, key)
+    profile = profile_for(n)
+    profile_index = rem(n, length(@profiles))
+    m = div(n, length(@profiles))
     targets = targets(profile, class)
-    target = Enum.at(targets, rem(div(idx, length(@profiles)) + seed, length(targets)))
+    target = Enum.at(targets, rem(m, length(targets)))
+    k = div(m, length(targets))
+    ctx = %{sel: k * length(@profiles) + profile_index, m: m, k: k}
+    w = if target == :attest, do: world("space", key, :bounded), else: world(profile, key)
     tpl = template(w, target)
 
     built =
       class
-      |> candidates(w, tpl, key, idx)
+      |> candidates(w, tpl, key, ctx)
       |> Enum.find_value(&build_odd(w, &1))
 
     built = built || build_odd(w, Map.merge(tpl, %{post: nil, variants: []}))
@@ -309,7 +320,7 @@ defmodule JudgeDifferential.Corpus do
       prefix: "replica:tool:jd-",
       role: :custody,
       member_ops: [:note_condition],
-      clerk_ops: [:describe, :note_condition],
+      clerk_ops: [:describe, :note_condition, :custody_transfer],
       grant_ops: [:note_condition],
       m1: {"member", :note_condition, ["odd"]},
       m2: {"member", :note_condition, ["bob"]},
@@ -347,6 +358,14 @@ defmodule JudgeDifferential.Corpus do
     }
   end
 
+  # The founded Treehouse Space of the member-continuity fixture: bounded-continuation
+  # family, real admissions, and an honest signed key attestation to send.
+  defp world("space", key, :bounded) do
+    {sim, claim} = Fixture.founded()
+    _ = key
+    %{sim: sim, claim: claim, profile: "space", cfg: cfg("space"), bounded: true}
+  end
+
   defp world(profile, key) do
     cfg = cfg(profile)
     tag = key |> then(&:crypto.hash(:sha256, &1)) |> Base.url_encode64(padding: false)
@@ -365,8 +384,17 @@ defmodule JudgeDifferential.Corpus do
     {sim, _} = run_cmd(sim, cfg.r2)
     sim = Sim.sync_all(sim)
     {sim, _} = run_cmd(sim, cfg.c2)
+    {sim, request} = Sim.request(sim, "member", "custody", cfg.request)
     sim = Sim.sync_all(sim)
-    %{sim: sim, d_clerk: d_clerk, d_member: d_member, profile: profile, cfg: cfg}
+
+    %{
+      sim: sim,
+      d_clerk: d_clerk,
+      d_member: d_member,
+      profile: profile,
+      cfg: cfg,
+      request: request
+    }
   end
 
   defp run_cmd(sim, {realm, cmd, args}), do: Sim.command(sim, realm, cmd, args)
@@ -436,13 +464,19 @@ defmodule JudgeDifferential.Corpus do
 
   # --- Templates: the honest form of each target ------------------------------------
 
-  defp targets(_profile, "text"), do: ~w(post admit set_title link request tombstone grant)a
+  defp targets("tool", "text"),
+    do: ~w(post admit set_title link request tombstone grant revoke custody)a
+
+  defp targets(_profile, "text"),
+    do: ~w(post admit set_title link request tombstone grant revoke)a
+
   defp targets(_profile, "genesis"), do: [:genesis]
-  defp targets(_profile, "delegation"), do: ~w(grant transfer succeed genesis)a
+  defp targets(_profile, "delegation"), do: ~w(grant transfer succeed genesis heartbeat)a
 
   defp targets(_profile, "cap"),
     do: ~w(post admit close grant transfer revoke heartbeat beacon tombstone request)a
 
+  defp targets("space", "deps"), do: ~w(attest post admit set_title close)a
   defp targets(_profile, "deps"), do: ~w(post admit set_title close)a
   defp targets(_profile, "map"), do: ~w(post grant genesis transfer)a
 
@@ -522,6 +556,22 @@ defmodule JudgeDifferential.Corpus do
     tag(authority_template(w, "member", :inbox, {:request, "ref", {cmd, args}}), :request)
   end
 
+  defp template(%{profile: "tool"} = w, :custody) do
+    member = Sim.identity(w.sim, "member")
+    clerk = Sim.identity(w.sim, "clerk")
+    consent = Consent.sign_custody(member, w.sim.replica, w.request.id, clerk.pub)
+
+    tag(
+      command_template(w, {"clerk", :custody_transfer, [member.pub, w.request.id, consent]}),
+      :custody
+    )
+  end
+
+  defp template(%{bounded: true} = w, :attest) do
+    {_scratch, op} = Fixture.attest(w.sim, w.claim)
+    %{author: "root", kind: op.kind, body: op.body, cap: op.cap, deps: op.deps, target: :attest}
+  end
+
   defp tag(tpl, name), do: %{tpl | target: name}
 
   defp delegation(w, issuer, audience, opts) do
@@ -598,14 +648,29 @@ defmodule JudgeDifferential.Corpus do
     _error in [ArgumentError, MatchError, FunctionClauseError, KeyError] -> nil
   end
 
+  defp probes(%{bounded: true} = w, _odd) do
+    {sim, _} = Sim.command(w.sim, "root", :create_thread, ["probe-ref", "probe"])
+    %{w | sim: Sim.sync_all(sim)}
+  end
+
   defp probes(w, odd) do
     sim = w.sim
     {sim, _} = run_cmd(sim, w.cfg.extra)
     {sim, _} = run_cmd(sim, w.cfg.probe_c)
     {sim, _} = run_cmd(sim, w.cfg.probe_r)
     sim = probe_for_odd_delegation(sim, w, odd)
+    sim = probe_succession(sim, w, odd)
     %{w | sim: Sim.sync_all(sim)}
   end
+
+  # A second genesis may replace the succession policy; the designated successor's claim
+  # is an honest op whose verdict depends on which policy is in force.
+  defp probe_succession(sim, w, %Op{body: {:genesis, _, _}}) do
+    {sim, _} = Sim.succeed(sim, "member", w.cfg.role, at_tick: 99)
+    sim
+  end
+
+  defp probe_succession(sim, _w, _odd), do: sim
 
   defp probe_for_odd_delegation(sim, w, odd) do
     case find_delegation(odd.body) do
@@ -621,30 +686,49 @@ defmodule JudgeDifferential.Corpus do
 
   # --- Candidates per class ----------------------------------------------------------
 
-  defp candidates("text", w, tpl, key, idx) do
-    pre = text_pre(tpl, key)
-    post = text_post(idx, key)
-
-    if rem(idx, 2) == 0,
-      do: Enum.map(pre, &(Map.merge(tpl, Map.put(&1, :post, nil)) |> Map.put(:variants, []))),
-      else: [Map.merge(tpl, %{post: post, variants: []}) | tail_with(w, pre, tpl)]
-  end
-
-  defp candidates("uint", w, tpl, key, idx) do
-    menu = Enum.map(0..2, fn i -> choose(@uint_menu, "#{key}/u#{i}") end)
+  # The position and the form advance with the occurrence of the target (`k`) and the case
+  # number within the profile (`m`), so successive cases of one target visit different
+  # positions and different forms instead of the same pair.
+  defp candidates("text", _w, tpl, _key, %{sel: sel, m: m, k: k}) do
+    all = leaves({tpl.body, tpl.cap})
+    paths = for({p, v} <- all, is_binary(v), do: p) ++ for({p, nil} <- all, do: p)
 
     pre =
-      Enum.flat_map(menu, fn value ->
-        [uint_expiry(w, tpl, value), replace_term(tpl, :int, value)]
-      end)
+      for form <- 0..(@text_forms - 1), path <- paths do
+        original = get_at({tpl.body, tpl.cap}, path) || ""
+        {body, cap} = put_at({tpl.body, tpl.cap}, path, odd_text(original, form))
+        {path, form, Map.merge(tpl, %{body: body, cap: cap, post: nil, variants: []})}
+      end
 
-    post =
-      if rem(idx, 2) == 1, do: [Map.merge(tpl, %{post: uint_post(key), variants: []})], else: []
+    post = for kind <- @text_posts, do: Map.merge(tpl, %{post: text_post(kind), variants: []})
 
-    post ++ Enum.reject(pre, &is_nil/1) ++ [Map.merge(tpl, %{post: nil, variants: []})]
+    if rem(sel, 4) == 3 do
+      sweep([], post, sel)
+    else
+      want = {Enum.at(paths, rem(k, length(paths))), rem(m + k, @text_forms)}
+      {first, rest} = Enum.split_with(pre, fn {path, form, _} -> {path, form} == want end)
+      Enum.map(first ++ rest, &elem(&1, 2)) ++ post
+    end
   end
 
-  defp candidates("arity", _w, tpl, key, _idx) do
+  defp candidates("uint", w, tpl, key, %{sel: sel}) do
+    pre =
+      for value <- @uint_menu, build <- [:expiry, :replace] do
+        if build == :expiry,
+          do: uint_expiry(w, tpl, value),
+          else: replace_term(tpl, :int, value)
+      end
+      |> Enum.reject(&is_nil/1)
+
+    post =
+      for kind <- [:raw_numbers, :past_max],
+          do: Map.merge(tpl, %{post: uint_post(kind), variants: []})
+
+    _ = key
+    sweep(pre, post, sel)
+  end
+
+  defp candidates("arity", _w, tpl, key, %{sel: sel}) do
     term = [tpl.body, tpl.cap]
 
     for {path, size} <- tuple_paths(term),
@@ -653,35 +737,36 @@ defmodule JudgeDifferential.Corpus do
       [body, cap] = change_arity(term, path, change, key)
       Map.merge(tpl, %{body: body, cap: cap, post: nil, variants: []})
     end
-    |> rotate(key)
+    |> rotate_by(sel)
   end
 
-  defp candidates("deps", w, tpl, key, _idx) do
+  defp candidates("deps", _w, %{target: :attest} = tpl, _key, _ctx) do
+    [Map.merge(tpl, %{deps_override: tpl.deps, post: nil, variants: deps_variants()})]
+  end
+
+  defp candidates("deps", w, tpl, _key, _ctx) do
     ids = Log.frontier(Sim.log(w.sim, tpl.author))
     genesis = w.sim |> Sim.log(tpl.author) |> Log.topo_ops() |> hd()
     deps = Enum.uniq(Enum.sort([genesis.id | ids]))
     deps = if length(deps) < 2, do: Enum.uniq(deps ++ [w.d_member.id]), else: deps
 
     [
-      Map.merge(tpl, %{
-        deps_override: deps,
-        post: nil,
-        variants: [
-          {"deps_reversed", &deps_transform(&1, :reverse)},
-          {"deps_repeated", &deps_transform(&1, :repeat)}
-        ]
-      })
-      | [] ++ [key |> then(fn _ -> Map.merge(tpl, %{post: nil, variants: []}) end)]
+      Map.merge(tpl, %{deps_override: deps, post: nil, variants: deps_variants()}),
+      Map.merge(tpl, %{post: nil, variants: []})
     ]
   end
 
-  defp candidates("map", w, tpl, key, idx) do
-    odd = map_pre(w, tpl, key, idx)
+  defp candidates("map", w, tpl, key, _ctx) do
+    odd = map_pre(w, tpl, key)
 
     variants = [
       {"map_permuted", &map_transform(&1, :permute)},
       {"map_repeated", &map_transform(&1, :repeat)}
     ]
+
+    # A map in a command argument is state-visible, so its case carries no wire variants:
+    # a variant that fails on its own would hide what the base variant shows.
+    variants = if tpl.target == :post, do: [], else: variants
 
     [
       Map.merge(odd, %{post: nil, variants: variants}),
@@ -689,20 +774,20 @@ defmodule JudgeDifferential.Corpus do
     ]
   end
 
-  defp candidates("delegation", w, tpl, key, idx) do
-    d = find_delegation(tpl.body)
-    post = delegation_post(idx, key)
+  defp candidates("delegation", w, tpl, key, %{sel: sel}) do
+    pre = delegation_pre(w, tpl, find_delegation(tpl.body), key)
 
-    pre = delegation_pre(w, tpl, d, key)
+    post =
+      for kind <- @delegation_posts,
+          do: Map.merge(tpl, %{post: delegation_post(kind, key), variants: []})
 
-    [Map.merge(tpl, %{post: post, variants: []}) | pre]
-    |> then(fn list -> if rem(idx, 2) == 0, do: tl(list) ++ [hd(list)], else: list end)
+    sweep(pre, post, sel)
   end
 
-  defp candidates("cap", w, tpl, key, _idx) do
+  defp candidates("cap", w, tpl, _key, %{sel: sel}) do
     id = w.d_member.id
 
-    menu = [
+    [
       7,
       [id],
       {id},
@@ -716,26 +801,43 @@ defmodule JudgeDifferential.Corpus do
       id <> " " <> id,
       <<0xFF, 0xFE>>
     ]
-
-    menu
     |> Enum.map(&Map.merge(tpl, %{cap: &1, post: nil, variants: []}))
-    |> rotate(key)
+    |> rotate_by(sel)
   end
 
-  defp candidates("genesis", w, tpl, key, idx) do
-    genesis_variants(w, tpl, key, idx)
+  defp candidates("genesis", w, tpl, _key, %{sel: sel}), do: genesis_variants(w, tpl, sel)
+
+  defp deps_variants,
+    do: [
+      {"deps_reversed", &deps_transform(&1, :reverse)},
+      {"deps_repeated", &deps_transform(&1, :repeat)}
+    ]
+
+  # Every fourth selection takes a wire-level (post-signing) option, the others a
+  # pre-signing one; the rest follow as fallbacks if the chosen one cannot be built.
+  defp sweep(pre, post, sel) do
+    {chosen, rest} =
+      if rem(sel, 4) == 3 and post != [] do
+        pick_from(post, div(sel, 4), pre)
+      else
+        pick_from(pre, sel - div(sel, 4), post)
+      end
+
+    chosen ++ rest
   end
 
-  defp tail_with(_w, pre, tpl),
-    do: Enum.map(pre, &Map.merge(tpl, Map.merge(&1, %{post: nil, variants: []})))
+  defp pick_from([], _i, other), do: {other, []}
 
-  defp rotate(list, key) when list != [] do
-    n = pick(key <> "/rot", length(list))
-    {a, b} = Enum.split(list, n)
+  defp pick_from(list, i, other) do
+    {[Enum.at(list, rem(i, length(list)))], rotate_by(list, i) ++ other}
+  end
+
+  defp rotate_by([], _sel), do: []
+
+  defp rotate_by(list, sel) do
+    {a, b} = Enum.split(list, rem(sel, length(list)))
     b ++ a
   end
-
-  defp rotate([], _key), do: []
 
   # --- Generic term editing ---------------------------------------------------------
 
@@ -834,29 +936,30 @@ defmodule JudgeDifferential.Corpus do
 
   # --- Class: text -------------------------------------------------------------------
 
-  defp text_pre(tpl, key) do
-    all = leaves({tpl.body, tpl.cap})
-    bins = for {p, v} <- all, is_binary(v), do: p
-    nils = for {p, nil} <- all, do: p
-    targets = bins ++ nils
-
-    for {path, i} <- Enum.with_index(targets), odd <- [choose(@text_menu, "#{key}/#{i}")] do
-      {body, cap} = put_at({tpl.body, tpl.cap}, path, odd)
-      %{body: body, cap: cap}
-    end
-    |> rotate(key)
+  # Near misses of the real value: a byte-order mark in front, an invalid or non-shortest
+  # sequence, an encoded surrogate, a code point above U+10FFFF, a NUL, a combining mark.
+  defp odd_text(original, form) do
+    Enum.at(
+      [
+        <<0xEF, 0xBB, 0xBF>> <> original,
+        original <> <<0xFF>>,
+        <<0xC0, 0xAF>> <> original,
+        original <> <<0xED, 0xA0, 0x80>>,
+        original <> <<0>>,
+        <<0xFF>> <> original,
+        original <> <<0xF4, 0x90, 0x80, 0x80>>,
+        original <> <<"e", 0xCC, 0x81>>,
+        <<0xE2, 0x80, 0xAE>> <> original
+      ],
+      form
+    )
   end
 
-  defp text_post(idx, key) do
-    kind =
-      Enum.at(~w(bom surrogate sig_padding author_padding sig_whitespace)a, rem(div(idx, 2), 5))
+  defp text_post(kind), do: fn frame -> text_transform(kind, frame) end
 
-    fn frame -> text_transform(kind, frame, key) end
-  end
+  defp text_transform(:bom, frame), do: "\uFEFF" <> frame_text(frame)
 
-  defp text_transform(:bom, frame, _key), do: "﻿" <> frame_text(frame)
-
-  defp text_transform(:surrogate, frame, _key) do
+  defp text_transform(:surrogate, frame) do
     body =
       rewrite_wire(frame["body"], fn
         ["atom", _name] -> ["atom", {:raw, ~s("\\ud800")}]
@@ -866,14 +969,13 @@ defmodule JudgeDifferential.Corpus do
     Map.put(frame, "body", body)
   end
 
-  defp text_transform(:sig_padding, frame, _key),
+  defp text_transform(:sig_padding, frame),
     do: Map.update!(frame, "sig", &String.trim_trailing(&1, "="))
 
-  defp text_transform(:author_padding, frame, _key),
+  defp text_transform(:author_padding, frame),
     do: Map.update!(frame, "author", &String.trim_trailing(&1, "="))
 
-  defp text_transform(:sig_whitespace, frame, _key),
-    do: Map.update!(frame, "sig", &(&1 <> "\n"))
+  defp text_transform(:sig_whitespace, frame), do: Map.update!(frame, "sig", &(&1 <> "\n"))
 
   # --- Class: uint -------------------------------------------------------------------
 
@@ -900,9 +1002,7 @@ defmodule JudgeDifferential.Corpus do
     |> List.to_tuple()
   end
 
-  defp uint_post(key) do
-    kind = choose([:raw_numbers, :past_max], key <> "/uint_post")
-
+  defp uint_post(kind) do
     fn frame ->
       %{frame | "body" => uint_wire(frame["body"], kind), "cap" => uint_wire(frame["cap"], kind)}
     end
@@ -956,7 +1056,7 @@ defmodule JudgeDifferential.Corpus do
     end)
   end
 
-  defp map_pre(w, tpl, key, idx) do
+  defp map_pre(w, tpl, key) do
     mixed = %{"b" => 1, 3 => "x", nil => 2, true => 0, post: 7}
 
     cond do
@@ -965,8 +1065,9 @@ defmodule JudgeDifferential.Corpus do
         body = {:genesis, d, Map.merge(policies, %{"extra" => 1, 7 => mixed})}
         Map.merge(tpl, %{body: body})
 
-      tpl.target == :post and rem(idx, 2) == 0 ->
-        Map.merge(tpl, %{body: {:post, [mixed]}})
+      tpl.target == :post ->
+        {cmd, args} = tpl.body
+        Map.merge(tpl, %{body: {cmd, [mixed | Enum.drop(args, 1)]}})
 
       find_delegation(tpl.body) != nil ->
         d = find_delegation(tpl.body)
@@ -984,7 +1085,7 @@ defmodule JudgeDifferential.Corpus do
 
   # --- Class: delegation -------------------------------------------------------------
 
-  defp delegation_pre(w, tpl, %Delegation{} = d, key) do
+  defp delegation_pre(w, tpl, %Delegation{} = d, _key) do
     near = near_miss(d.id)
 
     fields =
@@ -1017,17 +1118,24 @@ defmodule JudgeDifferential.Corpus do
       end
     end)
     |> Enum.reject(&is_nil/1)
-    |> rotate(key)
     |> Kernel.++(role_atom_candidates(tpl))
   end
 
-  defp delegation_pre(_w, tpl, nil, _key), do: [Map.merge(tpl, %{post: nil, variants: []})]
+  defp delegation_pre(_w, tpl, nil, _key),
+    do: role_atom_candidates(tpl) ++ [Map.merge(tpl, %{post: nil, variants: []})]
 
-  defp role_atom_candidates(%{body: {tag, role, d, tick}} = tpl) when tag in [:transfer] do
+  defp role_atom_candidates(%{body: {:transfer, _role, d, tick}} = tpl) do
     [
-      Map.merge(tpl, %{body: {tag, "clerk", d, tick}, post: nil, variants: []}),
-      Map.merge(tpl, %{body: {tag, 5, d, tick}, post: nil, variants: []})
-    ] ++ if(role, do: [], else: [])
+      Map.merge(tpl, %{body: {:transfer, "clerk", d, tick}, post: nil, variants: []}),
+      Map.merge(tpl, %{body: {:transfer, 5, d, tick}, post: nil, variants: []})
+    ]
+  end
+
+  defp role_atom_candidates(%{body: {:heartbeat, _role, tick}} = tpl) do
+    [
+      Map.merge(tpl, %{body: {:heartbeat, "clerk", tick}, post: nil, variants: []}),
+      Map.merge(tpl, %{body: {:heartbeat, 5, tick}, post: nil, variants: []})
+    ]
   end
 
   defp role_atom_candidates(%{body: {:succeed, _role, d, tick}} = tpl),
@@ -1035,10 +1143,7 @@ defmodule JudgeDifferential.Corpus do
 
   defp role_atom_candidates(_tpl), do: []
 
-  defp delegation_post(idx, key) do
-    kinds = ~w(drop extra empty_ops wrong_type)a
-    kind = Enum.at(kinds, rem(div(idx, 2), length(kinds)))
-
+  defp delegation_post(kind, key) do
     fn frame ->
       body =
         rewrite_wire(frame["body"], fn
@@ -1061,7 +1166,7 @@ defmodule JudgeDifferential.Corpus do
 
   # --- Class: genesis ----------------------------------------------------------------
 
-  defp genesis_variants(w, tpl, key, idx) do
+  defp genesis_variants(w, tpl, sel) do
     root = Sim.identity(w.sim, "root")
     other = Sim.identity(w.sim, "other")
     r = w.cfg.role
@@ -1082,14 +1187,11 @@ defmodule JudgeDifferential.Corpus do
       {"member", Sim.identity(w.sim, "member"), good}
     ]
 
-    {author, identity, policies} = Enum.at(menu, rem(idx + pick(key, 3), length(menu)))
-    d = Delegation.genesis(identity, w.sim.replica, ops: w.cfg.member_ops, roles: [w.cfg.role])
-
-    odd =
-      Map.merge(tpl, %{author: author, body: {:genesis, d, policies}, post: nil, variants: []})
-
-    rest = menu |> Enum.map(fn {a, i, p} -> genesis_spec(w, tpl, a, i, p) end)
-    [odd | rotate(rest, key)]
+    menu
+    |> Enum.map(fn {author, identity, policies} ->
+      genesis_spec(w, tpl, author, identity, policies)
+    end)
+    |> rotate_by(sel)
   end
 
   defp genesis_spec(w, tpl, author, identity, policies) do
@@ -1121,7 +1223,7 @@ defmodule JudgeDifferential.Corpus do
 
   # --- Chain -------------------------------------------------------------------------
 
-  defp chain_case(depth, idx) do
+  defp chain_case(:delegation, depth, idx) do
     key = "chain/#{idx}"
     replica = "replica:matter:jd-chain-#{depth}"
     names = ["root" | Enum.map(1..depth, &"r#{&1}")]
@@ -1131,7 +1233,19 @@ defmodule JudgeDifferential.Corpus do
     leaf = List.last(names)
     {sim, _} = Sim.command(sim, leaf, :post, ["deep"])
     sim = Sim.sync(sim, leaf, "root")
+    chain_result(sim, "delegation", depth, idx)
+  end
+
+  defp chain_case(:dependency, depth, idx) do
+    key = "chain/#{idx}"
+    replica = "replica:matter:jd-chain-dependency-#{depth}"
+    sim = Sim.new(Township.Matter, replica, ["root"], seed: "jd:" <> key)
+    {sim, _} = Sim.create_replica(sim, "root")
     sim = dependency_chain(sim, depth)
+    chain_result(sim, "dependency", depth, idx)
+  end
+
+  defp chain_result(sim, _kind, _depth, idx) do
     ops = Log.topo_ops(Sim.log(sim, "root"))
     frames = Enum.map(ops, &frame_text/1)
     case_map("chain/chain/#{idx}", "chain", "matter", sim.replica, frames, [length(frames) - 1])
