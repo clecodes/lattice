@@ -589,6 +589,70 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
   end
 
   @tag :tmp_dir
+  test "the wire cap keeps a log within the pages a fresh client reads", %{tmp_dir: tmp_dir} do
+    # Two consecutive pages always carry more than `slack` bytes of operations, so a log of at
+    # most `n * slack` wire bytes is read in fewer than `2 * n` pages. The default cap is that
+    # bound for 1,000 pages; the TypeScript client stops after 1,024.
+    slack = RelayBounds.max_served_op_bytes() - 256
+    assert RelayBounds.limits().max_log_wire_bytes == 500 * slack
+
+    n = 6
+    put_limits(max_log_wire_bytes: n * slack)
+    ctx = boot(tmp_dir, "wire-cap")
+    realm = ctx.relay_identity.realm_id
+    half = div(slack, 2)
+
+    # The worst case for the page count: every operation is just over half a page, so no two
+    # share one.
+    relayed =
+      Enum.reduce_while(1..(4 * n), 0, fn i, count ->
+        op = sized_op(ctx.relay_identity, [ctx.base.id], half + 300, half + 1, "w#{i}-")
+
+        case Holder.relay(ctx.holder, realm, op) do
+          {:ok, %{accepted: [_]}} -> {:cont, count + 1}
+          {:error, :log_bytes_cap} -> {:halt, count}
+        end
+      end)
+
+    assert relayed == 2 * n - 1
+    pages = drain_pull_pages(ctx.holder, nil, [])
+    assert length(pages) == 2 * n - 1
+    assert pages |> Enum.flat_map(& &1["ops"]) |> length() == relayed + 1
+
+    # The refusal is about the total, not the operation: a small one still fits what is left.
+    small = Op.new(ctx.relay_identity, @replica, [ctx.base.id], :command, {:post, "small"})
+    assert {:ok, %{accepted: [_]}} = Holder.relay(ctx.holder, realm, small)
+  end
+
+  @tag :tmp_dir
+  test "the wire cap counts what a restarted holder already stores", %{tmp_dir: tmp_dir} do
+    suffix = System.unique_integer([:positive])
+    identity = Identity.from_seed("resident", "relay-bounds-wire-boot-#{suffix}")
+    author = Identity.from_seed("author", "relay-bounds-wire-boot-author-#{suffix}")
+    base = Op.new(author, @replica, [], :command, {:post, "base"})
+    stored = for i <- 1..3, do: sized_op(identity, [base.id], 20_000, 19_000, "s#{i}-")
+    path = Path.join(tmp_dir, "wire_boot.log")
+
+    log = Enum.reduce(stored, Log.append!(Log.new(@replica), base), &Log.append!(&2, &1))
+    assert :ok = Log.dump(log, path)
+
+    total = Enum.sum(Enum.map([base | stored], &encoded_size/1))
+    assert RelayBounds.wire_bytes(log) == total
+    put_limits(max_log_wire_bytes: total + 600)
+
+    ctx = boot(tmp_dir, "wire_boot", path: path, identity: identity, base: base)
+    large = sized_op(identity, [base.id], 20_000, 19_000, "more-")
+    assert {:error, :log_bytes_cap} = Holder.relay(ctx.holder, identity.realm_id, large)
+    small = Op.new(identity, @replica, [base.id], :command, {:post, "small"})
+    assert encoded_size(small) < 600
+    assert {:ok, %{accepted: [_]}} = Holder.relay(ctx.holder, identity.realm_id, small)
+    # The accepted operation was added to the running total: a second one no longer fits.
+    again = Op.new(identity, @replica, [base.id], :command, {:post, "small again"})
+    assert encoded_size(small) + encoded_size(again) > 600
+    assert {:error, :log_bytes_cap} = Holder.relay(ctx.holder, identity.realm_id, again)
+  end
+
+  @tag :tmp_dir
   test "the quarantine cap refuses new evidence and still accepts valid operations", %{
     tmp_dir: tmp_dir
   } do

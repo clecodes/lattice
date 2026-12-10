@@ -184,6 +184,8 @@ defmodule LatticeCarrierServer.Holder do
          durability: durability,
          persistence_fenced: false,
          relay_blocked: stored_op_report(log, relay_realms, Keyword.get(opts, :release_route)),
+         # The running total the wire-bytes cap is checked against, measured once here.
+         wire_bytes: RelayBounds.wire_bytes(log),
          courier_durability_proven: match?({:path, _}, source) and relay_realms != [],
          state_reporter: Keyword.get(opts, :state_reporter),
          relay_realms: MapSet.new(relay_realms),
@@ -384,7 +386,7 @@ defmodule LatticeCarrierServer.Holder do
   defp courier_bounds(state, op, :delivered, candidate) do
     with :ok <- bounds(RelayBounds.admit_op(op)) do
       if relay_enabled?(state),
-        do: bounds(RelayBounds.candidate_check(state.log, candidate)),
+        do: bounds(RelayBounds.candidate_check(state.log, candidate, state.wire_bytes)),
         else: :ok
     end
   end
@@ -498,7 +500,7 @@ defmodule LatticeCarrierServer.Holder do
       MapSet.member?(state.relay_realms, peer_realm) ->
         with :ok <- relay_admit(op, state),
              {log, report} = Sync.deliver(state.log, [op]),
-             :ok <- bounds(RelayBounds.candidate_check(state.log, log)) do
+             :ok <- bounds(RelayBounds.candidate_check(state.log, log, state.wire_bytes)) do
           persist_relay(log, report, state)
         else
           {:error, {:relay_bounds, reason}} -> relay_refused(reason, peer_realm, state)
@@ -623,7 +625,7 @@ defmodule LatticeCarrierServer.Holder do
          {log, report} = Sync.deliver(state.log, [op]),
          :ok <-
            admitted_candidate(instance, manifest?, peer_realm, admission, before, log, state.log),
-         :ok <- bounds(RelayBounds.candidate_check(state.log, log)) do
+         :ok <- bounds(RelayBounds.candidate_check(state.log, log, state.wire_bytes)) do
       case persist_relay(log, report, state) do
         {:reply, {:ok, report}, _next} = persisted when not manifest? ->
           charge_growth(peer_realm, admission, before, state.source)
@@ -847,7 +849,9 @@ defmodule LatticeCarrierServer.Holder do
       :ok ->
         availability = availability(log)
         subscribers = notify_subscribers(state.subscribers, availability)
-        state = %{state | log: log, subscribers: subscribers}
+
+        wire_bytes = RelayBounds.wire_bytes_after(state.log, log, state.wire_bytes)
+        state = %{state | log: log, wire_bytes: wire_bytes, subscribers: subscribers}
         {:reply, {:ok, report}, state}
 
       {:error, reason, disposition} ->

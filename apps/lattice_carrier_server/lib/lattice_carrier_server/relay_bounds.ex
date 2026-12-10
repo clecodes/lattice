@@ -4,8 +4,9 @@ defmodule LatticeCarrierServer.RelayBounds do
 
   Every operation the relay accepts must fit one pull page with the page
   envelope and a full-length continuation cursor, in the encoding the server
-  sends. Every relay-enabled log also has a hard cap on bytes, entries and
-  quarantine entries. Configuration (`:relay_limits`) can only lower a cap.
+  sends. Every relay-enabled log also has a hard cap on stored bytes, on the wire
+  bytes a pull serves, on entries and on quarantine entries. Configuration
+  (`:relay_limits`) can only lower a cap.
   """
 
   alias Lattice.Carrier.Wire
@@ -26,8 +27,19 @@ defmodule LatticeCarrierServer.RelayBounds do
                     })
                   )
 
+  # A client reads a log in pages and stops after a fixed number of them (the TypeScript
+  # client reads 1,024). A page is closed when the next operation does not fit, so any two
+  # consecutive pages together carry more than `@page_slack` bytes of operations: the page
+  # budget less the envelope, the largest cursor and one separator per operation (an
+  # operation is over 248 bytes, so a page holds fewer than 256). A log of at most
+  # `@pull_pages / 2` times that many wire bytes is therefore read in fewer than
+  # `@pull_pages` pages, whatever the sizes of its operations.
+  @page_slack @page_budget - @pull_envelope - @emitted_cursor - 256
+  @pull_pages 1_000
+
   @defaults %{
     max_log_bytes: 16 * 1024 * 1024,
+    max_log_wire_bytes: div(@pull_pages, 2) * @page_slack,
     max_log_entries: 4_000,
     max_quarantine_entries: 64
   }
@@ -145,13 +157,39 @@ defmodule LatticeCarrierServer.RelayBounds do
   end
 
   @doc """
-  Check the exact candidate a relay would persist. An unchanged candidate is
-  never serialized. A candidate may reach a cap and never pass it.
+  The wire bytes a pull serves for the operations of `log`: the sum of the sizes a page
+  counts. An operation the wire cannot encode adds nothing (it blocks the relay at start).
   """
-  @spec candidate_check(Log.t(), Log.t()) :: :ok | {:error, refusal()}
-  def candidate_check(log, log), do: :ok
+  @spec wire_bytes(Log.t()) :: non_neg_integer()
+  def wire_bytes(log), do: sum_wire(Map.values(log.ops))
 
-  def candidate_check(current, candidate) do
+  @doc "`wire_bytes` of `current` plus the operations `candidate` adds to it."
+  @spec wire_bytes_after(Log.t(), Log.t(), non_neg_integer()) :: non_neg_integer()
+  def wire_bytes_after(log, log, wire_bytes), do: wire_bytes
+
+  def wire_bytes_after(current, candidate, wire_bytes) do
+    added = for {id, op} <- candidate.ops, not is_map_key(current.ops, id), do: op
+    wire_bytes + sum_wire(added)
+  end
+
+  defp sum_wire(ops) do
+    Enum.reduce(ops, 0, fn op, sum ->
+      case encode_checked(op) do
+        {:ok, _frame, bytes} -> sum + bytes
+        _refused -> sum
+      end
+    end)
+  end
+
+  @doc """
+  Check the exact candidate a relay would persist. `wire_bytes` is the holder's running
+  `wire_bytes/1` of `current`. An unchanged candidate is never serialized. A candidate may
+  reach a cap and never pass it.
+  """
+  @spec candidate_check(Log.t(), Log.t(), non_neg_integer()) :: :ok | {:error, refusal()}
+  def candidate_check(log, log, _wire_bytes), do: :ok
+
+  def candidate_check(current, candidate, wire_bytes) do
     limits = limits()
     quarantined = length(candidate.quarantine)
 
@@ -161,6 +199,9 @@ defmodule LatticeCarrierServer.RelayBounds do
 
       map_size(candidate.ops) + quarantined > limits.max_log_entries ->
         {:error, :log_entries_cap}
+
+      wire_bytes_after(current, candidate, wire_bytes) > limits.max_log_wire_bytes ->
+        {:error, :log_bytes_cap}
 
       byte_size(Log.dump_bytes(candidate)) > limits.max_log_bytes ->
         {:error, :log_bytes_cap}
