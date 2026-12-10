@@ -148,6 +148,29 @@ defmodule Treehouse.MemberContinuityConflictTest do
               :application_continuity_conflicting_target}
   end
 
+  test "a relay-repeated dependency on an earlier wrapper gives the original-copy verdict for a later one" do
+    {sim, original} = Fixture.founded()
+    log = Sim.log(sim, "root")
+    a = op(sim, %{original | deps: Log.frontier(log)})
+    copy = %{a | deps: a.deps ++ [hd(a.deps)]}
+    assert copy.id == a.id and Op.valid?(copy)
+
+    verdicts = fn first ->
+      with_first = append(log, [first])
+
+      later =
+        op(sim, %{original | deps: Log.frontier(with_first), parents: [], nonce: <<9::256>>})
+
+      reasons = Authority.analyze(Space, append(with_first, [later])).reasons
+      {reasons[a.id], reasons[later.id]}
+    end
+
+    # The earlier wrapper is honoured on both copies, so a later one that names no parent is stale
+    # on both. Before plan 717 the repeated entry dropped the earlier wrapper and let the later in.
+    assert verdicts.(copy) == verdicts.(a)
+    assert verdicts.(copy) == {nil, :application_continuity_stale_context}
+  end
+
   test "unseen future parent conflict propagates without denying unrelated resolution vouchers" do
     {sim, original} = Fixture.founded()
     root = Sim.identity(sim, "root")
