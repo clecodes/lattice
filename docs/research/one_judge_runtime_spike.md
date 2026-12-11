@@ -218,8 +218,11 @@ Popcorn checkout is source-only (no built `.wasm`, no JS `dist`, no emsdk).
 A Popcorn-free probe was run on the same judge-spike config (COOP/COEP headers,
 `script-src 'self' 'wasm-unsafe-eval'`, `worker-src 'self' blob:`). Environment: macOS 27.2
 (26B118), `tauri` 2.11.5, `wry` 0.55.1. The probe sources are in `apps/lattice_popcorn_spike/test/sab-probe/`
-and the result is `evidence/tauri-macos-sab-probe-2026-10-28.json`. Evidence tier: local, one Mac,
-one launch.
+(`node test/sab-probe/run.mjs <path to the judge-spike .app>` serves the collector on
+`127.0.0.1:47185`, launches the app and prints the report). The result file
+`evidence/tauri-macos-sab-probe-2026-10-28.json` was not preserved: this addendum was salvaged
+from an uncommitted worktree, so the table below is the only record of that run. Evidence tier:
+local, one Mac, one launch, and not reproducible from this repository until the probe is re-run.
 
 | Context | `crossOriginIsolated` | `typeof SharedArrayBuffer` | shared `WebAssembly.Memory` |
 |---|---|---|---|
