@@ -9,6 +9,8 @@
 
 # JavaScript browser E2E dependencies.
 /node_modules/
+# Any node_modules, including a symlink to another checkout's (a trailing slash matches only directories).
+node_modules
 /clients/lattice-client/node_modules/
 /clients/township-tauri-shell/node_modules/
 /clients/township-tauri-shell/dist/

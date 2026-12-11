@@ -206,3 +206,43 @@ that AVD.
    `node test/tauri-judge-macos.mjs`.
 3. For Android, rerun on a WebView newer than 113, or on a device, once the wry `GetUrl` panic is
    understood. That panic affects the ordinary app as well.
+
+## Addendum (2026-10-28): the macOS `SharedArrayBuffer` blocker is a hidden global, not missing shared memory
+
+Popcorn 1.0.0 shipped. It replaces AtomVM with OTP 29 compiled to Wasm, which is the runtime this
+spike already used as `0.4.0-next.0`. It still requires shared memory: `scripts/build-beam.sh` links
+with `-sUSE_PTHREADS=1 -sPROXY_TO_PTHREAD=1`. The Popcorn 1.0 bump and the Chromium vector re-run
+were **not attempted**. npm, hex.pm and github.com are denied in the session sandbox, and the local
+Popcorn checkout is source-only (no built `.wasm`, no JS `dist`, no emsdk).
+
+A Popcorn-free probe was run on the same judge-spike config (COOP/COEP headers,
+`script-src 'self' 'wasm-unsafe-eval'`, `worker-src 'self' blob:`). Environment: macOS 27.2
+(26B118), `tauri` 2.11.5, `wry` 0.55.1. The probe sources are in `apps/lattice_popcorn_spike/test/sab-probe/`
+(`node test/sab-probe/run.mjs <path to the judge-spike .app>` serves the collector on
+`127.0.0.1:47185`, launches the app and prints the report). The result file
+`evidence/tauri-macos-sab-probe-2026-10-28.json` was not preserved: this addendum was salvaged
+from an uncommitted worktree, so the table below is the only record of that run. Evidence tier:
+local, one Mac, one launch, and not reproducible from this repository until the probe is re-run.
+
+| Context | `crossOriginIsolated` | `typeof SharedArrayBuffer` | shared `WebAssembly.Memory` |
+|---|---|---|---|
+| Page | true | `undefined` | works; buffer is a `SharedArrayBuffer` |
+| Blob Worker (the step 4 diagnostic) | **false** | `undefined` | works |
+| Same-origin module Worker (how Popcorn 1.0 starts its Worker, `popcorn.ts:326`) | **true** | `undefined` | works, and `grow` works |
+| Nested module Worker, receiving that memory by `postMessage` | true | `undefined` | `Atomics.store` there is seen by the parent (`42`) |
+
+Two corrections follow.
+
+1. The step 4 Worker probe used a blob URL. That under-reported isolation: a same-origin module
+   Worker is cross-origin isolated.
+2. WKWebView has working shared Wasm memory, cross-worker transfer and `Atomics`. Only the global
+   constructor name is hidden. Assigning it back (`globalThis.SharedArrayBuffer ??=
+   new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true }).buffer.constructor`) gives
+   `instanceof` true and a working `new SharedArrayBuffer(8)`.
+
+So the `timeout:init` above is most likely Emscripten glue naming the global, not a missing
+capability. This is unproven. The next probe must boot real Popcorn with that shim at the top of
+its Worker and of every pthread Worker. Popcorn 1.0 accepts `workerUrl`; the pthread Workers would
+need a bundler transform. That needs the built `@swmansion/popcorn@1.0.0` package, so it needs
+registry access or a prebuilt copy. The NO-GO verdict stands until that boot and the vector re-run
+succeed. Wire, the other blocker, is fixed by plan 190.
