@@ -167,8 +167,8 @@ defmodule Lattice.Carrier.WebSocket do
 
   @doc """
   Submit one already-signed op to an explicitly relay-enabled peer. An op naming an atom
-  outside the closed wire vocabulary is refused locally with `{:error, :unknown_atom}`;
-  nothing is sent.
+  outside the closed wire vocabulary is refused locally with `{:error, :unknown_atom}`, and a
+  lease above 2^53-1 with `{:error, :unportable_integer}`; nothing is sent.
   """
   @spec relay(t(), Op.t()) :: {:ok, Lattice.Sync.outcome(), t()} | {:error, term()}
   def relay(%__MODULE__{} = conn, %Op{} = op) do
@@ -265,13 +265,16 @@ defmodule Lattice.Carrier.WebSocket do
     ops
     |> Enum.reduce_while({:ok, []}, fn op, {:ok, acc} ->
       case encode_entry(op) do
-        {:ok, entry} -> {:cont, {:ok, [entry | acc]}}
-        {:error, :unknown_atom} = error -> {:halt, error}
+        {:ok, entry} ->
+          {:cont, {:ok, [entry | acc]}}
+
+        {:error, reason} = error when reason in [:unknown_atom, :unportable_integer] ->
+          {:halt, error}
       end
     end)
     |> case do
       {:ok, entries} -> {:ok, Enum.reverse(entries)}
-      {:error, :unknown_atom} = error -> error
+      {:error, reason} = error when reason in [:unknown_atom, :unportable_integer] -> error
     end
   end
 

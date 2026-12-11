@@ -77,10 +77,12 @@ defmodule Treehouse.MemberContinuityAuthoring do
   Measure the exact ordinary one-push envelope, including its actual signature bytes.
 
   The measurement uses the checked frame encode, so an atom name outside the closed wire
-  vocabulary refuses with `{:error, :unknown_atom}`. Review and assembly both run it on the
+  vocabulary refuses with `{:error, :unknown_atom}` and a lease above 2^53-1 with
+  `{:error, :unportable_integer}`. Review and assembly both run it on the
   unsigned candidate, so the refusal comes before a signature is ever requested.
   """
-  @spec envelope_status(Op.t()) :: :ok | {:error, :capacity_stop | :unknown_atom}
+  @spec envelope_status(Op.t()) ::
+          :ok | {:error, :capacity_stop | :unknown_atom | :unportable_integer}
   def envelope_status(%Op{} = op) do
     with {:ok, frame} <- Wire.encode_op_checked(op) do
       if byte_size(Jason.encode!(%{"type" => "push", "ops" => [frame]})) <= 64_000,
@@ -237,7 +239,7 @@ defmodule Treehouse.MemberContinuityAuthoring do
       {:ok, review} -> {:ok, review}
       {:error, :invalid_verified_history} = error -> error
       {:error, :capacity_stop} = error -> error
-      {:error, :unknown_atom} = error -> error
+      {:error, reason} = error when reason in [:unknown_atom, :unportable_integer] -> error
       _ -> {:error, :stale_verified_state}
     end
   end
