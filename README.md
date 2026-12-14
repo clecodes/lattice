@@ -1,6 +1,6 @@
 # Lattice
 
-Lattice is a core for small groups (a volunteer crew, a mutual-aid group, a tenants' association;
+Lattice is an open-source core for small groups (a volunteer crew, a mutual-aid group, a tenants' association;
 aimed at about 9 to 15 people) that need to keep working together when the network drops or the
 person who set things up moves on. Each member's device keeps its own copy of the group's shared
 record. Every entry is signed by the member who wrote it, and the record also says who holds which
@@ -32,6 +32,12 @@ Not yet:
 - The group cannot survive losing its founder.
 - The demo keeps fixed demo keys in browser storage, not in a device keychain.
 - No physical-device testing, no group using it for real work, and no production deployment.
+
+## License
+
+Apache License 2.0; see [LICENSE](LICENSE). Files or directories that carry their own license
+notice (third-party or template code, such as `clients/treehouse-mobile/LICENSE` and vendored
+tools) keep that notice.
 
 ## Where it started: a capability plane on the BEAM
 
