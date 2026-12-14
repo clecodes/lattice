@@ -110,21 +110,31 @@ defmodule Lattice.CarrierWireTest do
     assert encoded_delegation["roles"] == ["admin", "clerk", "member", "moderator"]
   end
 
-  test "wire lease bounds retain the canonical maximum and refuse out-of-range epochs" do
+  # Row 214 narrows Plan 149's wire lease range from uint64 to the portable 2^53-1 the
+  # TypeScript client admits; a signed lease above it refuses the batch.
+  test "wire lease bounds stop at 2^53-1 and refuse out-of-range epochs" do
     issuer = Identity.from_seed("issuer", "wire-lease-range")
     audience = Identity.from_seed("audience", "wire-lease-range")
 
     delegation =
       Delegation.new(issuer, "replica:wire", audience.pub,
         ops: [:post],
-        expires_epoch: Canonical.max_integer()
+        expires_epoch: 9_007_199_254_740_991
       )
 
     op = Op.new(issuer, "replica:wire", [], :authority, {:grant, delegation})
     frame = Wire.encode_op(op)
     assert {:ok, [^op]} = Wire.decode_ops([frame])
 
-    for invalid <- [Canonical.max_integer() + 1, -1, "5", 1.5] do
+    for invalid <- [
+          9_007_199_254_740_992,
+          Canonical.max_integer(),
+          Canonical.max_integer() + 1,
+          nil,
+          -1,
+          "5",
+          1.5
+        ] do
       assert {:error, :malformed_op} =
                Wire.decode_ops([put_delegation_field(frame, "expires_epoch", invalid)])
     end

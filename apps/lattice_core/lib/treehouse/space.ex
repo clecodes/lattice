@@ -532,8 +532,9 @@ defmodule Treehouse.Space do
       {:ok, op} ->
         op
 
-      {:error, :unknown_atom} ->
-        raise ArgumentError, "operation names an atom outside the wire vocabulary"
+      {:error, reason} when reason in [:unknown_atom, :unportable_integer] ->
+        raise ArgumentError,
+              "operation names an atom outside the wire vocabulary or an unportable integer"
     end
   end
 
