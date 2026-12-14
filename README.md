@@ -13,10 +13,14 @@ Follow [docs/treehouse_demo_quickstart.md](docs/treehouse_demo_quickstart.md). I
 relay and opens two participants in separate browser profiles on one machine. One goes offline,
 both post, and after reconnecting each sees both posts.
 
-To see it without installing anything, download
-[docs/media/treehouse-offline-demo.mp4](docs/media/treehouse-offline-demo.mp4) (50 seconds,
-3.2 MB, no sound). A script drove the same demo in two isolated browser sessions on one Mac, used the app's
-own offline switch, and posted synthetic messages; captions were added afterwards.
+To see it without installing anything, watch this 50-second recording (no sound):
+
+https://github.com/user-attachments/assets/a2fa8dde-aaa8-41ce-ab68-dfb0140eb1de
+
+A script drove the same demo in two isolated browser sessions on one Mac, used the app's own
+offline switch, and posted synthetic messages; captions were added afterwards. The same file is in
+the repository at [docs/media/treehouse-offline-demo.mp4](docs/media/treehouse-offline-demo.mp4)
+(3.2 MB; GitHub downloads it rather than playing it).
 
 ## What is shown, and what is not yet
 
