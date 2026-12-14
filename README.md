@@ -1,13 +1,51 @@
 # Lattice
 
-Lattice is a greenfield proof of concept for a least-authority process plane on the BEAM. It treats server BEAM processes and browser tab realms as participants in one OTP-shaped topology, while forcing every cross-realm operation through explicit, revocable capabilities.
+Lattice is an open-source core for small groups (a volunteer crew, a mutual-aid group, a tenants' association;
+aimed at about 9 to 15 people) that need to keep working together when the network drops or the
+person who set things up moves on. Each member's device keeps its own copy of the group's shared
+record. Every entry is signed by the member who wrote it, and the record also says who holds which
+role. A relay passes signed entries between members; it does not author entries or hold members'
+signing keys. Treehouse, a small-group chat built on it, is the app to try first.
+
+## See it work (start here)
+
+Follow [docs/treehouse_demo_quickstart.md](docs/treehouse_demo_quickstart.md). It starts a local
+relay and opens two participants in separate browser profiles on one machine. One goes offline,
+both post, and after reconnecting each sees both posts.
+
+## What is shown, and what is not yet
+
+Shown today:
+
+- Two participants post to each other; one goes offline, both keep posting, and after reconnecting
+  each sees the other's post. This ran in two isolated browser profiles on one macOS host over
+  loopback (the quickstart above).
+- In the core, a role holder hands the role to another member while the group is split by a
+  network partition, then acts with it anyway. Once the two sides reconnect, both set aside that
+  late action, for the same recorded reason. The test runs in CI's full suite, over a real
+  WebSocket between two separate BEAM processes:
+  [apps/lattice_node_spike/test/township_carrier_test.exs](apps/lattice_node_spike/test/township_carrier_test.exs).
+
+Not yet:
+
+- No end-to-end encryption: the relay can read every entry it stores.
+- The group cannot survive losing its founder.
+- The demo keeps fixed demo keys in browser storage, not in a device keychain.
+- No physical-device testing, no group using it for real work, and no production deployment.
+
+## License
+
+Apache License 2.0; see [LICENSE](LICENSE). Files or directories that carry their own license
+notice (third-party or template code, such as `clients/treehouse-mobile/LICENSE` and vendored
+tools) keep that notice.
+
+## Where it started: a capability plane on the BEAM
+
+The sections below describe Lattice's original proof of concept, which the core above grew out of.
+
+Lattice began as a greenfield proof of concept for a least-authority process plane on the BEAM. It treats server BEAM processes and browser tab realms as participants in one OTP-shaped topology, while forcing every cross-realm operation through explicit, revocable capabilities.
 
 The core thesis is simple: a tab gets zero implicit authority. It cannot use raw node membership, raw pids, registered names, RPC, or cookie possession as authorization. A tab can only use a capability issued to that tab, for a specific target and operation, while the gateway enforces ownership, expiry, revocation, use limits, topology rules, and audit logging.
-
-## Treehouse demo (start here)
-
-To see two participants chat through a local relay, follow [docs/treehouse_demo_quickstart.md](docs/treehouse_demo_quickstart.md).
-It uses `scripts/treehouse_demo_up.sh` and two browser profiles or private windows on one host over loopback.
 
 ## What This POC Proves
 
