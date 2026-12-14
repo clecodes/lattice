@@ -165,6 +165,36 @@ defmodule Lattice.Carrier.Wire do
   """
   @spec authenticate_observation(term()) :: {:ok, map()} | {:error, :malformed_op}
   def authenticate_observation(frame) do
+    with {:ok, op} <- observed_op(frame),
+         true <- Op.valid?(op) do
+      {:ok, %{id: op.id, replica: op.replica, deps: op.deps}}
+    else
+      _ -> {:error, :malformed_op}
+    end
+  rescue
+    _ -> {:error, :malformed_op}
+  end
+
+  @doc """
+  The signed payload bytes of a raw public-history frame read the way
+  `authenticate_observation/1` reads it, without checking its id or signature.
+
+  Two raw frames carry the same signed op when their `id`, `sig` and these bytes agree,
+  which is how the TypeScript catalog fingerprints a duplicate. It does not admit an
+  operation: an op-frame shape that `decode_op/1` refuses (row 214) still compares equal to
+  its canonical spelling here.
+  """
+  @spec observation_payload(term()) :: {:ok, binary()} | {:error, :malformed_op}
+  def observation_payload(frame) do
+    case observed_op(frame) do
+      {:ok, op} -> {:ok, Op.canonical_encoding(op)}
+      _ -> {:error, :malformed_op}
+    end
+  rescue
+    _ -> {:error, :malformed_op}
+  end
+
+  defp observed_op(frame) do
     with true <- RawObservationBounds.within?(frame),
          true <- is_map(frame) and map_size(frame) == 9,
          %{
@@ -186,24 +216,21 @@ defmodule Lattice.Carrier.Wire do
          true <- byte_size(sig) == 64 and Base.encode64(sig) == sig64,
          {:ok, body} <- decode_term(body, @max_observation_depth, :observation),
          {:ok, cap} <- decode_term(cap, @max_observation_depth, :observation),
-         true <- Canonical.signable?(body) and Canonical.signable?(cap),
-         true <-
-           Op.valid?(%Op{
-             id: id,
-             replica: replica,
-             author: author,
-             deps: deps,
-             kind: %CanonicalAtom{name: kind},
-             body: body,
-             cap: cap,
-             sig: sig
-           }) do
-      {:ok, %{id: id, replica: replica, deps: deps}}
+         true <- Canonical.signable?(body) and Canonical.signable?(cap) do
+      {:ok,
+       %Op{
+         id: id,
+         replica: replica,
+         author: author,
+         deps: deps,
+         kind: %CanonicalAtom{name: kind},
+         body: body,
+         cap: cap,
+         sig: sig
+       }}
     else
       _ -> {:error, :malformed_op}
     end
-  rescue
-    _ -> {:error, :malformed_op}
   end
 
   @spec decode_op(term()) :: {:ok, Op.t()} | {:error, :malformed_op}

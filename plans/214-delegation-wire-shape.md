@@ -53,6 +53,17 @@ Unchanged: body and cap integers keep their uint64 range; raw observations and s
 - A path-backed carrier log that already holds a lease above 2^53-1 (Plan 149 allowed it) can no
   longer be served: `Holder` pull pages refuse with `unportable_integer`, the same way an off-list
   atom does. Nothing has been deployed and no production path authors such a lease.
+- The same holds for the other stores that re-read frames through `decode_op`: a browser v1
+  snapshot (`BrowserLogStore`, popcorn `Durable`) holding such a lease, accepted or quarantined,
+  no longer restores, and the operator dry run's Space export (`SpaceExport.encode/2`, unchecked)
+  still writes a file its own loader then refuses as `:invalid_space_export`. The export writer
+  already behaved that way for off-list atoms. Neither path has deployed data.
+- CatalogTrust's duplicate-frame check, after the op-mode comparison it already made, also
+  accepts two frames whose id, signature and observation-mode signed payload
+  (`Wire.observation_payload/1`) agree, the TypeScript fingerprint. A duplicate spelled with an
+  alias this row refuses (for example an explicit `expires_epoch: null`) therefore still merges
+  as the same op; with `decode_op` alone that replay became `invalid_verified_history` while
+  TypeScript gave `trust_pending`.
 - JSON number spelling (`3.0`, `1e3`) still diverges, wire-wide and before this change; recorded in the row 214 entry of `plans/README.md`, not yet its own row.
 - At `CatalogTrust` scan, a catalog history frame with a high lease or a non-canonical
   `author`/`sig` now fails `decode_op` and classifies as unsupported rather than invalid. For the

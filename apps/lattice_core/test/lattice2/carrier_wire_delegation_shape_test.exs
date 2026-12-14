@@ -66,6 +66,38 @@ defmodule Lattice.CarrierWireDelegationShapeTest do
       end
     end
 
+    test "a high lease nested only in cap is refused too" do
+      {_, _, _, sim} = posted_sim()
+
+      {sim, delegation} =
+        Sim.grant(sim, "clerk", "resident", ops: [:post], expires_epoch: @safe + 1)
+
+      resident = Sim.identity(sim, "resident")
+      body = {:post, ["cap only"]}
+
+      assert {:error, :unportable_integer} =
+               Op.authored(resident, "replica:matter:portable-integer", [], :command, body,
+                 cap: delegation
+               )
+
+      op =
+        Op.new(resident, "replica:matter:portable-integer", [], :command, body, cap: delegation)
+
+      assert {:error, :unportable_integer} = Wire.encode_op_checked(op)
+      assert {:error, :malformed_op} = Wire.decode_ops([Wire.encode_op(op)])
+    end
+
+    test "standalone values keep the uint64 lease range" do
+      {_, _, _, sim} = posted_sim()
+
+      for epoch <- @high do
+        {_sim, delegation} =
+          Sim.grant(sim, "clerk", "resident", ops: [:post], expires_epoch: epoch)
+
+        assert {:ok, ^delegation} = Wire.decode_value(Wire.encode_value(delegation))
+      end
+    end
+
     test "body integers keep their uint64 range" do
       {good1, _, _, _} = posted_sim()
 
@@ -145,6 +177,29 @@ defmodule Lattice.CarrierWireDelegationShapeTest do
 
       ["tuple", [_, ["list", [["bin", text]]]]] = good1["body"]
       assert refused?(post_with(good1, ["bin", noncanonical(text)]), good2)
+    end
+  end
+
+  describe "row 214 leaves observation mode alone" do
+    test "an explicit null lease still authenticates and fingerprints as the absent one" do
+      sim = Sim.new(Matter, "replica:matter:observation-null", ["clerk", "resident"], seed: "on")
+      {sim, _} = Sim.create_replica(sim, "clerk")
+      {sim, _} = Sim.grant(sim, "clerk", "resident", ops: [:post])
+      log = Sim.log(sim, "clerk")
+      grant = log |> Lattice.Log.topo_ops() |> Enum.find(&match?({:grant, _}, &1.body))
+      frame = Wire.encode_op(grant)
+      ["tuple", [tag, ["delegation", d]]] = frame["body"]
+      refute Map.has_key?(d, "expires_epoch")
+
+      aliased =
+        with_body(frame, ["tuple", [tag, ["delegation", Map.put(d, "expires_epoch", nil)]]])
+
+      assert {:error, :malformed_op} = Wire.decode_ops([aliased])
+      assert {:ok, %{id: id}} = Wire.authenticate_observation(aliased)
+      assert id == grant.id
+      assert {:ok, payload} = Wire.observation_payload(aliased)
+      assert {:ok, ^payload} = Wire.observation_payload(frame)
+      assert payload == Op.canonical_encoding(grant)
     end
   end
 
