@@ -147,7 +147,7 @@ row in the Relay tab), `src/native/selfcheck.ts` (new).
    `EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN` set to its origin. With that variable unset the app posts
    to the public demo relay, which the STOP conditions forbid for a gate; a post there needs the
    operator's go-ahead. The M0.1 scenario was run this way (PROGRESS row M0.1).
-5. Scenario: launch, Founder identity connects, post a message, force-quit, relaunch, the
+5. Scenario: launch, the steward identity (Demo admin) connects, post a message, force-quit, relaunch, the
    message is still there and shows on relay. Then run Self-check and screenshot it.
 
 **Gate.** Self-check shows three passes with `storage: sqlite` (not `memory`); the scenario

@@ -127,9 +127,29 @@ try {
   await refusedPage.getByTestId("boot-error").getByText("No demo identity is named \"founder\"").waitFor({ timeout: 10_000 });
   assert.equal(await refusedPage.getByTestId("role-select").inputValue(), "");
   assert.equal(await refusedPage.getByText("Welcome to the unified Lattice demo relay!").count(), 0);
+  // A first choice that fails leaves the selector blank, so the same role can be chosen again.
+  await refusedPage.route("**/demo-seed/steward", (route) => route.fulfill({ status: 503, body: "{}" }), { times: 1 });
+  await refusedPage.getByTestId("role-select").selectOption("steward");
+  await refusedPage.getByTestId("boot-error").getByText("Could not load local dev seed").waitFor({ timeout: 10_000 });
+  assert.equal(await refusedPage.getByTestId("role-select").inputValue(), "");
   await refusedPage.getByTestId("role-select").selectOption("steward");
   await refusedPage.getByText("Welcome to the unified Lattice demo relay!").waitFor({ timeout: 20_000 });
   assert.equal(await refusedPage.getByTestId("boot-error").count(), 0);
+  // While a switch is loading, the panels of the identity being left take no input.
+  let releaseSeed = () => {};
+  const seedHeld = new Promise((resolve) => (releaseSeed = resolve));
+  await refusedPage.route("**/demo-seed/neighbor", async (route) => {
+    await seedHeld;
+    await route.continue();
+  });
+  const postInput = refusedPage.getByTestId("treehouse-post-input");
+  const inert = () => postInput.evaluate((el) => el.closest("[inert]") !== null);
+  assert.equal(await inert(), false);
+  await refusedPage.getByTestId("role-select").selectOption("neighbor");
+  assert.equal(await inert(), true);
+  releaseSeed();
+  await refusedPage.getByTestId("active-identity").getByText("demo-neighbor").waitFor({ timeout: 20_000 });
+  await refusedPage.waitForFunction(() => document.querySelector("[inert]") === null, null, { timeout: 20_000 });
   await refusedPage.close();
 
   // Confirm Phoenix LiveView connected over LiveView WebSocket and rendered our seeded relay matter

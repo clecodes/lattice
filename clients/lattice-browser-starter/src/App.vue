@@ -20,7 +20,7 @@ type AppTab = "treehouse" | "township" | "toolshed";
 const activeTab = ref<AppTab>("treehouse");
 /** Empty when the page URL names no demo identity: nothing connects until one is chosen. */
 const selectedRole = ref<DemoRole | "">("");
-/** The role whose identity the host is configured with; the select snaps back to it when a switch fails. */
+/** The role whose identity the host is configured with; the select snaps back to it, or to blank, when a switch fails. */
 let activeRole: DemoRole | null = null;
 const manifest = shallowRef<DemoEndpointsManifest | null>(null);
 const identity = shallowRef<DemoIdentity | null>(null);
@@ -29,6 +29,8 @@ const framesByReplica = shallowRef<Record<string, CarrierOpFrame[]>>({});
 const pendingByReplica = shallowRef<Record<string, number>>({});
 const online = ref(false);
 const loading = ref(false);
+/** True from choosing an identity until the host holds it; going online comes after. */
+const switching = ref(false);
 const bootError = ref("");
 
 const host = new BrowserEcosystemHost({
@@ -69,6 +71,7 @@ const endpointByName = (name: string) =>
 
 async function connectAsRole(role: DemoRole) {
   loading.value = true;
+  switching.value = true;
   bootError.value = "";
   try {
     const epRes = await fetch("/demo-endpoints.json", { cache: "no-store" });
@@ -92,12 +95,14 @@ async function connectAsRole(role: DemoRole) {
     manifest.value = data;
     identity.value = id;
     activeRole = role;
+    switching.value = false;
     await host.goOnline();
   } catch (err) {
     bootError.value = err instanceof Error ? err.message : String(err);
-    if (activeRole !== null) selectedRole.value = activeRole;
+    selectedRole.value = activeRole ?? "";
   } finally {
     loading.value = false;
+    switching.value = false;
     refreshSnapshots();
   }
 }
@@ -261,39 +266,42 @@ onBeforeUnmount(() => {
       </button>
     </nav>
 
-    <TreehouseApp
-      v-if="activeTab === 'treehouse'"
-      :space-endpoint="endpointByName('treehouse_space')"
-      :thread-endpoint="endpointByName('treehouse_thread')"
-      :space-frames="framesByReplica[endpointByName('treehouse_space')?.replica ?? ''] ?? []"
-      :thread-frames="framesByReplica[endpointByName('treehouse_thread')?.replica ?? ''] ?? []"
-      :identity="identity"
-      :realm-by-pubkey="realmByPubkey"
-      :pending-count="pendingByReplica[endpointByName('treehouse_thread')?.replica ?? ''] ?? 0"
-      :on-append-frame="handleAppendFrame"
-    />
+    <!-- Inert while an identity loads: a post would be signed by the one being left. -->
+    <div :inert="switching">
+      <TreehouseApp
+        v-if="activeTab === 'treehouse'"
+        :space-endpoint="endpointByName('treehouse_space')"
+        :thread-endpoint="endpointByName('treehouse_thread')"
+        :space-frames="framesByReplica[endpointByName('treehouse_space')?.replica ?? ''] ?? []"
+        :thread-frames="framesByReplica[endpointByName('treehouse_thread')?.replica ?? ''] ?? []"
+        :identity="identity"
+        :realm-by-pubkey="realmByPubkey"
+        :pending-count="pendingByReplica[endpointByName('treehouse_thread')?.replica ?? ''] ?? 0"
+        :on-append-frame="handleAppendFrame"
+      />
 
-    <TownshipApp
-      v-if="activeTab === 'township'"
-      :endpoint="endpointByName('township_matter')"
-      :frames="framesByReplica[endpointByName('township_matter')?.replica ?? ''] ?? []"
-      :identity="identity"
-      :realm-by-pubkey="realmByPubkey"
-      :pending-count="pendingByReplica[endpointByName('township_matter')?.replica ?? ''] ?? 0"
-      :on-append-frame="handleAppendFrame"
-    />
+      <TownshipApp
+        v-if="activeTab === 'township'"
+        :endpoint="endpointByName('township_matter')"
+        :frames="framesByReplica[endpointByName('township_matter')?.replica ?? ''] ?? []"
+        :identity="identity"
+        :realm-by-pubkey="realmByPubkey"
+        :pending-count="pendingByReplica[endpointByName('township_matter')?.replica ?? ''] ?? 0"
+        :on-append-frame="handleAppendFrame"
+      />
 
-    <ToolshedApp
-      v-if="activeTab === 'toolshed'"
-      :shed-endpoint="endpointByName('toolshed_shed')"
-      :tool-endpoint="endpointByName('toolshed_tool')"
-      :shed-frames="framesByReplica[endpointByName('toolshed_shed')?.replica ?? ''] ?? []"
-      :tool-frames="framesByReplica[endpointByName('toolshed_tool')?.replica ?? ''] ?? []"
-      :identity="identity"
-      :realm-by-pubkey="realmByPubkey"
-      :on-append-frame="handleAppendFrame"
-      :on-append-frames="handleAppendFrames"
-    />
+      <ToolshedApp
+        v-if="activeTab === 'toolshed'"
+        :shed-endpoint="endpointByName('toolshed_shed')"
+        :tool-endpoint="endpointByName('toolshed_tool')"
+        :shed-frames="framesByReplica[endpointByName('toolshed_shed')?.replica ?? ''] ?? []"
+        :tool-frames="framesByReplica[endpointByName('toolshed_tool')?.replica ?? ''] ?? []"
+        :identity="identity"
+        :realm-by-pubkey="realmByPubkey"
+        :on-append-frame="handleAppendFrame"
+        :on-append-frames="handleAppendFrames"
+      />
+    </div>
 
     <DagInspector
       :endpoints="endpoints"

@@ -200,6 +200,11 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-22 · docs(treehouse-mobile): the Simulator scenario names the steward (row 763 Part D review)
+
+The scenario in 07 still told the reader to expect the retired Founder identity, which the loopback demo no longer
+serves. It now names the steward (Demo admin). Docs only: no mobile code changed and the scenario was not rerun.
+
 ### 2026-12-22 · fix(treehouse-mobile): remove the founder seed fallback (row 763 Part D)
 
 The demo host was redeployed on 2026-12-22: it serves `/demo-seed/steward` and answers 404 for `/demo-seed/founder`
