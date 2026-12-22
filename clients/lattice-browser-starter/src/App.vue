@@ -7,6 +7,8 @@ import {
   BrowserEcosystemHost,
   type DemoEndpoint,
   type DemoEndpointsManifest,
+  type DemoRole,
+  demoRoleFromQuery,
 } from "./lib/browser_host";
 import TreehouseApp from "./components/TreehouseApp.vue";
 import TownshipApp from "./components/TownshipApp.vue";
@@ -14,17 +16,10 @@ import ToolshedApp from "./components/ToolshedApp.vue";
 import DagInspector from "./components/DagInspector.vue";
 
 type AppTab = "treehouse" | "township" | "toolshed";
-type DemoRole = "steward" | "neighbor" | "observer";
-
-const initialRole = (() => {
-  const param = new URLSearchParams(window.location.search).get("role");
-  if (param === "steward" || param === "neighbor" || param === "observer") return param;
-  // Any other value, including the retired `founder`, falls back to the steward.
-  return "steward";
-})();
 
 const activeTab = ref<AppTab>("treehouse");
-const selectedRole = ref<DemoRole>(initialRole);
+/** Empty when the page URL names no demo identity: nothing connects until one is chosen. */
+const selectedRole = ref<DemoRole | "">("");
 /** The role whose identity the host is configured with; the select snaps back to it when a switch fails. */
 let activeRole: DemoRole | null = null;
 const manifest = shallowRef<DemoEndpointsManifest | null>(null);
@@ -152,6 +147,12 @@ const handleAppendFrame = (replica: string, frame: CarrierOpFrame) =>
   handleAppendFrames(replica, [frame]);
 
 onMounted(() => {
+  try {
+    selectedRole.value = demoRoleFromQuery(window.location.search);
+  } catch (err) {
+    bootError.value = err instanceof Error ? err.message : String(err);
+    return;
+  }
   void connectAsRole(selectedRole.value);
 });
 
@@ -188,7 +189,7 @@ onBeforeUnmount(() => {
             v-model="selectedRole"
             data-testid="role-select"
             :disabled="loading"
-            @change="connectAsRole(selectedRole)"
+            @change="selectedRole && connectAsRole(selectedRole)"
           >
             <option value="steward">demo-steward (delegated clerk, steward, custody, moderator)</option>
             <option value="neighbor">demo-neighbor (member/borrower)</option>
