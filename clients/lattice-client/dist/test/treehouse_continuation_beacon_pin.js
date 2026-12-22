@@ -109,14 +109,19 @@ await refuses({ frames: [...creation.pending, pin] }, "continuation_already_pinn
 await refuses({ frames: [...creation.pending, oldPin] }, "continuation_already_pinned");
 await rejects(() => authorTreehouseContinuationPin({ ...input, signer: counting, frames: [...creation.pending, pin] }), "continuation_already_pinned");
 await rejects(() => authorTreehouseContinuationAndBeaconPin({ ...input, signer: countingAs(nominee), nominee: w3, witnesses: [w1, w2] }), "not_root");
-// A `__beacon__` policy with no profile: the judge would let the new pin replace it, so the helper refuses.
-const beaconOnly = async (signer) => authorCarrierOp({ replica,
+const policy = (name) => [atom(name), policiesOf(pin).get(name)];
+const withPolicies = async (signer, policies) => authorCarrierOp({ replica,
     deps: [creation.pending[1].id], kind: "authority", signer, cap: ["nil"],
     body: tuple(atom("genesis"), ["delegation", await authorCarrierDelegation({ replica, audiencePubkey: signer.publicKey,
-            parentId: null, ops: [], roles: [], live: false, signer })], ["map", [[atom("__beacon__"),
-                policiesOf(pin).get("__beacon__")]]]) });
-await refuses({ frames: [...creation.pending, await beaconOnly(root)] }, "beacon_policy_already_pinned");
-const stranger = await beaconOnly(nominee);
+            parentId: null, ops: [], roles: [], live: false, signer })], ["map", policies]) });
+await refuses({ frames: [...creation.pending, await withPolicies(root, [policy("__beacon__")])] }, "beacon_policy_already_pinned");
+// The check reads the signed term, so other entries in the policy map do not hide a policy.
+const note = [text("note"), text("x")];
+await refuses({ frames: [...creation.pending, await withPolicies(root, [policy("__beacon__"), note])] }, "beacon_policy_already_pinned");
+await refuses({ frames: [...creation.pending, await withPolicies(root, [policy("__continuation__"), note])] }, "continuation_already_pinned");
+// Refused by name: a malformed policy the judges ignore still blocks, so the helper never has to rule on validity.
+await refuses({ frames: [...creation.pending, await withPolicies(root, [[atom("__beacon__"), ["map", []]]])] }, "beacon_policy_already_pinned");
+const stranger = await withPolicies(nominee, [policy("__beacon__")]);
 assert.equal((await authorTreehouseContinuationAndBeaconPin({ ...input, frames: [...creation.pending, stranger] })).deps[0], stranger.id, "a policy the root did not sign blocks nothing");
 const legacy = await prepareTreehouseSpaceCreation({ replica: "treehouse:ts:legacy-beacon-pin", name: "Old", signer: root });
 await refuses({ frames: legacy.pending }, "not_bounded_space");

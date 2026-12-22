@@ -216,12 +216,27 @@ export async function authorTreehouseContinuationPin(input: TreehouseContinuatio
 
 /**
  * One root-signed pin carrying the `__continuation__` profile and a `__beacon__` policy with the same
- * witnesses and threshold, one epoch per beacon. Without `__beacon__` only the root can advance the
- * epoch. Only the root can author either policy. This names a nominee and witnesses; it hands nothing
- * over, and a Space that already has either policy is refused rather than given a replacement.
+ * witnesses and threshold. A witnessed beacon then advances one epoch at a time; the root can still
+ * advance further with its own beacon, and without `__beacon__` only the root can advance at all. Only
+ * the root can author either policy. This names a nominee and witnesses; it hands nothing over.
+ *
+ * Refused when `frames` already names either policy, even a malformed one. That covers only the history
+ * supplied: two pins signed from the same unpinned history are both valid, and the judges pick one by
+ * canonical order after a merge. The caller must persist the first pin before authoring anything else.
  */
 export async function authorTreehouseContinuationAndBeaconPin(input: TreehouseContinuationPinInput): Promise<CarrierOpFrame> {
   return authorSpacePin(input, true);
+}
+
+/** Whether a root-signed genesis names `policy`, read from the signed term and not from
+ * the decoded op, so nothing the decoder leaves out is missed. Validity is not checked. */
+function rootPinsPolicy(frames: readonly CarrierOpFrame[], root: string, policy: string): boolean {
+  return frames.some(({ kind, author, body }) => {
+    if (kind !== "authority" || author !== root || body[0] !== "tuple") return false;
+    const [tag, , policies] = body[1];
+    return tag?.[0] === "atom" && tag[1] === "genesis" && policies?.[0] === "map" &&
+      policies[1].some(([key]) => key[0] === "atom" && key[1] === policy);
+  });
 }
 
 async function authorSpacePin(input: TreehouseContinuationPinInput, withBeacon: boolean): Promise<CarrierOpFrame> {
@@ -232,9 +247,11 @@ async function authorSpacePin(input: TreehouseContinuationPinInput, withBeacon: 
   if (!(await signerIsRoot(replica, input.signer))) throw new Error("not_root");
   if (treehouseContinuationPin(history.frames).configured) throw new Error("continuation_already_pinned");
   const root = bytesToB64(input.signer.publicKey);
-  // The judge follows the latest root-authored `__beacon__` policy, so a second one would replace the first.
-  if (withBeacon && history.ops.some((op) => op.kind === "authority" && op.authorPubkey === root &&
-    op.authority?.type === "genesis" && op.authority.beaconPolicy != null)) throw new Error("beacon_policy_already_pinned");
+  if (withBeacon) {
+    // The judge follows the latest root-signed policy, so a second pin would replace the first.
+    if (rootPinsPolicy(history.frames, root, "__continuation__")) throw new Error("continuation_already_pinned");
+    if (rootPinsPolicy(history.frames, root, "__beacon__")) throw new Error("beacon_policy_already_pinned");
+  }
   const profile = normalizeContinuationProfile({ mode: "bounded_continuation", version: 1, product: "treehouse",
     kind: "space", role: "admin", nominee: keyB64(input.nominee), witnesses: input.witnesses.map(keyB64),
     threshold: input.threshold, maxLeaseEpochs: input.maxLeaseEpochs });

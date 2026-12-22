@@ -63,9 +63,13 @@ export interface TreehouseContinuationPinInput {
 export declare function authorTreehouseContinuationPin(input: TreehouseContinuationPinInput): Promise<CarrierOpFrame>;
 /**
  * One root-signed pin carrying the `__continuation__` profile and a `__beacon__` policy with the same
- * witnesses and threshold, one epoch per beacon. Without `__beacon__` only the root can advance the
- * epoch. Only the root can author either policy. This names a nominee and witnesses; it hands nothing
- * over, and a Space that already has either policy is refused rather than given a replacement.
+ * witnesses and threshold. A witnessed beacon then advances one epoch at a time; the root can still
+ * advance further with its own beacon, and without `__beacon__` only the root can advance at all. Only
+ * the root can author either policy. This names a nominee and witnesses; it hands nothing over.
+ *
+ * Refused when `frames` already names either policy, even a malformed one. That covers only the history
+ * supplied: two pins signed from the same unpinned history are both valid, and the judges pick one by
+ * canonical order after a merge. The caller must persist the first pin before authoring anything else.
  */
 export declare function authorTreehouseContinuationAndBeaconPin(input: TreehouseContinuationPinInput): Promise<CarrierOpFrame>;
 export type TreehouseCatalogBindingReview = {
