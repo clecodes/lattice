@@ -275,6 +275,7 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       township_authority_tuple_arity(),
       township_authority_id_bytes(),
       township_authority_cap_on_non_command(),
+      township_authority_non_atom_role(),
       township_foreign_replica_injection(),
       township_authority_cross_replica_replay(),
       township_link_election(),
@@ -3208,6 +3209,54 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       {tombstone, :unauthorized_tombstone},
       {after_revoke, :revoked_capability}
     ])
+  end
+
+  # Row 768: a role that is not an atom names no declared role. The op moves no holder and has
+  # no reason of its own, but the delegation it carries is still introduced. Tick shape is
+  # checked for every role, and a `:continuation_v1` proof is judged for every role.
+  defp township_authority_non_atom_role do
+    {sim, root} = authority_shape_sim("non-atom-role")
+    roles = ["clerk", 7, nil, [:clerk]]
+    transfers = shape_delegations(sim, root, "clerk", "resident", 5)
+    claims = shape_delegations(sim, root, "clerk", "mallory", 5)
+    {bad_tick, transfers} = List.pop_at(transfers, -1)
+    {continued, claims} = List.pop_at(claims, -1)
+
+    {sim, _} =
+      append_all(
+        sim,
+        "clerk",
+        :authority,
+        Enum.map(roles, &{:heartbeat, &1, 9}) ++
+          Enum.map(Enum.zip(roles, transfers), fn {role, d} -> {:transfer, role, d, 1} end) ++
+          Enum.map(Enum.zip(roles, claims), fn {role, d} -> {:succeed, role, d, 3} end)
+      )
+
+    {sim, malformed} =
+      append_all(sim, "clerk", :authority, [
+        {:heartbeat, "clerk", "9"},
+        {:transfer, "clerk", bad_tick, "9"}
+      ])
+
+    {sim, continuation} =
+      Sim.append(
+        sim,
+        "clerk",
+        :authority,
+        {:succeed, "clerk", continued, {:continuation_v1, %{}}}
+      )
+
+    sim = Sim.sync_all(sim)
+    {sim, _honored} = post_with_caps(sim, "resident", Enum.map(transfers, & &1.id))
+    {sim, _honored} = post_with_caps(sim, "mallory", Enum.map(claims, & &1.id))
+    {sim, [uncited]} = post_with_caps(sim, "resident", [bad_tick.id])
+
+    authority_shape_scenario(
+      "township_authority_non_atom_role",
+      sim,
+      [{continuation, :unauthorized_continuation}, {uncited, :no_capability}] ++
+        Enum.map(malformed, &{&1, :malformed_term})
+    )
   end
 
   defp authority_shape_sim(label) do
@@ -6556,7 +6605,8 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
          _module,
          %Lattice.Op{kind: :authority, body: {:transfer, role, %Delegation{} = deleg, _tick}},
          realms
-       ) do
+       )
+       when is_atom(role) do
     %{
       field: Atom.to_string(role),
       mutation: "write",
@@ -6569,7 +6619,8 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
          _module,
          %Lattice.Op{kind: :authority, body: {:succeed, role, %Delegation{} = deleg, _tick}},
          realms
-       ) do
+       )
+       when is_atom(role) do
     %{
       field: Atom.to_string(role),
       mutation: "write",

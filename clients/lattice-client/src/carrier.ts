@@ -1871,20 +1871,17 @@ function payloadFromBody(
         return { ...neutralPayload("genesis"), authority };
       }
       case "heartbeat": {
-        const role = atomName(body.values[1]);
+        const role = authorityRole(body.values[1]);
         return {
           ...neutralPayload(`heartbeat ${role}`),
           authority: { type: "heartbeat", role, atTick: integerValue(body.values[2]) },
         };
       }
       case "transfer": {
-        const role = atomName(body.values[1]);
+        const role = authorityRole(body.values[1]);
         const delegation = delegationTerm(body.values[2]);
         return {
-          field: role,
-          mutation: "write",
-          value: realmForPubkey(delegation.audience, realmByPubkey),
-          command: `transfer ${role}`,
+          ...holderPayload("transfer", role, realmForPubkey(delegation.audience, realmByPubkey)),
           authority: {
             type: "transfer",
             role,
@@ -1895,14 +1892,11 @@ function payloadFromBody(
       }
       case "succeed": {
         const rawProof = rawBody[0] === "tuple" ? rawBody[1][3] : undefined;
-        const role = atomName(body.values[1]);
+        const role = authorityRole(body.values[1]);
         const delegation = delegationTerm(body.values[2]);
         const proof = successionProof(body.values[3], rawProof);
         return {
-          field: role,
-          mutation: "write",
-          value: realmForPubkey(delegation.audience, realmByPubkey),
-          command: `succeed ${role}`,
+          ...holderPayload("succeed", role, realmForPubkey(delegation.audience, realmByPubkey)),
           authority: {
             type: "succeed",
             role,
@@ -1962,6 +1956,17 @@ function payloadFromBody(
   }
 
   return neutralPayload(kind);
+}
+
+/** A role that is not an atom names no declared role; "" matches none in any schema. */
+function authorityRole(term: DecodedTerm | undefined): string {
+  return atomValue(term) ?? "";
+}
+
+/** The holder write a role op requests; without a role it writes nothing but keeps its evidence. */
+function holderPayload(command: string, role: string, value: string): Payload {
+  if (role === "") return neutralPayload(command);
+  return { field: role, mutation: "write", value, command: `${command} ${role}` };
 }
 
 function neutralPayload(command: string, commandError?: CommandError): Payload {
