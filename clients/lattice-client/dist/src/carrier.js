@@ -91,8 +91,10 @@ function isStringArray(value) {
         value.every((item) => typeof item === "string"));
 }
 const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder();
-const strictTextDecoder = new TextDecoder("utf-8", { fatal: true });
+const envelopeDecoder = new TextDecoder();
+// BEAM compares binaries byte for byte, so a leading U+FEFF is part of a term's text.
+const termTextDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
+const strictTextDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const uint64Max = 18446744073709551615n;
 const atomTag = 60_000;
 const tupleTag = 60_001;
@@ -1215,7 +1217,7 @@ function decodeCarrierTerm(term, context = "strict", depth = maxTermDepth) {
             if (typeof term[1] !== "string")
                 throw new Error("malformed binary term");
             const bytes = base64ToBytes(term[1]);
-            return { type: "bin", bytes, text: textDecoder.decode(bytes) };
+            return { type: "bin", bytes, text: termTextDecoder.decode(bytes) };
         }
         case "atom": {
             if (typeof term[1] !== "string")
@@ -1409,7 +1411,9 @@ function payloadFromBody(kind, body, realmByPubkey, rawBody, commandDecoders) {
                 };
             }
             case "revoke": {
-                const delegationId = binText(body.values[1]);
+                // An id that is not text names no delegation, and neither does "": every introduced id
+                // is a content hash. Reduction then refuses the revoke like any other unknown id.
+                const delegationId = binaryUtf8(body.values[1]) ?? "";
                 return {
                     ...neutralPayload(`revoke ${delegationId}`),
                     authority: { type: "revoke", delegationId },
@@ -1513,11 +1517,6 @@ function listValues(term) {
     if (typeof term === "object" && term !== null && "type" in term && term.type === "list")
         return term.values;
     throw new Error("expected list term");
-}
-function binText(term) {
-    if (typeof term === "object" && term !== null && "type" in term && term.type === "bin")
-        return term.text;
-    throw new Error("expected bin term");
 }
 function commandValue(term) {
     if (term === undefined)
@@ -1886,9 +1885,9 @@ function decodeEnvelope(data) {
     if (typeof data === "string")
         return JSON.parse(data);
     if (data instanceof Uint8Array)
-        return JSON.parse(textDecoder.decode(data));
+        return JSON.parse(envelopeDecoder.decode(data));
     if (data instanceof ArrayBuffer)
-        return JSON.parse(textDecoder.decode(new Uint8Array(data)));
+        return JSON.parse(envelopeDecoder.decode(new Uint8Array(data)));
     if (typeof Buffer !== "undefined" && Buffer.isBuffer(data))
         return JSON.parse(data.toString("utf8"));
     throw new Error("unsupported carrier frame data");

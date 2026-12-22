@@ -273,6 +273,7 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       township_authority_malformed_transfer(),
       township_authority_undeclared_role_tick(),
       township_authority_tuple_arity(),
+      township_authority_id_bytes(),
       township_authority_cap_on_non_command(),
       township_foreign_replica_injection(),
       township_authority_cross_replica_replay(),
@@ -317,6 +318,7 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       township_causal_list_partition(),
       township_partial_log_lww(),
       toolshed_custody_consent(),
+      toolshed_consent_request_id_bytes(),
       treehouse_space_membership(),
       treehouse_space_roles(),
       treehouse_space_succession(),
@@ -3147,6 +3149,35 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     )
   end
 
+  # Row 768: a cited or revoked delegation id is compared as the exact bytes on the op. An id
+  # that differs by one byte, is not text, or is not a binary names no delegation.
+  defp township_authority_id_bytes do
+    {sim, root} = authority_shape_sim("id-bytes")
+    [delegation] = shape_delegations(sim, root, "clerk", "resident", 1)
+    {sim, _grant} = Sim.append(sim, "clerk", :authority, {:grant, delegation})
+
+    other_ids = [
+      <<0xEF, 0xBB, 0xBF>> <> delegation.id,
+      <<0xFF>> <> delegation.id,
+      delegation.id <> <<0>>,
+      "",
+      7,
+      :extra,
+      [delegation.id]
+    ]
+
+    {sim, revokes} = append_all(sim, "clerk", :authority, Enum.map(other_ids, &{:revoke, &1}))
+    sim = Sim.sync_all(sim)
+    {sim, refused} = post_with_caps(sim, "resident", other_ids)
+    {sim, [_honored]} = post_with_caps(sim, "resident", [delegation.id])
+
+    authority_shape_scenario(
+      "township_authority_id_bytes",
+      sim,
+      Enum.map(revokes, &{&1, :unauthorized_revoke}) ++ Enum.map(refused, &{&1, :no_capability})
+    )
+  end
+
   # Row 768: only a command cites a capability. The `cap` of any other kind is signed but never
   # read, so its value changes neither the op's effect nor its reason.
   defp township_authority_cap_on_non_command do
@@ -5703,6 +5734,57 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     }
   end
 
+  # Row 768: the cited request id is compared as the exact bytes on the op. An id that differs
+  # from the request op's id, or is not text, names no op in the causal past.
+  defp toolshed_consent_request_id_bytes do
+    sim =
+      Sim.new(Tool, "replica:tool:consent-request-id-bytes", ["owner", "borrower"],
+        seed: "toolshed:consent-request-id-bytes"
+      )
+
+    {sim, _genesis} = Sim.create_replica(sim, "owner")
+    sim = Sim.sync_all(sim)
+    {sim, request} = Sim.request(sim, "borrower", "custody", {:custody_transfer, []})
+    sim = Sim.sync_all(sim)
+    owner = Sim.identity(sim, "owner")
+    borrower = Sim.identity(sim, "borrower")
+    replica = Sim.replica(sim)
+    consent = Consent.sign_custody(borrower, replica, request.id, owner.pub)
+
+    {refused, sim} =
+      Enum.map_reduce(
+        [<<0xEF, 0xBB, 0xBF>> <> request.id, <<0xFF>> <> request.id],
+        sim,
+        fn cited, acc ->
+          {acc, op} =
+            Sim.command(acc, "owner", :custody_transfer, [borrower.pub, cited, consent])
+
+          {op, acc}
+        end
+      )
+
+    sim = Sim.sync_all(sim)
+    log = Sim.log(sim, "owner")
+    realms = realm_index(sim)
+    reasons = authority_quarantine(Tool, log)
+
+    unless reasons == Enum.sort(Enum.map(refused, &[&1.id, "invalid_consent"])) do
+      raise "expected each inexact request id to be refused, got #{inspect(reasons)}"
+    end
+
+    %{
+      name: "toolshed_consent_request_id_bytes",
+      module: Tool,
+      log: log,
+      realms: realms,
+      perspectives: [],
+      replica: replica,
+      realmByPubkey: carrier_realm_by_pubkey(realms),
+      oracleCarrierOps: carrier_ops(log),
+      authorityQuarantine: reasons
+    }
+  end
+
   defp township_carrier_w1 do
     base = carrier_base_sim()
 
@@ -6505,11 +6587,13 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
   end
 
   defp payload_json(_module, %Lattice.Op{kind: :authority, body: {:revoke, id}}, _realms) do
-    neutral_payload("revoke #{id}")
+    neutral_payload(if(printable_id?(id), do: "revoke #{id}", else: "revoke"))
   end
 
   defp payload_json(_module, %Lattice.Op{kind: kind}, _realms),
     do: neutral_payload(Atom.to_string(kind))
+
+  defp printable_id?(id), do: is_binary(id) and String.valid?(id)
 
   defp authority_roles(module) do
     for {_field, %{kind: :authority, role: role}} <- module.__lattice_fields__(), do: role
