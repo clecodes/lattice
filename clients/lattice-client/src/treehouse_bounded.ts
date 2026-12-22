@@ -218,7 +218,7 @@ export async function authorTreehouseContinuationPin(input: TreehouseContinuatio
  * One root-signed pin carrying the `__continuation__` profile and a `__beacon__` policy with the same
  * witnesses and threshold, one epoch per beacon. Without `__beacon__` only the root can advance the
  * epoch. Only the root can author either policy. This names a nominee and witnesses; it hands nothing
- * over, and a Space that already has a pin is refused rather than given a replacement.
+ * over, and a Space that already has either policy is refused rather than given a replacement.
  */
 export async function authorTreehouseContinuationAndBeaconPin(input: TreehouseContinuationPinInput): Promise<CarrierOpFrame> {
   return authorSpacePin(input, true);
@@ -231,12 +231,15 @@ async function authorSpacePin(input: TreehouseContinuationPinInput, withBeacon: 
   if (treehouseSpaceInitialization(history.ops) !== "ready") throw new Error("space_not_ready");
   if (!(await signerIsRoot(replica, input.signer))) throw new Error("not_root");
   if (treehouseContinuationPin(history.frames).configured) throw new Error("continuation_already_pinned");
+  const root = bytesToB64(input.signer.publicKey);
+  // The judge follows the latest root-authored `__beacon__` policy, so a second one would replace the first.
+  if (withBeacon && history.ops.some((op) => op.kind === "authority" && op.authorPubkey === root &&
+    op.authority?.type === "genesis" && op.authority.beaconPolicy != null)) throw new Error("beacon_policy_already_pinned");
   const profile = normalizeContinuationProfile({ mode: "bounded_continuation", version: 1, product: "treehouse",
     kind: "space", role: "admin", nominee: keyB64(input.nominee), witnesses: input.witnesses.map(keyB64),
     threshold: input.threshold, maxLeaseEpochs: input.maxLeaseEpochs });
   const term = profile === null ? null : continuationProfileToCarrierTerm(profile);
   if (profile === null || term === null) throw new Error("invalid_continuation_profile");
-  const root = bytesToB64(input.signer.publicKey);
   if (profile.nominee === root) throw new Error("nominee_is_root");
   if (profile.witnesses.includes(root)) throw new Error("witness_is_root");
   if (profile.witnesses.includes(profile.nominee)) throw new Error("witness_is_nominee");

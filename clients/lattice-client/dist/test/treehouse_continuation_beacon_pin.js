@@ -89,7 +89,8 @@ assert.equal(resolved.ok && resolved.profileGenesis, pin.id);
 console.log("PASS both policies share one witness list and threshold");
 // 3. Refusals, all before anything is signed.
 let signed = 0;
-const counting = { publicKey: root.publicKey, sign: (bytes) => { signed++; return root.sign(bytes); } };
+const countingAs = (signer) => ({ publicKey: signer.publicKey, sign: (bytes) => { signed++; return signer.sign(bytes); } });
+const counting = countingAs(root);
 const refuses = (change, message) => rejects(() => authorTreehouseContinuationAndBeaconPin({ ...input, signer: counting, ...change }), message);
 const [w1, w2, w3] = witnesses.map((w) => w.publicKey);
 await refuses({ nominee: root.publicKey }, "nominee_is_root");
@@ -106,8 +107,17 @@ await refuses({ frames: [creation.pending[0]] }, "space_not_ready");
 await refuses({ frames: [creation.pending[1]] }, "invalid_verified_history");
 await refuses({ frames: [...creation.pending, pin] }, "continuation_already_pinned");
 await refuses({ frames: [...creation.pending, oldPin] }, "continuation_already_pinned");
-await rejects(() => authorTreehouseContinuationPin({ ...input, frames: [...creation.pending, pin] }), "continuation_already_pinned");
-await rejects(() => authorTreehouseContinuationAndBeaconPin({ ...input, signer: nominee, nominee: w3, witnesses: [w1, w2] }), "not_root");
+await rejects(() => authorTreehouseContinuationPin({ ...input, signer: counting, frames: [...creation.pending, pin] }), "continuation_already_pinned");
+await rejects(() => authorTreehouseContinuationAndBeaconPin({ ...input, signer: countingAs(nominee), nominee: w3, witnesses: [w1, w2] }), "not_root");
+// A `__beacon__` policy with no profile: the judge would let the new pin replace it, so the helper refuses.
+const beaconOnly = async (signer) => authorCarrierOp({ replica,
+    deps: [creation.pending[1].id], kind: "authority", signer, cap: ["nil"],
+    body: tuple(atom("genesis"), ["delegation", await authorCarrierDelegation({ replica, audiencePubkey: signer.publicKey,
+            parentId: null, ops: [], roles: [], live: false, signer })], ["map", [[atom("__beacon__"),
+                policiesOf(pin).get("__beacon__")]]]) });
+await refuses({ frames: [...creation.pending, await beaconOnly(root)] }, "beacon_policy_already_pinned");
+const stranger = await beaconOnly(nominee);
+assert.equal((await authorTreehouseContinuationAndBeaconPin({ ...input, frames: [...creation.pending, stranger] })).deps[0], stranger.id, "a policy the root did not sign blocks nothing");
 const legacy = await prepareTreehouseSpaceCreation({ replica: "treehouse:ts:legacy-beacon-pin", name: "Old", signer: root });
 await refuses({ frames: legacy.pending }, "not_bounded_space");
 assert.equal(signed, 0, "no refusal reached the signer");
