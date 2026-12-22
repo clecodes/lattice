@@ -1,0 +1,323 @@
+{
+  "expectAtFrontier": [],
+  "expectAtFullFrontier": {
+    "authorityQuarantine": [
+      [
+        "a1TPO2TacCgeeDv7C2baSujZiP8RpIW0bxFbflWOkhs",
+        "premature_succession"
+      ]
+    ],
+    "quarantine": [
+      "a1TPO2TacCgeeDv7C2baSujZiP8RpIW0bxFbflWOkhs"
+    ],
+    "state": {
+      "clerk": "clerk",
+      "clerk_locked": false,
+      "members": [],
+      "posts": [],
+      "summary": "",
+      "title": ""
+    },
+    "winners": {
+      "clerk": "fTSGrOsePd2OIAl8vxH3R1B8x-Gl4H5R3-IMv0H_FIA",
+      "clerk_locked": null,
+      "summary": null,
+      "title": null
+    }
+  },
+  "generatedBy": "Lattice.Sim",
+  "ops": [
+    {
+      "author": "clerk",
+      "command": "genesis clerk",
+      "deps": [],
+      "field": "clerk",
+      "hash": "8BeZYFh2YLxUML0a470Vmmu2IZP11_cD4qK9O8cpqhU",
+      "id": "8BeZYFh2YLxUML0a470Vmmu2IZP11_cD4qK9O8cpqhU",
+      "kind": "authority",
+      "mutation": "write",
+      "value": "clerk"
+    },
+    {
+      "author": "clerk",
+      "command": "genesis clerk",
+      "deps": [
+        "8BeZYFh2YLxUML0a470Vmmu2IZP11_cD4qK9O8cpqhU"
+      ],
+      "field": "clerk",
+      "hash": "fTSGrOsePd2OIAl8vxH3R1B8x-Gl4H5R3-IMv0H_FIA",
+      "id": "fTSGrOsePd2OIAl8vxH3R1B8x-Gl4H5R3-IMv0H_FIA",
+      "kind": "authority",
+      "mutation": "write",
+      "value": "clerk"
+    },
+    {
+      "author": "resident",
+      "command": "succeed clerk",
+      "deps": [
+        "fTSGrOsePd2OIAl8vxH3R1B8x-Gl4H5R3-IMv0H_FIA"
+      ],
+      "field": "clerk",
+      "hash": "a1TPO2TacCgeeDv7C2baSujZiP8RpIW0bxFbflWOkhs",
+      "id": "a1TPO2TacCgeeDv7C2baSujZiP8RpIW0bxFbflWOkhs",
+      "kind": "authority",
+      "mutation": "write",
+      "value": "resident"
+    }
+  ],
+  "oracleCarrierOps": [
+    {
+      "author": "SiciNcHlO9Nbl8FL5LZvV1aEbLeKFHxlYDMJPN089xQ=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "genesis"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "SiciNcHlO9Nbl8FL5LZvV1aEbLeKFHxlYDMJPN089xQ=",
+              "id": "9U2_70VrSjrOMn_OWewyCRFWm9ZFr7KpndzpvvY3NYE",
+              "issuer": "SiciNcHlO9Nbl8FL5LZvV1aEbLeKFHxlYDMJPN089xQ=",
+              "live": true,
+              "ops": [
+                "admit",
+                "close_matter",
+                "link_election",
+                "post",
+                "remove_member",
+                "reopen_matter",
+                "set_summary",
+                "set_title"
+              ],
+              "parent_id": null,
+              "replica": "replica:matter:authority_repeated_genesis_wide_policy#root:DfTEbyqqe86jCFGsOP28JW_tdlsuxO9y6gApBJS_Hu4",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "iQVkcbJtdlIyJFchDDxhtJblUjSslpBEkfputUXZEc7P7+kvMrhi1FrfI92CHauUUxG8Ji4j+uSTWk0rPzO1BA=="
+            }
+          ],
+          [
+            "map",
+            [
+              [
+                [
+                  "atom",
+                  "clerk"
+                ],
+                [
+                  "map",
+                  [
+                    [
+                      [
+                        "atom",
+                        "successor"
+                      ],
+                      [
+                        "bin",
+                        "/4eFuoQx17UnB+iLMODzUsWDUEdakr2H+J+uU/nVcGE="
+                      ]
+                    ],
+                    [
+                      [
+                        "atom",
+                        "dormant_ticks"
+                      ],
+                      [
+                        "int",
+                        3
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [],
+      "id": "8BeZYFh2YLxUML0a470Vmmu2IZP11_cD4qK9O8cpqhU",
+      "kind": "authority",
+      "replica": "replica:matter:authority_repeated_genesis_wide_policy#root:DfTEbyqqe86jCFGsOP28JW_tdlsuxO9y6gApBJS_Hu4",
+      "sig": "X4FgXJe2NabRpK481SW1EsLwB9/gJiWMLmEeRhtzlMn670+LvejrBb8aJIEcCy98jFMVaMcVo9LJXvK59BlTCw==",
+      "v": 1
+    },
+    {
+      "author": "SiciNcHlO9Nbl8FL5LZvV1aEbLeKFHxlYDMJPN089xQ=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "genesis"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "SiciNcHlO9Nbl8FL5LZvV1aEbLeKFHxlYDMJPN089xQ=",
+              "id": "bkgIRrTLyEmD3paTFFI7ho93WucIKC6D_6upkkKG0p4",
+              "issuer": "SiciNcHlO9Nbl8FL5LZvV1aEbLeKFHxlYDMJPN089xQ=",
+              "live": true,
+              "ops": [
+                "post"
+              ],
+              "parent_id": null,
+              "replica": "replica:matter:authority_repeated_genesis_wide_policy#root:DfTEbyqqe86jCFGsOP28JW_tdlsuxO9y6gApBJS_Hu4",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "0oyT8g+NghDGOyyeLJpxqSuz3Cx6avAJUPt+rG7MkGtuqx+H2ADCZQHoVCp1wiekhPqHi7riO4Gc4eLxsX7WBA=="
+            }
+          ],
+          [
+            "map",
+            [
+              [
+                [
+                  "atom",
+                  "clerk"
+                ],
+                [
+                  "map",
+                  [
+                    [
+                      [
+                        "bin",
+                        "bm90ZQ=="
+                      ],
+                      [
+                        "int",
+                        1
+                      ]
+                    ],
+                    [
+                      [
+                        "atom",
+                        "successor"
+                      ],
+                      [
+                        "bin",
+                        "/4eFuoQx17UnB+iLMODzUsWDUEdakr2H+J+uU/nVcGE="
+                      ]
+                    ],
+                    [
+                      [
+                        "atom",
+                        "dormant_ticks"
+                      ],
+                      [
+                        "int",
+                        9
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "8BeZYFh2YLxUML0a470Vmmu2IZP11_cD4qK9O8cpqhU"
+      ],
+      "id": "fTSGrOsePd2OIAl8vxH3R1B8x-Gl4H5R3-IMv0H_FIA",
+      "kind": "authority",
+      "replica": "replica:matter:authority_repeated_genesis_wide_policy#root:DfTEbyqqe86jCFGsOP28JW_tdlsuxO9y6gApBJS_Hu4",
+      "sig": "3IUVdcyaScVY94FLqA6jNEIZIEZ/lp3UTPzuln4wvtEsG0YQhTQmtnlJ9MgGUGCYILoOj5iSJ96tJMWGgdnrBw==",
+      "v": 1
+    },
+    {
+      "author": "/4eFuoQx17UnB+iLMODzUsWDUEdakr2H+J+uU/nVcGE=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "succeed"
+          ],
+          [
+            "atom",
+            "clerk"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "/4eFuoQx17UnB+iLMODzUsWDUEdakr2H+J+uU/nVcGE=",
+              "id": "t6KxOl34B3i6nRtv5dGv85q49sCz3-WNCz84WCpDLKg",
+              "issuer": "/4eFuoQx17UnB+iLMODzUsWDUEdakr2H+J+uU/nVcGE=",
+              "live": false,
+              "ops": [
+                "close_matter"
+              ],
+              "parent_id": null,
+              "replica": "replica:matter:authority_repeated_genesis_wide_policy#root:DfTEbyqqe86jCFGsOP28JW_tdlsuxO9y6gApBJS_Hu4",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "vW7NASWAHil3DeYRwjmpft0eN/1K3VSPEpTHGb7R2DSTYtpDZvWrYFkWKln1jgEHv3YTSsVprWRSfZSL2FqeBQ=="
+            }
+          ],
+          [
+            "int",
+            3
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "fTSGrOsePd2OIAl8vxH3R1B8x-Gl4H5R3-IMv0H_FIA"
+      ],
+      "id": "a1TPO2TacCgeeDv7C2baSujZiP8RpIW0bxFbflWOkhs",
+      "kind": "authority",
+      "replica": "replica:matter:authority_repeated_genesis_wide_policy#root:DfTEbyqqe86jCFGsOP28JW_tdlsuxO9y6gApBJS_Hu4",
+      "sig": "pZLviHW/ZeuUqzp5VyYtq2Ovsht+EPIuAu32WySJUNznk2DACKeowPSdMPcnIBZLZFNcLwrHG3HX0t2ILSyXCw==",
+      "v": 1
+    }
+  ],
+  "perspectives": [],
+  "realmByPubkey": {
+    "/4eFuoQx17UnB+iLMODzUsWDUEdakr2H+J+uU/nVcGE=": "resident",
+    "SiciNcHlO9Nbl8FL5LZvV1aEbLeKFHxlYDMJPN089xQ=": "clerk"
+  },
+  "replica": "replica:matter:authority_repeated_genesis_wide_policy#root:DfTEbyqqe86jCFGsOP28JW_tdlsuxO9y6gApBJS_Hu4",
+  "scenario": "township_authority_repeated_genesis_wide_policy",
+  "scenarioKind": "adversarial",
+  "schema": {
+    "fields": {
+      "clerk": {
+        "authority": "clerk"
+      },
+      "clerk_locked": {
+        "default": false,
+        "gatedBy": "clerk",
+        "merge": "lww"
+      },
+      "members": {
+        "merge": "or_set"
+      },
+      "posts": {
+        "merge": "causal_list"
+      },
+      "summary": {
+        "default": "",
+        "merge": "lww"
+      },
+      "title": {
+        "default": "",
+        "merge": "lww"
+      }
+    },
+    "name": "Township.Matter"
+  }
+}

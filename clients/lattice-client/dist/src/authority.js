@@ -676,7 +676,9 @@ function successionRejectionReason(op, evidence, state, delegations, policies, b
         return "revoked_capability";
     }
     const policy = policies.get(op.field);
-    if (policy === undefined || policy.successorRealm !== op.author) {
+    if (policy === undefined ||
+        (policy.mode === "invalid" && policy.shape === "successorless") ||
+        policy.successorRealm !== op.author) {
         return "unauthorized_succession";
     }
     // Elixir `decide_succeed/9`: a policy carrying both arms refuses every proof shape.
