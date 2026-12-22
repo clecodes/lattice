@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   authorCarrierDelegation,
   authorCarrierOp,
   authorTownshipCommand,
   authorTownshipGenesis,
+  materialize,
   type CarrierOpFrame,
 } from "@treetopdevs/lattice-client";
 import type { FeedState, ShellHost } from "@treetopdevs/lattice-shell-kit/sync";
@@ -24,6 +26,7 @@ import {
   authorToolshedRequest,
   authorToolshedShedCommand,
   authorToolshedToolCommand,
+  framesToOps,
   frontierIds,
   inspectReplicaLog,
   isReplicaRoot,
@@ -35,6 +38,7 @@ import {
   pickRootDelegationId,
   quarantineReasonFor,
   signToolshedCustodyConsent,
+  toolshedToolSchema,
   validLeaseDueEpoch,
 } from "../src/lib/products";
 
@@ -1236,6 +1240,17 @@ async function testBeaconOfferedOnlyToRoot() {
   assert.equal(isReplicaRoot("Toolshed.Tool", frames, neighbor.publicKeyBase64, realmByPubkey), false);
 }
 
+/** Request ids are compared as bytes, as BEAM does: a byte-order mark or invalid UTF-8 is not dropped or replaced. */
+function testConsentRequestIdBytes() {
+  const vector = JSON.parse(readFileSync(new URL(
+    "../../lattice-client/test/vectors/toolshed_consent_request_id_bytes.json", import.meta.url), "utf8"));
+  const ops = framesToOps("Toolshed.Tool", vector.oracleCarrierOps, vector.realmByPubkey);
+  const actual = materialize(toolshedToolSchema, ops);
+  const expected = vector.expectAtFullFrontier;
+  assert.deepEqual([...actual.quarantineReasons].sort(), [...expected.authorityQuarantine].sort());
+  assert.equal(actual.state.holder, expected.state.holder);
+}
+
 await testCustodyAndStorage();
 await testToolshedDualSignedCustodyAndOverdue();
 await testShedAndTownshipQuarantine();
@@ -1249,4 +1264,5 @@ await testRevokedParentAndHandoffChecks();
 await testBorrowHandoff();
 await testTransferredCustodyHandoff();
 await testBeaconOfferedOnlyToRoot();
+testConsentRequestIdBytes();
 console.log("PASS: custody_and_products unit checks green.");
