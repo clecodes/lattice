@@ -2215,9 +2215,16 @@ function successionPolicies(
   const policies: Record<string, SuccessionPolicyEvidence> = {};
   for (const [roleTerm, policyTerm] of term.pairs) {
     const role = atomValue(roleTerm);
-    const policy = atomMap(policyTerm);
+    // `__beacon__` and `__continuation__` are read by their own decoders, not as role policies.
+    if (role === null || role === "__beacon__" || role === "__continuation__") continue;
+    const policy = atomKeyedEntries(policyTerm);
     const successorBytes = binaryBytes(policy?.get("successor"), 32);
-    if (role === null || policy === null || successorBytes === null) continue;
+    // The last valid genesis decides a role's policy even when the value names no usable
+    // successor, so retain it: skipping it would leave an earlier genesis's policy in force.
+    if (policy === null || successorBytes === null) {
+      policies[role] = { mode: "invalid", successorRealm: "", successor: "", shape: "successorless" };
+      continue;
+    }
 
     const successor = bytesToBase64(successorBytes);
     const successorRealm = realmForPubkey(successor, realmByPubkey);
@@ -2402,6 +2409,12 @@ function atomMap(term: DecodedTerm | undefined): Map<string, DecodedTerm> | null
     entries.set(key, valueTerm);
   }
   return entries;
+}
+
+/** The atom-keyed entries of a map, for readers that look keys up and ignore the others. */
+function atomKeyedEntries(term: DecodedTerm | undefined): Map<string, DecodedTerm> | null {
+  if (typeof term !== "object" || term === null || !("type" in term) || term.type !== "map") return null;
+  return atomMap({ type: "map", pairs: term.pairs.filter(([key]) => atomValue(key) !== null) });
 }
 
 function atomValue(term: DecodedTerm | undefined): string | null {

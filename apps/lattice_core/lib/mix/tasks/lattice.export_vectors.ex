@@ -276,6 +276,10 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       township_authority_id_bytes(),
       township_authority_cap_on_non_command(),
       township_authority_non_atom_role(),
+      township_authority_repeated_genesis_policy(),
+      township_authority_repeated_genesis_successorless(),
+      township_authority_repeated_genesis_wide_policy(),
+      township_authority_repeated_genesis_non_map(),
       township_foreign_replica_injection(),
       township_authority_cross_replica_replay(),
       township_link_election(),
@@ -3257,6 +3261,71 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       [{continuation, :unauthorized_continuation}, {uncited, :no_capability}] ++
         Enum.map(malformed, &{&1, :malformed_term})
     )
+  end
+
+  # Row 768: every valid root genesis merges its policy map over the earlier ones, so the last
+  # value for a role is the one a succession is judged by, including a value that names no
+  # usable successor. A `policies` term that is not a map carries nothing to merge.
+  defp township_authority_repeated_genesis_policy do
+    repeated_genesis_policy_vector(
+      "township_authority_repeated_genesis_policy",
+      fn _resident -> %{clerk: "x"} end,
+      :unauthorized_succession
+    )
+  end
+
+  defp township_authority_repeated_genesis_successorless do
+    repeated_genesis_policy_vector(
+      "township_authority_repeated_genesis_successorless",
+      fn _resident -> %{clerk: %{dormant_ticks: 0}} end,
+      :unauthorized_succession
+    )
+  end
+
+  defp township_authority_repeated_genesis_wide_policy do
+    repeated_genesis_policy_vector(
+      "township_authority_repeated_genesis_wide_policy",
+      fn resident ->
+        %{clerk: %{:successor => resident.pub, "note" => 1, :dormant_ticks => 9}}
+      end,
+      :premature_succession
+    )
+  end
+
+  defp township_authority_repeated_genesis_non_map do
+    repeated_genesis_policy_vector(
+      "township_authority_repeated_genesis_non_map",
+      fn _resident -> "x" end,
+      nil
+    )
+  end
+
+  defp repeated_genesis_policy_vector(name, later_policies, reason) do
+    sim =
+      Sim.new(
+        Matter,
+        "replica:matter:" <> String.replace_prefix(name, "township_", ""),
+        ["clerk", "resident"],
+        seed: "township:" <> name
+      )
+
+    {sim, _genesis} =
+      Sim.create_replica(sim, "clerk",
+        policies: %{clerk: %{successor: "resident", dormant_ticks: 3}}
+      )
+
+    clerk = Sim.identity(sim, "clerk")
+    resident = Sim.identity(sim, "resident")
+
+    repeated =
+      Delegation.genesis(clerk, sim.replica, ops: [:post], roles: [:clerk], live: true)
+
+    {sim, _} =
+      Sim.append(sim, "clerk", :authority, {:genesis, repeated, later_policies.(resident)})
+
+    sim = Sim.sync_all(sim)
+    {sim, succession} = Sim.succeed(sim, "resident", :clerk, at_tick: 3, ops: [:close_matter])
+    authority_shape_scenario(name, sim, [{succession, reason}])
   end
 
   defp authority_shape_sim(label) do
