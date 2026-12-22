@@ -51,15 +51,23 @@ export type TreehouseContinuationPin = {
  * signatures; callers that need authentication use the verified authoring and review functions.
  */
 export declare function treehouseContinuationPin(frames: CarrierOpFrame[]): TreehouseContinuationPin;
-/** One root-signed pin: an empty, non-live delegation carrying the `__continuation__` profile. */
-export declare function authorTreehouseContinuationPin(input: {
+export interface TreehouseContinuationPinInput {
     frames: CarrierOpFrame[];
     signer: CarrierOpSigner;
     nominee: string | Uint8Array;
     witnesses: (string | Uint8Array)[];
     threshold: number;
     maxLeaseEpochs: number;
-}): Promise<CarrierOpFrame>;
+}
+/** One root-signed pin: an empty, non-live delegation carrying the `__continuation__` profile. */
+export declare function authorTreehouseContinuationPin(input: TreehouseContinuationPinInput): Promise<CarrierOpFrame>;
+/**
+ * One root-signed pin carrying the `__continuation__` profile and a `__beacon__` policy with the same
+ * witnesses and threshold, one epoch per beacon. Without `__beacon__` only the root can advance the
+ * epoch. Only the root can author either policy. This names a nominee and witnesses; it hands nothing
+ * over, and a Space that already has a pin is refused rather than given a replacement.
+ */
+export declare function authorTreehouseContinuationAndBeaconPin(input: TreehouseContinuationPinInput): Promise<CarrierOpFrame>;
 export type TreehouseCatalogBindingReview = {
     ok: true;
     record: CatalogBootstrap;

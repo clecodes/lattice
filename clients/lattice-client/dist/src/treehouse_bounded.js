@@ -77,6 +77,14 @@ export async function prepareTreehouseBoundedSpaceCreation(input) {
     return { replica: genesis.replica, profile: "bounded_root_only", status: treehouseSpaceInitialization(ops),
         pending: [genesis, created].filter((frame) => !ids.has(frame.id)) };
 }
+/** The `__beacon__` policy for a continuation profile: its witnesses and threshold, never a second list. */
+function witnessedBeaconPolicyTerm(profile) {
+    return ["map", [
+            [["atom", "mode"], ["atom", "witnessed"]], [["atom", "version"], ["int", 1]],
+            [["atom", "witnesses"], ["list", profile.witnesses.map((key) => ["bin", key])]],
+            [["atom", "threshold"], ["int", profile.threshold]], [["atom", "max_epoch_step"], ["int", 1]],
+        ]];
+}
 /** Prepare a bounded Thread with an independent root and reviewed continuation/beacon pin.
  * The root signer and profile are supplied by the custody/setup owner; this helper creates no keys.
  * The caller persists these frames and the separately signed Space reference together.
@@ -120,13 +128,8 @@ export async function prepareTreehouseBoundedThreadCreation(input) {
     });
     const empty = await authorCarrierDelegation({ replica: genesis.replica, audiencePubkey: input.signer.publicKey,
         parentId: null, ops: [], roles: [], live: false, signer: input.signer });
-    const beacon = ["map", [
-            [["atom", "mode"], ["atom", "witnessed"]], [["atom", "version"], ["int", 1]],
-            [["atom", "witnesses"], ["list", profile.witnesses.map((key) => ["bin", key])]],
-            [["atom", "threshold"], ["int", profile.threshold]], [["atom", "max_epoch_step"], ["int", 1]],
-        ]];
     const policies = ["map", [
-            [["atom", "__continuation__"], term], [["atom", "__beacon__"], beacon],
+            [["atom", "__continuation__"], term], [["atom", "__beacon__"], witnessedBeaconPolicyTerm(profile)],
         ]];
     const pin = await authorCarrierOp({ replica: genesis.replica, deps: [created.id], kind: "authority",
         signer: input.signer, cap: ["nil"],
@@ -196,6 +199,18 @@ export function treehouseContinuationPin(frames) {
 }
 /** One root-signed pin: an empty, non-live delegation carrying the `__continuation__` profile. */
 export async function authorTreehouseContinuationPin(input) {
+    return authorSpacePin(input, false);
+}
+/**
+ * One root-signed pin carrying the `__continuation__` profile and a `__beacon__` policy with the same
+ * witnesses and threshold, one epoch per beacon. Without `__beacon__` only the root can advance the
+ * epoch. Only the root can author either policy. This names a nominee and witnesses; it hands nothing
+ * over, and a Space that already has a pin is refused rather than given a replacement.
+ */
+export async function authorTreehouseContinuationAndBeaconPin(input) {
+    return authorSpacePin(input, true);
+}
+async function authorSpacePin(input, withBeacon) {
     const replica = replicaOf(input.frames);
     if (treehouseSpaceFamily(replica) !== "bounded")
         throw new Error("not_bounded_space");
@@ -219,10 +234,13 @@ export async function authorTreehouseContinuationPin(input) {
         throw new Error("witness_is_root");
     if (profile.witnesses.includes(profile.nominee))
         throw new Error("witness_is_nominee");
+    const policies = [[["atom", "__continuation__"], term]];
+    if (withBeacon)
+        policies.push([["atom", "__beacon__"], witnessedBeaconPolicyTerm(profile)]);
     const delegation = await authorCarrierDelegation({ replica, audiencePubkey: input.signer.publicKey, parentId: null,
         ops: [], roles: [], live: false, signer: input.signer });
     return authorCarrierOp({ replica, deps: history.frontier, kind: "authority", signer: input.signer, cap: ["nil"],
-        body: ["tuple", [["atom", "genesis"], ["delegation", delegation], ["map", [[["atom", "__continuation__"], term]]]]] });
+        body: ["tuple", [["atom", "genesis"], ["delegation", delegation], ["map", policies]]] });
 }
 const FIELDS = ["version", "product", "space", "space_root", "profile_genesis", "profile_id", "replacement_rule",
     "catalog_key", "service_id", "service_key", "origin", "nonce"];
