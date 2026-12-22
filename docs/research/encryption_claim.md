@@ -9,8 +9,8 @@ Labels: **[run N]** is test N in the [prototype](prototypes/encryption_claim/enc
 
 ## Verdict
 
-**The claim is false as written.** It holds for the DAG and sync. It holds for verdicts and state only
-among replicas that can read every op in the history they judge.
+**The claim is false as written.** It holds for the DAG and sync. It fails for verdicts and state when
+a missing key hides a fact the judge uses.
 
 - **Bodies sealed whole, authority ops clear:** everyone still agrees on root, role holders, policies and
   revocations. Command verdicts can split, even on an op both parties can read. Smallest case found: 3 ops.
@@ -24,7 +24,10 @@ signature check, so signatures must be checked on the sealed form first [run 01,
 **Recommendation:** seal a command field only if no reducer, command rule or other protocol code uses its value for
 identity, equality, ordering or lookup. In Treehouse today that means **post text and edit text**. The Space name qualifies
 with a condition, and thread titles do not ([field table](#which-treehouse-fields-pass)). For the fields that pass, the
-judge runs unmodified and gives the plaintext verdicts and state, with or without keys [run 12, 13].
+judge runs unmodified, and replicas holding the same signed ciphertext history reach the same verdicts and stored state,
+with or without keys. On the linear histories tested, verdicts also match a plaintext control, and so does the display for a
+reader with every key; others see placeholders [run 12, 13]. With concurrent posts or edits, order and winners follow op ids,
+which hash the body (`op.ex:62-72`, `reduce.ex:184-197`), so an encrypted history can order them differently from a plaintext one [code].
 
 ## What was run
 
@@ -200,7 +203,7 @@ would also have to carry facts such as "archived" and "who wrote post X", and it
   verdict or the reduced state. In the prototype, the log needs no opening and passes today's wire check [run 12].
 - **It separates two choices.** Whether joiners read old messages becomes a product decision. Withholding old keys
   hides old text but breaks no verdicts.
-- **It fails softly.** A lost key means one unreadable message, not a different moderator.
+- **It fails softly.** A lost key means unreadable messages, not a different moderator.
 
 Its limits:
 
@@ -228,7 +231,8 @@ The Keyhive bullet in section 3 now reads as follows, applied with this note:
 > * **Keyhive (confidentiality).** Encrypt selected fields inside commands under group keys, and sign the ciphertext. A field
 >   qualifies only if no reducer, command rule or other protocol code uses its value for identity, equality, ordering or lookup.
 >   In Treehouse today that is post and edit text; thread titles do not qualify. For such fields the existing DAG, sync,
->   reduction and quarantine logic stays unchanged, and replicas holding different keys still reach the same verdicts.
+>   reduction and quarantine logic stays unchanged, and replicas judging the same signed ciphertext history reach the same
+>   verdicts whichever keys they hold (shown with mock sealing and the Elixir judge only; the wire needs valid UTF-8 text).
 >   This hides content, not metadata: the relay still sees who acts, when, and on what.
 >   Encrypting whole command bodies or delegation payloads is **not** a transparent layer. The existing judge reads them, so a
 >   replica missing an old key can reach different verdicts and state, and can honor a revoked author. In the prototype,
