@@ -9,8 +9,9 @@ defmodule Lattice2.LifecycleTest do
   """
   use ExUnit.Case, async: false
 
-  alias Lattice.{Registry, Sim}
+  alias Lattice.Authority.Delegation
   alias Lattice.Demo.Thread
+  alias Lattice.{Registry, Sim}
 
   @replica "replica:thread:life"
 
@@ -71,7 +72,7 @@ defmodule Lattice2.LifecycleTest do
 
     # So is a delegation no carrier admits.
     author = Sim.identity(sim, "tab")
-    good = Lattice.Authority.Delegation.genesis(author, replica, ops: [:post], roles: [])
+    good = Delegation.genesis(author, replica, ops: [:post], roles: [])
     narrow = %{good | audience: binary_part(good.audience, 0, 31)}
 
     assert {:error, :unportable_delegation} = Registry.deliver("tab", "server", replica, narrow)

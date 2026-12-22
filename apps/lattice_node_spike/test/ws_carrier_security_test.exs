@@ -143,7 +143,7 @@ defmodule LatticeNodeSpike.WebSocketCarrierSecurityTest do
   test "an exact replay of an op the peer stores answers as a duplicate" do
     node_b = identity("node_b")
     replica = Lattice.Sim.replica(LatticeNodeSpike.Scenario.base_sim())
-    stored = Op.new(node_b, replica, [], :command, {:post, [9_007_199_254_740_992]})
+    stored = Op.new(node_b, replica, [], :command, {:post, [9_007_199_254_740_992, 1]})
 
     {:ok, peer} =
       Peer.start_link(realm: "node_a", identity: identity("node_a"), name: :peer_exact_replay)
@@ -160,9 +160,10 @@ defmodule LatticeNodeSpike.WebSocketCarrierSecurityTest do
     <<first_byte, rest::binary>> = stored.sig
     altered = %{stored | sig: <<Bitwise.bxor(first_byte, 1), rest::binary>>}
     assert {:error, :malformed_op} = Peer.push(peer, [altered])
-    float = %{stored | body: {:post, [9_007_199_254_740_992.0]}, sig: stored.sig}
-    assert float.body == stored.body
-    assert {:ok, %{accepted: []}} = Peer.push(peer, [float])
+    float = %{stored | body: {:post, [9_007_199_254_740_992, 1.0]}}
+    assert float == stored
+    assert {:error, :malformed_op} = Peer.push(peer, [float])
+    assert Peer.op_ids(peer) == held
 
     # Over the socket, beside a new op, and a refused one stores nothing.
     port = start_server(peer)

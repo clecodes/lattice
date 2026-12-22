@@ -2,8 +2,8 @@ defmodule Lattice.PortableAuthoringTest do
   # Row 769 (D-1004): `Op.authored/6` refuses what a carrier would not admit, before signing.
   use ExUnit.Case, async: true
 
-  alias Lattice.Carrier.Wire
   alias Lattice.Authority.Delegation
+  alias Lattice.Carrier.Wire
   alias Lattice.{Identity, Op}
 
   @replica "replica:portable-authoring"
