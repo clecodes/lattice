@@ -55,13 +55,14 @@ v2 adds a **durable, signed, content-addressed op-log** as the unit of identity 
 
 ### What Keyhive-style E2EE would add
 
-Keyhive/BeeKEM would layer **confidentiality** on top of this integrity substrate:
-op bodies encrypted under group keys, with capability changes (grant/transfer/revoke)
-driving key rotation so that a removed member cannot read subsequent ops. The op-log,
-authority semantics, and convergence designed here are intended to be the layer
-*beneath* such a scheme — encryption would wrap `body` and the delegation payloads
-without changing the DAG, reduction, or quarantine logic. It is deliberately not built
-here.
+Keyhive/BeeKEM would layer **confidentiality** on top of this integrity substrate. Only the
+free-text fields inside commands can be encrypted without touching the DAG, reduction or
+quarantine logic. Authority ops, command names, target ids and membership values must stay
+readable: the judge reads them, and a replica missing an old key would otherwise reach
+different verdicts, including honoring a revoked author. So this layer would hide content
+from the relay, not who acts, when, or on what. Rotating keys so that a removed member cannot
+read later text needs new signed records and judge rules. Evidence and options:
+`docs/research/encryption_claim.md`. It is deliberately not built here.
 
 ## Trust assumptions per realm
 

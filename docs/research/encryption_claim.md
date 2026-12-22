@@ -220,9 +220,9 @@ If command names and targets must later be hidden, choose C with authority clear
 - Leases, beacons, witnessed succession, member continuity and catalog replacement under sealing.
 - Signed checkpoints (option E), and whether each "smallest found" counterexample is the true minimum.
 
-## 8. Proposed wording for path_to_real.md
+## 8. Corrected wording for path_to_real.md
 
-Replace the Keyhive bullet in section 3 with:
+The Keyhive bullet in section 3 now reads as follows, applied with this note:
 
 > * **Keyhive (confidentiality).** Encrypt the free-text fields inside commands under group keys, and sign the
 >   ciphertext. Keep authority ops, command names, target ids and membership values readable. The DAG, sync, reduction
@@ -234,7 +234,7 @@ Replace the Keyhive bullet in section 3 with:
 >   Key rotation needs new signed records and judge rules, a definition of who may read, and, for Treehouse, the
 >   Space membership commands as well as grant/transfer/revoke. See `docs/research/encryption_claim.md`.
 
-[threat_model_v2.md](../threat_model_v2.md#what-keyhive-style-e2ee-would-add) lines 58-64 repeat the claim and need the same correction.
+[threat_model_v2.md](../threat_model_v2.md#what-keyhive-style-e2ee-would-add) repeated the claim and has the same correction.
 
 ## Sources
 
