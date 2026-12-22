@@ -144,8 +144,7 @@ defmodule LatticeNodeSpike.WsHandler do
 
   defp handle_msg("push", %{"ops" => encoded}, %{peer: peer}) when is_list(encoded) do
     with {:ok, ops} <- CarrierWire.decode_ops(encoded),
-         true <- Enum.all?(ops, &CarrierWire.portable_admission?/1) do
-      report = Peer.deliver(peer, ops)
+         {:ok, report} <- Peer.push(peer, ops) do
       CarrierWire.encode_push_result(report)
     else
       _refused -> %{type: "error", reason: "malformed_op"}

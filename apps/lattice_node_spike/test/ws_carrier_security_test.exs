@@ -140,6 +140,54 @@ defmodule LatticeNodeSpike.WebSocketCarrierSecurityTest do
     :ok = WsCarrier.close(conn)
   end
 
+  test "an exact replay of an op the peer stores answers as a duplicate" do
+    node_b = identity("node_b")
+    replica = Lattice.Sim.replica(LatticeNodeSpike.Scenario.base_sim())
+    stored = Op.new(node_b, replica, [], :command, {:post, [9_007_199_254_740_992]})
+
+    {:ok, peer} =
+      Peer.start_link(realm: "node_a", identity: identity("node_a"), name: :peer_exact_replay)
+
+    first = Peer.deliver(peer, [stored])
+    assert first.accepted == [stored.id]
+    held = Peer.op_ids(peer)
+
+    assert {:ok, report} = Peer.push(peer, [stored])
+    assert report == Peer.deliver(peer, [stored])
+    assert Peer.op_ids(peer) == held
+
+    # Anything short of the stored operation itself is a new one.
+    <<first_byte, rest::binary>> = stored.sig
+    altered = %{stored | sig: <<Bitwise.bxor(first_byte, 1), rest::binary>>}
+    assert {:error, :malformed_op} = Peer.push(peer, [altered])
+    float = %{stored | body: {:post, [9_007_199_254_740_992.0]}, sig: stored.sig}
+    assert float.body == stored.body
+    assert {:ok, %{accepted: []}} = Peer.push(peer, [float])
+
+    # Over the socket, beside a new op, and a refused one stores nothing.
+    port = start_server(peer)
+
+    assert {:ok, conn} =
+             WsCarrier.connect(
+               port: port,
+               identity: node_b,
+               realm: "node_b",
+               peer_realm: "node_a",
+               peer_pubkey: identity("node_a").pub,
+               replica: replica
+             )
+
+    new = Op.new(node_b, replica, [], :command, {:post, ["new"]})
+    assert {:ok, _report, conn} = WsCarrier.push(conn, [stored, new])
+    assert new.id in Peer.op_ids(peer)
+
+    later = Op.new(node_b, replica, [], :command, {:post, ["later"]})
+    other = Op.new(node_b, replica, [], :command, {:post, [9_007_199_254_740_993]})
+    assert {:error, _reason} = WsCarrier.push(conn, [stored, later, other])
+    refute later.id in Peer.op_ids(peer)
+    :ok = WsCarrier.close(conn)
+  end
+
   test "an availability notification cannot displace a carrier request reply" do
     port = start_feed_server()
     node_b = identity("node_b")
@@ -180,6 +228,10 @@ defmodule LatticeNodeSpike.WebSocketCarrierSecurityTest do
         name: :"peer_#{System.unique_integer([:positive])}"
       )
 
+    start_server(peer)
+  end
+
+  defp start_server(peer) do
     {:ok, port} =
       PeerServer.start(peer,
         trusted_peer_realm: "node_b",

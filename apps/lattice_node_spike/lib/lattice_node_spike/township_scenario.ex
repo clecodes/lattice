@@ -85,9 +85,10 @@ defmodule LatticeNodeSpike.TownshipScenario do
         {:ok, op} ->
           op
 
-        {:error, reason} when reason in [:unknown_atom, :unportable_integer] ->
+        {:error, reason}
+        when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
           raise ArgumentError,
-                "bootstrap grant names an atom outside the wire vocabulary or an unportable integer"
+                "bootstrap grant names an atom outside the wire vocabulary, or an unportable integer or delegation"
       end
 
     %{sim | logs: Map.update!(sim.logs, "clerk", &Log.append!(&1, op))}
