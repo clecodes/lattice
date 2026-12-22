@@ -5114,10 +5114,18 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 </dl></section>
 <section id="d1014"><h2><span>D-1014</span> A log its root has ended is read-only in the apps, with a notice</h2><dl>
 <dt>When</dt><dd>2026-12-22, row 805</dd>
-<dt>Decision</dt><dd>When a log carries a lifecycle tombstone signed by its root, the mobile app and the browser starter keep showing its history, say that the group has been ended, and offer no action that would write to it. Nothing is deleted from the device.</dd>
+<dt>Decision</dt><dd>When a log carries a lifecycle tombstone signed by its root, the mobile app and the browser starter keep showing its history, say which one has ended (this group, or this thread), and offer no action that would write to it. Nothing is deleted from the device.</dd>
 <dt>Assumed under delegation</dt><dd>The rule is applied per log, so an ended Thread does not close its Space. It changes what the apps offer, not how the judge rules on any op, so ops already in the log keep their verdicts.</dd>
 <dt>Rejected</dt><dd>Ignoring the marker, as the apps do today, which disagrees with the BEAM registry; and hiding or deleting the group, which would lose people their history.</dd>
 <dt>Status</dt><dd>Operator confirmed (2026-12-22) for read-only with a notice.</dd>
+</dl></section>
+<section id="d1015"><h2><span>D-1015</span> The backlog runs in reviewed batches until no buildable planned work is left</h2><dl>
+<dt>When</dt><dd>2026-12-22, after the row 766 deploy</dd>
+<dt>Decision</dt><dd>Work moves in batches of about three slices. Each slice gets a fresh worktree from the tip of <code>main</code>, a short current plan, a test-first build, an independent check with a revert test, and two adversarial reviews: Codex Sol 6.1 high and Antigravity Neon medium. Fixes follow, then a confirming read when a finding was serious. This file records every decision made along the way.</dd>
+<dt>Reviewer change</dt><dd>The operator named Sol 6.1 for this run on 2026-12-22. That replaces D-1009&#39;s Sol 6.2 for these batches, and its rule that a Sol 6.1 pass does not count. Row 769&#39;s first two reviews used Sol 6.2 and stand.</dd>
+<dt>Limits, assumed under delegation</dt><dd>One heavy build at a time in the batch, beside at most two others. Up to six open pull requests, raised from four in D-1012. Stop conditions, the parked list (D-993, rule 10, the M4 gates) and rule 3 are unchanged. The operator merges and deploys.</dd>
+<dt>Reason</dt><dd>The operator asked for the backlog to be worked through with working code at every step. One machine and merge attention still set the pace.</dd>
+<dt>Status</dt><dd>Operator confirmed (2026-12-22) for the direction and the reviewers; the limits are assumed and reversible.</dd>
 </dl></section>
 </main>
 </body>
