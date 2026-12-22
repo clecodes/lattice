@@ -1,0 +1,143 @@
+// Row 769: a frame the BEAM admits is one this client reads. Every history here is written by
+// `mix lattice.export_vectors`; one operation in it may get a refusal, the history never does.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { ed25519 } from "@noble/curves/ed25519.js";
+import { authorCarrierOp, authorTownshipGenesis, CarrierWebSocketClient, canonicalBytesForCarrierOp, carrierDelegationsFromFrames, carrierOpToSemanticOp, carrierOpsToSemanticOps, createJsonLocalOpLogStore, decodeCarrierOpFrame, materialize, syncCarrierOnce, } from "../src/index";
+import { parseCarrierMessage } from "../src/wire_json";
+const load = (name) => JSON.parse(readFileSync(new URL(`./vectors/${name}.json`, import.meta.url), "utf8"));
+const verifier = { verify: async (author, bytes, signature) => ed25519.verify(signature, bytes, Buffer.from(author, "base64"), { zip215: false }) };
+const report = { accepted: [], pending: [], quarantined: [], rejected: [] };
+class ServedLog {
+    frames;
+    constructor(frames) {
+        this.frames = frames;
+    }
+    async advertise() { return []; }
+    async pull() { return this.frames; }
+    async push() { return report; }
+}
+const pull = (frames, replica, realms = {}) => syncCarrierOnce(new ServedLog(frames), [], [], realms, { verifier, expectedReplica: replica });
+for (const name of [
+    "township_wire_high_ticks", "township_wire_high_dormant_ticks", "township_wire_high_integer_positions",
+    "township_wire_high_recovery_claims", "township_wire_high_recovery_policies", "township_delegation_chain",
+]) {
+    test(`${name}: the history is pulled, judged and re-encoded as on the BEAM`, async () => {
+        const v = load(name);
+        const { ops } = await pull(structuredClone(v.oracleCarrierOps), v.replica, v.realmByPubkey);
+        for (const delivered of [ops, [...ops].reverse()]) {
+            const judged = materialize(v.schema, delivered);
+            assert.deepEqual([...judged.quarantineReasons].sort(([a], [b]) => (a < b ? -1 : 1)), v.capabilityCase.quarantineReasons);
+            assert.equal(judged.quarantineReasons.has(v.capabilityCase.honoredOperationId), false);
+            assert.equal(JSON.stringify(judged.state), JSON.stringify(v.expectAtFullFrontier.state));
+        }
+        const bytes = new Map(v.canonicalOps.map((entry) => [entry.id, entry.bytesHex]));
+        for (const frame of v.oracleCarrierOps) {
+            const read = decodeCarrierOpFrame(JSON.parse(JSON.stringify(frame)));
+            assert.deepEqual(read, frame);
+            assert.equal(Buffer.from(canonicalBytesForCarrierOp(read)).toString("hex"), bytes.get(frame.id));
+        }
+    });
+}
+test("ticks are bigint evidence with no rounding", () => {
+    const v = load("township_wire_high_ticks");
+    const ticks = carrierOpsToSemanticOps(v.oracleCarrierOps, v.realmByPubkey).flatMap(({ authority }) => authority?.type === "heartbeat" || authority?.type === "transfer" ? [authority.atTick]
+        : authority?.type === "succeed" && authority.proof.mode === "legacy" ? [authority.proof.atTick]
+            : authority?.type === "genesis" && authority.policies?.clerk?.mode === "legacy" ? [authority.policies.clerk.dormantTicks] : []);
+    assert.deepEqual(ticks.slice(0, 4), [9007199254740993n, 9007199254740995n, 18014398509481987n, 18014398509481988n]);
+    assert.equal(ticks[4], 18446744073709551615n);
+});
+test("a stored operation log keeps its ticks, and one stored before this change still reads", async () => {
+    for (const name of ["township_wire_high_ticks", "township_succession_w3"]) {
+        const v = load(name);
+        const ops = carrierOpsToSemanticOps(v.oracleCarrierOps ?? [], v.realmByPubkey);
+        const cells = new Map();
+        const store = createJsonLocalOpLogStore({ getItem: (key) => cells.get(key) ?? null, setItem: (key, value) => { cells.set(key, value); } }, "ops");
+        await store.save(ops);
+        assert.deepEqual(await store.load(), ops, name);
+        assert.deepEqual([...materialize(v.schema, await store.load()).quarantineReasons], [...materialize(v.schema, ops).quarantineReasons]);
+    }
+    // The bytes an earlier client wrote: a JSON number for every tick it could hold.
+    const old = [{ id: "a", deps: [], authority: { type: "heartbeat", role: "clerk", atTick: 7 } },
+        { id: "b", deps: [], authority: { type: "succeed", role: "clerk", proof: { mode: "legacy", atTick: 9 } } },
+        { id: "c", deps: [], authority: { type: "genesis", policies: { clerk: { mode: "legacy", dormantTicks: 3 } } } }];
+    const cells = new Map([["ops", JSON.stringify(old)]]);
+    const store = createJsonLocalOpLogStore({ getItem: (key) => cells.get(key) ?? null, setItem: (key, value) => { cells.set(key, value); } }, "ops");
+    const [heartbeat, succeed, genesis] = await store.load();
+    assert.deepEqual([heartbeat.authority.atTick, succeed.authority.proof.atTick, genesis.authority.policies.clerk.dormantTicks], [7n, 9n, 3n]);
+    await store.save(await store.load());
+    assert.equal(cells.get("ops"), JSON.stringify(old), "an earlier client can still read what this one writes");
+    // Loading judges nothing, so evidence without one of these fields still loads as it did.
+    const partial = [{ id: "d", deps: [], authority: { type: "heartbeat", role: "clerk" } },
+        { id: "e", deps: [], authority: { type: "succeed", role: "clerk" } }];
+    cells.set("ops", JSON.stringify(partial));
+    assert.equal(JSON.stringify(await store.load()), JSON.stringify(partial));
+});
+test("the judge gives one verdict for a tick held as a number, a bigint or its decimal text", () => {
+    const v = load("township_wire_high_ticks");
+    const ops = carrierOpsToSemanticOps(v.oracleCarrierOps, v.realmByPubkey);
+    const textual = JSON.parse(JSON.stringify(ops, (_key, value) => typeof value === "bigint" ? value.toString() : value));
+    assert.deepEqual([...materialize(v.schema, textual).quarantineReasons], [...materialize(v.schema, ops).quarantineReasons]);
+});
+test("number spellings the BEAM reads as floats refuse the pull, and only those", async () => {
+    const v = load("township_wire_number_spelling_refusal");
+    const cases = v.capabilityCase.wireTextCases;
+    assert.ok(cases.length > 50);
+    for (const c of cases) {
+        const text = Buffer.from(c.textBase64, "base64").toString("utf8");
+        for (const data of [text, new TextEncoder().encode(text)]) {
+            let receive = () => { };
+            const socket = {
+                send: () => queueMicrotask(() => receive({ data })), close: () => { },
+                addEventListener: (type, listener) => { if (type === "message")
+                    receive = listener; },
+            };
+            const read = new CarrierWebSocketClient(socket).pull([]).then((frames) => frames.map(decodeCarrierOpFrame));
+            assert.equal(await read.then(() => "admit", () => "malformed_op"), c.decode, c.name);
+        }
+    }
+});
+test("a message without op frames keeps its numbers", () => {
+    assert.deepEqual(parseCarrierMessage('{"type":"state_result","state":{"a":1.0,"b":2.5,"c":1e3}}'), { type: "state_result", state: { a: 1, b: 2.5, c: 1000 } });
+    assert.deepEqual(parseCarrierMessage('{"type":"ops","n":[-0,1.0,2.5,"1.0\\\\",3e1]}'), { type: "ops", n: [-0, 0.5, 2.5, "1.0\\", 0.5] });
+});
+const signerFor = (label) => {
+    const seed = createHash("sha256").update(`portable-frames:${label}`).digest();
+    return { publicKey: ed25519.getPublicKey(seed), sign: (bytes) => ed25519.sign(bytes, seed) };
+};
+const schema = load("township_wire_high_ticks").schema;
+test("a command argument the BEAM no longer admits refuses its own operation, not the history", async () => {
+    const signer = signerFor("argument");
+    const genesis = await authorTownshipGenesis({ replica: "replica:matter:stored-argument", signer, ops: ["post"], roles: ["clerk"] });
+    const cap = ["bin", Buffer.from(carrierDelegationsFromFrames([genesis])[0].id).toString("base64")];
+    const { authorCarrierOpUnchecked } = await import("./support/unchecked_author");
+    const post = (deps, term) => authorCarrierOpUnchecked({ replica: genesis.replica, deps, kind: "command", signer, cap,
+        body: ["tuple", [["atom", "post"], ["list", [term]]]] });
+    const high = await post([genesis.id], ["int", "18446744073709551615"]);
+    const good = await post([high.id], ["bin", Buffer.from("still here").toString("base64")]);
+    const { ops } = await pull([genesis, high, good], genesis.replica);
+    const judged = materialize(schema, ops);
+    assert.deepEqual([...judged.quarantineReasons], [[high.id, "malformed_term"]]);
+    assert.deepEqual(judged.state.posts, ["still here"]);
+    assert.equal(carrierOpToSemanticOp(high).structuralError, "malformed_term");
+});
+test("authoring refuses a command argument or cap no carrier would admit, before it signs", async () => {
+    let signed = 0;
+    const base = signerFor("refuse");
+    const signer = { publicKey: base.publicKey, sign: (bytes) => { signed++; return base.sign(bytes); } };
+    const author = (kind, body, cap = ["nil"]) => authorCarrierOp({ replica: "replica:matter:refuse", deps: [], kind, body, cap, signer });
+    const args = (term) => ["tuple", [["atom", "post"], ["list", [term]]]];
+    for (const high of ["9007199254740992", "18446744073709551615"]) {
+        for (const term of [["int", high], ["list", [["int", high]]], ["map", [[["bin", "eA=="], ["int", high]]]]]) {
+            await assert.rejects(author("command", args(term)), /unportable integer/);
+        }
+        await assert.rejects(author("command", args(["int", 1]), ["int", high]), /unportable integer/);
+        await assert.rejects(author("tombstone", ["int", 1], ["list", [["int", high]]]), /unportable integer/);
+    }
+    assert.equal(signed, 0);
+    await author("authority", ["tuple", [["atom", "heartbeat"], ["atom", "clerk"], ["int", "18446744073709551615"]]]);
+    await author("command", args(["int", 9007199254740991]));
+    assert.equal(signed, 2);
+});

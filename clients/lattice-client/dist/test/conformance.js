@@ -20,7 +20,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const vecDir = join(here, "vectors");
 const verifier = { verify: verifyEd25519 };
 let failures = 0;
-const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Ticks are bigints; tag them so 5n never compares equal to 5 or "5".
+const text = (value) => JSON.stringify(value, (_key, item) => typeof item === "bigint" ? { bigint: item.toString() } : item);
+const eq = (a, b) => text(a) === text(b);
 function check(name, got, want) {
     const ok = eq(got, want);
     if (!ok)
@@ -28,8 +30,8 @@ function check(name, got, want) {
     const tag = ok ? "\x1b[32mPASS\x1b[0m" : "\x1b[31mFAIL\x1b[0m";
     console.log(`  ${tag} ${name}`);
     if (!ok) {
-        console.log(`       got : ${JSON.stringify(got)}`);
-        console.log(`       want: ${JSON.stringify(want)}`);
+        console.log(`       got : ${text(got)}`);
+        console.log(`       want: ${text(want)}`);
     }
 }
 function authorityFor(schema, ops, expectedReplica) {
@@ -92,12 +94,12 @@ function stableComparisonValue(value) {
     if (value instanceof Map) {
         return [...value.entries()]
             .map(([key, item]) => [stableComparisonValue(key), stableComparisonValue(item)])
-            .sort(([left], [right]) => compareCodePoints(JSON.stringify(left), JSON.stringify(right)));
+            .sort(([left], [right]) => compareCodePoints(text(left), text(right)));
     }
     if (value instanceof Set) {
         return [...value]
             .map(stableComparisonValue)
-            .sort((left, right) => compareCodePoints(JSON.stringify(left), JSON.stringify(right)));
+            .sort((left, right) => compareCodePoints(text(left), text(right)));
     }
     if (Array.isArray(value))
         return value.map(stableComparisonValue);
@@ -124,14 +126,7 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
         const frame = carrierFrames?.find((candidate) => candidate.id === vec.capabilityCase?.beaconOperationId);
         check("horizon vector supplies its signed beacon frame", frame !== undefined, true);
         if (frame !== undefined) {
-            let refused = false;
-            try {
-                decodeCarrierOpFrame(frame);
-            }
-            catch {
-                refused = true;
-            }
-            check("strict frame decoding refuses above-horizon integer", refused, true);
+            check("frame decoding admits the above-horizon integer, so only its op is judged", decodeCarrierOpFrame(frame), frame);
         }
     }
     const ops = carrierFrames !== undefined && vec.realmByPubkey !== undefined
@@ -585,7 +580,7 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
             opId,
             holder: "clerk",
             holderPubkey: projection.holderPubkey,
-            atTick: 0,
+            atTick: 0n,
         })));
         check("genesis-projection current holder epoch", currentAcquire === undefined
             ? null
@@ -651,7 +646,7 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
             testedBoundaryHeartbeat = true;
             boundaryHeartbeat.kind = "command";
             boundaryHeartbeat.authority.atTick =
-                boundarySuccession.authority.proof.atTick - boundaryPolicy.dormantTicks + 1;
+                boundarySuccession.authority.proof.atTick - boundaryPolicy.dormantTicks + 1n;
             const scrubbedBoundaryOps = structuredClone(boundaryOps);
             const scrubbedHeartbeat = scrubbedBoundaryOps.find((op) => op.id === boundaryHeartbeat.id);
             if (scrubbedHeartbeat !== undefined)
@@ -667,7 +662,7 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
             if (localBoundaryHeartbeat?.authority?.type === "heartbeat" &&
                 localBoundarySuccession !== undefined) {
                 localBoundaryHeartbeat.authority.atTick =
-                    boundarySuccession.authority.proof.atTick - boundaryPolicy.dormantTicks + 1;
+                    boundarySuccession.authority.proof.atTick - boundaryPolicy.dormantTicks + 1n;
                 const localBoundaryAuthority = authorityFor(vec.schema, localBoundaryOps, boundaryGenesis.replica);
                 const foreignHeartbeatOps = structuredClone(localBoundaryOps);
                 const foreignHeartbeat = foreignHeartbeatOps.find((op) => op.authority?.type === "heartbeat");

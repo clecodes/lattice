@@ -1,13 +1,14 @@
 // Row 336: wire uint64s above 2^53 - 1 in Treehouse Space and Thread command arguments get BEAM's
 // Authority reason from the semantic judge, through both src and the committed package entry.
-// The command-judge frame reader admits them in every command's arguments, as BEAM Wire.decode_ops
-// does, so an authenticated Space history holding one quarantines only that op; the generic reader
-// keeps its pre-row-336 rule for catalog trust; the numeric form refuses everywhere.
+// The frame reader admits them everywhere, as BEAM Wire.decode_ops does (row 769), so an authenticated
+// Space history holding one quarantines only that op; the catalog reader keeps the narrower
+// pre-row-336 rule, as BEAM's CatalogProductReader does; the numeric form refuses everywhere.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import * as source from "../src/index";
 import type { CarrierOpFrame } from "../src/carrier";
+import { decodeCatalogCarrierOpFrame } from "../src/treehouse_catalog_frame_reader";
 import type { TreehouseProduct } from "../src/treehouse";
 
 type Api = typeof source;
@@ -37,15 +38,15 @@ for (const [label, load] of runtimes) {
     }
   });
 
-  test(`${label}: the command-judge reader admits every case frame; the generic reader keeps its prior rule`, async () => {
+  test(`${label}: both frame readers admit every case frame; the catalog reader keeps its narrower rule`, async () => {
     const api = await load();
     for (const c of vector.cases) {
       assert.deepEqual(api.decodeCarrierCommandJudgeFrame(c.frame), c.frame, c.name);
-      // Catalog trust and product readers depend on the generic reader, so it still refuses a
-      // high argument outside replace_catalog_v1 exactly as before row 336.
+      assert.deepEqual(api.decodeCarrierOpFrame(c.frame), c.frame, c.name);
+      // Catalog trust still refuses a high argument outside replace_catalog_v1.
       if (c.name.endsWith("-high") && c.name !== "replace_catalog_v1-high") {
-        assert.throws(() => api.decodeCarrierOpFrame(c.frame), /malformed carrier op/, c.name);
-      } else assert.deepEqual(api.decodeCarrierOpFrame(c.frame), c.frame, c.name);
+        assert.throws(() => decodeCatalogCarrierOpFrame(c.frame), /malformed carrier op/, c.name);
+      } else assert.deepEqual(decodeCatalogCarrierOpFrame(c.frame), c.frame, c.name);
     }
   });
 
@@ -63,12 +64,12 @@ for (const [label, load] of runtimes) {
     }
   });
 
-  test(`${label}: without an injected decoder map high cases stay malformed_term`, async () => {
+  test(`${label}: without an injected decoder map only the built-in command tables judge a high argument`, async () => {
     const api = await load();
     for (const c of high) {
       const op = api.carrierOpToSemanticOp(c.frame);
-      assert.equal(op.structuralError, "malformed_term", c.name);
-      assert.equal(op.command, "malformed_term", c.name);
+      const builtIn = /^(remove_member|space-post-unknown|thread-post)/.test(c.name);
+      assert.equal(op.structuralError, builtIn ? "malformed_term" : undefined, c.name);
     }
   });
 
@@ -95,7 +96,8 @@ for (const [label, load] of runtimes) {
       const highFrame = {...base, body: ["tuple", [head, ["list", [["int", "9007199254740992"]]]]]} as CarrierOpFrame;
       const safeFrame = {...base, body: ["tuple", [head, ["list", [["int", 1]]]]]} as CarrierOpFrame;
       assert.deepEqual(api.decodeCarrierCommandJudgeFrame(highFrame), highFrame, JSON.stringify(head));
-      assert.throws(() => api.decodeCarrierOpFrame(highFrame), /malformed carrier op/, JSON.stringify(head));
+      assert.deepEqual(api.decodeCarrierOpFrame(highFrame), highFrame, JSON.stringify(head));
+      assert.throws(() => decodeCatalogCarrierOpFrame(highFrame), /malformed carrier op/, JSON.stringify(head));
       const safe = reasonFor(safeFrame);
       assert.ok(safe === "malformed_command" || safe === "unknown_command", JSON.stringify(head));
       assert.equal(reasonFor(highFrame), safe, JSON.stringify(head));
