@@ -3123,6 +3123,7 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       append_all(sim, "clerk", :authority, [
         {:genesis, second_root},
         {:genesis, second_root, policies, :extra},
+        {},
         {:grant},
         {:grant, d1, :extra},
         {:transfer, :clerk, d2},
@@ -3175,6 +3176,10 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     sim = Sim.sync_all(sim)
     {sim, refused} = post_with_caps(sim, "resident", other_ids)
     {sim, [_honored]} = post_with_caps(sim, "resident", [delegation.id])
+
+    # Argument text keeps the same bytes, since a command may carry an id as an argument.
+    marked = <<0xEF, 0xBB, 0xBF>> <> "resident: marked post"
+    {sim, _honored} = Sim.command(sim, "resident", :post, [marked], cap: delegation.id)
 
     authority_shape_scenario(
       "township_authority_id_bytes",

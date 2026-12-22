@@ -80,7 +80,8 @@
       "clerk_locked": false,
       "members": [],
       "posts": [
-        "resident: post 0"
+        "resident: post 0",
+        "﻿resident: marked post"
       ],
       "summary": "",
       "title": ""
@@ -312,6 +313,19 @@
       "kind": "command",
       "mutation": "append",
       "value": "resident: post 0"
+    },
+    {
+      "author": "resident",
+      "command": "post",
+      "deps": [
+        "eqLU8Q6uCzgThIZcKOnRSEd5pUMu5300EctnkFMnmKA"
+      ],
+      "field": "posts",
+      "hash": "Qff3feyWGmX2m1zhrp6bodlUh4xeqm-FyGpqEqKr_fY",
+      "id": "Qff3feyWGmX2m1zhrp6bodlUh4xeqm-FyGpqEqKr_fY",
+      "kind": "command",
+      "mutation": "append",
+      "value": "﻿resident: marked post"
     }
   ],
   "oracleCarrierOps": [
@@ -867,6 +881,39 @@
       "kind": "command",
       "replica": "replica:matter:id-bytes#root:ImQ-Q25zUQno3oi-RXKpjtTnPWjavFpbJslLifGuHcE",
       "sig": "hSdmnTp32LWKYbsPZUgcZnszuk8vhJ8t/C1KZNJ54diq8LN7gaA0XxfneTbrjzO+dk48Jq3YpVvJfpkhA7tECw==",
+      "v": 1
+    },
+    {
+      "author": "e/u8Z/QP8E3Rkt0fUeY+HsZcK3cqfx8jScgDTaXH1qU=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "post"
+          ],
+          [
+            "list",
+            [
+              [
+                "bin",
+                "77u/cmVzaWRlbnQ6IG1hcmtlZCBwb3N0"
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "bin",
+        "VVdNeEU0TUFfYndQelROXy1zOW5veTVZQXhqajNBczVoNHpGQ2R2NHlOSQ=="
+      ],
+      "deps": [
+        "eqLU8Q6uCzgThIZcKOnRSEd5pUMu5300EctnkFMnmKA"
+      ],
+      "id": "Qff3feyWGmX2m1zhrp6bodlUh4xeqm-FyGpqEqKr_fY",
+      "kind": "command",
+      "replica": "replica:matter:id-bytes#root:ImQ-Q25zUQno3oi-RXKpjtTnPWjavFpbJslLifGuHcE",
+      "sig": "xNAJK0CcIa+i5Ntw6bJ1VOHsHgQxEOD3D0P8ZKNTurgX50CKl2ZedzVYIdN9ydeAPZ26TW6gJhxhAuChmORtCA==",
       "v": 1
     }
   ],

@@ -1318,7 +1318,10 @@ function payloadFromBody(kind, body, realmByPubkey, rawBody, commandDecoders) {
         }
     }
     if (kind === "authority" && isTuple(body)) {
-        const command = atomName(body.values[0]);
+        // BEAM matches no authority shape without an atom head, so `{}` is inert too.
+        const command = atomValue(body.values[0]);
+        if (command === null)
+            return neutralPayload(kind);
         // Every family uses BEAM's exact authority tuple shapes; any other arity is retained as
         // inert signed history. `beacon` has two shapes and is checked in its own case.
         const arity = authorityArity.get(command);
@@ -1511,11 +1514,6 @@ function isOpKind(value) {
 }
 function isTuple(term) {
     return typeof term === "object" && term !== null && "type" in term && term.type === "tuple";
-}
-function atomName(term) {
-    if (typeof term === "object" && term !== null && "type" in term && term.type === "atom")
-        return term.value;
-    throw new Error("expected atom term");
 }
 function listValues(term) {
     if (typeof term === "object" && term !== null && "type" in term && term.type === "list")
