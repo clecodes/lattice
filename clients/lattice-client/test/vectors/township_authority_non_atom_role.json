@@ -1,0 +1,1437 @@
+{
+  "expectAtFrontier": [],
+  "expectAtFullFrontier": {
+    "authorityQuarantine": [
+      [
+        "ByNNVOLuSrhGreVCI04Wuz-ybSsoDqJ5H7VI_aji40Y",
+        "malformed_term"
+      ],
+      [
+        "IMmOdQ-srKxSiaSD-Pzpr7IznZuRnjXrILUsYak7daI",
+        "no_capability"
+      ],
+      [
+        "StoFTO4ziHJSHsZVRyeQSoRT2uRVN6qG0CYXUJaLDnE",
+        "malformed_term"
+      ],
+      [
+        "pQAthxulS0eAALDspb4WgOfq5PRG5yN7cBq1fHmDZ2E",
+        "unauthorized_continuation"
+      ]
+    ],
+    "quarantine": [
+      "ByNNVOLuSrhGreVCI04Wuz-ybSsoDqJ5H7VI_aji40Y",
+      "IMmOdQ-srKxSiaSD-Pzpr7IznZuRnjXrILUsYak7daI",
+      "StoFTO4ziHJSHsZVRyeQSoRT2uRVN6qG0CYXUJaLDnE",
+      "pQAthxulS0eAALDspb4WgOfq5PRG5yN7cBq1fHmDZ2E"
+    ],
+    "state": {
+      "clerk": "clerk",
+      "clerk_locked": false,
+      "members": [],
+      "posts": [
+        "mallory: post 0",
+        "resident: post 0",
+        "resident: post 1",
+        "mallory: post 1",
+        "mallory: post 2",
+        "resident: post 2",
+        "mallory: post 3",
+        "resident: post 3"
+      ],
+      "summary": "",
+      "title": ""
+    },
+    "winners": {
+      "clerk": "D_LhgDTIlMM2wqHgqEiSQgFQVbM0to_moZQPAMFvRxY",
+      "clerk_locked": null,
+      "summary": null,
+      "title": null
+    }
+  },
+  "generatedBy": "Lattice.Sim",
+  "ops": [
+    {
+      "author": "clerk",
+      "command": "genesis clerk",
+      "deps": [],
+      "field": "clerk",
+      "hash": "D_LhgDTIlMM2wqHgqEiSQgFQVbM0to_moZQPAMFvRxY",
+      "id": "D_LhgDTIlMM2wqHgqEiSQgFQVbM0to_moZQPAMFvRxY",
+      "kind": "authority",
+      "mutation": "write",
+      "value": "clerk"
+    },
+    {
+      "author": "clerk",
+      "command": "authority",
+      "deps": [
+        "D_LhgDTIlMM2wqHgqEiSQgFQVbM0to_moZQPAMFvRxY"
+      ],
+      "field": "__authority",
+      "hash": "bh36L46Roxfmpe70cTIChCP8rz1VEiLN3XierDiMZVQ",
+      "id": "bh36L46Roxfmpe70cTIChCP8rz1VEiLN3XierDiMZVQ",
+      "kind": "authority",
+      "mutation": "write",
+      "value": null
+    },
+    {
+      "author": "clerk",
+      "command": "authority",
+      "deps": [
+        "bh36L46Roxfmpe70cTIChCP8rz1VEiLN3XierDiMZVQ"
+      ],
+      "field": "__authority",
+      "hash": "EcjuW0yZzdqRrGx4c8FMjVTmUkoLVD4W8_8YO9QshGQ",
+      "id": "EcjuW0yZzdqRrGx4c8FMjVTmUkoLVD4W8_8YO9QshGQ",
+      "kind": "authority",
+      "mutation": "write",
+      "value": null
+    },
+    {
+      "author": "clerk",
+      "command": "authority",
+      "deps": [
+        "EcjuW0yZzdqRrGx4c8FMjVTmUkoLVD4W8_8YO9QshGQ"
+      ],
+      "field": "__authority",
+      "hash": "Felw8Bom8KrDK0OguRJdHGpcm-5PFoHib5iim1SuEX0",
+      "id": "Felw8Bom8KrDK0OguRJdHGpcm-5PFoHib5iim1SuEX0",
+      "kind": "authority",
+      "mutation": "write",
+      "value": null
+    },
+    {
+      "author": "clerk",
+      "command": "authority",
+      "deps": [
+        "Felw8Bom8KrDK0OguRJdHGpcm-5PFoHib5iim1SuEX0"
+      ],
+      "field": "__authority",
+      "hash": "kefaTLR0kdW0K1WrnA4tu-Idz2-69stILe2Yx96_viQ",
+      "id": "kefaTLR0kdW0K1WrnA4tu-Idz2-69stILe2Yx96_viQ",
+      "kind": "authority",
+      "mutation": "write",
+      "value": null
+    },
+    {
+      "author": "clerk",
+      "command": "authority",
+      "deps": [
+        "kefaTLR0kdW0K1WrnA4tu-Idz2-69stILe2Yx96_viQ"
+      ],
+      "field": "__authority",
+      "hash": "pum_EIpN-W4mEYvVN8YwWMRIL328y4uGIJYU5NPkR6g",
+      "id": "pum_EIpN-W4mEYvVN8YwWMRIL328y4uGIJYU5NPkR6g",
+      "kind": "authority",
+      "mutation": "write",
+      "value": null
+    },
+    {
+      "author": "clerk",
+      "command": "authority",
+      "deps": [
+        "pum_EIpN-W4mEYvVN8YwWMRIL328y4uGIJYU5NPkR6g"
+      ],
+      "field": "__authority",
+      "hash": "vcTA_yfMwa3_Hc8lRsdhreIE4dbwXHijTAKZno6Ppd8",
+      "id": "vcTA_yfMwa3_Hc8lRsdhreIE4dbwXHijTAKZno6Ppd8",
+      "kind": "authority",
+      "mutation": "write",
+      "value": null
+    },
+    {
+      "author": "clerk",
+      "command": "transfer ",
+      "deps": [
+        "vcTA_yfMwa3_Hc8lRsdhreIE4dbwXHijTAKZno6Ppd8"
+      ],
+      "field": "nil",
+      "hash": "SMrVc368i3PWUPDYRJKWEsokOcV1yAnnB8Aq97jhXV0",
+      "id": "SMrVc368i3PWUPDYRJKWEsokOcV1yAnnB8Aq97jhXV0",
+      "kind": "authority",
+      "mutation": "write",
+      "value": "resident"
+    },
+    {
+      "author": "clerk",
+      "command": "authority",
+      "deps": [
+        "SMrVc368i3PWUPDYRJKWEsokOcV1yAnnB8Aq97jhXV0"
+      ],
+      "field": "__authority",
+      "hash": "AHrm0HeIwfopCy1nwQchclUaYZKs7Uvb6xKeebDmyqs",
+      "id": "AHrm0HeIwfopCy1nwQchclUaYZKs7Uvb6xKeebDmyqs",
+      "kind": "authority",
+      "mutation": "write",
+      "value": null
+    },
+    {
+      "author": "clerk",
+      "command": "authority",
+      "deps": [
+        "AHrm0HeIwfopCy1nwQchclUaYZKs7Uvb6xKeebDmyqs"
+      ],
+      "field": "__authority",
+      "hash": "z0p7Edq-eU9AlIwHffUwttDrxiiqcyancNsJnSSLn7k",
+      "id": "z0p7Edq-eU9AlIwHffUwttDrxiiqcyancNsJnSSLn7k",
+      "kind": "authority",
+      "mutation": "write",
+      "value": null
+    },
+    {
+      "author": "clerk",
+      "command": "authority",
+      "deps": [
+        "z0p7Edq-eU9AlIwHffUwttDrxiiqcyancNsJnSSLn7k"
+      ],
+      "field": "__authority",
+      "hash": "rbp11QvpuSXBDIzn1Lz1Ax9dPSGSSqBxC1CFB8DDxtk",
+      "id": "rbp11QvpuSXBDIzn1Lz1Ax9dPSGSSqBxC1CFB8DDxtk",
+      "kind": "authority",
+      "mutation": "write",
+      "value": null
+    },
+    {
+      "author": "clerk",
+      "command": "succeed ",
+      "deps": [
+        "rbp11QvpuSXBDIzn1Lz1Ax9dPSGSSqBxC1CFB8DDxtk"
+      ],
+      "field": "nil",
+      "hash": "nJxSMujJGznkuDPp7A_KHAlqgivSYZJJcQ9KlILg5_c",
+      "id": "nJxSMujJGznkuDPp7A_KHAlqgivSYZJJcQ9KlILg5_c",
+      "kind": "authority",
+      "mutation": "write",
+      "value": "mallory"
+    },
+    {
+      "author": "clerk",
+      "command": "authority",
+      "deps": [
+        "nJxSMujJGznkuDPp7A_KHAlqgivSYZJJcQ9KlILg5_c"
+      ],
+      "field": "__authority",
+      "hash": "X9-xlvtG5k3WoszRGtRhI8rigWejYlCZfpWXYnKSOR8",
+      "id": "X9-xlvtG5k3WoszRGtRhI8rigWejYlCZfpWXYnKSOR8",
+      "kind": "authority",
+      "mutation": "write",
+      "value": null
+    },
+    {
+      "author": "clerk",
+      "command": "authority",
+      "deps": [
+        "X9-xlvtG5k3WoszRGtRhI8rigWejYlCZfpWXYnKSOR8"
+      ],
+      "field": "__authority",
+      "hash": "StoFTO4ziHJSHsZVRyeQSoRT2uRVN6qG0CYXUJaLDnE",
+      "id": "StoFTO4ziHJSHsZVRyeQSoRT2uRVN6qG0CYXUJaLDnE",
+      "kind": "authority",
+      "mutation": "write",
+      "value": null
+    },
+    {
+      "author": "clerk",
+      "command": "authority",
+      "deps": [
+        "StoFTO4ziHJSHsZVRyeQSoRT2uRVN6qG0CYXUJaLDnE"
+      ],
+      "field": "__authority",
+      "hash": "ByNNVOLuSrhGreVCI04Wuz-ybSsoDqJ5H7VI_aji40Y",
+      "id": "ByNNVOLuSrhGreVCI04Wuz-ybSsoDqJ5H7VI_aji40Y",
+      "kind": "authority",
+      "mutation": "write",
+      "value": null
+    },
+    {
+      "author": "clerk",
+      "command": "authority",
+      "deps": [
+        "ByNNVOLuSrhGreVCI04Wuz-ybSsoDqJ5H7VI_aji40Y"
+      ],
+      "field": "__authority",
+      "hash": "pQAthxulS0eAALDspb4WgOfq5PRG5yN7cBq1fHmDZ2E",
+      "id": "pQAthxulS0eAALDspb4WgOfq5PRG5yN7cBq1fHmDZ2E",
+      "kind": "authority",
+      "mutation": "write",
+      "value": null
+    },
+    {
+      "author": "mallory",
+      "command": "post",
+      "deps": [
+        "pQAthxulS0eAALDspb4WgOfq5PRG5yN7cBq1fHmDZ2E"
+      ],
+      "field": "posts",
+      "hash": "1UBzuBCWnw5Ruwmur7_GyLqpqGRdg_Ua0nkcXqobBec",
+      "id": "1UBzuBCWnw5Ruwmur7_GyLqpqGRdg_Ua0nkcXqobBec",
+      "kind": "command",
+      "mutation": "append",
+      "value": "mallory: post 0"
+    },
+    {
+      "author": "resident",
+      "command": "post",
+      "deps": [
+        "pQAthxulS0eAALDspb4WgOfq5PRG5yN7cBq1fHmDZ2E"
+      ],
+      "field": "posts",
+      "hash": "9irhL00L1n2zCR9wKon5RUJAxzWbMTyw7b1ZppG3svY",
+      "id": "9irhL00L1n2zCR9wKon5RUJAxzWbMTyw7b1ZppG3svY",
+      "kind": "command",
+      "mutation": "append",
+      "value": "resident: post 0"
+    },
+    {
+      "author": "resident",
+      "command": "post",
+      "deps": [
+        "9irhL00L1n2zCR9wKon5RUJAxzWbMTyw7b1ZppG3svY"
+      ],
+      "field": "posts",
+      "hash": "MWjDC3kEz8XKETNjN6ZuP16_f_QY8kCUUhZWxbFEev8",
+      "id": "MWjDC3kEz8XKETNjN6ZuP16_f_QY8kCUUhZWxbFEev8",
+      "kind": "command",
+      "mutation": "append",
+      "value": "resident: post 1"
+    },
+    {
+      "author": "resident",
+      "command": "post",
+      "deps": [
+        "MWjDC3kEz8XKETNjN6ZuP16_f_QY8kCUUhZWxbFEev8"
+      ],
+      "field": "posts",
+      "hash": "Wnn51b6UZqb5kS0r0rfEeLGOBFIEgiIETiwKWT0m8ug",
+      "id": "Wnn51b6UZqb5kS0r0rfEeLGOBFIEgiIETiwKWT0m8ug",
+      "kind": "command",
+      "mutation": "append",
+      "value": "resident: post 2"
+    },
+    {
+      "author": "resident",
+      "command": "post",
+      "deps": [
+        "Wnn51b6UZqb5kS0r0rfEeLGOBFIEgiIETiwKWT0m8ug"
+      ],
+      "field": "posts",
+      "hash": "E9DgwzVDmUM8KkGieeLu82JIfoZ7os1Cjg_MVZaqg3U",
+      "id": "E9DgwzVDmUM8KkGieeLu82JIfoZ7os1Cjg_MVZaqg3U",
+      "kind": "command",
+      "mutation": "append",
+      "value": "resident: post 3"
+    },
+    {
+      "author": "resident",
+      "command": "post",
+      "deps": [
+        "E9DgwzVDmUM8KkGieeLu82JIfoZ7os1Cjg_MVZaqg3U"
+      ],
+      "field": "posts",
+      "hash": "IMmOdQ-srKxSiaSD-Pzpr7IznZuRnjXrILUsYak7daI",
+      "id": "IMmOdQ-srKxSiaSD-Pzpr7IznZuRnjXrILUsYak7daI",
+      "kind": "command",
+      "mutation": "append",
+      "value": "resident: post 0"
+    },
+    {
+      "author": "mallory",
+      "command": "post",
+      "deps": [
+        "1UBzuBCWnw5Ruwmur7_GyLqpqGRdg_Ua0nkcXqobBec"
+      ],
+      "field": "posts",
+      "hash": "ceelXTdmrRw36l0ziamlL2psoDSxq4Aib6F9xGeHRYA",
+      "id": "ceelXTdmrRw36l0ziamlL2psoDSxq4Aib6F9xGeHRYA",
+      "kind": "command",
+      "mutation": "append",
+      "value": "mallory: post 1"
+    },
+    {
+      "author": "mallory",
+      "command": "post",
+      "deps": [
+        "ceelXTdmrRw36l0ziamlL2psoDSxq4Aib6F9xGeHRYA"
+      ],
+      "field": "posts",
+      "hash": "FnfoXkjdAWTByDOTkGgxLVS7ss4_3f9yVDJzehas3w0",
+      "id": "FnfoXkjdAWTByDOTkGgxLVS7ss4_3f9yVDJzehas3w0",
+      "kind": "command",
+      "mutation": "append",
+      "value": "mallory: post 2"
+    },
+    {
+      "author": "mallory",
+      "command": "post",
+      "deps": [
+        "FnfoXkjdAWTByDOTkGgxLVS7ss4_3f9yVDJzehas3w0"
+      ],
+      "field": "posts",
+      "hash": "AoZ-GNouP6NFs6uECqmVpPQ5sv6YMLERP2eyrGb4KA4",
+      "id": "AoZ-GNouP6NFs6uECqmVpPQ5sv6YMLERP2eyrGb4KA4",
+      "kind": "command",
+      "mutation": "append",
+      "value": "mallory: post 3"
+    }
+  ],
+  "oracleCarrierOps": [
+    {
+      "author": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "genesis"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+              "id": "MzcpNki--m3Zu5LA4n89ZoHK6YdRNBsjLqfmCtl-9fY",
+              "issuer": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+              "live": true,
+              "ops": [
+                "admit",
+                "close_matter",
+                "link_election",
+                "post",
+                "remove_member",
+                "reopen_matter",
+                "set_summary",
+                "set_title"
+              ],
+              "parent_id": null,
+              "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "kkED8u5ipsZkOdrNKEJ9aK7rR/qyqojkkJTkDSofnHHuIitAYKzIeqSqAnBwQXXnApj7z5ENGD8HlaCtOidrBQ=="
+            }
+          ],
+          [
+            "map",
+            []
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [],
+      "id": "D_LhgDTIlMM2wqHgqEiSQgFQVbM0to_moZQPAMFvRxY",
+      "kind": "authority",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "Wj7PUTIwBqt3sq9R0MIsHBPKb8Ey1rTLwysqQPksPf/5BBC8mR9eolJjnQ5pz4K6mFOx1BrSgZxKF1yIWFhmDA==",
+      "v": 1
+    },
+    {
+      "author": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "heartbeat"
+          ],
+          [
+            "bin",
+            "Y2xlcms="
+          ],
+          [
+            "int",
+            9
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "D_LhgDTIlMM2wqHgqEiSQgFQVbM0to_moZQPAMFvRxY"
+      ],
+      "id": "bh36L46Roxfmpe70cTIChCP8rz1VEiLN3XierDiMZVQ",
+      "kind": "authority",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "vZbt93IUItykHBqpbBwsorgFym1XaMXVwOrfLAH9us04AtkIS2IsRL3jsN82QRNNF8jlEkSGThI4bP7HjeavDg==",
+      "v": 1
+    },
+    {
+      "author": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "heartbeat"
+          ],
+          [
+            "int",
+            7
+          ],
+          [
+            "int",
+            9
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "bh36L46Roxfmpe70cTIChCP8rz1VEiLN3XierDiMZVQ"
+      ],
+      "id": "EcjuW0yZzdqRrGx4c8FMjVTmUkoLVD4W8_8YO9QshGQ",
+      "kind": "authority",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "5jnG4cc43w7Xvs4Tu1yP1sDKwuk9fbAqHJtaUQ1Jvb6crP5ZoR7r3SmtXT9R+4zqL6Q+LxCHeXAq2XpoIKATAw==",
+      "v": 1
+    },
+    {
+      "author": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "heartbeat"
+          ],
+          [
+            "nil"
+          ],
+          [
+            "int",
+            9
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "EcjuW0yZzdqRrGx4c8FMjVTmUkoLVD4W8_8YO9QshGQ"
+      ],
+      "id": "Felw8Bom8KrDK0OguRJdHGpcm-5PFoHib5iim1SuEX0",
+      "kind": "authority",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "0FLeiEt/OaT+QFFmh36pdvZ6iFqRELuOIe04ZBpPQjfSnKsEKecAzD+6wqSOJtfpaveWSO38YaWB9hLwSwGmBQ==",
+      "v": 1
+    },
+    {
+      "author": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "heartbeat"
+          ],
+          [
+            "list",
+            [
+              [
+                "atom",
+                "clerk"
+              ]
+            ]
+          ],
+          [
+            "int",
+            9
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "Felw8Bom8KrDK0OguRJdHGpcm-5PFoHib5iim1SuEX0"
+      ],
+      "id": "kefaTLR0kdW0K1WrnA4tu-Idz2-69stILe2Yx96_viQ",
+      "kind": "authority",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "NDAMzAmlitKEQ0XjWI9W71vWtJKl31qqgnccFXClmuEIPubkmBzmFSrmWgfNLisYRaBM7A+NtlgQQyFLjonCCw==",
+      "v": 1
+    },
+    {
+      "author": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "transfer"
+          ],
+          [
+            "bin",
+            "Y2xlcms="
+          ],
+          [
+            "delegation",
+            {
+              "audience": "rVnM7GqKnAwE11C0Ctu6HZ3nE2rjw/S3s//slaMPFqg=",
+              "id": "HMuLBMuPTOK-eofz0aQlrNBiPBcI8zZbuORFBlccVuk",
+              "issuer": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+              "live": false,
+              "ops": [
+                "post"
+              ],
+              "parent_id": "MzcpNki--m3Zu5LA4n89ZoHK6YdRNBsjLqfmCtl-9fY",
+              "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "fxCfcDhX8sEm2KeHf84VqPEmBVzCtcIGI5vt+tSpplzGNGBkUXpoBWS00MERG/elmI4m/JRyCXxd1OMMKK18DA=="
+            }
+          ],
+          [
+            "int",
+            1
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "kefaTLR0kdW0K1WrnA4tu-Idz2-69stILe2Yx96_viQ"
+      ],
+      "id": "pum_EIpN-W4mEYvVN8YwWMRIL328y4uGIJYU5NPkR6g",
+      "kind": "authority",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "TMEZAaQHKqTq3wZhZnIzo6U5z8tEi6xqUxNppMfyUOxNyundZDTIR4YHGJaayhzWEoxlP3blepu7PrqbOrBEAg==",
+      "v": 1
+    },
+    {
+      "author": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "transfer"
+          ],
+          [
+            "int",
+            7
+          ],
+          [
+            "delegation",
+            {
+              "audience": "rVnM7GqKnAwE11C0Ctu6HZ3nE2rjw/S3s//slaMPFqg=",
+              "id": "ofx1Ww2eQTq9r5coeeOKTR0RWT8GSAk27-bsxJagfY0",
+              "issuer": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+              "live": false,
+              "ops": [
+                "post",
+                "set_title"
+              ],
+              "parent_id": "MzcpNki--m3Zu5LA4n89ZoHK6YdRNBsjLqfmCtl-9fY",
+              "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "GvmtYCL5W5ESsYluSeFQ5ZfmrejITuMDLUOBuNoW3K9sEeKzFc1z/JykFGUpY0pqHuwpwtto9KjFZkUqi6E5DQ=="
+            }
+          ],
+          [
+            "int",
+            1
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "pum_EIpN-W4mEYvVN8YwWMRIL328y4uGIJYU5NPkR6g"
+      ],
+      "id": "vcTA_yfMwa3_Hc8lRsdhreIE4dbwXHijTAKZno6Ppd8",
+      "kind": "authority",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "tERTVwR5G5X4x3PLSfXnT0NE5pYudtJKxlF63tkM9i/HO0jfpwdC4sm3Y53dZ02CLpsV1MAm5Z0h8fsS+K9PDA==",
+      "v": 1
+    },
+    {
+      "author": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "transfer"
+          ],
+          [
+            "nil"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "rVnM7GqKnAwE11C0Ctu6HZ3nE2rjw/S3s//slaMPFqg=",
+              "id": "MXMjROKFIGvppHG66kALzwHMIE5Z4SQAHTzDPe8nyZs",
+              "issuer": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+              "live": false,
+              "ops": [
+                "post",
+                "set_summary"
+              ],
+              "parent_id": "MzcpNki--m3Zu5LA4n89ZoHK6YdRNBsjLqfmCtl-9fY",
+              "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "HLjfH+x52duC6zlAR5dXlEgXreDsDAuaILsJs/8f6WQmh0d32RL3ok7XhKytrQQNXGUFRQGdru5+C/v0k5akAA=="
+            }
+          ],
+          [
+            "int",
+            1
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "vcTA_yfMwa3_Hc8lRsdhreIE4dbwXHijTAKZno6Ppd8"
+      ],
+      "id": "SMrVc368i3PWUPDYRJKWEsokOcV1yAnnB8Aq97jhXV0",
+      "kind": "authority",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "64eBm3viXdjJbtOaEMCu2rc4sqVVpUAjgYsPUGyhm4C/HJDsQW3qH3ePgSk7xYND7jWF6kDtObgeaLqUlv7zAQ==",
+      "v": 1
+    },
+    {
+      "author": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "transfer"
+          ],
+          [
+            "list",
+            [
+              [
+                "atom",
+                "clerk"
+              ]
+            ]
+          ],
+          [
+            "delegation",
+            {
+              "audience": "rVnM7GqKnAwE11C0Ctu6HZ3nE2rjw/S3s//slaMPFqg=",
+              "id": "i6TODFkl4g3PV-Dg0t4Bp858CrmoEBjivXCMOj1l38g",
+              "issuer": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+              "live": false,
+              "ops": [
+                "admit",
+                "post"
+              ],
+              "parent_id": "MzcpNki--m3Zu5LA4n89ZoHK6YdRNBsjLqfmCtl-9fY",
+              "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "mlSK6MFQxI+FVskvLw4T0VekIkt5/52M9WTfwu+4Ih5Tubm/T+zP4MxyA5LSZPlEDknm7d2kB+4N8k8oBFxPCA=="
+            }
+          ],
+          [
+            "int",
+            1
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "SMrVc368i3PWUPDYRJKWEsokOcV1yAnnB8Aq97jhXV0"
+      ],
+      "id": "AHrm0HeIwfopCy1nwQchclUaYZKs7Uvb6xKeebDmyqs",
+      "kind": "authority",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "xJz98mI+O8WDMlme2WshQKXnqF6rCGavz5cEVCzCmpsH1lBpSVL19MdVJyXfEFL9kIQ0vK1Rag7HeDnO6mYjAw==",
+      "v": 1
+    },
+    {
+      "author": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "succeed"
+          ],
+          [
+            "bin",
+            "Y2xlcms="
+          ],
+          [
+            "delegation",
+            {
+              "audience": "milGrqcLnIV+IinwC1H6jKixirldUIDsvKA4fPutztM=",
+              "id": "AyIxV5M_T35_m6Urpk_48GngvzXY2oCxT5OYXVh6D9s",
+              "issuer": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+              "live": false,
+              "ops": [
+                "post"
+              ],
+              "parent_id": "MzcpNki--m3Zu5LA4n89ZoHK6YdRNBsjLqfmCtl-9fY",
+              "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "wnlAMaeFX8RPdR020YsDAuARQcuYt+rDSr21A9Y9Jen+RpL4Jj9Vsd1pBP0GdK4pqRclY6p6w4hlH4C29PAJAQ=="
+            }
+          ],
+          [
+            "int",
+            3
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "AHrm0HeIwfopCy1nwQchclUaYZKs7Uvb6xKeebDmyqs"
+      ],
+      "id": "z0p7Edq-eU9AlIwHffUwttDrxiiqcyancNsJnSSLn7k",
+      "kind": "authority",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "nO6XiAySvOH1c4nJAk+VcIJ6sWad1K3ECbAqxCvLlvwrUPo1jthymyho54dXtDEChq3zQ2d7oFd3ltSRmiOYCw==",
+      "v": 1
+    },
+    {
+      "author": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "succeed"
+          ],
+          [
+            "int",
+            7
+          ],
+          [
+            "delegation",
+            {
+              "audience": "milGrqcLnIV+IinwC1H6jKixirldUIDsvKA4fPutztM=",
+              "id": "CupPblyWBv0XKxwEsqcQpu0FggOTraz7OsSWVMhoLuo",
+              "issuer": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+              "live": false,
+              "ops": [
+                "post",
+                "set_title"
+              ],
+              "parent_id": "MzcpNki--m3Zu5LA4n89ZoHK6YdRNBsjLqfmCtl-9fY",
+              "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "IJjAYWtNpRSeNjfaOf45EbEhagImDcSetvjodL43jsXNgppfWoXsbVA0FB73avdfFeQECYqcXXKsD5p4YqjLAg=="
+            }
+          ],
+          [
+            "int",
+            3
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "z0p7Edq-eU9AlIwHffUwttDrxiiqcyancNsJnSSLn7k"
+      ],
+      "id": "rbp11QvpuSXBDIzn1Lz1Ax9dPSGSSqBxC1CFB8DDxtk",
+      "kind": "authority",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "QtRzuNRy04wHlkCIQvX61DmkcCG9yJ51cB9rnUTopLIidk1DgiunVqNbi7//r+EcwREMeU3FqbpFconnJzoADA==",
+      "v": 1
+    },
+    {
+      "author": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "succeed"
+          ],
+          [
+            "nil"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "milGrqcLnIV+IinwC1H6jKixirldUIDsvKA4fPutztM=",
+              "id": "hNEofgxNw67UFHaJnBWMlQIQbAaiCqJ9tHqpruztyQE",
+              "issuer": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+              "live": false,
+              "ops": [
+                "post",
+                "set_summary"
+              ],
+              "parent_id": "MzcpNki--m3Zu5LA4n89ZoHK6YdRNBsjLqfmCtl-9fY",
+              "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "8IW8YRvD9e5oY6zUyOesytdoyYRQsUNvDIJ1WFSdPAQiHZ+S1ftgXont24q4cF8+7nZ8cvi0CJP9L3tUwHobBQ=="
+            }
+          ],
+          [
+            "int",
+            3
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "rbp11QvpuSXBDIzn1Lz1Ax9dPSGSSqBxC1CFB8DDxtk"
+      ],
+      "id": "nJxSMujJGznkuDPp7A_KHAlqgivSYZJJcQ9KlILg5_c",
+      "kind": "authority",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "YgouisTcHkR6JwI5ECHxpwfu3QqNAij5GCkamUDN9ijZBmxGAfa4PAQeaxkhJwK1X6uY5g6PUwBz5/WSClwnDA==",
+      "v": 1
+    },
+    {
+      "author": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "succeed"
+          ],
+          [
+            "list",
+            [
+              [
+                "atom",
+                "clerk"
+              ]
+            ]
+          ],
+          [
+            "delegation",
+            {
+              "audience": "milGrqcLnIV+IinwC1H6jKixirldUIDsvKA4fPutztM=",
+              "id": "uGCAO6a1Pue05MhyEXGqamE9KH2pGqp_9UtrjL1uSVQ",
+              "issuer": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+              "live": false,
+              "ops": [
+                "admit",
+                "post"
+              ],
+              "parent_id": "MzcpNki--m3Zu5LA4n89ZoHK6YdRNBsjLqfmCtl-9fY",
+              "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "qMKSyP5vKGyBcux+NsMD7vl+9AG1oGKnbHiGG6cjFU7I+5R2qYBcN3CljFjL56qeu3OyxS7kdV3eREf8EzkTAQ=="
+            }
+          ],
+          [
+            "int",
+            3
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "nJxSMujJGznkuDPp7A_KHAlqgivSYZJJcQ9KlILg5_c"
+      ],
+      "id": "X9-xlvtG5k3WoszRGtRhI8rigWejYlCZfpWXYnKSOR8",
+      "kind": "authority",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "ZplcQBo6LDfuPi3NcsxywnkXENlGLBYdtyFCXh4bMgDW7bHn4iM3HnK8zUVklEPievcit/cLuw4AA0G2/fcKDg==",
+      "v": 1
+    },
+    {
+      "author": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "heartbeat"
+          ],
+          [
+            "bin",
+            "Y2xlcms="
+          ],
+          [
+            "bin",
+            "OQ=="
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "X9-xlvtG5k3WoszRGtRhI8rigWejYlCZfpWXYnKSOR8"
+      ],
+      "id": "StoFTO4ziHJSHsZVRyeQSoRT2uRVN6qG0CYXUJaLDnE",
+      "kind": "authority",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "Y003OEQWvA/S9ajgL+3fPGQEuz0GGg+87Vo+Y1fp5eGuLUfdAFftowjSQRdBYI0vEv4NY/R5zFjJWhizDqbZCQ==",
+      "v": 1
+    },
+    {
+      "author": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "transfer"
+          ],
+          [
+            "bin",
+            "Y2xlcms="
+          ],
+          [
+            "delegation",
+            {
+              "audience": "rVnM7GqKnAwE11C0Ctu6HZ3nE2rjw/S3s//slaMPFqg=",
+              "id": "ahGCkGwyMZCNLld4XHBbp0bp_Z5iZvOvqSMU_zM1Zo0",
+              "issuer": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+              "live": false,
+              "ops": [
+                "post",
+                "remove_member"
+              ],
+              "parent_id": "MzcpNki--m3Zu5LA4n89ZoHK6YdRNBsjLqfmCtl-9fY",
+              "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "OCY6be2f88Wu4GAsOqf4q57WepbNJz9Hqp2+nEEntwgts8nXLVKZlNx0pjO5HCBsbhcx0q4q2CgbA+uonSILCQ=="
+            }
+          ],
+          [
+            "bin",
+            "OQ=="
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "StoFTO4ziHJSHsZVRyeQSoRT2uRVN6qG0CYXUJaLDnE"
+      ],
+      "id": "ByNNVOLuSrhGreVCI04Wuz-ybSsoDqJ5H7VI_aji40Y",
+      "kind": "authority",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "0y1Kkma9hwwHmOyFMSnaZdbvf/eDDOhy/TrdFW9vaY1cwOmOox97R9dphx1d3CEm/T0WlZn6qDD7llfBd8mJCw==",
+      "v": 1
+    },
+    {
+      "author": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "succeed"
+          ],
+          [
+            "bin",
+            "Y2xlcms="
+          ],
+          [
+            "delegation",
+            {
+              "audience": "milGrqcLnIV+IinwC1H6jKixirldUIDsvKA4fPutztM=",
+              "id": "6k1-_gJuvRSUnYCQt0OVOTQrvuL3OcReCRDhyxlHJo8",
+              "issuer": "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=",
+              "live": false,
+              "ops": [
+                "post",
+                "remove_member"
+              ],
+              "parent_id": "MzcpNki--m3Zu5LA4n89ZoHK6YdRNBsjLqfmCtl-9fY",
+              "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "TEEgfNffZr1fD7lr5vzjnZCFS3qtYKmP7DE0QztKi6zlCIBI24vqOgFctVLreJP/vkuA0vslVorVOXZjKwPjCA=="
+            }
+          ],
+          [
+            "tuple",
+            [
+              [
+                "atom",
+                "continuation_v1"
+              ],
+              [
+                "map",
+                []
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "ByNNVOLuSrhGreVCI04Wuz-ybSsoDqJ5H7VI_aji40Y"
+      ],
+      "id": "pQAthxulS0eAALDspb4WgOfq5PRG5yN7cBq1fHmDZ2E",
+      "kind": "authority",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "4qPvuUdQQwHl4lG09k15zeCDXBie4IaMNwmBUpNsL3Heiy33k+QGlnSBUhnNvZzzFtm8d7Usu1+pe50ZfriTCg==",
+      "v": 1
+    },
+    {
+      "author": "milGrqcLnIV+IinwC1H6jKixirldUIDsvKA4fPutztM=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "post"
+          ],
+          [
+            "list",
+            [
+              [
+                "bin",
+                "bWFsbG9yeTogcG9zdCAw"
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "bin",
+        "QXlJeFY1TV9UMzVfbTZVcnBrXzQ4R25ndnpYWTJvQ3hUNU9ZWFZoNkQ5cw=="
+      ],
+      "deps": [
+        "pQAthxulS0eAALDspb4WgOfq5PRG5yN7cBq1fHmDZ2E"
+      ],
+      "id": "1UBzuBCWnw5Ruwmur7_GyLqpqGRdg_Ua0nkcXqobBec",
+      "kind": "command",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "nYSKMOUDMJE7RAiXdJXyOD5XC1/w83PbpTQj2oketBmc7fbSvw6fWqndJ7Lr6I4TXLOgVWVYnHPLfCyV1FVDCw==",
+      "v": 1
+    },
+    {
+      "author": "rVnM7GqKnAwE11C0Ctu6HZ3nE2rjw/S3s//slaMPFqg=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "post"
+          ],
+          [
+            "list",
+            [
+              [
+                "bin",
+                "cmVzaWRlbnQ6IHBvc3QgMA=="
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "bin",
+        "SE11TEJNdVBUT0stZW9mejBhUWxyTkJpUEJjSTh6WmJ1T1JGQmxjY1Z1aw=="
+      ],
+      "deps": [
+        "pQAthxulS0eAALDspb4WgOfq5PRG5yN7cBq1fHmDZ2E"
+      ],
+      "id": "9irhL00L1n2zCR9wKon5RUJAxzWbMTyw7b1ZppG3svY",
+      "kind": "command",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "G/tbLETw8weDE2sYNaeLcliB66Rl3dim7junVr/6oe2Jy+HkKrAb5UI5B4LvmmbyDqmrvSoZHwZm6BM/C4ZXDQ==",
+      "v": 1
+    },
+    {
+      "author": "rVnM7GqKnAwE11C0Ctu6HZ3nE2rjw/S3s//slaMPFqg=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "post"
+          ],
+          [
+            "list",
+            [
+              [
+                "bin",
+                "cmVzaWRlbnQ6IHBvc3QgMQ=="
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "bin",
+        "b2Z4MVd3MmVRVHE5cjVjb2VlT0tUUjBSV1Q4R1NBazI3LWJzeEphZ2ZZMA=="
+      ],
+      "deps": [
+        "9irhL00L1n2zCR9wKon5RUJAxzWbMTyw7b1ZppG3svY"
+      ],
+      "id": "MWjDC3kEz8XKETNjN6ZuP16_f_QY8kCUUhZWxbFEev8",
+      "kind": "command",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "JjSyQzO0UYJTEmr9pA0VSqinQd5e622C7Wcsf6g34eVT8S+GwSP1shgCKkCGVYq2AidaHltIQ+o1xfJUkUo2Cg==",
+      "v": 1
+    },
+    {
+      "author": "rVnM7GqKnAwE11C0Ctu6HZ3nE2rjw/S3s//slaMPFqg=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "post"
+          ],
+          [
+            "list",
+            [
+              [
+                "bin",
+                "cmVzaWRlbnQ6IHBvc3QgMg=="
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "bin",
+        "TVhNalJPS0ZJR3ZwcEhHNjZrQUx6d0hNSUU1WjRTUUFIVHpEUGU4bnlacw=="
+      ],
+      "deps": [
+        "MWjDC3kEz8XKETNjN6ZuP16_f_QY8kCUUhZWxbFEev8"
+      ],
+      "id": "Wnn51b6UZqb5kS0r0rfEeLGOBFIEgiIETiwKWT0m8ug",
+      "kind": "command",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "bRVfxocHtffy635x6MC8dZvkY4uTkt7VvBmV6PXB4ntrj12sVE3jfFYSazRVguMbGW1J1Ro8p2oACjIpGdxoCQ==",
+      "v": 1
+    },
+    {
+      "author": "rVnM7GqKnAwE11C0Ctu6HZ3nE2rjw/S3s//slaMPFqg=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "post"
+          ],
+          [
+            "list",
+            [
+              [
+                "bin",
+                "cmVzaWRlbnQ6IHBvc3QgMw=="
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "bin",
+        "aTZUT0RGa2w0ZzNQVi1EZzB0NEJwODU4Q3Jtb0VCaml2WENNT2oxbDM4Zw=="
+      ],
+      "deps": [
+        "Wnn51b6UZqb5kS0r0rfEeLGOBFIEgiIETiwKWT0m8ug"
+      ],
+      "id": "E9DgwzVDmUM8KkGieeLu82JIfoZ7os1Cjg_MVZaqg3U",
+      "kind": "command",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "7xTxl44LT416n9cc2/bBELE7j6q1+aFztJWyX9K8d+yaKyJ3h4+3g7kLXoB8hPgLxqKEECZUZtaCme4r1QMZAg==",
+      "v": 1
+    },
+    {
+      "author": "rVnM7GqKnAwE11C0Ctu6HZ3nE2rjw/S3s//slaMPFqg=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "post"
+          ],
+          [
+            "list",
+            [
+              [
+                "bin",
+                "cmVzaWRlbnQ6IHBvc3QgMA=="
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "bin",
+        "YWhHQ2tHd3lNWkNOTGxkNFhIQmJwMGJwX1o1aVp2T3ZxU01VX3pNMVpvMA=="
+      ],
+      "deps": [
+        "E9DgwzVDmUM8KkGieeLu82JIfoZ7os1Cjg_MVZaqg3U"
+      ],
+      "id": "IMmOdQ-srKxSiaSD-Pzpr7IznZuRnjXrILUsYak7daI",
+      "kind": "command",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "zEfQxHn70hihI+IrZW/wI+3Xn9RtRqk7HIcjeQ1oE9XySdcWkmQZBNSoBlBE65K1bprZXMX88Q0QF7g06omyBg==",
+      "v": 1
+    },
+    {
+      "author": "milGrqcLnIV+IinwC1H6jKixirldUIDsvKA4fPutztM=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "post"
+          ],
+          [
+            "list",
+            [
+              [
+                "bin",
+                "bWFsbG9yeTogcG9zdCAx"
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "bin",
+        "Q3VwUGJseVdCdjBYS3h3RXNxY1FwdTBGZ2dPVHJhejdPc1NXVk1ob0x1bw=="
+      ],
+      "deps": [
+        "1UBzuBCWnw5Ruwmur7_GyLqpqGRdg_Ua0nkcXqobBec"
+      ],
+      "id": "ceelXTdmrRw36l0ziamlL2psoDSxq4Aib6F9xGeHRYA",
+      "kind": "command",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "BpatCUbqnTlzQpdmHyEzqjHPBpvm8NSQmcqHWCaIvyI7Mnkv47s6e4nKkYqihkcNoRMynL9nyY7cOLUna8LSDA==",
+      "v": 1
+    },
+    {
+      "author": "milGrqcLnIV+IinwC1H6jKixirldUIDsvKA4fPutztM=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "post"
+          ],
+          [
+            "list",
+            [
+              [
+                "bin",
+                "bWFsbG9yeTogcG9zdCAy"
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "bin",
+        "aE5Fb2ZneE53NjdVRkhhSm5CV01sUUlRYkFhaUNxSjl0SHFwcnV6dHlRRQ=="
+      ],
+      "deps": [
+        "ceelXTdmrRw36l0ziamlL2psoDSxq4Aib6F9xGeHRYA"
+      ],
+      "id": "FnfoXkjdAWTByDOTkGgxLVS7ss4_3f9yVDJzehas3w0",
+      "kind": "command",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "lbkH5NrOFoqTx1aDGy/ETzWCsSyI38z40N75ziYnxH8LEbRx88jA6wDuW/PLZnlhTSKFFU8HJn0n4Txe23kCAg==",
+      "v": 1
+    },
+    {
+      "author": "milGrqcLnIV+IinwC1H6jKixirldUIDsvKA4fPutztM=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "post"
+          ],
+          [
+            "list",
+            [
+              [
+                "bin",
+                "bWFsbG9yeTogcG9zdCAz"
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "bin",
+        "dUdDQU82YTFQdWUwNU1oeUVYR3FhbUU5S0gycEdxcF85VXRyakwxdVNWUQ=="
+      ],
+      "deps": [
+        "FnfoXkjdAWTByDOTkGgxLVS7ss4_3f9yVDJzehas3w0"
+      ],
+      "id": "AoZ-GNouP6NFs6uECqmVpPQ5sv6YMLERP2eyrGb4KA4",
+      "kind": "command",
+      "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+      "sig": "spo2oj36IphnhV/mGuY7KzYDMjxuHK0wFcT/0brdxasgvLEcQkzEwsrWlXQMYJ2/jwXaLua+v7b8fSLDg3wZAw==",
+      "v": 1
+    }
+  ],
+  "perspectives": [],
+  "realmByPubkey": {
+    "milGrqcLnIV+IinwC1H6jKixirldUIDsvKA4fPutztM=": "mallory",
+    "rVnM7GqKnAwE11C0Ctu6HZ3nE2rjw/S3s//slaMPFqg=": "resident",
+    "yjF0ypLazGdB1I4BdRNQQoxTNyKSaw7s/xPmxNW2dhU=": "clerk"
+  },
+  "replica": "replica:matter:non-atom-role#root:WyLOvD41qOav0sQhUZAhhOohaOqwkrlIBTc-CkluF-4",
+  "scenario": "township_authority_non_atom_role",
+  "scenarioKind": "adversarial",
+  "schema": {
+    "fields": {
+      "clerk": {
+        "authority": "clerk"
+      },
+      "clerk_locked": {
+        "default": false,
+        "gatedBy": "clerk",
+        "merge": "lww"
+      },
+      "members": {
+        "merge": "or_set"
+      },
+      "posts": {
+        "merge": "causal_list"
+      },
+      "summary": {
+        "default": "",
+        "merge": "lww"
+      },
+      "title": {
+        "default": "",
+        "merge": "lww"
+      }
+    },
+    "name": "Township.Matter"
+  }
+}

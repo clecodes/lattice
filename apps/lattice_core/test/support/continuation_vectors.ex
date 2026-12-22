@@ -9,7 +9,11 @@ defmodule Lattice.ContinuationVectors do
   def write(out) do
     path = Path.join(out, "continuation")
     File.mkdir_p!(path)
-    vectors = cases() ++ refusal_cases() ++ shape_cases() ++ Enum.map(0..12, &cycle/1)
+
+    vectors =
+      cases() ++
+        refusal_cases() ++ shape_cases() ++ exact_term_cases() ++ Enum.map(0..12, &cycle/1)
+
     File.write!(Path.join(path, "authority.json"), Jason.encode!(ordered(vectors), pretty: true))
     :ok
   end
@@ -79,6 +83,7 @@ defmodule Lattice.ContinuationVectors do
             {"outer-arity", Tuple.insert_at(first.body, 4, :extra)},
             {"proof-arity", {:succeed, role, d, {:continuation_v1, cert, :extra}}},
             {"unknown-role", {:succeed, :undeclared, d, {:continuation_v1, cert}}},
+            {"non-atom-role", {:succeed, to_string(role), d, {:continuation_v1, cert}}},
             {"malformed-delegation", {:succeed, role, %{}, {:continuation_v1, %{}}}}
           ],
           fn {name, body} ->
@@ -250,6 +255,75 @@ defmodule Lattice.ContinuationVectors do
       vector("space:extra-revoke-is-inert", bad_revoke, "founder"),
       vector("space:extra-legacy-succeed-is-inert", bad_legacy_succeed, "holder")
     ]
+  end
+
+  # Row 768: a role that is not an atom names no declared role, yet its delegation is introduced;
+  # the `cap` of an op that is not a command is never read; and a cited or revoked id is
+  # compared as exact bytes.
+  defp exact_term_cases do
+    Enum.flat_map([:space, :thread], fn kind ->
+      {sim, genesis} = F.new(kind: kind, label: "exact-terms-#{kind}")
+      {:genesis, original, _} = genesis.body
+      role = F.role(sim)
+
+      d =
+        Delegation.new(Sim.identity(sim, "founder"), sim.replica, Sim.identity(sim, "holder").pub,
+          parent_id: original.id,
+          ops: [:post]
+        )
+
+      {non_atom, []} =
+        refused(sim, "founder", [
+          {:authority, {:heartbeat, to_string(role), 1}, nil, nil},
+          {:authority, {:transfer, to_string(role), d, 0}, nil, nil}
+        ])
+
+      {unread, []} =
+        refused(sim, "founder", [
+          {:authority, {:grant, d}, <<0xFF, 0xFE>>, nil},
+          {:authority, {:heartbeat, role, 1}, 7, nil}
+        ])
+
+      other_ids = [<<0xEF, 0xBB, 0xBF>> <> d.id, <<0xFF>> <> d.id, 7]
+
+      {id_bytes, [_, _, _]} =
+        refused(
+          sim,
+          "founder",
+          [{:authority, {:grant, d}, nil, nil}] ++
+            Enum.map(other_ids, &{:authority, {:revoke, &1}, nil, :unauthorized_revoke})
+        )
+
+      {id_bytes, [_, _, _]} =
+        refused(
+          Sim.sync_all(id_bytes),
+          "holder",
+          Enum.map(other_ids, &{:command, {:post, ["inexact id"]}, &1, :no_capability})
+        )
+
+      for {name, branch} <- [
+            {"non-atom-role-introduces-delegation", non_atom},
+            {"cap-is-unread-on-non-command", unread},
+            {"ids-compare-as-bytes", id_bytes}
+          ] do
+        {branch, []} =
+          refused(Sim.sync_all(branch), "holder", [{:command, {:post, ["exact id"]}, d.id, nil}])
+
+        vector("#{kind}:#{name}", branch, "holder")
+      end
+    end)
+  end
+
+  # Appends each `{kind, body, cap, expected_reason}` and returns the ops that were refused.
+  defp refused(sim, realm, entries) do
+    Enum.reduce(entries, {sim, []}, fn {kind, body, cap, reason}, {acc, ops} ->
+      {acc, op} = Sim.append(acc, realm, kind, body, cap: cap)
+
+      case Sim.quarantined(acc, realm, op.id) do
+        false when is_nil(reason) -> {acc, ops}
+        {true, ^reason} -> {acc, [op | ops]}
+      end
+    end)
   end
 
   defp vector(name, sim, realm) do
