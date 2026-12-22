@@ -380,8 +380,9 @@ const carrierSessionVersion = 2;
 /**
  * One command's argument decoder. A decoder in an injected `CommandDecoderMap` may receive
  * `{type: "opaque_high_integer"}` anywhere in its argument list (a wire uint64 above
- * MAX_SAFE_INTEGER) and must refuse it like any other wrongly typed value (row 336). The built-in
- * tables, used when no map is injected, never receive it.
+ * MAX_SAFE_INTEGER) and must refuse it (row 336). A decoder that does not read every argument
+ * strictly calls `refuseHighIntegers` first, which gives the operation the reason the built-in
+ * tables give it. Those tables, used when no map is injected, never receive one.
  */
 export interface CommandDecoder {
   arity: number;
@@ -393,6 +394,21 @@ export interface CommandDecoder {
 
 export interface CommandDecoderMap extends ReadonlyMap<string, CommandDecoder> {
   readonly product?: string;
+}
+
+class HighIntegerRefusal extends Error {
+  constructor() {
+    super("unsupported integer precision");
+  }
+}
+
+/**
+ * Refuse an argument list that holds a wire integer above MAX_SAFE_INTEGER at any depth. Thrown
+ * from a `CommandDecoder` it makes the operation `malformed_term`, as in the built-in tables; any
+ * other error a decoder throws is `malformed_command`.
+ */
+export function refuseHighIntegers(args: readonly DecodedTerm[]): void {
+  if (args.some(containsHighInteger)) throw new HighIntegerRefusal();
 }
 
 function commandDecoder(
@@ -1739,12 +1755,11 @@ function payloadFromBody(
     }
     // The built-in tables hold no high integer. A new command cannot carry one (row 769), so this
     // is only an operation some log already stores.
-    if (commandDecoders === undefined && args.some(containsHighInteger)) {
-      throw new Error("unsupported integer precision");
-    }
+    if (commandDecoders === undefined) refuseHighIntegers(args);
     try {
       return decoder.decode(args, realmByPubkey);
-    } catch {
+    } catch (error) {
+      if (error instanceof HighIntegerRefusal) throw error;
       return neutralPayload(command, "malformed_command");
     }
   }

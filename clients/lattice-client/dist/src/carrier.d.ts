@@ -206,8 +206,9 @@ export interface Payload {
 /**
  * One command's argument decoder. A decoder in an injected `CommandDecoderMap` may receive
  * `{type: "opaque_high_integer"}` anywhere in its argument list (a wire uint64 above
- * MAX_SAFE_INTEGER) and must refuse it like any other wrongly typed value (row 336). The built-in
- * tables, used when no map is injected, never receive it.
+ * MAX_SAFE_INTEGER) and must refuse it (row 336). A decoder that does not read every argument
+ * strictly calls `refuseHighIntegers` first, which gives the operation the reason the built-in
+ * tables give it. Those tables, used when no map is injected, never receive one.
  */
 export interface CommandDecoder {
     arity: number;
@@ -216,6 +217,12 @@ export interface CommandDecoder {
 export interface CommandDecoderMap extends ReadonlyMap<string, CommandDecoder> {
     readonly product?: string;
 }
+/**
+ * Refuse an argument list that holds a wire integer above MAX_SAFE_INTEGER at any depth. Thrown
+ * from a `CommandDecoder` it makes the operation `malformed_term`, as in the built-in tables; any
+ * other error a decoder throws is `malformed_command`.
+ */
+export declare function refuseHighIntegers(args: readonly DecodedTerm[]): void;
 /** Command names decoded for the Township matter carrier boundary. */
 export declare function townshipCarrierCommandNames(): string[];
 /** Command names and arities decoded for the Township matter carrier boundary. */

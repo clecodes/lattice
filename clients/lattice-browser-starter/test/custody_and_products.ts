@@ -27,6 +27,7 @@ import {
   authorToolshedRequest,
   authorToolshedShedCommand,
   authorToolshedToolCommand,
+  decodersForProduct,
   framesToOps,
   frontierIds,
   inspectReplicaLog,
@@ -285,6 +286,25 @@ async function testShedAndTownshipQuarantine() {
   assert.equal(shedView.name, "Oak Block Shed");
   assert.equal(shedView.bulletin, "");
   assert.equal(shedView.quarantinedCount, 1);
+
+  // An integer above 2^53-1, at any depth of any argument, refuses its op as the built-in tables do.
+  const high: CarrierTerm = ["int", "9007199254740992"];
+  for (const product of ["Township.Matter", "Toolshed.Shed", "Toolshed.Tool"] as const) {
+    for (const [command, { arity }] of decodersForProduct(product)) {
+      for (let position = 0; position < arity; position++) {
+        for (const term of [high, ["list", [high]], ["tuple", [["nil"], high]], ["map", [[high, ["nil"]]]], ["map", [[["nil"], ["mapset", [high]]]]]] as CarrierTerm[]) {
+          const args = Array.from({ length: arity }, (_, i): CarrierTerm => i === position ? term : ["bin", "eA=="]);
+          const [op] = framesToOps(product, [{ ...shedFrames[1]!, body: ["tuple", [["atom", command], ["list", args]]] }], realmByPubkey);
+          assert.equal(op!.structuralError, "malformed_term", `${product} ${command} ${position} ${JSON.stringify(term)}`);
+          assert.equal(op!.value, null);
+        }
+      }
+    }
+  }
+  const highName = await observeToolshedShed([...shedFrames.slice(0, 1),
+    { ...shedFrames[1]!, body: ["tuple", [["atom", "set_name"], ["list", [high]]]] }], realmByPubkey);
+  assert.equal(highName.name, "");
+  assert.equal(highName.quarantinedCount, 1);
 
   // Township Matter unauthorized close quarantines
   const matterReplica = "replica:township:unit-matter";

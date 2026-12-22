@@ -101,6 +101,20 @@ const atomTag = 60_000;
 const tupleTag = 60_001;
 const carrierOpWireVersion = 1;
 const carrierSessionVersion = 2;
+class HighIntegerRefusal extends Error {
+    constructor() {
+        super("unsupported integer precision");
+    }
+}
+/**
+ * Refuse an argument list that holds a wire integer above MAX_SAFE_INTEGER at any depth. Thrown
+ * from a `CommandDecoder` it makes the operation `malformed_term`, as in the built-in tables; any
+ * other error a decoder throws is `malformed_command`.
+ */
+export function refuseHighIntegers(args) {
+    if (args.some(containsHighInteger))
+        throw new HighIntegerRefusal();
+}
 function commandDecoder(arity, decode) {
     return { arity, decode };
 }
@@ -1235,13 +1249,14 @@ function payloadFromBody(kind, body, realmByPubkey, rawBody, commandDecoders) {
         }
         // The built-in tables hold no high integer. A new command cannot carry one (row 769), so this
         // is only an operation some log already stores.
-        if (commandDecoders === undefined && args.some(containsHighInteger)) {
-            throw new Error("unsupported integer precision");
-        }
+        if (commandDecoders === undefined)
+            refuseHighIntegers(args);
         try {
             return decoder.decode(args, realmByPubkey);
         }
-        catch {
+        catch (error) {
+            if (error instanceof HighIntegerRefusal)
+                throw error;
             return neutralPayload(command, "malformed_command");
         }
     }

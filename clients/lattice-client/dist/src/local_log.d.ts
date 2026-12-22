@@ -14,5 +14,7 @@ export interface CarrierFrameStore {
     save(frames: CarrierOpFrame[]): Promise<void>;
     append(frame: CarrierOpFrame): Promise<CarrierOpFrame[]>;
 }
+/** The text a JSON local op log holds. Plain `JSON.stringify` cannot write an operation's ticks. */
+export declare function localOpLogText(ops: readonly Op[]): string;
 export declare function createJsonLocalOpLogStore(storage: LocalKeyValueStore, key: string): LocalOpLogStore;
 export declare function createJsonCarrierFrameStore(storage: LocalKeyValueStore, key: string): CarrierFrameStore;

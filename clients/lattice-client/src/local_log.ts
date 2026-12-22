@@ -20,30 +20,53 @@ export interface CarrierFrameStore {
   append(frame: CarrierOpFrame): Promise<CarrierOpFrame[]>;
 }
 
-/** JSON has no bigint: a tick is stored as the number an earlier client wrote, or as decimal text above it. */
-function storedTick(tick: bigint): number | string {
-  return tick <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(tick) : tick.toString();
+/**
+ * JSON has no bigint. A tick up to 2^53-1 is stored as the number an earlier client wrote. That
+ * client compares ticks as numbers, so a larger one keeps its exact value as decimal text in
+ * `<field>Exact`, and the field itself holds a bound with which that client only ever finds a
+ * succession premature: -1 for a claim, 2^64 for evidence of activity or a dormancy period.
+ */
+const claimBound = -1;
+const activityBound = 2 ** 64;
+
+type TickField = "atTick" | "dormantTicks";
+type TickHolder = { [field in TickField]?: unknown };
+
+function storeTick<T extends TickHolder>(holder: T, field: TickField, bound: number): T {
+  const tick = holder[field];
+  if (typeof tick !== "bigint") return holder;
+  return tick <= BigInt(Number.MAX_SAFE_INTEGER)
+    ? { ...holder, [field]: Number(tick) }
+    : { ...holder, [field]: bound, [`${field}Exact`]: tick.toString() };
 }
 
 /** Loading judges nothing: a value that is no tick is left for the judge, as before. */
-function restoredTick(tick: bigint): bigint {
-  return canonicalUint64Scalar(tick) ? tickBigInt(tick) : tick;
+function restoreTick<T extends TickHolder>(holder: T, field: TickField): T {
+  const { [`${field}Exact`]: exact, ...rest } = holder as Record<string, unknown>;
+  const held = exact ?? holder[field];
+  return canonicalUint64Scalar(held) ? { ...rest, [field]: tickBigInt(held as string) } as T : holder;
 }
 
-function restoreTicks(op: Op): Op {
+/** Visits every tick an operation holds. */
+function mapTicks(op: Op, visit: <T extends TickHolder>(holder: T, field: TickField, bound: number) => T): Op {
   const authority = op.authority;
   if (authority?.type === "heartbeat" || authority?.type === "transfer") {
-    return { ...op, authority: { ...authority, atTick: restoredTick(authority.atTick) } };
+    return { ...op, authority: visit(authority, "atTick", activityBound) };
   }
   if (authority?.type === "succeed" && authority.proof?.mode === "legacy") {
-    return { ...op, authority: { ...authority, proof: { ...authority.proof, atTick: restoredTick(authority.proof.atTick) } } };
+    return { ...op, authority: { ...authority, proof: visit(authority.proof, "atTick", claimBound) } };
   }
   if (authority?.type === "genesis" && authority.policies !== undefined) {
     const policies = Object.fromEntries(Object.entries(authority.policies).map(([role, policy]) =>
-      [role, policy.mode === "legacy" ? { ...policy, dormantTicks: restoredTick(policy.dormantTicks) } : policy]));
+      [role, policy.mode === "legacy" ? visit(policy, "dormantTicks", activityBound) : policy]));
     return { ...op, authority: { ...authority, policies } };
   }
   return op;
+}
+
+/** The text a JSON local op log holds. Plain `JSON.stringify` cannot write an operation's ticks. */
+export function localOpLogText(ops: readonly Op[]): string {
+  return JSON.stringify(ops.map((op) => mapTicks(op, storeTick)));
 }
 
 export function createJsonLocalOpLogStore(storage: LocalKeyValueStore, key: string): LocalOpLogStore {
@@ -53,11 +76,11 @@ export function createJsonLocalOpLogStore(storage: LocalKeyValueStore, key: stri
       if (raw === null || raw === undefined || raw === "") return [];
       const ops = JSON.parse(raw) as unknown;
       if (!Array.isArray(ops)) throw new Error(`local op log ${key} is not an array`);
-      return (ops as Op[]).map(restoreTicks);
+      return (ops as Op[]).map((op) => mapTicks(op, restoreTick));
     },
 
     async save(ops: Op[]): Promise<void> {
-      await storage.setItem(key, JSON.stringify(ops, (_key, value: unknown) => typeof value === "bigint" ? storedTick(value) : value));
+      await storage.setItem(key, localOpLogText(ops));
     },
 
     async append(op: Op): Promise<Op[]> {

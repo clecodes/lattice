@@ -5095,6 +5095,35 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
           )
         ]
 
+    digits = &String.duplicate("9", &1)
+
+    # In a field no reader looks at, so only the message parser decides.
+    extremes =
+      ~w(1e400 -1e400 1E+400 1.5e400 1e308 1.8e308 1.7976931348623157e308 1.7976931348623158e308
+         1.7976931348623159e308 1e-400 -1e-400 5e-324 2e-324 2.4703282292062328e-324 0e400 -0e400
+         0e-400 1e00000000000000000001 1e+0000000000000000000400 1e-99999999999999999999
+         1e99999999999999999999 0e99999999999999999999 1.0 -0 -0.0 01 1. .5 1e) ++
+        for(n <- [308, 309, 400, 1023, 1024, 1025], sign <- ["", "-"], do: sign <> digits.(n)) ++
+        for(n <- [308, 309, 400], tail <- [".0", ".5", "e0"], do: digits.(n) <> tail) ++
+        [
+          digits.(400) <> "e-390",
+          digits.(2000) <> "e-1990",
+          "0." <> String.duplicate("0", 400) <> "1",
+          "0." <> String.duplicate("0", 400) <> "1e401",
+          "1." <> String.duplicate("0", 2000) <> "1"
+        ]
+
+    extreme_number_cases =
+      for token <- extremes, type <- ["ops", "other"] do
+        text = ~s({"type":"#{type}","ops":[],"ignored":["1e400",#{token}]})
+
+        %{
+          "name" => "#{type} #{String.slice(token, 0, 30)} (#{byte_size(token)})",
+          "textBase64" => Base.encode64(text),
+          "decode" => if(match?({:ok, _}, Jason.decode(text)), do: "read", else: "refuse")
+        }
+      end
+
     quoted = arg.(["bin", Base.encode64("3.0")]) |> Map.put("note", ~s(a \\" 3.0 "1e2" \\\\))
 
     admitted = [
@@ -5120,7 +5149,8 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     capability_scenario_with_canonical_ops("township_wire_number_spelling_refusal", sim, log, %{
       "case" => "wire_number_spelling_refusal",
       "honoredOperationId" => post2.id,
-      "wireTextCases" => refused ++ admitted
+      "wireTextCases" => refused ++ admitted,
+      "extremeNumberCases" => extreme_number_cases
     })
   end
 

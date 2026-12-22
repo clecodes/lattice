@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { authorCarrierOp, authorTownshipGenesis, CarrierWebSocketClient, canonicalBytesForCarrierOp, carrierDelegationsFromFrames, carrierOpToSemanticOp, carrierOpsToSemanticOps, createJsonLocalOpLogStore, decodeCarrierOpFrame, materialize, syncCarrierOnce, } from "../src/index";
 import { parseCarrierMessage } from "../src/wire_json";
+import { previousLoad, previousTickVerdict } from "./support/previous_local_log";
 const load = (name) => JSON.parse(readFileSync(new URL(`./vectors/${name}.json`, import.meta.url), "utf8"));
 const verifier = { verify: async (author, bytes, signature) => ed25519.verify(signature, bytes, Buffer.from(author, "base64"), { zip215: false }) };
 const report = { accepted: [], pending: [], quarantined: [], rejected: [] };
@@ -75,11 +76,76 @@ test("a stored operation log keeps its ticks, and one stored before this change 
     cells.set("ops", JSON.stringify(partial));
     assert.equal(JSON.stringify(await store.load()), JSON.stringify(partial));
 });
+test("the client before this one never accepts a succession from a stored tick that this one refuses", async () => {
+    const ticks = [0n, 1n, 9n, 10n, 9007199254740991n, 9007199254740992n, 9007199254740993n, 10000000000000000000n, 18446744073709551614n, 18446744073709551615n];
+    const cells = new Map();
+    const store = createJsonLocalOpLogStore({ getItem: (key) => cells.get(key) ?? null, setItem: (key, value) => { cells.set(key, value); } }, "ops");
+    for (const claimed of ticks)
+        for (const active of ticks)
+            for (const dormant of ticks) {
+                const ops = [
+                    { id: "g", deps: [], authority: { type: "genesis", policies: { clerk: { mode: "legacy", dormantTicks: dormant } } } },
+                    { id: "t", deps: [], authority: { type: "transfer", role: "clerk", atTick: active } },
+                    { id: "h", deps: [], authority: { type: "heartbeat", role: "clerk", atTick: active } },
+                    { id: "s", deps: [], authority: { type: "succeed", role: "clerk", proof: { mode: "legacy", atTick: claimed } } },
+                ];
+                await store.save(ops);
+                assert.deepEqual(await store.load(), ops);
+                const [genesis, transfer, heartbeat, succeed] = previousLoad(cells.get("ops")).map((op) => op.authority);
+                const label = `${claimed} ${active} ${dormant}`;
+                const now = claimed < active + dormant ? "premature_succession" : undefined;
+                for (const [acquires, beats] of [[[transfer], []], [[], [heartbeat]]]) {
+                    const before = previousTickVerdict(succeed.proof.atTick, acquires, beats, genesis.policies.clerk.dormantTicks);
+                    if (now !== undefined)
+                        assert.equal(before, now, label);
+                    if ([claimed, active, dormant].some((tick) => tick > 9007199254740991n))
+                        assert.equal(before, "premature_succession", label);
+                }
+            }
+});
 test("the judge gives one verdict for a tick held as a number, a bigint or its decimal text", () => {
-    const v = load("township_wire_high_ticks");
-    const ops = carrierOpsToSemanticOps(v.oracleCarrierOps, v.realmByPubkey);
-    const textual = JSON.parse(JSON.stringify(ops, (_key, value) => typeof value === "bigint" ? value.toString() : value));
-    assert.deepEqual([...materialize(v.schema, textual).quarantineReasons], [...materialize(v.schema, ops).quarantineReasons]);
+    const held = (ops, as) => JSON.parse(JSON.stringify(ops, (_key, value) => typeof value === "bigint" ? as(value) : value));
+    for (const name of ["township_wire_high_ticks", "township_wire_high_dormant_ticks", "township_succession_w3"]) {
+        const v = load(name);
+        const ops = carrierOpsToSemanticOps(v.oracleCarrierOps, v.realmByPubkey);
+        const want = [...materialize(v.schema, ops).quarantineReasons];
+        assert.deepEqual([...materialize(v.schema, held(ops, String)).quarantineReasons], want, name);
+        // A number only holds a tick up to 2^53-1.
+        if (name === "township_succession_w3") {
+            const numeric = held(ops, Number);
+            assert.ok(JSON.stringify(numeric).includes('"atTick":'), "the vector holds a tick");
+            assert.deepEqual([...materialize(v.schema, numeric).quarantineReasons], want, name);
+        }
+    }
+    const verdict = (as, claimed) => {
+        const v = load("township_succession_w3");
+        const ops = held(carrierOpsToSemanticOps(v.oracleCarrierOps, v.realmByPubkey), as);
+        for (const op of ops)
+            if (op.authority?.type === "succeed" && op.authority.proof.mode === "legacy")
+                op.authority.proof.atTick = as(claimed);
+        return [...materialize(v.schema, ops).quarantineReasons.values()].filter((reason) => reason === "premature_succession").length;
+    };
+    // Both sides of the comparison: 0 is early in this vector and a very late tick is not.
+    for (const as of [Number, String]) {
+        assert.ok(verdict(as, 0n) > 0, "early");
+        assert.equal(verdict(as, 9007199254740991n), 0, "late");
+    }
+});
+test("an extreme number spelling is read or refused as Jason does", () => {
+    const v = load("township_wire_number_spelling_refusal");
+    const cases = v.capabilityCase.extremeNumberCases;
+    assert.ok(cases.length > 30);
+    for (const c of cases) {
+        const text = Buffer.from(c.textBase64, "base64").toString("utf8");
+        let got = "read";
+        try {
+            parseCarrierMessage(text);
+        }
+        catch {
+            got = "refuse";
+        }
+        assert.equal(got, c.decode, c.name);
+    }
 });
 test("number spellings the BEAM reads as floats refuse the pull, and only those", async () => {
     const v = load("township_wire_number_spelling_refusal");
@@ -140,4 +206,13 @@ test("authoring refuses a command argument or cap no carrier would admit, before
     await author("authority", ["tuple", [["atom", "heartbeat"], ["atom", "clerk"], ["int", "18446744073709551615"]]]);
     await author("command", args(["int", 9007199254740991]));
     assert.equal(signed, 2);
+});
+test("numbers are found only outside strings, however a string is escaped", () => {
+    const quoted = "\\\"1e400 \\\\";
+    for (const type of ["ops", "other"]) {
+        const message = { type, ops: [], [quoted]: [quoted, "\\\\", "", quoted.repeat(1_000_000)], n: 1.5 };
+        assert.deepEqual(parseCarrierMessage(JSON.stringify(message)), message);
+        assert.throws(() => parseCarrierMessage(JSON.stringify(message).replace("1.5", "1e400")));
+    }
+    assert.deepEqual(parseCarrierMessage(`{"type":"ops","3.0":[3.0,"3.0"]}`), { type: "ops", "3.0": [0.5, "3.0"] });
 });
