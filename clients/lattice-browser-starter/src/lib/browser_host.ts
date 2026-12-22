@@ -63,6 +63,16 @@ export interface DemoEndpointsManifest {
   treehouse_routes: CarrierRoute[];
 }
 
+export type DemoRole = "steward" | "neighbor" | "observer";
+
+/** The identity `?role=` names, the steward when absent. Any other name, the retired `founder` included, is refused. */
+export function demoRoleFromQuery(search: string): DemoRole {
+  const param = new URLSearchParams(search).get("role");
+  if (param === null) return "steward";
+  if (param === "steward" || param === "neighbor" || param === "observer") return param;
+  throw new Error(`No demo identity is named "${param}". Choose the steward, the neighbor or the observer.`);
+}
+
 export interface BrowserEcosystemHostOptions {
   storage?: DemoStorage;
   webSocket?: ConnectCarrierWebSocketOptions["webSocket"];

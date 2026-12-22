@@ -34,7 +34,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     founder)
-      # The retired name that older launcher output still prints: it is the steward persona now.
+      # The retired name that older launcher output printed: it is the steward persona now.
       echo "note: the founder role is now the steward." >&2
       ROLE="steward"
       shift
