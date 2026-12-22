@@ -1503,14 +1503,13 @@ export function carrierOpToSemanticOp(
   let authorityInputReason: Op["authorityInputReason"];
   try {
     const body = decodeCarrierBody(op, commandDecoders === undefined ? "none" : "all");
-    try {
-      payload = payloadFromBody(op.kind, body, realmByPubkey, op.body, op.replica, commandDecoders);
-    } catch (error) {
-      if (!continuationWithoutDelegation(op.kind, op.body)) throw error;
+    if (continuationOutsideSucceedShape(op.kind, op.body)) {
       const family = continuationFamily(op.replica);
       authorityInputReason = family === "legacy" ? "unauthorized_continuation" :
         family === "unsupported" ? "unsupported_authority_profile" : "malformed_term";
       payload = neutralPayload("succeed");
+    } else {
+      payload = payloadFromBody(op.kind, body, realmByPubkey, op.body, commandDecoders);
     }
     cap = capabilityId(decodeCarrierTerm(op.cap));
   } catch {
@@ -1550,11 +1549,15 @@ export function carrierOpToSemanticOp(
   };
 }
 
-function continuationWithoutDelegation(kind: OpKind, body: CarrierTerm): boolean {
+/**
+ * A `continuation_v1` proof whose body is not `{succeed, role, delegation, proof}`. BEAM refuses
+ * it by name in every family and introduces no delegation from it.
+ */
+function continuationOutsideSucceedShape(kind: OpKind, body: CarrierTerm): boolean {
   if (kind !== "authority" || body[0] !== "tuple") return false;
   const [command, , delegation, proof] = body[1];
-  if (command?.[0] !== "atom" || command[1] !== "succeed" || delegation?.[0] === "delegation" ||
-    proof?.[0] !== "tuple") return false;
+  if (command?.[0] !== "atom" || command[1] !== "succeed" || proof?.[0] !== "tuple" ||
+    (body[1].length === 4 && delegation?.[0] === "delegation")) return false;
   const tag = proof[1][0];
   return tag?.[0] === "atom" && tag[1] === "continuation_v1";
 }
@@ -1778,12 +1781,15 @@ function decodeCarrierTerm(
   throw new Error("malformed carrier term");
 }
 
+const authorityArity: ReadonlyMap<string, number> = new Map([
+  ["genesis", 3], ["grant", 2], ["transfer", 4], ["succeed", 4], ["revoke", 2], ["heartbeat", 3],
+]);
+
 function payloadFromBody(
   kind: OpKind,
   body: DecodedTerm,
   realmByPubkey: Record<string, string>,
   rawBody: CarrierTerm,
-  replica: string,
   commandDecoders?: CommandDecoderMap,
 ): Payload {
   if (kind === "command") {
@@ -1822,12 +1828,10 @@ function payloadFromBody(
   if (kind === "authority" && isTuple(body)) {
     const command = atomName(body.values[0]);
 
-    // The versioned family uses BEAM's exact ordinary authority tuple shapes.
-    // Retain unsupported shapes as inert signed history, preserving legacy decode.
-    if (continuationFamily(replica) !== "legacy") {
-      const arity = {genesis: 3, transfer: 4, grant: 2, revoke: 2, heartbeat: 3}[command];
-      if (arity !== undefined && body.values.length !== arity) return neutralPayload(kind);
-    }
+    // Every family uses BEAM's exact authority tuple shapes; any other arity is retained as
+    // inert signed history. `beacon` has two shapes and is checked in its own case.
+    const arity = authorityArity.get(command);
+    if (arity !== undefined && body.values.length !== arity) return neutralPayload(kind);
 
     switch (command) {
       case "genesis": {
@@ -1889,15 +1893,9 @@ function payloadFromBody(
       }
       case "succeed": {
         const rawProof = rawBody[0] === "tuple" ? rawBody[1][3] : undefined;
-        const continuationHead = rawProof?.[0] === "tuple" && rawProof[1][0]?.[0] === "atom" &&
-          rawProof[1][0][1] === "continuation_v1";
-        if (continuationFamily(replica) !== "legacy" && body.values.length !== 4 && !continuationHead) {
-          return neutralPayload(kind);
-        }
         const role = atomName(body.values[1]);
         const delegation = delegationTerm(body.values[2]);
-        let proof = successionProof(body.values[3], rawProof);
-        if (proof.mode === "continuation" && body.values.length !== 4) proof = {mode: "continuation", certificate: null};
+        const proof = successionProof(body.values[3], rawProof);
         return {
           field: role,
           mutation: "write",
