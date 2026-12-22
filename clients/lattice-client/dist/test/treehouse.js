@@ -196,6 +196,25 @@ for (const [product, schema, name, command] of [
     }
 }
 console.log("PASS a role op that names a state field leaves Thread and Space state unchanged");
+// Only commands write state, whatever effects an op of another kind carries, and only a role write moves a holder.
+{
+    const base = decode([genesis, post]);
+    const read = (extra = []) => observeTreehouse("Treehouse.Thread", [...base, ...extra]);
+    const before = read();
+    assert.equal(before.posts.length, 1);
+    const root = base[0];
+    for (const kind of ["authority", "inbox", "tombstone"])
+        for (const [field, mutation, value] of [["title", "write", "x"], ["posts", "append", "x"], ["posts", "delete", post.id],
+            ["posts", "edit", { target: post.id, value: "x" }], ["archived", "write", true], ["moderator", "append", "x"]]) {
+            const extra = { id: "extra", hash: "extra", deps: [post.id], kind, author: root.author, authorPubkey: root.authorPubkey,
+                replica: root.replica, field, mutation, value, command: "extra", decodedProduct: "Treehouse.Thread" };
+            const after = read([extra]);
+            assert.deepEqual(after.state, before.state, `${kind} ${field} ${mutation}`);
+            assert.deepEqual(after.posts, before.posts, `${kind} ${field} ${mutation}`);
+            assert.deepEqual([...after.quarantineReasons], [], `${kind} ${field} ${mutation}`);
+        }
+}
+console.log("PASS only commands write Treehouse state");
 assert.throws(() => materialize(treehouseThreadSchema, carrierOpsToSemanticOps([genesis, post])), /decoder product/i);
 assert.throws(() => materialize(treehouseSpaceSchema, decode([genesis, post])), /decoder product/i);
 console.log("PASS Treehouse refuses default or mismatched product decoding");

@@ -1,8 +1,8 @@
 import { verifyEd25519 } from "./signature";
 import { authorCarrierDelegation, authorCarrierOp, verifyCarrierOp } from "./codec";
 import { base64ToBytes, canonicalTerm, carrierDelegationsFromFrames, carrierOpsToSemanticOps, decodeCarrierCommandJudgeFrame } from "./carrier";
-import { compareUtf8, effectViews, normalizeDeps } from "./op";
-import { gatedBy } from "./schema";
+import { compareUtf8, normalizeDeps } from "./op";
+import { fieldEffects, gatedBy } from "./schema";
 import { authorTownshipGenesis, authorTownshipRevocation, townshipCapTerm } from "./township";
 import { materialize } from "./materialize";
 import { canonicalOrder, depth, index } from "./dag";
@@ -89,7 +89,7 @@ export function observeTreehouse(product, ops) {
     const byId = index(ops);
     const depthCache = new Map();
     const live = [...byId.values()].filter((op) => !projection.quarantineReasons.has(op.id));
-    const posts = product === "Treehouse.Thread" ? causalListEntries(live.flatMap(effectViews).filter((op) => op.field === "posts"), (id) => depth(id, byId, depthCache)).map((entry) => {
+    const posts = product === "Treehouse.Thread" ? causalListEntries(live.flatMap((op) => fieldEffects(schema, op)).filter((op) => op.field === "posts"), (id) => depth(id, byId, depthCache)).map((entry) => {
         const original = byId.get(entry.opId);
         return { id: entry.id, author: original.authorPubkey ?? original.author, text: entry.value };
     }) : [];

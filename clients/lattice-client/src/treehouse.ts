@@ -4,9 +4,9 @@ import type { CarrierOpSigner } from "./codec";
 import { base64ToBytes, canonicalTerm, carrierDelegationsFromFrames, carrierOpsToSemanticOps, decodeCarrierCommandJudgeFrame } from "./carrier";
 import type { CarrierDelegation, CarrierOpFrame, CarrierTerm, CommandDecoder, CommandDecoderMap, DecodedTerm, Payload } from "./carrier";
 import type { CommandEffect, Op } from "./op";
-import { compareUtf8, effectViews, normalizeDeps } from "./op";
+import { compareUtf8, normalizeDeps } from "./op";
 import type { ReplicaSchema } from "./schema";
-import { gatedBy } from "./schema";
+import { fieldEffects, gatedBy } from "./schema";
 import type { CommandOpStatus, CommandOpStatusContext } from "./policy";
 import { authorTownshipGenesis, authorTownshipRevocation, townshipCapTerm } from "./township";
 import { materialize } from "./materialize";
@@ -98,7 +98,7 @@ export function observeTreehouse(product: TreehouseProduct, ops: Op[]) {
   const byId = index(ops);
   const depthCache = new Map<string, number>();
   const live = [...byId.values()].filter((op) => !projection.quarantineReasons.has(op.id));
-  const posts = product === "Treehouse.Thread" ? causalListEntries(live.flatMap(effectViews).filter((op) => op.field === "posts"),
+  const posts = product === "Treehouse.Thread" ? causalListEntries(live.flatMap((op) => fieldEffects(schema, op)).filter((op) => op.field === "posts"),
     (id) => depth(id, byId, depthCache)).map((entry) => {
       const original = byId.get(entry.opId)!;
       return { id: entry.id, author: original.authorPubkey ?? original.author, text: entry.value };

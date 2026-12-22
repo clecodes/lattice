@@ -40,13 +40,15 @@ export function authorityRole(schema: ReplicaSchema, field: string): string | nu
 }
 
 /**
- * The effects of `op` that may reach a field of `schema`. An authority op moves a role holder and
- * nothing else, as in Elixir, where only commands write state: when the role it names is not a
- * declared role, for example an ordinary field, it has no effect.
+ * The effects of `op` that may reach a field of `schema`, as in Elixir. Only a command writes state.
+ * An authority op writes a role holder and nothing else, so one whose role is not declared has no
+ * effect. Inbox and tombstone ops have none.
  */
 export function fieldEffects(schema: ReplicaSchema, op: Op): Op[] {
   const views = effectViews(op);
-  return op.kind === "authority" ? views.filter((view) => authorityRole(schema, view.field) !== null) : views;
+  if (op.kind === "command") return views.filter((view) => authorityRole(schema, view.field) === null);
+  if (op.kind !== "authority") return [];
+  return views.filter((view) => view.mutation === "write" && authorityRole(schema, view.field) !== null);
 }
 
 /** Validate complete ordered effects before any capability or reduction work. */
