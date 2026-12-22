@@ -48,6 +48,7 @@ defmodule LatticeCarrierServer.Application do
     children =
       [
         {LatticeCarrierServer.ProbeRealm.Owner, []},
+        {LatticeCarrierServer.RelayBudget.Owner, []},
         {Health.StorageCache, []},
         {Registry, keys: :unique, name: LatticeCarrierServer.Registry}
       ] ++
