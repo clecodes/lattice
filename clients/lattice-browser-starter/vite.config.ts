@@ -39,7 +39,7 @@ function demoEcosystemPlugin(): Plugin {
       return;
     }
 
-    const seedMatch = /^\/demo-seed\/(founder|neighbor|observer)$/.exec(reqPath);
+    const seedMatch = /^\/demo-seed\/(steward|neighbor|observer)$/.exec(reqPath);
     if (seedMatch) {
       const role = seedMatch[1]!;
       const target = path.join(demoDir, "identities", `participant_${role}.seed`);

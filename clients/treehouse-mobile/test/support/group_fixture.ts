@@ -5,13 +5,14 @@ import {
   authorTreehouseAdmitAndGrant,
   authorTreehouseCommand,
   authorTreehouseIssueInvitation,
+  authorTreehouseRoleTransfer,
   carrierDelegationsFromFrames,
   memberCapability,
   prepareTreehouseSpaceCreation,
   signTreehouseAcceptance,
   treehouseCommandDecoders,
 } from "@treetopdevs/lattice-client";
-import type { CarrierOpFrame, CarrierOpSigner } from "@treetopdevs/lattice-client";
+import type { CarrierDelegation, CarrierOpFrame, CarrierOpSigner } from "@treetopdevs/lattice-client";
 
 // One Space and one legacy-rooted Thread, authored with lattice-client's helpers in the same order
 // as clients/treehouse-tauri-shell (root-only Space preparation, Thread genesis and title, the Space's
@@ -80,12 +81,25 @@ export function heads(frames: readonly CarrierOpFrame[]): string[] {
   return frames.filter((f) => !referenced.has(f.id)).map((f) => f.id).sort();
 }
 
+/**
+ * `steward` (row 763 Part B): a member the root admits first and then hands the Space admin and moderator roles and
+ * the Thread moderator role. The root authors nothing after that; `stewardAdmits` are admitted by the steward, so
+ * the steward is the issuer of their grants. The root stays `admin` (the genesis author) and is not a relay realm.
+ */
 export async function buildGroup(
-  opts: { members?: number; identities?: { admin: TestIdentity; members: TestIdentity[] } } = {},
+  opts: {
+    members?: number;
+    identities?: { admin: TestIdentity; members: TestIdentity[] };
+    steward?: TestIdentity;
+    stewardAdmits?: TestIdentity[];
+  } = {},
 ): Promise<Group> {
   const count = opts.members ?? 2;
   const admin = opts.identities?.admin ?? testIdentity("admin");
   const members = opts.identities?.members ?? Array.from({ length: count }, (_, i) => testIdentity(`member-${i + 1}`));
+  const steward = opts.steward ?? null;
+  const stewardAdmits = opts.stewardAdmits ?? [];
+  const all = steward ? [steward, ...stewardAdmits, ...members] : members;
   const nonce = () => randomBytes(12).toString("base64url");
 
   const prepared = await prepareTreehouseSpaceCreation({
@@ -125,10 +139,10 @@ export async function buildGroup(
     }),
   );
 
-  for (const member of members) {
+  const admitMember = async (member: TestIdentity, signer: CarrierOpSigner) => {
     const threadFrames = { [thread.replica]: thread.frames };
     const issued = await authorTreehouseIssueInvitation({
-      signer: admin.signer,
+      signer,
       replica: space.replica,
       frames: space.frames,
       threadFrames,
@@ -143,7 +157,7 @@ export async function buildGroup(
       signer: member.signer,
     });
     const authored = await authorTreehouseAdmitAndGrant({
-      signer: admin.signer,
+      signer,
       replica: space.replica,
       frames: space.frames,
       threadFrames,
@@ -155,6 +169,27 @@ export async function buildGroup(
       if (grant.replica !== thread.replica) throw new Error("grant for an unknown Thread");
       thread.frames.push(grant.frame);
     }
+  };
+  if (!steward) {
+    for (const member of members) await admitMember(member, admin.signer);
+    return { admin, members, space, thread };
   }
-  return { admin, members, space, thread };
+  // The root admits the steward as an ordinary member, then hands it the roles; the steward admits the rest.
+  await admitMember(steward, admin.signer);
+  const handOff = async (log: { replica: string; frames: CarrierOpFrame[] }, rootDelegation: CarrierDelegation, action: "transfer_admin" | "change_moderator") => {
+    const { frame } = await authorTreehouseRoleTransfer({
+      replica: log.replica,
+      deps: heads(log.frames),
+      signer: admin.signer,
+      parent: rootDelegation,
+      recipient: steward.pubkey,
+      action,
+    });
+    log.frames.push(frame);
+  };
+  await handOff(space, carrierDelegationsFromFrames([space.frames[0]!])[0]!, "transfer_admin");
+  await handOff(space, carrierDelegationsFromFrames([space.frames[0]!])[0]!, "change_moderator");
+  await handOff(thread, carrierDelegationsFromFrames([genesis])[0]!, "change_moderator");
+  for (const member of [...stewardAdmits, ...members]) await admitMember(member, steward.signer);
+  return { admin, members: all, space, thread };
 }

@@ -2,15 +2,19 @@ defmodule LatticeCarrierServer.WebSocket do
   @moduledoc """
   Authenticated carrier transport with snapshot-bound, byte-budgeted read pages.
 
-  A single operation whose encoded response exceeds 64,000 bytes is emitted once
-  and remains unsyncable to clients enforcing that frame budget. Pagination does
-  not raise that limit or change operation verification or semantic authority.
+  The relay admits only an operation that fits one pull page with its envelope
+  and a full-length cursor (`LatticeCarrierServer.RelayBounds.max_op_bytes/0`),
+  so an accepted operation is always servable. An oversized page is emitted once
+  only for an operation stored before that limit, or on a holder with no relay
+  realms, and stays unsyncable to clients enforcing the 64,000-byte frame
+  budget. Pagination does not raise that limit or change operation verification
+  or semantic authority.
   """
 
   @behaviour :cowboy_websocket
 
   alias Lattice.Carrier.{Session, Telemetry, Wire}
-  alias LatticeCarrierServer.{DemoAdmission, Holder, ProbeRealm}
+  alias LatticeCarrierServer.{DemoAdmission, Holder, ProbeRealm, RelayBudget}
 
   @max_frame_size 64_000
   @availability_coalesce_ms 50
@@ -21,8 +25,9 @@ defmodule LatticeCarrierServer.WebSocket do
   @read_types ["frontier", "pull", "state"]
   @probe_refused_types ["carrier_challenge", "relay", "subscribe", "unsubscribe", "state"]
   # Match the existing 120-per-10-second server budget: one connection may drain a
-  # 120-op outbox immediately, then is held to 12 relay frames/s. Reconnects receive
-  # a fresh budget; this is not a peer-level or IP-level cap.
+  # 120-op outbox immediately, then is held to 12 relay frames/s. A second budget
+  # of the same size is counted per (instance, realm) in `RelayBudget`, so a
+  # reconnect does not restore it; neither is a peer-level or IP-level cap.
   @relay_burst_capacity 120
   @relay_refill_tokens_per_second 12
   @relay_token_units 1_000
@@ -393,19 +398,18 @@ defmodule LatticeCarrierServer.WebSocket do
      |> Map.delete(:subscription_holder)}
   end
 
+  # A realm refusal keeps the socket's own debit, so a connection past its own
+  # burst is refused by its socket and stops consulting the shared bucket.
   defp authenticated_request("relay", message, state) do
     case take_relay_token(state) do
       {:ok, state} ->
-        {handle_message("relay", message, state), state}
+        case RelayBudget.take(Map.get(state, :instance), state.peer_realm) do
+          :ok -> {handle_message("relay", message, state), state}
+          {:error, :rate_limited} -> relay_rate_limited(state, :realm)
+        end
 
       {:error, state} ->
-        Telemetry.execute(
-          [:lattice, :carrier, :rate_limited],
-          %{},
-          %{peer_realm: telemetry_realm(state, state.peer_realm), side: :server}
-        )
-
-        {%{type: "error", reason: "rate_limited"}, state}
+        relay_rate_limited(state, :socket)
     end
   end
 
@@ -422,6 +426,16 @@ defmodule LatticeCarrierServer.WebSocket do
 
   defp authenticated_request(type, message, state) do
     {handle_message(type, message, state), state}
+  end
+
+  defp relay_rate_limited(state, scope) do
+    Telemetry.execute(
+      [:lattice, :carrier, :rate_limited],
+      %{},
+      %{peer_realm: telemetry_realm(state, state.peer_realm), side: :server, scope: scope}
+    )
+
+    {%{type: "error", reason: "rate_limited"}, state}
   end
 
   # A timed-out call still runs in the Holder later. The socket remembers it
@@ -508,6 +522,16 @@ defmodule LatticeCarrierServer.WebSocket do
 
       {:error, :malformed_op} ->
         %{type: "error", reason: "malformed"}
+
+      # Size and quarantine refusals are a verdict on this frame; the outbox
+      # continues. Storage caps and an unservable stored operation stop
+      # submission, as at a demo ceiling.
+      {:error, reason} when reason in [:op_too_large, :op_unencodable, :quarantine_full] ->
+        %{type: "error", reason: "malformed"}
+
+      {:error, reason}
+      when reason in [:log_entries_cap, :log_bytes_cap, :stored_op_too_large] ->
+        %{type: "error", reason: "read_only"}
 
       {:error, {:persistence_failed, _reason} = reason} ->
         relay_unavailable(reason, state)

@@ -1,7 +1,7 @@
 // M2 exit check: an independent, read-only observer of the local loopback relay's Treehouse Space and Thread.
 //
 // It authors no ops and writes nothing; it signs only the carrier connection handshake, as the loopback demo's
-// founder identity, whose seed it fetches from the loopback server at run time (never printed). It pulls every
+// steward identity, whose seed it fetches from the loopback server at run time (never printed). It pulls every
 // frame of the Space and Thread routes and judges them with lattice-client's observeTreehouse. It imports no app
 // code and nothing from test/support (not the session, store, outbox, read models, sagas or the ceremony
 // harness), so a fault there cannot repeat here. The phone also uses lattice-client's judge, so the judge itself is
@@ -43,7 +43,7 @@ interface Manifest {
 }
 
 const manifest = (await (await fetch(`${origin}/demo-endpoints.json`, { cache: "no-store" })).json()) as Manifest;
-const seed = (await (await fetch(`${origin}/demo-seed/founder`, { cache: "no-store" })).json()) as {
+const seed = (await (await fetch(`${origin}/demo-seed/steward`, { cache: "no-store" })).json()) as {
   realm: string;
   seedHex: string;
 };

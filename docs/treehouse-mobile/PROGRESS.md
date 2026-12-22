@@ -200,6 +200,34 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-22 · fix(lattice-client): only commands write state, in every Treehouse projection
+
+The thread timeline takes its post effects from lattice-client `fieldEffects`, the selector `materialize` and
+`observeTreehouse` use, instead of the raw effects of every honored op. Only a command contributes to posts, edits and
+placeholders, as on the BEAM. Nothing changes for the ops the carrier decoder produces. The rule is tested in lattice-client
+(`test/treehouse.ts`), not by a new mobile test. Ran: `tsc --noEmit` (exit 0) and the timeline tests (6 of 6 pass). Not run
+on this commit: the full Core suite, any simulator or device. Tier: Core.
+
+### 2026-12-10 · feat(763): mobile demo uses the steward and neighbor identities (row 763 Part B)
+
+The demo roles are now `steward` and `neighbor` (`DEMO_ROLES`; the default is the steward, labelled "Demo admin").
+`loadDemoIdentity` fetches `/demo-seed/<role>`; for the steward only it falls back to `/demo-seed/founder` when the
+steward seed is not served (a 404 or a reply that is not JSON), and fails on anything else (another status, a
+timeout, an oversized or malformed reply). The fallback exists until the demo host is redeployed and is removed in
+Part D. The loopback fixture (`test/support/loopback_demo.ts`, `group_fixture.ts`) builds its group from a separate
+root key that admits the steward and transfers the Space admin and moderator roles and the Thread moderator role to
+it; the root's seed is not served and the root is in no peer list; `/demo-seed/founder` answers 404. Manifest types
+allow a `root` entry and no `seed_file` or `manifest_path`. The observer and smoke scripts name the new roles
+(`m1_exit_observe` the observer, `m2_exit_observe` and `sim2_observe` the steward, `demo_relay` smoke the neighbor).
+Three new Core tests: the admin ceremony completes when the admin is a transferred, non-root holder; the loopback
+server serves steward and neighbor, answers 404 for founder and root, and its steward is not the Space root; the
+steward falls back only when its seed is not served (a 503, a malformed seed and an oversized reply do not fall
+back). Each failed before the change. `admin_app_ceremony.test.mts` and `demo_fence.test.mts` changed with the role
+rename. Ran: `tsc --noEmit` (exit 0), `npm test` (558 of 558 pass). Not run: any smoke or observer script (they take a relay origin), any
+simulator or device. Known limit, unchanged by this entry: a persona session cannot admit into a bounded Thread
+(`thread_key_unavailable`), whoever the admin is. Tier: Core.
+
+
 ### 2026-12-09 · fix(treehouse-mobile): rows 670-673 review: a closed admin saga runs nothing queued and writes nothing late
 
 From the Codex and CodeRabbit reviews of PR #285. A step queued before `close()` and started after it refuses

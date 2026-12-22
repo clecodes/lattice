@@ -442,6 +442,54 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
   end
 
   describe "bounds" do
+    test "a general cap below the demo ceiling also binds a manifest realm on a scoped instance, and a size refusal there is malformed, not read_only",
+         %{manifest: manifest, space: space} do
+      previous = Application.get_env(:lattice_carrier_server, :relay_limits, :missing)
+      Application.put_env(:lattice_carrier_server, :relay_limits, max_log_entries: 2)
+
+      on_exit(fn ->
+        if previous == :missing,
+          do: Application.delete_env(:lattice_carrier_server, :relay_limits),
+          else: Application.put_env(:lattice_carrier_server, :relay_limits, previous)
+      end)
+
+      boot!(manifest, demo_config())
+      resident = space.relay_identity
+
+      first = Op.new(resident, space.replica, [space.base.id], :command, {:post, ["first"]})
+      second = Op.new(resident, space.replica, [space.base.id], :command, {:post, ["second"]})
+
+      # Just over the admission limit, so the frame still fits the 64,000-byte socket limit.
+      big =
+        Enum.find_value(46_000..49_000//25, fn n ->
+          op =
+            Op.new(
+              resident,
+              space.replica,
+              [space.base.id],
+              :command,
+              {:post, [String.duplicate("x", n)]}
+            )
+
+          {:ok, size} = LatticeCarrierServer.RelayBounds.encoded_size(op)
+          if size > LatticeCarrierServer.RelayBounds.max_op_bytes() and size < 63_900, do: op
+        end)
+
+      assert big
+
+      assert {:ok, conn} = connect(space, resident)
+      assert {:ok, %{accepted: [_]}, conn} = WebSocket.relay(conn, first)
+      assert :ok = WebSocket.close(conn)
+
+      # The general entry cap binds a manifest realm although the demo ceiling is higher.
+      assert {:ok, conn} = connect(space, resident)
+      assert {:error, {:peer_error, "read_only"}} = WebSocket.relay(conn, second)
+
+      # Size refusal is a verdict on that frame, not the end of submission.
+      assert {:ok, conn} = connect(space, resident)
+      assert {:error, {:peer_error, "malformed"}} = WebSocket.relay(conn, big)
+    end
+
     test "the per-key budget counts persisted growth only and then refuses with read_only", %{
       manifest: manifest,
       space: space,

@@ -30,7 +30,7 @@ Held in memory and reset on every machine restart (admitted keys too):
 Persistent, measured from each Treehouse log on `/data`:
 - Admitted keys go `read_only` when an op would take a log past 1,000 entries or 4 MiB, so
   they never pass that cutoff.
-- The manifest's founder and neighbor keep relaying until 2,000 entries or 8 MiB, after which
+- The manifest's steward and neighbor keep relaying until 2,000 entries or 8 MiB, after which
   every relay is `read_only`. That check runs before the write, so their last op may pass the
   ceiling by its own growth.
 - Only a snapshot restore (step 8) or a wipe (step 9) clears either bound.
@@ -42,10 +42,15 @@ Persistent, measured from each Treehouse log on `/data`:
   reach the 1,000-entry cutoff, and admitted keys then stay `read_only` until an operator
   restore or wipe. The rate limit is a speed bump; the cutoff is the protection.
 - It can fill the admission table for 24 h.
-- Anyone holding the public founder or neighbor seed (served at `/demo-seed/*`) can spend the
-  reserve and every relay-enabled demo log, Township and Toolshed included. That is
-  pre-existing and not fixed here.
-- Admitted keys cannot lock the founder and neighbor out of the Treehouse logs, and cannot grow
+- Anyone holding a published persona seed (steward, neighbor or observer, served at
+  `/demo-seed/steward|neighbor|observer`; every other `/demo-seed/*` path is a 404) can spend
+  the reserve of every relay-enabled demo log, Township and Toolshed included, within that
+  persona's grants. Plan 762's caps bound it. No root key is published: the key that signs
+  genesis in the five logs and the five server keys are random, made at the first prepare and
+  kept on the volume, and are never served. A published steward can hand a role it holds to
+  another key and can archive the shared thread; either lasts until the next reset. It cannot
+  revoke the seeded neighbor, and no published key can sign a beacon.
+- Admitted keys cannot lock the steward and neighbor out of the Treehouse logs, and cannot grow
   either Treehouse log past the 1,000-entry / 4 MiB cutoff, so the volume growth from
   admission is bounded.
 
@@ -106,9 +111,11 @@ Clients must treat 404, 405 and any non-JSON reply as "no demo admission".
    {"treehouse_thread.log", 7628, 10, 0}
    ```
 
-4. Optional, recommended: the deploy ships every commit since the live image (`91f68015a`), core
-   and server changes included, not just this wiring. Fetch the five logs and rehearse with
-   them. The logs are public demo data. Never fetch `identities/`.
+4. Optional: the deploy ships every commit since the live image (`91f68015a`), core and server
+   changes included, not just this wiring. Fetch the five logs and rehearse with them. Since
+   row 763 the new image refuses that volume and the reset replaces its logs, so the rehearsal
+   only restores them onto the old image's volume and prints their op counts; it no longer
+   reads them with the new core. The logs are public demo data. Never fetch `identities/`.
 
    ```sh
    mkdir -p /tmp/live-logs && cd /tmp/live-logs
@@ -149,6 +156,11 @@ fly deploy -a lattice-demo-wss --image <new ref>
 
 Expect a short outage: one volume means one machine. `fly.toml` sets `DEMO_ADMISSION = "1"`.
 
+**The first deploy of the row 763 image does not use this command.** The volume then holds the old
+fixture, which the new image refuses, so this command leaves the machine down. Use section 10: it
+gives the deploy command with `DEMO_FIXTURE_RESET_TOKEN` and its own checks. Every later deploy
+uses the command above.
+
 ## 4. Health checks
 
 ```sh
@@ -177,14 +189,16 @@ curl -s -o /dev/null -w '%{http_code}\n' https://lattice-demo-wss.fly.dev/readyz
 Expect 404. A 204 means the image still proxies readiness publicly: the deploy did not take.
 
 - `fly logs -a lattice-demo-wss` shows these lines:
-  - "Adopting the existing demo fixture" (first deploy only);
   - "Demo admission ON";
   - "Demo admit listener ready".
 - `fly ssh console -a lattice-demo-wss --machine 85762e9f022508 -C 'cat /data/demo_ecosystem/.prepared.json'` shows
-  `{"base_port":4200}`.
+  `"keys":"random"` and the `reset_token` of the latest reset (`null` only if the fixture was never
+  reset under a token; a deploy without a token keeps the one already recorded).
 - Re-run the op-count one-liner from step 0. Every count must be at least step 0's: the logs
   are append-only and public writers are live, so a higher count is a relayed op, not a fault.
-  A lower count, or a quarantined count that grew, is a fault.
+  A lower count, or a quarantined count that grew, is a fault. This comparison does not apply to a
+  deploy that resets the fixture (section 10): the reset replaces every log, so the counts start
+  again from the seeded ops and section 10's checks take its place.
 
 ## 5. Admit smoke with a throwaway key
 
@@ -234,8 +248,18 @@ port 4200, whatever `DEMO_ADMISSION` says, so anonymous callers can again trigge
 readiness probe (row 686). Treat the rollback as temporary and redeploy an image built from row
 686 or later once the fault is fixed.
 
-The rehearsal's R6 boots the old image on a volume that holds the completion marker and a
-demo-key op, and checks that the boot leaves every fixture file byte-identical.
+**After the row 763 reset this rollback is not supported.** The reset (section 10) regenerates
+every key and replica id and removes the demo slots. The pinned old image's prepare script does
+nothing when `manifest.json` and `demo-endpoints.json` exist (read from `91f68015a`, not run), so
+it probably starts on the regenerated fixture; but its Caddyfile has no steward route, so the
+starter's default persona does not load, and it has none of the caps of plan 762. On an empty
+volume it would instead recreate the old fixture, whose keys are computed from public strings,
+and publish the root key again. Never run the old image on an empty volume or on a snapshot taken
+before the reset. If the new image must come down, fix forward, or use the off switches (section 7
+and the slots switch).
+
+The rehearsal's R6 boots the old image on the regenerated volume and checks that, whether it starts
+or stops, it changes no log, writes no founder seed and serves none.
 
 Rollback does not undo ops that admitted keys relayed: they stay in the logs. To remove them,
 restore the step 1 snapshot (step 8).
@@ -350,7 +374,7 @@ onto machine `85762e9f022508`. Replace the machine instead.
 
      | Clone runs | Check |
      |---|---|
-     | New image (after step 3) | `fly logs -a lattice-demo-wss --machine <new machine id>` shows "Demo admission ON" or "Demo admission off." as set; `.prepared.json` exists (the entrypoint adopts the snapshot's fixture and writes it on this boot); run the step 5 in-VM smoke with `--machine <new machine id>` if admission is on. |
+     | New image (after step 3) | `fly logs -a lattice-demo-wss --machine <new machine id>` shows "Demo admission ON" or "Demo admission off." as set; `.prepared.json` exists and says `"keys":"random"` (a snapshot from before the row 763 reset holds the old fixture, which the new image refuses without a reset token; section 10); run the step 5 in-VM smoke with `--machine <new machine id>` if admission is on. |
      | Pre-admission image (after step 6) | No admission lines, no marker check and no step 5 smoke: that image has neither the smoke script nor the admit endpoint, and a pre-deploy snapshot has no `.prepared.json`. The op counts are the whole check. |
 
 5. Let the new machine serve: this uncordon is the cutover:
@@ -379,15 +403,28 @@ onto machine `85762e9f022508`. Replace the machine instead.
 The machine and volume ids in this runbook then change; record the new ones from
 `fly status` and `fly volumes list`.
 
-## 9. Wipe (operator only, not rehearsed)
+A snapshot taken before the row 763 reset holds the old fixture, whose keys are computed from
+public strings. The new image refuses it without a reset token, and restoring it brings back keys
+anyone can compute, the old root included. Restore such a snapshot only to read its logs, never to
+serve, and deploy with a new `DEMO_FIXTURE_RESET_TOKEN` (section 10) right after.
+
+## 9. Wipe and reset (operator only, not rehearsed)
 
 The brief this row was built from points the wipe at an earlier brief that is not in this
 repository, so this procedure is written fresh for this runbook and has not been rehearsed.
 
-A wipe resets the logs to the fixture's initial ops; it does not rotate anything. The prepare
-script derives the service keys, role seeds and replica ids deterministically, so after a wipe
-the endpoints, `peer_pubkey` values and demo seeds are the same as before, and any client
-holding the old demo seeds is still trusted. Ops relayed since the last prepare are gone.
+A wipe is a reset. The prepare script makes the root key, the five server keys and the three
+persona seeds at random, so after a wipe every `peer_pubkey`, every replica id and every demo
+seed is new, and the demo slots are gone with the directory. A client or phone that holds a
+group or routes from the old fixture cannot connect: it must fetch `/demo-endpoints.json` and
+the persona seed again. Ops relayed since the last prepare are gone. (The same reset happens
+without `ssh` when the image is deployed with a new `DEMO_FIXTURE_RESET_TOKEN`; section 10.)
+
+If a first boot was interrupted between writing the identities and writing the completion marker,
+the directory holds fixture files but no marker and the prepare script refuses it. The recovery is
+this reset procedure: remove `/data/demo_ecosystem` (step 3) or deploy with a new reset token.
+`--reset` on a partly written directory also works from a shell: it accepts a directory whose every
+entry is one the fixture writes, and refuses one that holds anything else.
 
 1. Take a snapshot (step 1). Ops relayed after it are lost with the wipe, as intended.
 2. Fence the machine from public routing before touching its state, so no new client reaches a
@@ -412,7 +449,8 @@ holding the old demo seeds is still trusted. Ops relayed since the last prepare 
    fly machine restart 85762e9f022508 -a lattice-demo-wss
    ```
 
-   The entrypoint then prepares a fresh fixture and writes its completion marker.
+   The entrypoint then prepares a fresh fixture with new random keys and writes its completion
+   marker.
 4. Check the fresh fixture from inside (the step 0 op-count one-liner, with the same
    `--machine`, shows only the fixture's
    initial ops; `fly logs` shows the prepare and the relay start), then ask readiness from inside
@@ -433,6 +471,71 @@ holding the old demo seeds is still trusted. Ops relayed since the last prepare 
    Then re-run the in-VM readiness command above: it must still answer 204. On any other
    answer, cordon the machine again (`fly machine cordon 85762e9f022508 -a lattice-demo-wss`)
    before you stop, because Fly only monitors `/livez` and will keep routing to it.
+
+## 10. Deploy order for the row 763 reset (operator only, not rehearsed on Fly)
+
+The new image refuses the old fixture, and a machine that does not boot cannot be reached with
+`fly ssh`, so the reset cannot follow the deploy. It runs at the first boot of the new image,
+requested by a new `DEMO_FIXTURE_RESET_TOKEN`. The prepare script regenerates the fixture once
+per token, records the token in the marker, and keeps the fixture on every later boot with the
+same token or none. A crash mid-reset leaves no marker, so the next boot under the same token
+repeats or finishes the reset.
+
+1. Rehearsal: `deploy/fly-demo/rehearse.sh` ends with `REHEARSAL OK` (section 0; needs Docker).
+   R3 (old volume refused, then reset under a token) and R9 (in-image fixture check and publication
+   refresh) are the only coverage of the token reset on a real old-image volume. On the first run,
+   watch R9: it runs the refresh with `mix run --no-compile` (no `--no-start`) inside the running R8
+   container, so if the image sets `PHX_SERVER` the started apps could collide with the live listeners.
+2. Snapshot (section 1). It holds derivable keys: keep it to read, never to serve.
+3. Record the five current `peer_pubkey` values:
+   `curl -s https://lattice-demo-wss.fly.dev/demo-endpoints.json | jq -c '[.endpoints[].peer_pubkey]'`.
+4. List the fixture directory on the serving machine, before the deploy, while it can still be
+   reached:
+
+   ```sh
+   fly ssh console -a lattice-demo-wss --machine 85762e9f022508 -C 'ls -A /data/demo_ecosystem'
+   ```
+
+   The reset deletes the directory only when it recognizes every entry, and refuses it untouched
+   otherwise, which leaves the new machine down and out of reach of `fly ssh`. Every name listed
+   must be one of: `manifest.json`, `demo-endpoints.json`, `identities`, `logs`, `public_seeds`,
+   `slots` (a directory), `.prepared.json`, `manifest.json.tmp`, `demo-endpoints.json.tmp`, or a
+   file named `treehouse-routes-<name>.json` or `township-pairing-<name>.json`. If anything else
+   is there, stop: move it out of the directory (it is in the snapshot) and list again.
+5. Deploy with a token nobody used before, for example the date and time. The marker remembers
+   only the latest token, so a token used for an earlier reset regenerates the fixture again and
+   discards everything relayed since. `-e` lasts for that deploy only; a later plain `fly deploy`
+   has no token, which keeps the fixture:
+
+   ```sh
+   fly deploy -a lattice-demo-wss --image <new ref> -e DEMO_FIXTURE_RESET_TOKEN=<new value>
+   ```
+
+6. Checks, in this order. Stop at the first that fails.
+   - `/livez` answers 200 (section 4 loop), and the in-VM `/readyz` answers 204.
+   - `/demo-seed/founder` answers 404 (not 200 with the SPA page); `/demo-seed/steward`,
+     `/demo-seed/neighbor` and `/demo-seed/observer` answer 200.
+   - `/demo-endpoints.json` holds no filesystem path (no `manifest_path` or `seed_file` field and no
+     string starting with `/data`) and five `peer_pubkey` values that all differ from step 3.
+   - The marker shows the new token and `"keys":"random"` (section 4).
+   - The in-VM fixture check prints `DEMO_FIXTURE_CHECK OK`. It is read-only and prints no key:
+
+     ```sh
+     fly ssh console -a lattice-demo-wss --machine 85762e9f022508 -C "setpriv --reuid=1000 --regid=1000 --clear-groups -- sh -c 'cd /app && HOME=/home/lattice MIX_ENV=prod SECRET_KEY_BASE=\$(openssl rand -hex 48) LIVE_VIEW_SIGNING_SALT=\$(openssl rand -hex 16) mix run --no-compile --no-start scripts/demo_fixture_check.exs --dir /data/demo_ecosystem --require-exports'"
+     ```
+
+     It checks that the marker says random keys; that every log has one root, the key in
+     `identities/root.seed`, and every replica id is bound to it; that the root is in no peer list,
+     relay list or export and is not a persona or a server key; that each export is exactly its
+     identity file; that each persona key matches the grants in the logs (the steward holds a role
+     in every log, the observer none); that no seeded op is quarantined; and that the endpoint file
+     holds no path.
+   - Plan 762's cap check passes on all five instances.
+   - Then the starter and mobile smokes (their own docs); never against another host.
+7. A phone or browser profile that holds a group or routes from the old fixture cannot connect
+   until it fetches the endpoint file and the persona seed again. That is expected.
+
+Rollback is not supported after the reset (section 6).
 
 ## Demo slots (row 623)
 
@@ -520,7 +623,7 @@ It cannot:
 - lock a root out of its own slot's reserve (256 KiB / 250 entries);
 - grow any slot log past 512 KiB / 500 entries;
 - put more than about 16.3 MiB of slot data on the volume;
-- reach a slot as the public founder or neighbor;
+- reach a slot as the public steward or neighbor;
 - author or approve semantic authority (readers decide what is honored).
 
 A slot fenced by a persistence timeout recovers with a plain restart, which restores it from its
@@ -535,7 +638,7 @@ per-slot reset.
   participant key and authors nothing (a claim writes an empty log).
 - Every admitted key can read every slot. Slot contents are public demo data, not private
   conversation.
-- The public founder and neighbor seeds cannot reach a slot: they are in no slot's trusted
+- The public steward and neighbor seeds cannot reach a slot: they are in no slot's trusted
   peers, and `/demo/admit` refuses their keys (`key_in_use`).
 - Whether any op in a slot is honored is decided by readers alone; the claim records only
   which public key may dial the slot as `demo-slot-root`.
@@ -585,6 +688,6 @@ fly ssh console -a lattice-demo-wss --machine 85762e9f022508 -C "setpriv --reuid
 ```
 
 It prints `CLAIMED space NN`, `CLAIMED thread NN`, `JOINED`, `POSTED accepted <id>`,
-`VERDICT honored`, `FOUNDER unauthenticated` and `DEMO_SLOT_SMOKE_OK`. The local rehearsal
+`VERDICT honored`, `STEWARD unauthenticated` and `DEMO_SLOT_SMOKE_OK`. The local rehearsal
 (`deploy/fly-demo/rehearse.sh`, R7 and R8) runs the same smoke in Docker; that is
 Simulator-tier evidence, not a Fly run.

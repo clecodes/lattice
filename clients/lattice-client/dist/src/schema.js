@@ -1,6 +1,7 @@
 // The client-side mirror of the Elixir Replica DSL's field declarations.
 // A field is either a CRDT register (lww / or_set / causal_list), optionally
 // gated by an authority role, or an authority register tracking a role holder.
+import { effectViews } from "./op";
 export function isAuthorityField(spec) {
     return spec.authority !== undefined;
 }
@@ -15,6 +16,19 @@ export function gatedBy(schema, field) {
 export function authorityRole(schema, field) {
     const spec = schema.fields[field];
     return spec && isAuthorityField(spec) ? spec.authority : null;
+}
+/**
+ * The effects of `op` that may reach a field of `schema`, as in Elixir. Only a command writes state.
+ * An authority op writes a role holder and nothing else, so one whose role is not declared has no
+ * effect. Inbox and tombstone ops have none.
+ */
+export function fieldEffects(schema, op) {
+    const views = effectViews(op);
+    if (op.kind === "command")
+        return views.filter((view) => authorityRole(schema, view.field) === null);
+    if (op.kind !== "authority")
+        return [];
+    return views.filter((view) => view.mutation === "write" && authorityRole(schema, view.field) !== null);
 }
 /** Validate complete ordered effects before any capability or reduction work. */
 export function validCommandEffects(schema, op) {

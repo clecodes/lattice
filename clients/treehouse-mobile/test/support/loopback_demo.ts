@@ -11,7 +11,7 @@ import { connectAs, startLocalRelay } from "./local_relay";
 // The loopback demo server (M1a.7): the local BEAM relay fixture plus the two HTTP routes the app's demo code
 // fetches from the public demo relay, `/demo-endpoints.json` and `/demo-seed/<role>`, served on 127.0.0.1
 // only. A dev build pointed here (EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN) posts to this relay and never to the
-// public one. The two demo seeds are random per process and are served only to the app, as the public demo
+// public one. The two demo seeds (steward, neighbor) are random per process and are served only to the app, as the public demo
 // relay serves its own; they are never printed or logged. `/relay-ids/<space|thread>` lists the relay's own
 // advertised ids (through a separate carrier session), the reference for "on relay".
 //
@@ -52,14 +52,19 @@ export interface LoopbackDemoOptions {
 const ADMIT_BODY_LIMIT = 256;
 
 export async function startLoopbackDemo(opts: LoopbackDemoOptions = {}): Promise<LoopbackDemo> {
-  const seeds = { founder: randomBytes(32), neighbor: randomBytes(32) };
-  const founder = identityFromSeed("demo-founder", seeds.founder);
+  // Row 763: the Space and Thread root is a separate random key whose seed is never served and which is no relay
+  // realm. The published steward holds the admin and moderator roles by transfer; it admits the neighbor.
+  const seeds = { steward: randomBytes(32), neighbor: randomBytes(32) };
+  const root = identityFromSeed("demo-root", randomBytes(32));
+  const steward = identityFromSeed("demo-steward", seeds.steward);
   const neighbor = identityFromSeed("demo-neighbor", seeds.neighbor);
-  const group = await buildGroup({ identities: { admin: founder, members: [neighbor] } });
+  const group = await buildGroup({ identities: { admin: root, members: [] }, steward, stewardAdmits: [neighbor] });
+  // The relay is seeded through the steward's host: the relay does structural delivery only.
+  const relayGroup = { ...group, admin: steward };
   const observer = opts.observer ? testIdentity("observer") : null;
   // A key admitted by the manifest only: the relay checks its realm and public key at the hello, nothing else.
   const extra = (opts.admit ?? []).map((k) => ({ realm: k.realm, pubkey: k.pubkey }) as TestIdentity);
-  const relay = await startLocalRelay(group, [founder, neighbor, ...(observer ? [observer] : []), ...extra], {
+  const relay = await startLocalRelay(relayGroup, [steward, neighbor, ...(observer ? [observer] : []), ...extra], {
     demoAdmission: opts.demoAdmission === true,
   });
   const routeOf = (label: "space" | "thread") =>
@@ -74,7 +79,7 @@ export async function startLoopbackDemo(opts: LoopbackDemoOptions = {}): Promise
       ws_url: route.url,
       peer_realm: route.expectedPeerRealm,
       peer_pubkey: route.expectedPeerPubkey,
-      relay_realms: [founder.realm, neighbor.realm],
+      relay_realms: [steward.realm, neighbor.realm],
       initial_ops: (label === "space" ? group.space : group.thread).frames.length,
     };
   };
@@ -83,18 +88,18 @@ export async function startLoopbackDemo(opts: LoopbackDemoOptions = {}): Promise
     notice: opts.demoAdmission
       ? "Loopback demo relay for simulator runs, with demo admission: anyone on this machine can admit a key and get a copy of the demo group. Demo keys are public to this machine, and whoever runs it can read everything on it and withhold any of it."
       : "Loopback demo relay for simulator runs. Demo keys are public to this machine.",
-    manifest_path: "",
     health: { livez: "", readyz: "" },
     participants: {
-      founder: { realm: founder.realm, pubkey: founder.pubkey, seed_file: "" },
-      neighbor: { realm: neighbor.realm, pubkey: neighbor.pubkey, seed_file: "" },
+      steward: { realm: steward.realm, pubkey: steward.pubkey },
+      neighbor: { realm: neighbor.realm, pubkey: neighbor.pubkey },
+      root: { realm: root.realm, pubkey: root.pubkey },
     },
     endpoints: [endpoint("space"), endpoint("thread")],
     treehouse_routes: relay.routes,
   };
 
   const relayIds = async (label: "space" | "thread") => {
-    const client = await connectAs(founder, routeOf(label));
+    const client = await connectAs(steward, routeOf(label));
     try {
       return [...(await client.advertise())].sort();
     } finally {
@@ -112,10 +117,10 @@ export async function startLoopbackDemo(opts: LoopbackDemoOptions = {}): Promise
       return void forwardAdmit(req, res, relay.admitOrigin, opts.logAdmits === true);
     if (req.method !== "GET") return send(405, { error: "method" });
     if (path === "/demo-endpoints.json") return send(200, manifest);
-    const seed = /^\/demo-seed\/(founder|neighbor)$/.exec(path ?? "");
+    const seed = /^\/demo-seed\/(steward|neighbor)$/.exec(path ?? "");
     if (seed) {
-      const role = seed[1] as "founder" | "neighbor";
-      return send(200, { realm: role === "founder" ? founder.realm : neighbor.realm, seedHex: seeds[role].toString("hex") });
+      const role = seed[1] as "steward" | "neighbor";
+      return send(200, { realm: role === "steward" ? steward.realm : neighbor.realm, seedHex: seeds[role].toString("hex") });
     }
     const ids = /^\/relay-ids\/(space|thread)$/.exec(path ?? "");
     if (ids)

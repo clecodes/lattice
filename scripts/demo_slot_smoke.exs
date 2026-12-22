@@ -13,7 +13,7 @@
 # prepared ops as `demo-slot-root`; T does the same for a bounded Thread. A lists the Thread,
 # invites J, and admits J with J's own signed acceptance; T grants J `post`. J pulls both
 # slots under its admitted realm and posts in the Thread, and the verdict is judged over the
-# pulled log by `Lattice.Authority.analyze/2`. Finally the demo founder seed from `--dir` is
+# pulled log by `Lattice.Authority.analyze/2`. Finally the demo steward seed from `--dir` is
 # refused on both slots. Every run uses two of the 16 slots and two of the 6 hourly claim
 # tokens; reset by stopping the relay and removing `<dir>/slots`.
 #
@@ -90,7 +90,7 @@ routes_origin =
     :error -> nil
   end
 
-# --- the founder's seed, read before any network I/O ------------------------------------
+# --- the steward's seed, read before any network I/O ------------------------------------
 
 summary =
   case File.read(Path.join(dir, "demo-endpoints.json")) do
@@ -98,14 +98,14 @@ summary =
     {:error, reason} -> fail.("cannot read #{dir}/demo-endpoints.json: #{inspect(reason)}")
   end
 
-founder =
-  with %{"realm" => realm} <- get_in(summary, ["participants", "founder"]),
-       {:ok, contents} <- File.read(Path.join([dir, "identities", "participant_founder.seed"])),
+steward =
+  with %{"realm" => realm} <- get_in(summary, ["participants", "steward"]),
+       {:ok, contents} <- File.read(Path.join([dir, "identities", "participant_steward.seed"])),
        {:ok, seed} <- Base.decode16(String.trim(contents), case: :mixed) do
     {pub, priv} = :crypto.generate_key(:eddsa, :ed25519, seed)
     %Identity{realm_id: realm, pub: pub, priv: priv}
   else
-    _other -> fail.("cannot read the founder seed under #{dir}/identities")
+    _other -> fail.("cannot read the steward seed under #{dir}/identities")
   end
 
 # --- HTTP ---------------------------------------------------------------------------------
@@ -313,22 +313,22 @@ cond do
     IO.puts("VERDICT honored")
 end
 
-# The public founder seed reaches neither slot, under any realm.
+# The public steward seed reaches neither slot, under any realm.
 for reply <- [space_slot, thread_slot],
     realm <- [
-      founder.realm_id,
-      "demo-key-" <> Base.url_encode64(founder.pub, padding: false),
+      steward.realm_id,
+      "demo-key-" <> Base.url_encode64(steward.pub, padding: false),
       root
     ] do
-  case connect.(reply, founder, realm) do
+  case connect.(reply, steward, realm) do
     {:error, {:peer_error, "unauthenticated"}} -> :ok
-    other -> fail.("the founder seed was not refused as #{realm}: #{inspect(other)}")
+    other -> fail.("the steward seed was not refused as #{realm}: #{inspect(other)}")
   end
 end
 
-case http_post.(admit_url, %{pubkey: Base.encode64(founder.pub)}) do
-  {409, %{"error" => "key_in_use"}} -> IO.puts("FOUNDER unauthenticated")
-  other -> fail.("the founder key was admitted: #{inspect(other)}")
+case http_post.(admit_url, %{pubkey: Base.encode64(steward.pub)}) do
+  {409, %{"error" => "key_in_use"}} -> IO.puts("STEWARD unauthenticated")
+  other -> fail.("the steward key was admitted: #{inspect(other)}")
 end
 
 IO.puts("DEMO_SLOT_SMOKE_OK")

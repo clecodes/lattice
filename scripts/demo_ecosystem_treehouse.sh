@@ -6,7 +6,7 @@ set -euo pipefail
 # local demo relay (`scripts/demo_ecosystem_relay.sh`).
 #
 # Usage:
-#   scripts/demo_ecosystem_treehouse.sh [founder|neighbor] [--build-only] [--dir <path>]
+#   scripts/demo_ecosystem_treehouse.sh [steward|neighbor] [--build-only] [--dir <path>]
 #
 # macOS only: the dev-trace variant is built and launched as a `.app` bundle.
 #
@@ -23,14 +23,20 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
-ROLE="founder"
+ROLE="steward"
 BUILD_ONLY=0
 DEMO_DIR="${DEMO_ECOSYSTEM_DIR:-output/demo_ecosystem}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    founder|neighbor)
+    steward|neighbor)
       ROLE="$1"
+      shift
+      ;;
+    founder)
+      # The retired name that older launcher output still prints: it is the steward persona now.
+      echo "note: the founder role is now the steward." >&2
+      ROLE="steward"
       shift
       ;;
     --build-only)
@@ -42,7 +48,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     *)
-      echo "usage: $0 [founder|neighbor] [--build-only] [--dir <path>]" >&2
+      echo "usage: $0 [steward|neighbor] [--build-only] [--dir <path>]" >&2
       exit 64
       ;;
   esac

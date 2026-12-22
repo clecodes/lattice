@@ -47,26 +47,42 @@ fi
 export DEMO_SLOTS="$SLOTS"
 SLOT_BASE_PORT=4220
 
-DEMO_DIR="${DEMO_ECOSYSTEM_DIR:-/data/demo_ecosystem}"
+# The fixture lives at one fixed path on the volume. Caddy serves the endpoint summary and the public
+# seeds from it, and the prepare lock is its sibling. Another DEMO_ECOSYSTEM_DIR is refused rather
+# than followed: Caddy would keep serving this path, and a path under the web root would publish
+# every seed file.
+DEMO_DIR="/data/demo_ecosystem"
+if [[ -n "${DEMO_ECOSYSTEM_DIR:-}" && "$DEMO_ECOSYSTEM_DIR" != "$DEMO_DIR" ]]; then
+  echo "DEMO_ECOSYSTEM_DIR is not supported in this image: the fixture is always ${DEMO_DIR}." >&2
+  exit 1
+fi
 FLY_HOST="${PHX_HOST:-${FLY_APP_NAME:+${FLY_APP_NAME}.fly.dev}}"
 PUBLIC_ORIGIN="${DEMO_PUBLIC_ORIGIN:-${FLY_HOST:+https://${FLY_HOST}}}"
 
 mkdir -p "$DEMO_DIR"
 chmod 700 "$DEMO_DIR"
 
-# A volume prepared before the prepare script wrote its completion marker holds a whole fixture
-# and no marker. Adopt it, so a redeploy keeps the relay logs instead of refusing to boot. The
-# prepare below still applies --public-origin and --export-demo-seeds to an adopted or prepared
-# fixture whose endpoint or seed files lack them, rewriting only those files.
-if [[ -f "$DEMO_DIR/manifest.json" && -f "$DEMO_DIR/demo-endpoints.json" && ! -f "$DEMO_DIR/.prepared.json" ]]; then
-  echo "Adopting the existing demo fixture in ${DEMO_DIR} (written before the completion marker)."
-  printf '{"base_port":4200}\n' > "$DEMO_DIR/.prepared.json"
-fi
+# There is no adoption branch: a volume without the completion marker is refused by the prepare
+# script, and a fixture that was not prepared with random keys never serves a public origin or
+# exports seeds. A new image never serves an old fixture.
+
+# A prepare that died with the machine leaves its lock on the volume, and the script never removes a
+# lock it did not take. Nothing else in this container runs a prepare, so at boot the lock is stale.
+rm -rf "${DEMO_DIR}.prepare.lock"
 
 echo "Preparing demo ecosystem in ${DEMO_DIR} (public origin: ${PUBLIC_ORIGIN:-loopback})..."
 PREP_ARGS=(--dir "$DEMO_DIR" --export-demo-seeds)
 if [[ -n "$PUBLIC_ORIGIN" ]]; then
   PREP_ARGS+=(--public-origin "$PUBLIC_ORIGIN")
+fi
+# A new DEMO_FIXTURE_RESET_TOKEN regenerates the fixture once (every key and replica id changes); a
+# token the marker already records, or none, keeps it. Set it with `fly deploy -e`. The reset runs
+# here, at the first boot of an image that refuses the old fixture, because that machine cannot be
+# reached to reset by hand. A crash mid-reset leaves no marker, so the next boot repeats it.
+# The token is passed as one --name=value word: as a separate word, a token that starts with a
+# dash would be read as a switch and stop the boot.
+if [[ -n "${DEMO_FIXTURE_RESET_TOKEN:-}" ]]; then
+  PREP_ARGS+=("--reset-token=${DEMO_FIXTURE_RESET_TOKEN}")
 fi
 mix run --no-compile scripts/demo_ecosystem_prepare.exs "${PREP_ARGS[@]}"
 

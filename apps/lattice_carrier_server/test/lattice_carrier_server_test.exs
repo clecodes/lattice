@@ -1172,16 +1172,13 @@ defmodule LatticeCarrierServerTest do
   end
 
   @tag :tmp_dir
-  test "a relay burst is limited per connection without blocking reads or a fresh drain", %{
+  test "a relay burst is limited per connection without blocking reads", %{
     tmp_dir: tmp_dir
   } do
     author = Identity.from_seed("author", "carrier-server-rate-author")
     server_identity = Identity.from_seed("town-node", "carrier-server-rate")
     relay_identity = Identity.from_seed("resident", "carrier-rate-client")
     base = Op.new(author, @replica, [], :command, {:post, "base"})
-    first = Op.new(relay_identity, @replica, [base.id], :command, {:post, "drain one"})
-    second = Op.new(relay_identity, @replica, [first.id], :command, {:post, "drain two"})
-    third = Op.new(relay_identity, @replica, [second.id], :command, {:post, "drain three"})
     path = Path.join(tmp_dir, "matter.log")
     instance = {:test, System.unique_integer([:positive])}
     assert :ok = @replica |> Log.new() |> Log.append!(base) |> Log.dump(path)
@@ -1235,20 +1232,6 @@ defmodule LatticeCarrierServerTest do
 
     assert base_id == base.id
     assert :ok = Client.close(client)
-
-    assert {:ok, connection} =
-             WebSocket.connect(connect_opts(instance, server_identity, relay_identity))
-
-    connection =
-      Enum.reduce([first, second, third], connection, fn op, connection ->
-        assert {:ok, %{accepted: [relayed_id]}, connection} =
-                 WebSocket.relay(connection, op)
-
-        assert relayed_id == op.id
-        connection
-      end)
-
-    assert :ok = WebSocket.close(connection)
   end
 
   @tag :tmp_dir

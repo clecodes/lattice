@@ -7,11 +7,12 @@ import { fetchBoundedJson, MAX_SEED_BYTES } from "./manifest";
 // keys prove nothing about who posted; the demo bar says so. The Keychain device key is not a demo mode:
 // it is the app's own identity, used when the demo is off.
 
-export const DEMO_ROLES = ["founder", "neighbor"] as const;
+export const DEMO_ROLES = ["steward", "neighbor"] as const;
 export type DemoRole = (typeof DEMO_ROLES)[number];
 
 // 01: the genesis key is "Started this group", never "Founder" (and "Admin" would go stale after a transfer).
-export const DEMO_ROLE_LABEL: Record<DemoRole, string> = { founder: "Started this group", neighbor: "Neighbor" };
+// Row 763: the published steward is not the genesis key; it holds the admin and moderator roles by transfer.
+export const DEMO_ROLE_LABEL: Record<DemoRole, string> = { steward: "Demo admin", neighbor: "Neighbor" };
 
 /**
  * Row 632: the demo bar's choices are the public demo roles plus this phone's own key, which joins a Group
@@ -34,7 +35,7 @@ export const DEMO_KEYS_PUBLIC =
 
 export async function fetchDemoSeed(
   origin: string,
-  role: DemoRole | "observer",
+  role: DemoRole | "founder" | "observer",
   fetchImpl?: FetchLike,
 ): Promise<{ realm: string; seedHex: string }> {
   const base = origin.replace(/\/$/, "");
@@ -55,6 +56,17 @@ export async function fetchDemoSeed(
 
 /** Load one public demo identity. The seed goes straight into the signer and is never kept or logged. */
 export async function loadDemoIdentity(origin: string, role: DemoRole): Promise<MobileIdentity> {
-  const seed = await fetchDemoSeed(origin, role);
+  let seed: { realm: string; seedHex: string };
+  try {
+    seed = await fetchDemoSeed(origin, role);
+  } catch (error) {
+    // Until Part D (after the host is redeployed), a host that does not serve the steward seed still serves the
+    // retired founder seed. Only "not served" falls back: a 404 or a non-JSON reply. A timeout,
+    // a network failure, an oversized reply or any other status is not retried against another seed.
+    const reason = error instanceof Error ? error.message : "";
+    const notServed = role === "steward" && /^demo_seed_fetch_failed:steward:(404|invalid_json)$/.test(reason);
+    if (!notServed) throw error;
+    seed = await fetchDemoSeed(origin, "founder");
+  }
   return createIdentityFromSeedHex(seed.realm, seed.seedHex, "demo-seed");
 }
