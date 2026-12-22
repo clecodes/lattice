@@ -234,15 +234,10 @@ fn continuity_reason(id: &str, original: &Context<'_, '_>) -> Option<&'static st
     };
     let c = &cert.claim;
     let op = original.dag.frame(id).expect("command");
-    // Consent predicates compare the exact supplied envelope sequence in both
-    // existing owners. Graph closure uses the normalized signed dependency set.
-    if c.space != op.replica()
-        || c.deps
-            != op
-                .supplied_deps()
-                .iter()
-                .map(String::as_str)
-                .collect::<Vec<_>>()
+    // Consent predicates compare the dependency set, as both source owners do (row 717): the
+    // claim's list decodes only when sorted and unique, and `deps()` is the frame's sorted,
+    // de-duplicated list, so a reordered or repeated envelope entry gives the same verdict.
+    if c.space != op.replica() || c.deps != op.deps().iter().map(String::as_str).collect::<Vec<_>>()
     {
         return Some("application_invalid_continuity");
     }

@@ -389,7 +389,7 @@ fn unsigned_continuity_header_aliases_preserve_source_policy_decisions() {
 }
 
 #[test]
-fn duplicate_creation_header_dependency_does_not_complete_initialization() {
+fn duplicate_creation_header_dependency_completes_initialization_like_the_authored_copy() {
     let mut history = rust_histories().remove(0);
     history["name"] = json!("rust-duplicate-creation-header");
     let frame = history["frames"]
@@ -403,7 +403,8 @@ fn duplicate_creation_header_dependency_does_not_complete_initialization() {
     deps.push(deps[0].clone());
     let input = json!({"histories":[history]});
     let result = native(&input["histories"][0]);
-    assert_eq!(result["initialization"], "incomplete");
+    // Row 717: the verdict follows the dependency set, so a relay-repeated entry changes nothing.
+    assert_eq!(result["initialization"], "ready");
     for runtime in ["ts", "beam"] {
         assert_eq!(
             result,
