@@ -1,7 +1,6 @@
 import { cmpHash } from "./op";
-import { effectsFor } from "./op";
 import { ancestors } from "./dag";
-import { gatedBy } from "./schema";
+import { fieldEffects, gatedBy } from "./schema";
 import { capabilityQuarantine } from "./capability";
 import { consentQuarantine } from "./consent";
 import { commandOpStatus, hasApplicationPolicy } from "./policy";
@@ -45,7 +44,7 @@ export function isQuarantined(op, schema, byId, authority, ancCache = new Map(),
     const capability = capabilityQuarantine(op, schema, byId, authority.security, ancCache);
     if (capability.quarantined)
         return capability;
-    const roles = new Set(effectsFor(op).map((effect) => gatedBy(schema, effect.field)));
+    const roles = new Set(fieldEffects(schema, op).map((effect) => gatedBy(schema, effect.field)));
     for (const role of roles) {
         if (role === null)
             continue;

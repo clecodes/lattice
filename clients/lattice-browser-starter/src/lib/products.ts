@@ -956,7 +956,8 @@ export function observeToolshedTool(
       if (
         op.kind === "authority" &&
         !projection.quarantineReasons.has(op.id) &&
-        (op.authority?.type === "genesis" || op.authority?.type === "transfer") &&
+        (op.authority?.type === "genesis" ||
+          (op.authority?.type === "transfer" && op.authority.role === "custody")) &&
         op.authority.delegation.roles.includes("custody")
       ) {
         homeHolderPubkey = delById.get(op.authority.delegation.id)?.audience ?? op.authorPubkey ?? null;

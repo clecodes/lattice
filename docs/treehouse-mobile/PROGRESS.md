@@ -200,6 +200,14 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-22 · fix(lattice-client): only commands write state, in every Treehouse projection
+
+The thread timeline takes its post effects from lattice-client `fieldEffects`, the selector `materialize` and
+`observeTreehouse` use, instead of the raw effects of every honored op. Only a command contributes to posts, edits and
+placeholders, as on the BEAM. Nothing changes for the ops the carrier decoder produces. The rule is tested in lattice-client
+(`test/treehouse.ts`), not by a new mobile test. Ran: `tsc --noEmit` (exit 0) and the timeline tests (6 of 6 pass). Not run
+on this commit: the full Core suite, any simulator or device. Tier: Core.
+
 ### 2026-12-10 · feat(763): mobile demo uses the steward and neighbor identities (row 763 Part B)
 
 The demo roles are now `steward` and `neighbor` (`DEMO_ROLES`; the default is the steward, labelled "Demo admin").
@@ -218,6 +226,7 @@ back). Each failed before the change. `admin_app_ceremony.test.mts` and `demo_fe
 rename. Ran: `tsc --noEmit` (exit 0), `npm test` (558 of 558 pass). Not run: any smoke or observer script (they take a relay origin), any
 simulator or device. Known limit, unchanged by this entry: a persona session cannot admit into a bounded Thread
 (`thread_key_unavailable`), whoever the admin is. Tier: Core.
+
 
 ### 2026-12-09 · fix(treehouse-mobile): rows 670-673 review: a closed admin saga runs nothing queued and writes nothing late
 

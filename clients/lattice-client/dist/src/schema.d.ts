@@ -1,3 +1,4 @@
+import type { Op } from "./op";
 export type CrdtKind = "lww" | "or_set" | "causal_list";
 export type FieldSpec = {
     merge: CrdtKind;
@@ -24,5 +25,11 @@ export declare function isAuthorityField(spec: FieldSpec): spec is {
 export declare function gatedBy(schema: ReplicaSchema, field: string): string | null;
 /** The role name a field tracks the holder of, if it is an authority field. */
 export declare function authorityRole(schema: ReplicaSchema, field: string): string | null;
+/**
+ * The effects of `op` that may reach a field of `schema`, as in Elixir. Only a command writes state.
+ * An authority op writes a role holder and nothing else, so one whose role is not declared has no
+ * effect. Inbox and tombstone ops have none.
+ */
+export declare function fieldEffects(schema: ReplicaSchema, op: Op): Op[];
 /** Validate complete ordered effects before any capability or reduction work. */
-export declare function validCommandEffects(schema: ReplicaSchema, op: import("./op").Op): boolean;
+export declare function validCommandEffects(schema: ReplicaSchema, op: Op): boolean;
