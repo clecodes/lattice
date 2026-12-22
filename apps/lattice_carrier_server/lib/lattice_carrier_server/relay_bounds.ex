@@ -129,16 +129,25 @@ defmodule LatticeCarrierServer.RelayBounds do
   end
 
   @doc """
-  Admit `op` only if it can be served: it survives the socket's round trip and
-  fits one page with a full-length cursor. It cannot arrive unencodable over a
-  socket, but a direct `Holder` caller could otherwise store an operation no
-  pull serves.
+  Admit `op` only if it can be served and read: it survives the socket's round
+  trip, fits one page with a full-length cursor, and has the portable shape every
+  client reads (`Wire.portable_admission?/1`, row 769). It cannot arrive
+  unencodable over a socket, but a direct `Holder` caller could otherwise store
+  an operation no pull serves. A stored operation is never measured by the
+  portable rule, so a log that already holds one keeps serving.
   """
   @spec admit_op(term()) :: :ok | {:error, :op_too_large | :op_unencodable}
   def admit_op(op) do
     case encoded_size(op) do
-      {:ok, size} -> if size > max_op_bytes(), do: {:error, :op_too_large}, else: :ok
-      :unmeasured -> {:error, :op_unencodable}
+      {:ok, size} ->
+        cond do
+          size > max_op_bytes() -> {:error, :op_too_large}
+          not Wire.portable_admission?(op) -> {:error, :op_unencodable}
+          true -> :ok
+        end
+
+      :unmeasured ->
+        {:error, :op_unencodable}
     end
   end
 

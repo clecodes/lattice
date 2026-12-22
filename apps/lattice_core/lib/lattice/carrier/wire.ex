@@ -18,7 +18,11 @@ defmodule Lattice.Carrier.Wire do
   An op frame carries a delegation only in the shape the TypeScript client admits:
   `parent_id` present (null or text), `expires_epoch` absent or an integer in 0..2^53-1, and
   canonical base64 for every key, signature and binary term (row 214). Body integers keep
-  their uint64 range.
+  their uint64 range when read.
+
+  `decode_op/1` and `encode_op_checked/1` also read and serve operations a log already
+  stores, so the narrower rule for a new operation (row 769) is separate:
+  `portable_admission?/1`, applied where an operation is authored or enters a log.
   """
 
   alias Lattice.Authority.Delegation
@@ -128,6 +132,52 @@ defmodule Lattice.Carrier.Wire do
     do: Enum.all?(value, fn {k, v} -> portable_leases?(k) and portable_leases?(v) end)
 
   def portable_leases?(_value), do: true
+
+  @doc """
+  Whether a new operation has the shape every client reads (row 769, D-1004).
+
+  Integers in a command's argument list and in any `cap` are at most 2^53-1, and every
+  delegation has 32-byte keys and a 64-byte signature. Ticks and every other body integer
+  keep their uint64 range. This is an admission rule only: an operation a log already stores
+  is still decoded, encoded and served when it does not hold.
+  """
+  @spec portable_admission?(Op.t()) :: boolean()
+  def portable_admission?(%Op{body: body, cap: cap} = op) do
+    portable_integers?(op.kind, body, cap) and every_term?(body, &delegation_widths?/1) and
+      every_term?(cap, &delegation_widths?/1)
+  end
+
+  @doc "The integer half of `portable_admission?/1`."
+  @spec portable_integers?(Op.kind(), term(), term()) :: boolean()
+  def portable_integers?(kind, body, cap),
+    do:
+      every_term?(command_args(kind, body), &safe_integer?/1) and
+        every_term?(cap, &safe_integer?/1)
+
+  # A command body of any other shape has no argument list, and the judge quarantines it.
+  defp command_args(:command, {_name, args}) when is_list(args), do: args
+  defp command_args(_kind, _body), do: nil
+
+  defp safe_integer?(value) when is_integer(value), do: value <= @max_json_safe_integer
+  defp safe_integer?(_value), do: true
+
+  defp delegation_widths?(%Delegation{issuer: issuer, audience: audience, sig: sig}),
+    do:
+      match?(<<_::binary-size(32)>>, issuer) and match?(<<_::binary-size(32)>>, audience) and
+        match?(<<_::binary-size(64)>>, sig)
+
+  defp delegation_widths?(_value), do: true
+
+  defp every_term?(%MapSet{} = value, fun), do: Enum.all?(value, &every_term?(&1, fun))
+  defp every_term?(value, fun) when is_list(value), do: Enum.all?(value, &every_term?(&1, fun))
+
+  defp every_term?(value, fun) when is_tuple(value),
+    do: value |> Tuple.to_list() |> every_term?(fun)
+
+  defp every_term?(value, fun) when is_map(value) and not is_struct(value),
+    do: Enum.all?(value, fn {k, v} -> every_term?(k, fun) and every_term?(v, fun) end)
+
+  defp every_term?(value, fun), do: fun.(value)
 
   @doc """
   Whether every atom name in a signable term, delegation names included, is on

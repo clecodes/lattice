@@ -81,8 +81,9 @@ defmodule Lattice.Op do
   pending, so every production path that authors a locally signed op uses this instead of
   `new/6`. `Lattice.Sim` stays on `new/6`: adversarial tests author off-list names through it.
 
-  It likewise refuses, with `{:error, :unportable_integer}`, a delegation whose `expires_epoch`
-  is above 2^53-1, which no peer admits (row 214).
+  It likewise refuses, with `{:error, :unportable_integer}`, an integer above 2^53-1 in a
+  delegation's `expires_epoch` (row 214), a command's argument list or a cap (row 769,
+  `Lattice.Carrier.Wire.portable_integers?/3`), which no carrier admits as a new op.
   """
   @spec authored(Identity.t(), String.t(), [id()], kind(), term(), keyword()) ::
           {:ok, t()} | {:error, :unknown_atom | :unportable_integer}
@@ -95,7 +96,8 @@ defmodule Lattice.Op do
       not (Wire.listed_term?(body) and Wire.listed_term?(cap)) ->
         {:error, :unknown_atom}
 
-      not (Wire.portable_leases?(body) and Wire.portable_leases?(cap)) ->
+      not (Wire.portable_leases?(body) and Wire.portable_leases?(cap) and
+               Wire.portable_integers?(kind, body, cap)) ->
         {:error, :unportable_integer}
 
       true ->

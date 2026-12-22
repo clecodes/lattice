@@ -311,6 +311,13 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       township_wire_delegation_shape_refusal(),
       township_wire_noncanonical_integer_refusal(),
       township_wire_depth_refusal(),
+      township_wire_high_ticks(),
+      township_wire_high_dormant_ticks(),
+      township_wire_high_integer_positions(),
+      township_wire_high_recovery_claims(),
+      township_wire_high_recovery_policies(),
+      township_delegation_chain(),
+      township_wire_number_spelling_refusal(),
       township_beacon_witnessed_high_legacy(),
       township_beacon_witnessed_high_nonroot(),
       township_beacon_witnessed_raw_duplicate_deps(),
@@ -4546,7 +4553,7 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
   end
 
   # Row 211: a non-canonical decimal integer string refuses the batch on the BEAM. Canonical
-  # values above 2^53-1 are deliberately absent (row 212: the TS side refuses them).
+  # values above 2^53-1 are covered by `township_wire_high_integer_positions` (row 769).
   defp township_wire_noncanonical_integer_refusal do
     {sim, log, post2, good1, good2} = wire_posted_sim("wire-noncanonical-integer")
     arg = fn term -> ["tuple", [["atom", "post"], ["list", [term]]]] end
@@ -4688,6 +4695,447 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
             cap_refused ++ controls ++ genesis_refused ++ genesis_controls ++ mapset_cases
       }
     )
+  end
+
+  # Row 769: ticks and `dormant_ticks` cover the whole uint64 range. Every sum here is off by
+  # one from a value that a double cannot tell apart, so a rounded comparison gives another verdict.
+  @high_dormant_ticks 9_007_199_254_740_993
+  @high_heartbeat_tick 9_007_199_254_740_995
+
+  defp township_wire_high_ticks do
+    sim =
+      Sim.new(Matter, "replica:matter:wire-high-ticks", ["clerk", "resident", "neighbor"],
+        seed: "township:wire-high-ticks"
+      )
+
+    ops = [:close_matter, :reopen_matter]
+    earliest = @high_heartbeat_tick + @high_dormant_ticks
+    max = Canonical.max_integer()
+
+    {sim, _genesis} =
+      Sim.create_replica(sim, "clerk",
+        policies: %{clerk: %{successor: "resident", dormant_ticks: @high_dormant_ticks}}
+      )
+
+    {sim, _} = Sim.heartbeat(sim, "clerk", :clerk, @high_heartbeat_tick)
+    sim = Sim.sync_all(sim)
+    {sim, early} = Sim.succeed(sim, "resident", :clerk, at_tick: earliest - 1, ops: ops)
+    {sim, honored} = Sim.succeed(sim, "resident", :clerk, at_tick: earliest, ops: ops)
+    sim = Sim.sync_all(sim)
+    {sim, _back} = Sim.transfer(sim, "resident", "clerk", :clerk, at_tick: max, ops: ops)
+    sim = Sim.sync_all(sim)
+    # The next claim would need a tick past the uint64 range.
+    {sim, unreachable} = Sim.succeed(sim, "resident", :clerk, at_tick: max, ops: ops)
+    sim = Sim.sync_all(sim)
+    {sim, closed} = Sim.command(sim, "clerk", :close_matter, [])
+    sim = Sim.sync_all(sim)
+
+    log = Sim.log(sim, "clerk")
+    assert_authority_honored!(log, honored.id)
+    assert_authority_reason!(log, early.id, :premature_succession)
+    assert_authority_reason!(log, unreachable.id, :premature_succession)
+
+    judged_scenario("township_wire_high_ticks", sim, log, %{
+      "case" => "wire_high_ticks",
+      "honoredOperationId" => closed.id
+    })
+  end
+
+  defp township_wire_high_dormant_ticks do
+    sim =
+      Sim.new(Matter, "replica:matter:wire-high-dormant", ["clerk", "resident"],
+        seed: "township:wire-high-dormant"
+      )
+
+    ops = [:close_matter, :reopen_matter]
+    max = Canonical.max_integer()
+
+    {sim, _genesis} =
+      Sim.create_replica(sim, "clerk",
+        policies: %{clerk: %{successor: "resident", dormant_ticks: max}}
+      )
+
+    sim = Sim.sync_all(sim)
+    {sim, early} = Sim.succeed(sim, "resident", :clerk, at_tick: max - 1, ops: ops)
+    {sim, honored} = Sim.succeed(sim, "resident", :clerk, at_tick: max, ops: ops)
+    sim = Sim.sync_all(sim)
+    log = Sim.log(sim, "clerk")
+    assert_authority_reason!(log, early.id, :premature_succession)
+    assert_authority_honored!(log, honored.id)
+
+    judged_scenario("township_wire_high_dormant_ticks", sim, log, %{
+      "case" => "wire_high_dormant_ticks",
+      "honoredOperationId" => honored.id
+    })
+  end
+
+  # Rows 212, 609 and 769: a uint64 above 2^53-1 at any position a signed op can carry it is
+  # judged on its own op. No position refuses the history. A built-in command that takes the
+  # value as an argument is absent: admission refuses a new one (D-1004).
+  defp township_wire_high_integer_positions do
+    {sim, _log, _post2, _good1, _good2} = wire_posted_sim("wire-high-positions")
+    clerk = Sim.identity(sim, "clerk")
+    replica = Sim.replica(sim)
+
+    {:genesis, root, _policies} =
+      sim |> Sim.log("clerk") |> Log.topo_ops() |> hd() |> Map.fetch!(:body)
+
+    lateral =
+      Delegation.new(clerk, replica, clerk.pub,
+        ops: [:close_matter],
+        roles: [:clerk],
+        parent_id: root.id
+      )
+
+    bodies =
+      for high <- [@high_dormant_ticks, Canonical.max_integer()],
+          {name, kind, body, cap} <- [
+            {"command extra tuple element", :command, {:post, ["x"], high}, root.id},
+            {"command integer argument", :command, {:post, high}, root.id},
+            {"command tuple argument", :command, {:post, {high}}, root.id},
+            {"command map argument", :command, {:post, %{"k" => high}}, root.id},
+            {"command one-element tuple", :command, {high}, root.id},
+            {"command list body", :command, [:post, [high]], root.id},
+            {"command map body", :command, %{post: [high]}, root.id},
+            {"command mapset body", :command, MapSet.new([high]), root.id},
+            {"command integer body", :command, high, root.id},
+            {"command integer name", :command, {high, ["x"]}, root.id},
+            {"command nil name", :command, {nil, [high]}, root.id},
+            {"command binary name", :command, {"post", [high]}, root.id},
+            {"command unknown name", :command, {:genesis, [high]}, root.id},
+            {"command arity", :command, {:post, [high, 1]}, root.id},
+            {"command integer cap", :command, {:post, ["x"]}, high},
+            {"command list cap", :command, {:post, ["x"]}, [high]},
+            {"revoke integer id", :authority, {:revoke, high}, nil},
+            {"heartbeat integer role", :authority, {:heartbeat, high, 1}, nil},
+            {"heartbeat undeclared role", :authority, {:heartbeat, :moderator, high}, nil},
+            {"heartbeat cap", :authority, {:heartbeat, :clerk, 1}, high},
+            {"heartbeat extra element", :authority, {:heartbeat, :clerk, 1, high}, nil},
+            {"transfer integer role", :authority, {:transfer, high, lateral, 1}, nil},
+            {"succeed tuple proof", :authority, {:succeed, :clerk, lateral, {high}}, nil},
+            {"grant integer", :authority, {:grant, high}, nil},
+            {"transfer integer delegation", :authority, {:transfer, :clerk, high, 1}, nil},
+            {"succeed integer delegation", :authority, {:succeed, :clerk, high, high}, nil},
+            {"genesis integer delegation", :authority, {:genesis, high, %{}}, nil},
+            {"genesis policy value", :authority, {:genesis, root, %{clerk: high}}, nil},
+            {"genesis policy key", :authority, {:genesis, root, %{high => 1}}, nil},
+            {"genesis policies integer", :authority, {:genesis, root, high}, nil},
+            {"authority integer", :authority, high, nil},
+            {"authority integer head", :authority, {high, 1}, nil},
+            {"beacon body epoch", :authority, {:beacon, high, %{}}, nil},
+            {"beacon claim epoch", :authority, {:beacon, 1, %{claim: %{epoch: high}}}, nil},
+            {"beacon claim integer", :authority, {:beacon, 1, %{claim: high}}, nil},
+            {"tombstone", :tombstone, {:tombstone, high}, nil},
+            {"tombstone cap", :tombstone, {:tombstone, "x"}, high},
+            {"inbox", :inbox, {:request, high}, nil}
+          ] do
+        {"#{name} #{high}", kind, body, cap}
+      end
+
+    {sim, named} =
+      Enum.reduce(bodies, {sim, []}, fn {name, kind, body, cap}, {acc, named} ->
+        {acc, op} = Sim.append(acc, "clerk", kind, body, cap: cap)
+        {acc, [%{"name" => name, "operationId" => op.id} | named]}
+      end)
+
+    sim = Sim.sync_all(sim)
+    {sim, last} = Sim.command(sim, "resident", :post, ["after every one of them"])
+    sim = Sim.sync_all(sim)
+    log = Sim.log(sim, "clerk")
+    assert_authority_honored!(log, last.id)
+
+    unless "after every one of them" in Lattice.state(Matter, log).posts do
+      raise "expected the later post to be honored"
+    end
+
+    judged_scenario("township_wire_high_integer_positions", sim, log, %{
+      "case" => "wire_high_integer_positions",
+      "honoredOperationId" => last.id,
+      "positions" => Enum.reverse(named)
+    })
+  end
+
+  # Row 769: a recovery claim and a recovery policy keep their own reasons for a high integer.
+  defp township_wire_high_recovery_claims do
+    {sim, _root, _policies, claim, signers} = high_recovery_sim("claims")
+    max = Canonical.max_integer()
+
+    {sim, ids} =
+      Enum.reduce(
+        [
+          {:unsupported_recovery_version,
+           SuccessionCertificate.new(%{claim | version: max}, signers)},
+          {:malformed_recovery_certificate,
+           %{SuccessionCertificate.new(claim, signers) | signatures: [max]}},
+          {:malformed_recovery_certificate, %{claim: max, signatures: []}}
+        ],
+        {sim, []},
+        fn {reason, certificate}, {acc, ids} ->
+          {acc, op} = Sim.succeed(acc, "resident", :clerk, certificate: certificate)
+          {acc, [{op.id, reason} | ids]}
+        end
+      )
+
+    {sim, honored} =
+      Sim.succeed(sim, "resident", :clerk, certificate: SuccessionCertificate.new(claim, signers))
+
+    sim = Sim.sync_all(sim)
+    log = Sim.log(sim, "clerk")
+    for {id, reason} <- ids, do: assert_authority_reason!(log, id, reason)
+    assert_authority_honored!(log, honored.id)
+
+    judged_scenario("township_wire_high_recovery_claims", sim, log, %{
+      "case" => "wire_high_recovery_claims",
+      "honoredOperationId" => honored.id
+    })
+  end
+
+  defp township_wire_high_recovery_policies do
+    {sim, root, policies, claim, signers} = high_recovery_sim("policies")
+    max = Canonical.max_integer()
+
+    # The last valid genesis decides the policy, so the claims are judged under the threshold.
+    sim =
+      Enum.reduce([:version, :threshold], sim, fn field, acc ->
+        policy = put_in(policies, [:clerk, :recovery, field], max)
+        {acc, _op} = Sim.append(acc, "clerk", :authority, {:genesis, root, policy})
+        acc
+      end)
+
+    sim = Sim.sync_all(sim)
+    certificate = SuccessionCertificate.new(claim, signers)
+    {sim, witnessed} = Sim.succeed(sim, "resident", :clerk, certificate: certificate)
+    {sim, dormant} = Sim.succeed(sim, "resident", :clerk, at_tick: max)
+    sim = Sim.sync_all(sim)
+    {sim, last} = Sim.command(sim, "clerk", :close_matter, [])
+    sim = Sim.sync_all(sim)
+    log = Sim.log(sim, "clerk")
+
+    for op <- [witnessed, dormant],
+        do: assert_authority_reason!(log, op.id, :invalid_recovery_policy)
+
+    assert_authority_honored!(log, last.id)
+
+    judged_scenario("township_wire_high_recovery_policies", sim, log, %{
+      "case" => "wire_high_recovery_policies",
+      "honoredOperationId" => last.id
+    })
+  end
+
+  defp high_recovery_sim(suffix) do
+    sim =
+      Sim.new(
+        Matter,
+        "replica:matter:wire-high-recovery-#{suffix}",
+        ["clerk", "resident", "w0", "w1"],
+        seed: "township:wire-high-recovery-#{suffix}"
+      )
+
+    witnesses = ["w0", "w1"]
+    recovery = %{mode: :witnessed, version: 1, witnesses: witnesses, threshold: 2}
+
+    {sim, genesis} =
+      Sim.create_replica(sim, "clerk",
+        policies: %{clerk: %{successor: "resident", recovery: recovery}}
+      )
+
+    {:genesis, root, policies} = genesis.body
+
+    {:ok, claim} =
+      SuccessionCertificate.claim(
+        Sim.replica(sim),
+        :clerk,
+        Sim.identity(sim, "clerk").pub,
+        genesis.id,
+        Sim.identity(sim, "resident").pub,
+        policies.clerk.recovery
+      )
+
+    {Sim.sync_all(sim), root, policies, claim, Enum.map(witnesses, &Sim.identity(sim, &1))}
+  end
+
+  # Row 769: a chain is judged from its root down, whatever its length. The widened, the
+  # orphaned and the self-rooted link each decide the reason of everything below them.
+  @chain_links 48
+
+  defp township_delegation_chain do
+    sim =
+      Sim.new(Matter, "replica:matter:delegation-chain", ["clerk", "resident"],
+        seed: "township:delegation-chain"
+      )
+
+    {sim, _genesis} = Sim.create_replica(sim, "clerk")
+    sim = Sim.sync_all(sim)
+
+    {:genesis, root, _policies} =
+      sim |> Sim.log("clerk") |> Log.topo_ops() |> hd() |> Map.fetch!(:body)
+
+    {sim, links} = extend_chain(sim, root, @chain_links, [:post])
+    tip = List.last(links)
+    middle = Enum.at(links, div(@chain_links, 2) - 1)
+    orphan = %{root | id: String.duplicate("A", 43)}
+
+    {sim, [widened | _] = below_widened} = extend_chain(sim, middle, 3, [:post, :admit])
+    {sim, [_missing | _] = below_missing} = extend_chain(sim, orphan, 3, [:post])
+    clerk = Sim.identity(sim, "clerk")
+
+    unrooted = Delegation.genesis(clerk, Sim.replica(sim), ops: [:post], roles: [])
+    {sim, _op} = Sim.append(sim, "clerk", :authority, {:grant, unrooted})
+    {sim, below_unrooted} = extend_chain(sim, unrooted, 2, [:post])
+
+    foreign = Delegation.genesis(clerk, "replica:matter:elsewhere", ops: [:post], roles: [])
+    {sim, _op} = Sim.append(sim, "clerk", :authority, {:grant, foreign})
+    {sim, below_foreign} = extend_chain(sim, foreign, 2, [:post])
+    sim = Sim.sync_all(sim)
+
+    {sim, cited} =
+      Enum.reduce(
+        [tip, middle, widened] ++
+          Enum.map([below_widened, below_missing, below_unrooted, below_foreign], &List.last/1),
+        {sim, []},
+        fn delegation, {acc, cited} ->
+          realm = if delegation.audience == clerk.pub, do: "clerk", else: "resident"
+
+          {acc, op} =
+            Sim.append(acc, realm, :command, {:post, ["cites #{length(cited)}"]},
+              cap: delegation.id
+            )
+
+          {Sim.sync_all(acc), [op.id | cited]}
+        end
+      )
+
+    log = Sim.log(sim, "clerk")
+    [tip_post | _] = Enum.reverse(cited)
+    assert_authority_honored!(log, tip_post)
+
+    unless "cites 0" in Lattice.state(Matter, log).posts do
+      raise "expected a command citing the last link to be honored"
+    end
+
+    judged_scenario("township_delegation_chain", sim, log, %{
+      "case" => "delegation_chain",
+      "honoredOperationId" => tip_post
+    })
+  end
+
+  # Each link is issued by the audience of the one above it, alternating between two realms.
+  defp extend_chain(sim, parent, count, ops) do
+    keys = Map.new(["clerk", "resident"], &{Sim.identity(sim, &1).pub, &1})
+
+    Enum.reduce(1..count, {sim, parent, []}, fn _n, {acc, above, links} ->
+      issuer = Map.fetch!(keys, above.audience)
+      audience = if issuer == "clerk", do: "resident", else: "clerk"
+
+      link =
+        Delegation.new(
+          Sim.identity(acc, issuer),
+          Sim.replica(acc),
+          Sim.identity(acc, audience).pub,
+          ops: ops,
+          parent_id: above.id
+        )
+
+      acc = Sim.sync_all(acc)
+      {acc, _op} = Sim.append(acc, issuer, :authority, {:grant, link})
+      {acc, link, [link | links]}
+    end)
+    |> then(fn {acc, _tip, links} -> {acc, Enum.reverse(links)} end)
+  end
+
+  # Row 214 residual: a JSON number written with a fraction or an exponent is a float to the
+  # BEAM, so no integer position takes it. The cases are whole message texts: a parsed value no
+  # longer shows how a number was written.
+  defp township_wire_number_spelling_refusal do
+    {sim, log, post2, good1, good2} = wire_posted_sim("wire-number-spelling")
+
+    grant =
+      log |> Log.topo_ops() |> Enum.find(&match?({:grant, _}, &1.body)) |> CarrierWire.encode_op()
+
+    slot = 12_345_678
+    ["tuple", [tag, ["delegation", d]]] = grant["body"]
+    arg = fn term -> Map.put(good1, "body", ["tuple", [["atom", "post"], ["list", [term]]]]) end
+
+    positions = [
+      {"argument", arg.(["int", slot])},
+      {"cap", Map.put(good1, "cap", ["int", slot])},
+      {"tick", Map.put(good1, "body", ["tuple", [["atom", "heartbeat"], ["int", slot]]])},
+      {"lease",
+       Map.put(grant, "body", [
+         "tuple",
+         [tag, ["delegation", Map.put(d, "expires_epoch", slot)]]
+       ])}
+    ]
+
+    spelled = fn frame, token ->
+      text = Jason.encode!(%{"type" => "ops", "ops" => [frame, good2]})
+      [before, rest] = String.split(text, Integer.to_string(slot))
+      before <> token <> rest
+    end
+
+    floats = ["3.0", "3.000", "3e0", "3E0", "3e+0", "30e-1", "0.3e1", "-0.0", "0e5", "3.5"]
+
+    rounded = [
+      "2.99999999999999999999",
+      "9007199254740993",
+      "1e2",
+      "1e22",
+      "99999999999999999999"
+    ]
+
+    refused =
+      for {position, frame} <- positions, token <- floats ++ rounded do
+        wire_text_case("#{position} #{token}", "malformed_op", spelled.(frame, token))
+      end ++
+        [
+          wire_text_case(
+            "version 1.0",
+            "malformed_op",
+            String.replace(spelled.(arg.(["int", slot]), "3"), ~s("v":1), ~s("v":1.0))
+          )
+        ]
+
+    quoted = arg.(["bin", Base.encode64("3.0")]) |> Map.put("note", ~s(a \\" 3.0 "1e2" \\\\))
+
+    admitted = [
+      wire_text_case("argument 3", "admit", spelled.(arg.(["int", slot]), "3")),
+      wire_text_case("argument -0", "admit", spelled.(arg.(["int", slot]), "-0")),
+      wire_text_case(
+        "argument text 2^64-1",
+        "admit",
+        spelled.(arg.(["int", slot]), ~s("18446744073709551615"))
+      ),
+      wire_text_case(
+        "quoted spellings",
+        "admit",
+        Jason.encode!(%{"type" => "ops", "ops" => [quoted, good2]})
+      ),
+      wire_text_case(
+        "a member no reader uses",
+        "admit",
+        spelled.(Map.put(good1, "extra", slot), "3.0")
+      )
+    ]
+
+    capability_scenario_with_canonical_ops("township_wire_number_spelling_refusal", sim, log, %{
+      "case" => "wire_number_spelling_refusal",
+      "honoredOperationId" => post2.id,
+      "wireTextCases" => refused ++ admitted
+    })
+  end
+
+  defp wire_text_case(name, decode, text) do
+    with {:ok, %{"ops" => frames}} <- Jason.decode(text) do
+      case {decode, CarrierWire.decode_ops(frames)} do
+        {"admit", {:ok, _}} -> :ok
+        {"malformed_op", {:error, :malformed_op}} -> :ok
+        other -> raise "wire text case #{name} disagrees with BEAM: #{inspect(other)}"
+      end
+    else
+      other -> raise "wire text case #{name} is not JSON: #{inspect(other)}"
+    end
+
+    %{"name" => name, "decode" => decode, "textBase64" => Base.encode64(text)}
   end
 
   defp wrap_depth(:list, inner), do: ["list", [inner]]
@@ -5809,6 +6257,23 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     name
     |> capability_scenario(sim, log, evidence)
     |> Map.put(:canonicalOps, canonical_ops(log))
+  end
+
+  # The same scenario with BEAM's reason for every refused operation, commands included.
+  defp judged_scenario(name, sim, log, evidence) do
+    reasons =
+      Matter
+      |> Authority.analyze(log)
+      |> Map.fetch!(:reasons)
+      |> Enum.map(fn {id, reason} -> [id, Atom.to_string(reason)] end)
+      |> Enum.sort()
+
+    capability_scenario_with_canonical_ops(
+      name,
+      sim,
+      log,
+      Map.put(evidence, "quarantineReasons", reasons)
+    )
   end
 
   defp assert_authority_reason!(log, op_id, expected_reason) do
