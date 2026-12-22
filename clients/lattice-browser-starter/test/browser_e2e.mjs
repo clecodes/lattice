@@ -119,6 +119,19 @@ try {
   await stewardPage.getByText("Welcome to the unified Lattice demo relay!").waitFor({ timeout: 20_000 });
   await neighborPage.getByText("Welcome to the unified Lattice demo relay!").waitFor({ timeout: 20_000 });
 
+  // A role the relay does not serve is refused, and choosing one that it serves then connects.
+  // Its own context: one browser profile opens an identity in one tab only.
+  const refusedPage = await (await browser.newContext()).newPage();
+  refusedPage.on("pageerror", (err) => pageErrors.push(`refused: ${err.message}`));
+  await refusedPage.goto(`http://127.0.0.1:${WEB_PORT}/?role=founder`, { waitUntil: "networkidle" });
+  await refusedPage.getByTestId("boot-error").getByText("No demo identity is named \"founder\"").waitFor({ timeout: 10_000 });
+  assert.equal(await refusedPage.getByTestId("role-select").inputValue(), "");
+  assert.equal(await refusedPage.getByText("Welcome to the unified Lattice demo relay!").count(), 0);
+  await refusedPage.getByTestId("role-select").selectOption("steward");
+  await refusedPage.getByText("Welcome to the unified Lattice demo relay!").waitFor({ timeout: 20_000 });
+  assert.equal(await refusedPage.getByTestId("boot-error").count(), 0);
+  await refusedPage.close();
+
   // Confirm Phoenix LiveView connected over LiveView WebSocket and rendered our seeded relay matter
   await liveViewPage.getByText("Maple Creek Footbridge Repair").first().waitFor({ timeout: 20_000 });
   await liveViewPage.getByText("Timber deck keeps maintenance local and within budget.").first().waitFor({ timeout: 20_000 });
