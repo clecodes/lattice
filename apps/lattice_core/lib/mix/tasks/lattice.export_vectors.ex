@@ -273,6 +273,7 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       township_authority_malformed_transfer(),
       township_authority_undeclared_role_tick(),
       township_authority_tuple_arity(),
+      township_authority_cap_on_non_command(),
       township_foreign_replica_injection(),
       township_authority_cross_replica_replay(),
       township_link_election(),
@@ -3144,6 +3145,38 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       [{continuation, :unauthorized_continuation}, {exact_claim, :unauthorized_succession}] ++
         Enum.map(cited, &{&1, :no_capability})
     )
+  end
+
+  # Row 768: only a command cites a capability. The `cap` of any other kind is signed but never
+  # read, so its value changes neither the op's effect nor its reason.
+  defp township_authority_cap_on_non_command do
+    {sim, root} = authority_shape_sim("cap-on-non-command")
+    unread = ["unknown", <<0xFF, 0xFE>>, 7, :extra, [], %{}]
+    delegations = shape_delegations(sim, root, "clerk", "resident", length(unread) + 1)
+    {revoked, granted} = List.pop_at(delegations, -1)
+
+    sim =
+      Enum.zip(granted, unread)
+      |> Enum.reduce(sim, fn {delegation, cap}, acc ->
+        {acc, _} = Sim.append(acc, "clerk", :authority, {:grant, delegation}, cap: cap)
+        acc
+      end)
+
+    {sim, _} = Sim.append(sim, "clerk", :authority, {:grant, revoked})
+    {sim, _} = Sim.append(sim, "clerk", :authority, {:revoke, revoked.id}, cap: 7)
+    sim = Sim.sync_all(sim)
+
+    {sim, _request} =
+      Sim.append(sim, "resident", :inbox, {:request, "minutes", {:post, []}}, cap: 7)
+
+    {sim, tombstone} = Sim.append(sim, "resident", :tombstone, {:extra}, cap: 7)
+    {sim, _honored} = post_with_caps(sim, "resident", Enum.map(granted, & &1.id))
+    {sim, [after_revoke]} = post_with_caps(sim, "resident", [revoked.id])
+
+    authority_shape_scenario("township_authority_cap_on_non_command", sim, [
+      {tombstone, :unauthorized_tombstone},
+      {after_revoke, :revoked_capability}
+    ])
   end
 
   defp authority_shape_sim(label) do

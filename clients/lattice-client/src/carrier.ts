@@ -2084,11 +2084,12 @@ function binBytes(term: DecodedTerm | undefined): Uint8Array {
   throw new Error("expected bin term");
 }
 
+/**
+ * `cap` may hold any signable term. One that is not text cites no delegation: a command then has
+ * no capability, and no other kind of op reads its `cap`.
+ */
 function capabilityId(term: DecodedTerm): string | null {
-  if (term === null) return null;
-  const value = binaryUtf8(term);
-  if (value === null) throw new Error("expected capability id");
-  return value;
+  return binaryUtf8(term);
 }
 
 function delegationTerm(term: DecodedTerm | undefined): DelegationTerm {
