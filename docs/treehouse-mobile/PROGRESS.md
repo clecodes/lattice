@@ -200,6 +200,16 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-22 · fix(treehouse-mobile): remove the founder seed fallback (row 763 Part D)
+
+The demo host was redeployed on 2026-12-22: it serves `/demo-seed/steward` and answers 404 for `/demo-seed/founder`
+(reported by the operator thread, not checked from here). `loadDemoIdentity` now asks only for the role it was given. A
+steward seed that is not served fails with `demo_seed_fetch_failed:steward:404` (or `:invalid_json` for an app-shell
+reply), and `/demo-seed/founder` is never requested. The fallback test became that test; it failed before the change
+(missing rejection). The other seed-bound tests name the steward, because `founder` is no longer a role `fetchDemoSeed`
+accepts. The README and 05 now describe the deploy as done. Ran: `tsc --noEmit` (exit 0), `npm run test:core` (558 of 558
+pass). Not run: any smoke or observer script, any simulator or device. Tier: Core.
+
 ### 2026-12-22 · fix(lattice-client): only commands write state, in every Treehouse projection
 
 The thread timeline takes its post effects from lattice-client `fieldEffects`, the selector `materialize` and

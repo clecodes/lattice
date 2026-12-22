@@ -35,7 +35,7 @@ export const DEMO_KEYS_PUBLIC =
 
 export async function fetchDemoSeed(
   origin: string,
-  role: DemoRole | "founder" | "observer",
+  role: DemoRole | "observer",
   fetchImpl?: FetchLike,
 ): Promise<{ realm: string; seedHex: string }> {
   const base = origin.replace(/\/$/, "");
@@ -56,17 +56,6 @@ export async function fetchDemoSeed(
 
 /** Load one public demo identity. The seed goes straight into the signer and is never kept or logged. */
 export async function loadDemoIdentity(origin: string, role: DemoRole): Promise<MobileIdentity> {
-  let seed: { realm: string; seedHex: string };
-  try {
-    seed = await fetchDemoSeed(origin, role);
-  } catch (error) {
-    // Until Part D (after the host is redeployed), a host that does not serve the steward seed still serves the
-    // retired founder seed. Only "not served" falls back: a 404 or a non-JSON reply. A timeout,
-    // a network failure, an oversized reply or any other status is not retried against another seed.
-    const reason = error instanceof Error ? error.message : "";
-    const notServed = role === "steward" && /^demo_seed_fetch_failed:steward:(404|invalid_json)$/.test(reason);
-    if (!notServed) throw error;
-    seed = await fetchDemoSeed(origin, "founder");
-  }
+  const seed = await fetchDemoSeed(origin, role);
   return createIdentityFromSeedHex(seed.realm, seed.seedHex, "demo-seed");
 }
