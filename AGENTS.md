@@ -81,6 +81,7 @@ All tests must pass and formatting must be clean before considering any change d
 - `docs/lattice2_design.md` — the Lattice 2.0 design (replicas on a capability-attested op log)
 - `docs/adr/` — architecture decision records (canonical encoding, hash-DAG causality, quarantine, succession)
 - `docs/threat_model_v2.md` — the v2 threat model
+- `docs/threat_model_current.md` — the threat model for the relay, demo testbed, clients and Treehouse groups
 - `docs/path_to_real.md` — POC-to-real gap analysis
 - `docs/lattice_poc_status.md` — requirement-by-requirement POC status
 - `plans/` — the advisor plan index (self-contained improvement plans; read `plans/README.md` first)
