@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import {
   carrierOpsToSemanticOps,
+  localOpLogText,
   connectCarrierWebSocket,
   type CarrierOpFrame,
   type CarrierVerifier,
@@ -87,7 +88,7 @@ try {
 
   const localOps = carrierOpsToSemanticOps(vector.clientDivergedCarrierOps, vector.realmByPubkey);
   const values = new Map<string, string>([
-    [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), JSON.stringify(localOps)],
+    [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), localOpLogText(localOps)],
     [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), JSON.stringify(vector.clientDivergedCarrierOps)],
     [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), "[]"],
   ]);
