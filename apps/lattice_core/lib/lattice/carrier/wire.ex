@@ -143,8 +143,8 @@ defmodule Lattice.Carrier.Wire do
   """
   @spec portable_admission?(Op.t()) :: boolean()
   def portable_admission?(%Op{body: body, cap: cap} = op) do
-    portable_integers?(op.kind, body, cap) and every_term?(body, &delegation_widths?/1) and
-      every_term?(cap, &delegation_widths?/1)
+    portable_integers?(op.kind, body, cap) and portable_delegations?(body) and
+      portable_delegations?(cap)
   end
 
   @doc "The integer half of `portable_admission?/1`."
@@ -153,6 +153,10 @@ defmodule Lattice.Carrier.Wire do
     do:
       every_term?(command_args(kind, body), &safe_integer?/1) and
         every_term?(cap, &safe_integer?/1)
+
+  @doc "The delegation half of `portable_admission?/1`, for one signable term."
+  @spec portable_delegations?(term()) :: boolean()
+  def portable_delegations?(term), do: every_term?(term, &delegation_widths?/1)
 
   # A command body of any other shape has no argument list, and the judge quarantines it.
   defp command_args(:command, {_name, args}) when is_list(args), do: args

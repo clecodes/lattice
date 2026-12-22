@@ -83,10 +83,13 @@ defmodule Lattice.Op do
 
   It likewise refuses, with `{:error, :unportable_integer}`, an integer above 2^53-1 in a
   delegation's `expires_epoch` (row 214), a command's argument list or a cap (row 769,
-  `Lattice.Carrier.Wire.portable_integers?/3`), which no carrier admits as a new op.
+  `Lattice.Carrier.Wire.portable_integers?/3`), and with `{:error, :unportable_delegation}` a
+  delegation whose keys are not 32 bytes or whose signature is not 64
+  (`Lattice.Carrier.Wire.portable_delegations?/1`). No carrier admits either as a new op.
   """
   @spec authored(Identity.t(), String.t(), [id()], kind(), term(), keyword()) ::
-          {:ok, t()} | {:error, :unknown_atom | :unportable_integer}
+          {:ok, t()}
+          | {:error, :unknown_atom | :unportable_integer | :unportable_delegation}
   def authored(%Identity{} = identity, replica, deps, kind, body, opts \\ [])
       when is_binary(replica) and is_list(deps) and
              kind in [:command, :authority, :inbox, :tombstone] do
@@ -99,6 +102,9 @@ defmodule Lattice.Op do
       not (Wire.portable_leases?(body) and Wire.portable_leases?(cap) and
                Wire.portable_integers?(kind, body, cap)) ->
         {:error, :unportable_integer}
+
+      not (Wire.portable_delegations?(body) and Wire.portable_delegations?(cap)) ->
+        {:error, :unportable_delegation}
 
       true ->
         {:ok, new(identity, replica, deps, kind, body, opts)}

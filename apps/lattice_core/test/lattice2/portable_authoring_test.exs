@@ -3,6 +3,7 @@ defmodule Lattice.PortableAuthoringTest do
   use ExUnit.Case, async: true
 
   alias Lattice.Carrier.Wire
+  alias Lattice.Authority.Delegation
   alias Lattice.{Identity, Op}
 
   @replica "replica:portable-authoring"
@@ -49,5 +50,30 @@ defmodule Lattice.PortableAuthoringTest do
       assert {:ok, frame} = Wire.encode_op_checked(stored)
       assert {:ok, ^stored} = frame |> Jason.encode!() |> Jason.decode!() |> Wire.decode_op()
     end
+  end
+
+  test "a delegation key or signature of another width is refused before signing",
+       %{author: author} do
+    good = Delegation.genesis(author, @replica, ops: [:post], roles: [])
+
+    for bad <- [
+          %{good | issuer: good.issuer <> <<0>>},
+          %{good | audience: binary_part(good.audience, 0, 31)},
+          %{good | sig: good.sig <> <<0>>},
+          %{good | sig: nil}
+        ] do
+      for {kind, body, opts} <- [
+            {:authority, {:grant, bad}, []},
+            {:inbox, {:message, "server", [%{"held" => bad}]}, []},
+            {:command, {:post, ["x"]}, [cap: [bad]]}
+          ] do
+        assert {:error, :unportable_delegation} =
+                 Op.authored(author, @replica, [], kind, body, opts)
+
+        refute Wire.portable_admission?(Op.new(author, @replica, [], kind, body, opts))
+      end
+    end
+
+    assert {:ok, %Op{}} = Op.authored(author, @replica, [], :authority, {:grant, good})
   end
 end

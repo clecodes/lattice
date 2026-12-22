@@ -69,6 +69,15 @@ defmodule Lattice2.LifecycleTest do
     assert Lattice.Log.op_ids(Registry.log("tab", replica)) == before
     assert Lattice.Log.op_ids(Registry.log("server", replica)) == before
 
+    # So is a delegation no carrier admits.
+    author = Sim.identity(sim, "tab")
+    good = Lattice.Authority.Delegation.genesis(author, replica, ops: [:post], roles: [])
+    narrow = %{good | audience: binary_part(good.audience, 0, 31)}
+
+    assert {:error, :unportable_delegation} = Registry.deliver("tab", "server", replica, narrow)
+    assert {:error, :unportable_delegation} = Registry.call("tab", "server", replica, narrow)
+    assert Lattice.Log.op_ids(Registry.log("tab", replica)) == before
+
     # A listed payload still goes through.
     assert :ok = Registry.deliver("tab", "server", replica, {:post, 1})
 
