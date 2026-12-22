@@ -180,6 +180,8 @@ defmodule LatticeCarrierServer.DemoSlots do
          true <-
            base_port == 0 or (is_integer(base_port) and base_port in 1..(65_535 - @max_slots)),
          {:ok, origin} <- parse_origin(Keyword.get(config, :public_origin)),
+         # The public routes name fixed ports, so ephemeral listeners cannot serve them.
+         true <- origin == nil or base_port != 0,
          {:ok, limits} <- parse_limits(config) do
       {:ok, %{dir: Path.expand(dir), base_port: base_port, public_origin: origin, limits: limits}}
     else

@@ -125,8 +125,9 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       for bad <- [
             [base_port: 0],
             [dir: slots_dir, base_port: 70_000],
-            [dir: slots_dir, public_origin: "http://example.test"],
-            [dir: slots_dir, public_origin: "https://example.test/path"],
+            [dir: slots_dir, base_port: 4220, public_origin: "http://example.test"],
+            [dir: slots_dir, base_port: 4220, public_origin: "https://example.test/path"],
+            [dir: slots_dir, base_port: 0, public_origin: "https://example.test"],
             [dir: slots_dir, slots: -1],
             [dir: slots_dir, reclaim: true]
           ] do
@@ -208,10 +209,18 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
                DemoSlots.parse_config(dir: "x", slots: 2, claims_per_hour: 1)
 
       assert {:ok, %{public_origin: "https://demo.example"}} =
-               DemoSlots.parse_config(dir: "x", public_origin: "https://demo.example/")
+               DemoSlots.parse_config(
+                 dir: "x",
+                 base_port: 4220,
+                 public_origin: "https://demo.example/"
+               )
 
       assert {:ok, %{public_origin: "https://demo.example:8443"}} =
-               DemoSlots.parse_config(dir: "x", public_origin: "https://demo.example:8443/")
+               DemoSlots.parse_config(
+                 dir: "x",
+                 base_port: 4220,
+                 public_origin: "https://demo.example:8443/"
+               )
 
       longest =
         Enum.map_join(1..3, ".", fn _ -> String.duplicate("a", 63) end) <>
@@ -220,7 +229,19 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       assert byte_size(longest) == 253
 
       assert {:ok, _} =
-               DemoSlots.parse_config(dir: "x", public_origin: "https://" <> longest <> ":443")
+               DemoSlots.parse_config(
+                 dir: "x",
+                 base_port: 4220,
+                 public_origin: "https://" <> longest <> ":443"
+               )
+    end
+
+    # Row 677: an ephemeral listener port never matches the fixed public slot routes.
+    test "a public origin without a slot base port is refused" do
+      assert DemoSlots.parse_config(dir: "x", public_origin: "https://demo.example") == :error
+
+      assert DemoSlots.parse_config(dir: "x", base_port: 0, public_origin: "https://demo.example") ==
+               :error
     end
 
     test "a public origin with an invalid port or authority is refused" do
@@ -240,7 +261,8 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
             "https://demo.example.",
             "https://" <> Enum.map_join(1..4, ".", fn _ -> String.duplicate("a", 63) end)
           ] do
-        assert DemoSlots.parse_config(dir: "x", public_origin: origin) == :error, origin
+        config = [dir: "x", base_port: 4220, public_origin: origin]
+        assert DemoSlots.parse_config(config) == :error, origin
       end
     end
 
@@ -819,7 +841,11 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       boot!(
         manifest,
         admission_config(),
-        slots_config(slots_dir, public_origin: "https://demo.example")
+        slots_config(slots_dir,
+          base_port: free_base_port(),
+          slots: 2,
+          public_origin: "https://demo.example"
+        )
       )
 
       a = disposable()
@@ -2051,6 +2077,25 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
     do: [instances: instances, port: 0] ++ overrides
 
   defp slots_config(dir, overrides \\ []), do: Keyword.merge([dir: dir, base_port: 0], overrides)
+
+  # A base whose first two slot ports were free just now, drawn below the
+  # ephemeral range so the boot's own port-0 listeners cannot take them.
+  defp free_base_port(attempts \\ 20) do
+    base = 20_000 + :rand.uniform(20_000)
+
+    cond do
+      Enum.all?([base + 1, base + 2], &port_free?/1) -> base
+      attempts > 1 -> free_base_port(attempts - 1)
+      true -> flunk("no free slot port range")
+    end
+  end
+
+  defp port_free?(port) do
+    case :gen_tcp.listen(port, [:binary, ip: {127, 0, 0, 1}]) do
+      {:ok, socket} -> :gen_tcp.close(socket) == :ok
+      {:error, _reason} -> false
+    end
+  end
 
   defp instance_fixture(tmp_dir, name, replica) do
     author = Identity.from_seed("author", "demo-slot-author-#{name}")
