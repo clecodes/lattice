@@ -2,6 +2,9 @@
 // A field is either a CRDT register (lww / or_set / causal_list), optionally
 // gated by an authority role, or an authority register tracking a role holder.
 
+import { effectViews } from "./op";
+import type { Op } from "./op";
+
 export type CrdtKind = "lww" | "or_set" | "causal_list";
 
 export type FieldSpec =
@@ -36,8 +39,18 @@ export function authorityRole(schema: ReplicaSchema, field: string): string | nu
   return spec && isAuthorityField(spec) ? spec.authority : null;
 }
 
+/**
+ * The effects of `op` that may reach a field of `schema`. An authority op moves a role holder and
+ * nothing else, as in Elixir, where only commands write state: when the role it names is not a
+ * declared role, for example an ordinary field, it has no effect.
+ */
+export function fieldEffects(schema: ReplicaSchema, op: Op): Op[] {
+  const views = effectViews(op);
+  return op.kind === "authority" ? views.filter((view) => authorityRole(schema, view.field) !== null) : views;
+}
+
 /** Validate complete ordered effects before any capability or reduction work. */
-export function validCommandEffects(schema: ReplicaSchema, op: import("./op").Op): boolean {
+export function validCommandEffects(schema: ReplicaSchema, op: Op): boolean {
   if (op.kind !== "command" || op.effects === undefined) return true;
   if (!Array.isArray(op.effects)) return false;
   return op.effects.every((effect) => {

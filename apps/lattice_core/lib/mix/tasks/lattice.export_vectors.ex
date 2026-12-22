@@ -321,6 +321,11 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       treehouse_thread_archive(),
       treehouse_thread_conflicts(),
       treehouse_space_map_order(),
+      treehouse_thread_role_names(),
+      treehouse_space_role_names(),
+      treehouse_space_role_names_bounded(),
+      township_role_names(),
+      toolshed_role_names(),
       township_carrier_w1()
     ]
 
@@ -553,6 +558,193 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       %{name: "before partition", log: base}
     ])
   end
+
+  # A transfer or succession moves a declared role. One that names anything else, such as a state
+  # field, moves no holder, writes no field and has no reason of its own.
+  defp treehouse_thread_role_names do
+    treehouse_role_names("treehouse_thread_role_names", Treehouse.Thread, fn sim ->
+      {sim, _} = Sim.command(sim, "root", :create_thread, ["Canopy"])
+      {sim, {:post, ["cited"]}, :none}
+    end)
+  end
+
+  defp treehouse_space_role_names do
+    treehouse_role_names("treehouse_space_role_names", Treehouse.Space, &space_role_names_setup/1)
+  end
+
+  # The bounded family judges every succession, whatever its role names.
+  defp treehouse_space_role_names_bounded do
+    nonce = :crypto.hash(:sha256, "role-names") |> Base.url_encode64(padding: false)
+
+    treehouse_role_names(
+      "treehouse_space_role_names_bounded",
+      Treehouse.Space,
+      &space_role_names_setup/1,
+      "replica:treehouse:space:#{nonce}#authority:bounded-continuation-v1"
+    )
+  end
+
+  defp space_role_names_setup(sim) do
+    {sim, _} = Sim.command(sim, "root", :create_space, ["Grove"])
+    # Every Space command needs a role, so the cited delegation is found and then lacks it.
+    {sim, {:create_thread, ["thread:cited", "Cited"]}, :role_not_granted}
+  end
+
+  defp treehouse_role_names(name, module, setup, replica \\ nil) do
+    ["treehouse", kind, suffix] = String.split(name, "_", parts: 3)
+    replica = replica || "treehouse:#{kind}:#{suffix}"
+
+    {sim, log, before} =
+      role_names_log(module, replica, "treehouse-#{kind}:#{suffix}", setup)
+
+    treehouse_scenario(name, sim, log, [%{name: "before role ops", log: before}])
+  end
+
+  defp township_role_names do
+    role_names_scenario("township_role_names", Matter, "replica:matter:role-names", fn sim ->
+      {sim, _} = Sim.command(sim, "root", :set_title, ["Agenda"])
+      {sim, {:post, ["cited"]}, :none}
+    end)
+  end
+
+  defp toolshed_role_names do
+    role_names_scenario("toolshed_role_names", Tool, "replica:tool:role-names", fn sim ->
+      {sim, _} = Sim.command(sim, "root", :describe, ["6ft ladder"])
+      {sim, {:note_condition, ["cited"]}, :none}
+    end)
+  end
+
+  defp role_names_scenario(name, module, replica, setup) do
+    {sim, log, before} = role_names_log(module, replica, name, setup)
+    realms = realm_index(sim)
+
+    %{
+      name: name,
+      kind: "adversarial",
+      module: module,
+      log: log,
+      realms: realms,
+      perspectives: [%{name: "before role ops", log: before}],
+      replica: log.replica,
+      realmByPubkey: carrier_realm_by_pubkey(realms),
+      oracleCarrierOps: carrier_ops(log),
+      authorityQuarantine: authority_quarantine(module, log)
+    }
+  end
+
+  defp role_names_log(module, replica, seed, setup) do
+    sim = Sim.new(module, replica, ["root", "member", "outsider"], seed: seed)
+    {sim, genesis} = Sim.create_replica(sim, "root")
+    {:genesis, root_cap, _policies} = genesis.body
+    {sim, {command, args}, cited_reason} = setup.(sim)
+    {sim, member_cap} = Sim.grant(sim, "root", "member", ops: [command])
+    sim = Sim.sync_all(sim)
+    before = Sim.log(sim, "root")
+    [root, member, outsider] = Enum.map(["root", "member", "outsider"], &Sim.identity(sim, &1))
+
+    passed_on =
+      Delegation.new(member, sim.replica, outsider.pub, ops: [command], parent_id: member_cap.id)
+
+    from_holder =
+      Delegation.new(root, sim.replica, member.pub, ops: [command], parent_id: root_cap.id)
+
+    claim = Delegation.new(outsider, sim.replica, outsider.pub, ops: [command])
+    unrooted = Delegation.new(outsider, sim.replica, outsider.pub, ops: [])
+
+    fields = module.__lattice_fields__() |> Enum.map(&elem(&1, 0)) |> Enum.sort()
+    first = hd(fields)
+
+    # `:none` is an op with no reason. Only the bounded family gives an undeclared role one.
+    {tick_reason, continuation_reason} =
+      if String.contains?(sim.replica, "#authority:"),
+        do: {:continuation_required, :malformed_term},
+        else: {:none, :unauthorized_continuation}
+
+    # `:post` is a wire name that is no field here, and any VM that loads the modules knows it.
+    undeclared =
+      Enum.flat_map(fields ++ [:post], fn name ->
+        [
+          {"member", {:transfer, name, passed_on, 0}, :none},
+          {"root", {:transfer, name, from_holder, 0}, :none},
+          {"outsider", {:succeed, name, claim, 3}, tick_reason}
+        ]
+      end) ++
+        [
+          {"outsider", {:transfer, first, unrooted, 0}, :unrooted_delegation},
+          {"outsider", {:succeed, first, claim, {:witnessed, %{}}}, tick_reason},
+          {"outsider", {:succeed, first, claim, {:continuation_v1, %{}}}, continuation_reason},
+          {"root",
+           {:genesis, Delegation.genesis(root, sim.replica, ops: [command], roles: [first]), %{}},
+           :none}
+        ]
+
+    {sim, undeclared_reasons} = append_role_ops(sim, undeclared)
+    log = Sim.log(sim, "root")
+
+    unless Lattice.state(module, log) == Lattice.state(module, before) and
+             Authority.analyze(module, log).holders == Authority.analyze(module, before).holders do
+      raise "expected an undeclared role to move no state and no holder"
+    end
+
+    role = module |> authority_roles() |> Enum.min()
+
+    held =
+      Delegation.new(root, sim.replica, member.pub,
+        ops: [command],
+        roles: [role],
+        parent_id: root_cap.id
+      )
+
+    claimed = Delegation.new(outsider, sim.replica, outsider.pub, ops: [command], roles: [role])
+
+    real_claim_reason =
+      if tick_reason == :none, do: :unauthorized_succession, else: :continuation_required
+
+    {sim, role_reasons} =
+      append_role_ops(sim, [
+        {"member", {:transfer, role, passed_on, 0}, :invalid_transfer},
+        {"outsider", {:succeed, role, claimed, 3}, real_claim_reason},
+        {"root", {:transfer, role, held, 0}, :none}
+      ])
+
+    # The delegation each role op carries is judged on its own, whatever the role names.
+    {sim, cited} = Sim.command(sim, "outsider", command, args, cap: passed_on.id)
+    {sim, refused} = Sim.command(sim, "outsider", command, args, cap: claim.id)
+    sim = Sim.sync_all(sim)
+    log = Sim.log(sim, "root")
+
+    command_reasons =
+      role_reason(cited, cited_reason) ++ role_reason(refused, :invalid_capability)
+
+    expected = Enum.sort(undeclared_reasons ++ role_reasons ++ command_reasons)
+
+    actual = authority_quarantine(module, log)
+
+    unless actual == expected,
+      do:
+        raise(
+          "unexpected role-name reasons: #{inspect(actual -- expected)} instead of #{inspect(expected -- actual)}"
+        )
+
+    unless Authority.holder(module, log, role) == member.pub,
+      do: raise("expected the declared role to move")
+
+    {sim, log, before}
+  end
+
+  # One causal chain, so each op is the latest writer when it is appended.
+  defp append_role_ops(sim, entries) do
+    {reasons, sim} =
+      Enum.flat_map_reduce(entries, sim, fn {realm, body, reason}, acc ->
+        {acc, op} = Sim.append(acc, realm, :authority, body)
+        {role_reason(op, reason), Sim.sync_all(acc)}
+      end)
+
+    {sim, reasons}
+  end
+
+  defp role_reason(_op, :none), do: []
+  defp role_reason(op, reason), do: [[op.id, Atom.to_string(reason)]]
 
   defp treehouse_scenario(name, sim, log, perspectives) do
     realms = realm_index(sim)
@@ -6471,10 +6663,16 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
         end
       end)
 
+    fields = schema_json(module)["fields"]
+
     for field <- winner_fields(module), into: %{} do
       winner =
         effect_ops
-        |> Enum.reject(&MapSet.member?(quarantine, &1["id"]))
+        # As in `Lattice.Reduce`, an authority op moves a role holder and writes no other field.
+        |> Enum.reject(
+          &(MapSet.member?(quarantine, &1["id"]) or
+              (&1["kind"] == "authority" and not is_map_key(fields[field], "authority")))
+        )
         |> Enum.filter(&(&1["field"] == field and &1["mutation"] == "write"))
         |> Enum.max_by(&{depth(&1["id"], by_id, %{}), &1["id"]}, fn -> nil end)
 

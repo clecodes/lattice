@@ -1,6 +1,6 @@
-import { cmpHash, compareUtf8, effectViews } from "./op";
+import { cmpHash, compareUtf8 } from "./op";
 import type { Op } from "./op";
-import { isAuthorityField } from "./schema";
+import { fieldEffects, isAuthorityField } from "./schema";
 import type { ReplicaSchema } from "./schema";
 import { index, depth, canonicalOrder } from "./dag";
 import { isQuarantined } from "./quarantine";
@@ -227,8 +227,10 @@ export function materialize(
   const winners: Record<string, string | null> = {};
   const live = order.filter((id) => !quarantined.has(id)).map((id) => byId.get(id)!);
 
+  const effects = live.flatMap((op) => fieldEffects(schema, op));
+
   for (const [field, spec] of Object.entries(schema.fields)) {
-    const fieldOps = live.flatMap(effectViews).filter((o) => o.field === field);
+    const fieldOps = effects.filter((o) => o.field === field);
     if (isAuthorityField(spec)) {
       // holder = last authority op in canonical order
       let holder: unknown = spec.default !== undefined ? spec.default : null;

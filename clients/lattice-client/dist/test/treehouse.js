@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { authorTownshipGenesis, authorTreehouseCommand, carrierOpsToSemanticOps, materialize, treehouseCommandDecoders, treehouseThreadSchema, treehouseSpaceSchema, acceptTreehouseInvitation, authorCarrierOp, analyzeAuthority, canonicalOrder, index, canonicalBytesForCarrierOp, prepareTreehouseSpaceCreation, authorTreehouseRoleTransfer, treehouseSpaceInitialization, observeTreehouse, authorTreehouseWitnessedSuccession, verifyCarrierOp, } from "../src/index";
+import { authorTownshipGenesis, authorTreehouseCommand, carrierOpsToSemanticOps, materialize, treehouseCommandDecoders, treehouseThreadSchema, treehouseSpaceSchema, acceptTreehouseInvitation, authorCarrierDelegation, authorCarrierOp, analyzeAuthority, canonicalOrder, index, canonicalBytesForCarrierOp, prepareTreehouseSpaceCreation, authorTreehouseRoleTransfer, treehouseSpaceInitialization, observeTreehouse, authorTreehouseWitnessedSuccession, verifyCarrierOp, } from "../src/index";
 import { rivalSpaceCreation } from "../src/treehouse";
 const privateSeed = createHash("sha256").update("treehouse-ts:root").digest();
 const signer = { publicKey: ed25519.getPublicKey(privateSeed), sign: (bytes) => ed25519.sign(bytes, privateSeed) };
@@ -144,7 +144,7 @@ for (const name of readdirSync(vectorDir).filter((name) => name.startsWith("tree
         const signer = { publicKey: ed25519.getPublicKey(secret), sign: (bytes) => ed25519.sign(bytes, secret) };
         assert.equal(Buffer.from(signer.publicKey).toString("base64"), original.author);
         const semantic = carrierOpsToSemanticOps([original], vector.realmByPubkey, treehouseCommandDecoders(vector.schema.name))[0];
-        const result = semantic.authority?.type === "succeed" && original.body[0] === "tuple"
+        const result = semantic.authority?.type === "succeed" && semantic.authority.proof.mode === "witnessed" && original.body[0] === "tuple"
             ? await authorTreehouseWitnessedSuccession({ replica: original.replica, deps: original.deps, signer,
                 role: original.body[1][1][1],
                 delegation: original.body[1][2][1],
@@ -166,6 +166,36 @@ for (const name of readdirSync(vectorDir).filter((name) => name.startsWith("tree
 }
 if (process.env.TREEHOUSE_TS_FRAMES !== undefined)
     writeFileSync(process.env.TREEHOUSE_TS_FRAMES, JSON.stringify(reciprocal));
+// A role op moves a declared role. One that names a state field writes nothing and has no reason.
+for (const [product, schema, name, command] of [
+    ["Treehouse.Thread", treehouseThreadSchema, "title", { command: "create_thread", title: "Canopy" }],
+    ["Treehouse.Space", treehouseSpaceSchema, "name", { command: "create_space", name: "Grove" }],
+]) {
+    const roles = Object.keys(schema.fields).filter((field) => "authority" in schema.fields[field]);
+    const root = await authorTownshipGenesis({ replica: `treehouse:ts:role-names:${name}`, signer, ops: [command.command, "post"], roles });
+    const rootCap = carrierDelegationsFromFrames([root])[0];
+    const created = await authorTreehouseCommand({ product, replica: root.replica, deps: [root.id], signer, capId: rootCap.id, command });
+    const memberCap = await authorCarrierDelegation({ replica: root.replica, signer, audiencePubkey: aliceSigner.publicKey, parentId: rootCap.id, ops: ["post"], roles: [] });
+    const grant = await authorCarrierOp({ replica: root.replica, deps: [created.id], signer, kind: "authority", cap: ["nil"], body: ["tuple", [["atom", "grant"], ["delegation", memberCap]]] });
+    const base = [root, created, grant];
+    const read = (frames) => observeTreehouse(product, carrierOpsToSemanticOps(frames, {}, treehouseCommandDecoders(product)));
+    const before = read(base);
+    assert.equal(before.state[name], name === "title" ? "Canopy" : "Grove");
+    assert.equal(before.quarantineReasons.size, 0);
+    for (const [author, parentId] of [[aliceSigner, memberCap.id], [signer, rootCap.id]]) {
+        const delegation = await authorCarrierDelegation({ replica: root.replica, signer: author, audiencePubkey: aliceSigner.publicKey, parentId, ops: ["post"], roles: [] });
+        for (const field of Object.keys(schema.fields).filter((field) => !roles.includes(field))) {
+            const op = await authorCarrierOp({ replica: root.replica, deps: [grant.id], signer: author, kind: "authority", cap: ["nil"],
+                body: ["tuple", [["atom", "transfer"], ["atom", field], ["delegation", delegation], ["int", 0]]] });
+            const after = read([...base, op]);
+            assert.deepEqual(after.state, before.state, `${product} ${field}`);
+            assert.deepEqual(after.winners, before.winners, `${product} ${field}`);
+            assert.deepEqual([...after.quarantineReasons], [], `${product} ${field}`);
+            assert.deepEqual(after.posts, before.posts, `${product} ${field}`);
+        }
+    }
+}
+console.log("PASS a role op that names a state field leaves Thread and Space state unchanged");
 assert.throws(() => materialize(treehouseThreadSchema, carrierOpsToSemanticOps([genesis, post])), /decoder product/i);
 assert.throws(() => materialize(treehouseSpaceSchema, decode([genesis, post])), /decoder product/i);
 console.log("PASS Treehouse refuses default or mismatched product decoding");
