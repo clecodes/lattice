@@ -38,10 +38,10 @@ async function run(): Promise<void> {
   assert.equal(device1.publicKeyBase64, device2.publicKeyBase64, "device identity must persist across loads");
   console.log(`KEYSTORE OK: device key ${device1.fingerprint} persisted`);
 
-  // 2. Manifest and the founder's public demo seed.
+  // 2. Manifest and the neighbor's public demo seed (a non-root persona; the root seed is never published).
   const manifest = await fetchDemoEndpoints(origin);
-  const founderSeed = await fetchDemoSeed(origin, "founder");
-  const founder = createIdentityFromSeedHex(founderSeed.realm, founderSeed.seedHex, "demo-seed");
+  const neighborSeed = await fetchDemoSeed(origin, "neighbor");
+  const neighbor = createIdentityFromSeedHex(neighborSeed.realm, neighborSeed.seedHex, "demo-seed");
   const routes: AppRoute[] = manifest.endpoints
     .filter((ep) => ep.product === "Treehouse.Space" || ep.product === "Treehouse.Thread")
     .map((ep) => ({
@@ -67,7 +67,7 @@ async function run(): Promise<void> {
     link: { webSocket: WebSocket as unknown as typeof globalThis.WebSocket },
   });
   try {
-    const first = await openAppSession(await deps(), { identity: founder, routes });
+    const first = await openAppSession(await deps(), { identity: neighbor, routes });
     // The Space and the Thread sync on separate sockets: wait for both before asserting either.
     await until(
       () => first.session.read().group?.replica === space && (first.session.read().timelines[thread]?.messages.length ?? 0) >= 1,
@@ -77,7 +77,7 @@ async function run(): Promise<void> {
     assert.equal(models.group?.replica, space);
     assert.equal(models.group?.name, "Canopy Demo Space", `unexpected space name: ${models.group?.name}`);
     assert.equal(models.audit.replicas.find((r) => r.replica === space)?.quarantined.length, 0, "nothing quarantined on the Space");
-    assert.equal(models.timelines[thread]!.canPost, true, "founder should have post capability");
+    assert.equal(models.timelines[thread]!.canPost, true, "neighbor should have post capability");
     console.log(`SPACE OK: "${models.group?.name}" (${models.group?.memberCount} members)`);
     console.log(`THREAD OK: "#${models.timelines[thread]!.title}" (${models.timelines[thread]!.messages.length} posts)`);
 
@@ -90,7 +90,7 @@ async function run(): Promise<void> {
     await first.close();
 
     // 5. Relaunch over the same files: still saved, still waiting, sync still off.
-    const second = await openAppSession(await deps(), { identity: founder, routes });
+    const second = await openAppSession(await deps(), { identity: neighbor, routes });
     const mine = second.session.read().timelines[thread]!.messages.find((m) => m.id === posted.value.id);
     assert.equal(mine?.delivery, "saved", "the post must survive the relaunch as saved");
     assert.equal(second.session.read().linkStatus.pill, "offline");

@@ -87,12 +87,12 @@ test("the demo bar states that demo keys are public, so anyone can post as them"
   assert.match(DEMO_KEYS_PUBLIC, /anyone can post as/i);
   assert.ok(readFileSync(join(DEMO, "DemoBar.tsx"), "utf8").includes("DEMO_KEYS_PUBLIC"), "DemoBar renders the notice");
   // The Keychain mode is gone from the switcher: only the public demo identities remain.
-  assert.deepEqual([...DEMO_ROLES], ["founder", "neighbor"]);
+  assert.deepEqual([...DEMO_ROLES], ["steward", "neighbor"]);
   // Row 632: this phone's own key is a separate demo choice, never one of the public roles.
   const { DEMO_CHOICES, demoChoice } = await import("../../src/demo/identities");
-  assert.deepEqual([...DEMO_CHOICES], ["founder", "neighbor", "own"]);
+  assert.deepEqual([...DEMO_CHOICES], ["steward", "neighbor", "own"]);
   assert.equal(demoChoice("own"), "own");
-  assert.equal(demoChoice("unknown"), "founder");
+  assert.equal(demoChoice("unknown"), "steward");
   assert.ok(!/Keychain/.test(readFileSync(join(DEMO, "DemoBar.tsx"), "utf8")));
   for (const file of ["composition.tsx", join("app", "(tabs)", "group.tsx"), join("ui", "SessionProvider.tsx")])
     assert.ok(!/Keychain/.test(readFileSync(join(SRC, file), "utf8")), `${file} offers no Keychain demo mode`);

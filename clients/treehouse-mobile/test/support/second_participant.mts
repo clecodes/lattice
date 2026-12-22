@@ -16,30 +16,30 @@ import type { CarrierRoute } from "@treetopdevs/lattice-shell-kit";
 // observeTreehouse posts directly (not the app's ThreadTimeline projection), one line per live post with its
 // author's key check and winning text, so the other side's view does not repeat the app's own projection.
 //
-// With `--revoke` in place of the text (M1b.5), run as `founder` (the admin), it revokes the neighbor's Thread
+// With `--revoke` in place of the text (M1b.5), run as `steward` (the admin), it revokes the neighbor's Thread
 // post grant: lattice-client's memberCapability finds the grant and authorTreehouseGrantRevocation signs the
 // revoke on the relay's current heads, which is then relayed like a post. The app, running as the neighbor,
 // then shows the cannot-post bar.
 //
-//   node_modules/.bin/tsx --preserve-symlinks test/support/second_participant.mts <origin> --revoke founder
+//   node_modules/.bin/tsx --preserve-symlinks test/support/second_participant.mts <origin> --revoke steward
 //
-// With `--archive` in place of the text (M1b.6), run as `founder` (the moderator holder in the loopback demo),
-// it signs archive_thread with lattice-client's authorTreehouseCommand, citing the founder's live grant for it
+// With `--archive` in place of the text (M1b.6), run as `steward` (the moderator holder in the loopback demo),
+// it signs archive_thread with lattice-client's authorTreehouseCommand, citing the steward's live grant for it
 // (memberCapability), on the relay's current heads. Since M1b.6 `--show` also prints the judge's archived flag
 // and every op the judge does not count with its reason, so a post made after the archive shows as
 // application_archived_thread on this side, independently of the app.
 //
-//   node_modules/.bin/tsx --preserve-symlinks test/support/second_participant.mts <origin> --archive founder
+//   node_modules/.bin/tsx --preserve-symlinks test/support/second_participant.mts <origin> --archive steward
 
 const [origin = "", text = "", role = "neighbor"] = process.argv.slice(2);
 const show = text === "--show";
 const revoke = text === "--revoke";
 const archive = text === "--archive";
-if (revoke && role !== "founder") throw new Error("--revoke runs as founder, the admin");
-if (archive && role !== "founder") throw new Error("--archive runs as founder, the moderator");
+if (revoke && role !== "steward") throw new Error("--revoke runs as steward, the admin");
+if (archive && role !== "steward") throw new Error("--archive runs as steward, the moderator");
 if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error("origin must be a loopback demo server, http://127.0.0.1:<port>");
 if (!text) throw new Error("text (or --show) is required");
-if (role !== "founder" && role !== "neighbor") throw new Error("role must be founder or neighbor");
+if (role !== "steward" && role !== "neighbor") throw new Error("role must be steward or neighbor");
 
 const getJson = async (path: string): Promise<unknown> => {
   const res = await fetch(`${origin}${path}`);
@@ -48,7 +48,7 @@ const getJson = async (path: string): Promise<unknown> => {
 };
 
 const manifest = (await getJson("/demo-endpoints.json")) as {
-  participants: Record<"founder" | "neighbor", { realm: string; pubkey: string }>;
+  participants: Record<"steward" | "neighbor", { realm: string; pubkey: string }>;
   endpoints: { product: string; replica: string }[];
   treehouse_routes: CarrierRoute[];
 };
@@ -89,12 +89,12 @@ try {
     if (!cap) throw new Error("the neighbor holds no live Thread post grant");
     const frame = await authorTreehouseGrantRevocation({ replica: route.replica, deps: heads(frames), signer: identity.signer, delegationId: cap.id });
     const report = await client.relay(frame);
-    console.log(`revoked grant ${cap.id.slice(0, 12)} with ${frame.id} as founder; relay report: ${JSON.stringify(report)}`);
+    console.log(`revoked grant ${cap.id.slice(0, 12)} with ${frame.id} as steward; relay report: ${JSON.stringify(report)}`);
   } else if (archive) {
     const { authorTreehouseCommand, memberCapability } = await import("@treetopdevs/lattice-client");
     const { heads } = await import("./group_fixture");
     const cap = memberCapability(frames, identity.pubkey, route.replica, { product: "Treehouse.Thread", command: "archive_thread" });
-    if (!cap) throw new Error("the founder holds no live archive_thread grant in this thread");
+    if (!cap) throw new Error("the steward holds no live archive_thread grant in this thread");
     const frame = await authorTreehouseCommand({
       product: "Treehouse.Thread",
       replica: route.replica,
@@ -104,7 +104,7 @@ try {
       command: { command: "archive_thread" },
     });
     const report = await client.relay(frame);
-    console.log(`archived the thread with ${frame.id} as founder; relay report: ${JSON.stringify(report)}`);
+    console.log(`archived the thread with ${frame.id} as steward; relay report: ${JSON.stringify(report)}`);
   } else {
     const frame = await identity.post(frames, text);
     const report = await client.relay(frame);
