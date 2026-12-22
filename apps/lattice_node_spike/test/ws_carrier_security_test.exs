@@ -117,6 +117,29 @@ defmodule LatticeNodeSpike.WebSocketCarrierSecurityTest do
     :ok = WsCarrier.close(conn)
   end
 
+  test "a push outside the portable admission shape is refused" do
+    port = start_peer_server()
+    node_b = identity("node_b")
+
+    assert {:ok, conn} =
+             WsCarrier.connect(
+               port: port,
+               identity: node_b,
+               realm: "node_b",
+               peer_realm: "node_a",
+               peer_pubkey: identity("node_a").pub,
+               replica: @replica
+             )
+
+    refused = Op.new(node_b, @replica, [], :command, {:post, [9_007_199_254_740_992]})
+    assert {:error, reason} = WsCarrier.push(conn, [refused])
+    assert inspect(reason) =~ "malformed_op"
+
+    portable = Op.new(node_b, @replica, [], :command, {:post, [9_007_199_254_740_991]})
+    assert {:ok, _report, conn} = WsCarrier.push(conn, [portable])
+    :ok = WsCarrier.close(conn)
+  end
+
   test "an availability notification cannot displace a carrier request reply" do
     port = start_feed_server()
     node_b = identity("node_b")
