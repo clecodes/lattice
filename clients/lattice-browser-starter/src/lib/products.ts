@@ -44,6 +44,7 @@ export type DemoProduct =
 const textEncoder = new TextEncoder();
 const MAX_UINT64 = 2n ** 64n - 1n;
 const textDecoder = new TextDecoder("utf-8", { fatal: false });
+const exactDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 function textBin(text: string): CarrierTerm {
   return ["bin", bytesToBase64(textEncoder.encode(text))];
@@ -55,6 +56,17 @@ function decodedText(term: DecodedTerm | undefined): string {
     return textDecoder.decode(term.bytes);
   }
   return String(term ?? "");
+}
+
+/** Text judged by its bytes, such as an op id: anything but exact UTF-8 text matches nothing. */
+function exactText(term: DecodedTerm | undefined): string {
+  const bytes = decodedBytes(term);
+  if (bytes === null) return "";
+  try {
+    return exactDecoder.decode(bytes);
+  } catch {
+    return "";
+  }
 }
 
 function decodedBytes(term: DecodedTerm | undefined): Uint8Array | null {
@@ -365,7 +377,7 @@ export const toolshedToolDecoders: CommandDecoderMap = makeDecoderMap([
     makeCommandDecoder(3, (args, realmByPubkey) => {
       const toBytes = decodedBytes(args[0]);
       const toPub = toBytes === null ? "" : bytesToBase64(toBytes);
-      const requestOpId = decodedText(args[1]);
+      const requestOpId = exactText(args[1]);
       const sigBytes = decodedBytes(args[2]);
       return {
         field: "holder",
