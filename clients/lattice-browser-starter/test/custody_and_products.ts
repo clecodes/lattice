@@ -5,6 +5,7 @@ import {
   authorTownshipCommand,
   authorTownshipGenesis,
   type CarrierOpFrame,
+  type CarrierTerm,
 } from "@treetopdevs/lattice-client";
 import type { FeedState, ShellHost } from "@treetopdevs/lattice-shell-kit/sync";
 import { BrowserEcosystemHost, type DemoEndpoint } from "../src/lib/browser_host";
@@ -1096,6 +1097,33 @@ async function testBorrowHandoff() {
   await assert.rejects(handoff({ ...full, frames: high }, 4), /already passed/);
 }
 
+// As in Toolshed.ReadModel, the home holder is the holder of the custody role and nothing else.
+async function testHomeHolderNeedsTheCustodyRole() {
+  const founder = createIdentityFromSeedHex("demo-founder", FOUNDER_SEED);
+  const neighbor = createIdentityFromSeedHex("demo-neighbor", NEIGHBOR_SEED);
+  const replica = "replica:tool:unit-home-holder";
+  const frames: CarrierOpFrame[] = [];
+  const append = async (by: DemoIdentity, ...body: CarrierTerm[]) => {
+    frames.push(await authorCarrierOp({ replica, deps: frontierIds(frames), signer: by.signer, kind: "authority",
+      cap: ["nil"], body: ["tuple", body] }));
+  };
+  const delegate = (by: DemoIdentity, parentId: string | null, roles: string[]) => authorCarrierDelegation({
+    replica, signer: by.signer, audiencePubkey: neighbor.publicKeyBase64, parentId, ops: [], roles });
+
+  const root = await authorCarrierDelegation({ replica, signer: founder.signer, audiencePubkey: founder.publicKeyBase64,
+    parentId: null, ops: ["describe"], roles: [] });
+  await append(founder, ["atom", "genesis"], ["delegation", root], ["map", []]);
+  const claim = await delegate(neighbor, null, ["custody"]);
+  await append(neighbor, ["atom", "succeed"], ["atom", "ghost"], ["delegation", claim], ["int", 0]);
+  await append(neighbor, ["atom", "transfer"], ["atom", "ghost"],
+    ["delegation", await delegate(neighbor, claim.id, ["custody"])], ["int", 0]);
+
+  const view = observeToolshedTool(frames, {});
+  assert.equal(view.quarantinedCount, 0);
+  assert.equal(view.custody.homeHolder, null);
+  assert.equal(view.custody.homeHolderPubkey, null);
+}
+
 await testCustodyAndStorage();
 await testToolshedDualSignedCustodyAndOverdue();
 await testShedAndTownshipQuarantine();
@@ -1107,4 +1135,5 @@ await testStoredFramesAreVerified();
 await testCapabilityAndLeaseSelection();
 await testRevokedParentAndHandoffChecks();
 await testBorrowHandoff();
+await testHomeHolderNeedsTheCustodyRole();
 console.log("PASS: custody_and_products unit checks green.");
