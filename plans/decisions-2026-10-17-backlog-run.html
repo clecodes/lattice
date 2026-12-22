@@ -5112,6 +5112,13 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Not covered</dt><dd>Slots stay off until rows 677 to 679 and 703 are done. No device was used.</dd>
 <dt>Status</dt><dd>Operator confirmed (2026-12-22): the operator asked for the merge and the deploy.</dd>
 </dl></section>
+<section id="d1014"><h2><span>D-1014</span> A log its root has ended is read-only in the apps, with a notice</h2><dl>
+<dt>When</dt><dd>2026-12-22, row 805</dd>
+<dt>Decision</dt><dd>When a log carries a lifecycle tombstone signed by its root, the mobile app and the browser starter keep showing its history, say that the group has been ended, and offer no action that would write to it. Nothing is deleted from the device.</dd>
+<dt>Assumed under delegation</dt><dd>The rule is applied per log, so an ended Thread does not close its Space. It changes what the apps offer, not how the judge rules on any op, so ops already in the log keep their verdicts.</dd>
+<dt>Rejected</dt><dd>Ignoring the marker, as the apps do today, which disagrees with the BEAM registry; and hiding or deleting the group, which would lose people their history.</dd>
+<dt>Status</dt><dd>Operator confirmed (2026-12-22) for read-only with a notice.</dd>
+</dl></section>
 </main>
 </body>
 </html>
