@@ -17,11 +17,14 @@ among replicas that can read every op in the history they judge.
 - **Delegations and capability changes sealed too:** a party missing an old key gets the wrong authority. It
   can lose the root entirely, or honor a removed author's post with no warning. This is the worse failure.
 
-**The reviewer's objection is right, with one limit.** A joiner who is given all the old keys verifies history
-exactly as before [run 10]. The problem is missing keys, not encryption itself.
+**The reviewer's objection is right, with one limit.** Given all the old keys, a joiner reaches the same verdicts and state
+as a full member after opening the ops [run 10]. That is agreement, not equal verification: opened ops no longer pass the
+signature check, so signatures must be checked on the sealed form first [run 01, 17].
 
-**Recommendation:** seal only the free-text fields inside commands. Keep authority ops, command names, target ids and
-membership values clear. The judge then runs unmodified and reaches the same verdicts with or without keys [run 12, 13].
+**Recommendation:** seal a command field only if no reducer, command rule or other protocol code uses its value for
+identity, equality, ordering or lookup. In Treehouse today that means **post text and edit text**. The Space name qualifies
+with a condition, and thread titles do not ([field table](#which-treehouse-fields-pass)). For the fields that pass, the
+judge runs unmodified and gives the plaintext verdicts and state, with or without keys [run 12, 13].
 
 ## What was run
 
@@ -33,19 +36,18 @@ MIX_ENV=test ELIXIR_ERL_OPTIONS="+S 2:2" \
   ~/.asdf/shims/mix run --no-start ../../docs/research/prototypes/encryption_claim/encryption_claim.exs
 ```
 
-Output: `19 tests, 0 failures`.
-To check that the tests can fail, I ran an uncommitted copy that gives the joiner and
-removed member every key. Seven failed, as they should: 05, 07, 08, 09, 10, 11 and 13.
+Output: `21 tests, 0 failures`. Two built-in mutants show the tests can fail; set `ENCRYPTION_CLAIM_MUTANT` first.
+With `no_seal` (nothing sealed) 16 fail: 01-13, 16, 17, 20. With `all_keys` (everyone opens everything) 10 fail: 03-05, 07-13.
 
 The prototype builds causally linear histories with the real `Lattice.Sim`, `Op`, `Log`, `Sync`, `Authority` and `Reduce`.
-A sealed body is a labelled, padded binary, **not** cryptography; "having a key" means its name is on a list. A party opens what
-it can read, keeping the sealed ops' ids, and the real judge runs over the result.
+A sealed value is a labelled, padded binary, **not** cryptography; "having a key" means its name is on a list. A party opens
+what it can read, keeping the sealed ops' ids, and the real judge runs over the result.
 
 ## 1. What each party can verify and judge
 
 | Party | Bodies sealed whole, authority clear | Authority ops sealed as well |
 |---|---|---|
-| Current member, all keys | Same as plaintext [run 02], with one exception (below) | Same as plaintext [run 02], same exception |
+| Current member, all keys | Same verdicts and state as plaintext [run 02], with one exception (below) | Same [run 02], same exception |
 | Later joiner, no old keys | Root, holders, policies, revokes [run 04]. Not commands that depend on sealed ones [run 05] | No root if genesis is sealed [run 07]; may honor revoked authors [run 08] |
 | Later joiner, given old keys | As current member [reasoned from run 10] | As current member [run 10] |
 | Removed member, old keys only | Sees their own removal [run 11] | Does not see it, and still honors their own later posts [run 11] |
@@ -65,17 +67,13 @@ It does not judge authority there, so sealing takes nothing from it [run 01]. Th
 no root and honors no command [run 03]. A step that opens ops must run first, and opened ops no longer pass
 `Op.valid?`. `Authority.continuation_profile` re-checks signatures (`authority.ex:252-262`), so it refuses an opened log
 with `:invalid_verified_history` [run 17]. `Treehouse.Space` calls it while judging `catalog_bootstrap_v1`
-(`space.ex:641-653`) [code], so that command would be refused even with every key [reasoned]. The TypeScript judge would need the
-same opening step [reasoned].
+(`space.ex:641-653`) [code], so that command would be refused even with every key. The TypeScript judge needs the same step [reasoned].
 
 ## 2. Do replicas with different keys converge?
 
 They converge on the op set, DAG order, heights and frontier [run 01], but not on verdicts and state.
 **Smallest counterexample found, bodies sealed** [run 05], on `Treehouse.Thread`:
-
-1. genesis, clear
-2. `archive_thread`, sealed under old key k1
-3. `post "hello"`, sealed under new key k2
+(1) genesis, clear; (2) `archive_thread`, sealed under old key k1; (3) `post "hello"`, sealed under new key k2.
 
 | | Verdict on op 3 | Posts shown |
 |---|---|---|
@@ -84,25 +82,25 @@ They converge on the op set, DAG order, heights and frontier [run 01], but not o
 
 Both can read op 3. The rule that splits them looks for an earlier archive (`treehouse/thread.ex:133-143`).
 
-**A smarter rule cannot fix this** [run 06]. Replace the hidden archive with a hidden chat message. The joiner sees the
-same author, kind, cap, deps and size, but the correct verdict on op 3 is now the opposite. The missing fact is
-not in the joiner's view.
+**The visible metadata does not settle it** [run 06]. Replace the hidden archive with a hidden chat message. Author, kind, cap,
+deps and size are the same, but the correct verdict on op 3 is now the opposite. The test compares only those fields, and the
+mock envelope hides nothing cryptographically. With real encryption the ciphertext should not help either, so no rule could
+decide from the joiner's view alone [reasoned].
 
 **Smallest counterexample found, delegations sealed** [run 07]: a genesis under k1, then a root post under k2. The member
 honors the post. The joiner says `no_capability` and also ignores the root's tombstone.
 
 **The unsafe direction** [run 08]: genesis and grant readable, revoke sealed under a key the joiner lacks, then a readable
 post by the revoked author. The member refuses it and the joiner shows it. The hidden revoke is not
-quarantined or reported. A sealed heartbeat in its place looks identical and needs the opposite verdict.
-
+quarantined or reported. A sealed heartbeat in its place has the same compared fields and needs the opposite verdict.
 **Authoritative state** splits too: with a sealed transfer, the two replicas name different moderators and disagree
 on `locked?` [run 09].
 
 ### Attempts to refute the objection
 
 - **Clear authority ops.** This worked for authority: with no keys at all, root, holders, holder epochs, policies and
-  authority-op reasons match the full member's [run 04].
-- **Give the joiner old keys.** This worked fully: the whole analysis and the state are equal [run 10].
+  authority-op reasons match the full member's. The history includes a succession policy and two refused authority ops [run 04].
+- **Give the joiner old keys.** Verdicts, holders and state then agree [run 10], with the signature caveat above.
 - **Treat a missing key as delay.** Keyhive describes it this way: "Encryption behaves like latency here" [cited 1]. It is
   sound only if everything after an unreadable op is held back. Lattice does hold back ops with missing deps
   (`log.ex:223-226`), but a sealed op counts as present, so its descendants are judged [code, run 05]. If
@@ -114,11 +112,10 @@ All are in `apps/lattice_core/lib/lattice/authority.ex` unless noted [code].
 
 | Check | Reads | Lines |
 |---|---|---|
-| Find root, delegations, policies | authority body | 879-943, 994-1009, 1235-1247 |
-| Revokes, beacons, role changes | authority body, deps | 1265-1281, 1312-1392, 1501-1526 |
-| Command exists, right arity | command name, arg count | 1817-1864 |
+| Root, delegations, policies, revokes, beacons, roles | `:authority` body, deps | 879-943, 994-1009, 1235-1281, 1312-1392, 1501-1526 |
+| Tombstones | kind, author and root only; **the body can be opaque** [run 04] | 376-387, 1251-1256 |
+| Command exists; role needed | command name, arg count, fields its effects touch | 1817-1871 |
 | Effects are well formed | **all args**; commands run on them | 1830, `replica.ex:201-228` |
-| Role needed | fields the effects touch | 1866-1871 |
 | `cap_ok` | `op.cap`, author, command name, delegation chain, revokes, beacons, ancestry | 1877-1933 |
 | `authority_ok` (holder, stale holder) | author, ancestry, transfers | 2026-2084 |
 | Thread edits, tombstones, archive | earlier command names, target ids, authors, verdicts | `treehouse/thread.ex:52-143` |
@@ -126,9 +123,23 @@ All are in `apps/lattice_core/lib/lattice/authority.ex` unless noted [code].
 | Space concurrent conflicts | certificates and removals across the whole log | `treehouse/member_continuity.ex:318-381` |
 | Custody consent | args, signature, ancestry | `authority/consent.ex:51-69` |
 
-- **No Thread or Space rule compares the wording of a post or title.** They check only that it is valid UTF-8 text
-  (`thread.ex:46-50`) [code]. That is what makes field sealing possible.
-- **The live path also reads delegations from the log** (`live.ex:41-53`), so sealing them affects it too [code].
+**The live path also reads delegations from the log** (`live.ex:41-53`), so sealing them affects it too [code].
+
+### Which Treehouse fields pass
+
+These are all the free-text fields in `Treehouse.Thread` and `Treehouse.Space`. I also searched the relay tools and
+TypeScript clients for code that compares them.
+
+| Field | How its value is used | Seal? |
+|---|---|---|
+| Thread `post` text | Stored in a list keyed by op id; checked only for valid UTF-8 [run 12] | **Yes** |
+| Thread `author_edit` text | Newest edit wins by height and op id, not by value [run 12] | **Yes** |
+| Space `create_space` name | Judge and reducer never compare it [run 13]. A creation retry compares the op id, which depends on it (`space.ex:514-524`), so a fresh seal is refused as `different_initialization` [run 21] | Only if the ciphertext is saved and reused |
+| Thread `create_thread` title | Judge and reducer never compare it [run 12]. An operator check requires it to equal the Space's title (`reference_mode.ex:87-104`) [code] | Not yet |
+| Space `create_thread` title | **Part of a set element's identity** (`space.ex:67-72`). The same thread added twice is one entry in plaintext and two when sealed, though verdicts agree [run 20] | **No** |
+
+Every other argument is an id, key, level, signature, reference list or record that rules compare or verify
+(`space.ex:67-110,641-760`, `thread.ex:27-32`), so it stays clear [code].
 
 ## 4. What stays visible, and what new records are needed
 
@@ -140,20 +151,16 @@ part (`authority/delegation.ex:62-94`). An observer with no key, but knowing the
 recovered who was granted what by guessing [run 16]. Fixing this needs a random value in each delegation, which changes the
 delegation format [reasoned].
 
-**Field sealing also shows** command names, target ids, thread references, invitation recipients and all membership.
+**Field sealing also shows** command names, target ids, thread references and titles, invitation recipients and all membership.
 
-**New signed records needed** [reasoned]. None exist today:
-
-1. A member's encryption public key, bound to their signing key.
-2. An epoch record: key id, a commitment to the key, the authority frontier it was made from, and the intended readers.
-3. The new key wrapped to each reader, or BeeKEM tree operations.
-4. A history-key handover to a joiner, if joiners should read old text.
-5. A key id on each sealed field.
+**New signed records needed** [reasoned]; none exist today: each member's encryption public key, bound to their signing key; an
+epoch record (key id, key commitment, authority frontier, intended readers); the key wrapped to each reader, or BeeKEM tree
+operations; an optional handover of old keys to a joiner; and a key id on each sealed field.
 
 **These records need new rules in the judge.** An unknown authority body from someone with no grant is not
 quarantined today, and `Op.authored` refuses its name as off the wire vocabulary [run 18].
 
-**Rotation cannot simply follow capability ops**, as `path_to_real.md` suggests:
+**Rotation cannot simply follow capability ops**, as `path_to_real.md` used to suggest:
 
 - A grant op made by an already-revoked member is not itself quarantined; only commands citing it are refused [run 19]. The
   reader list must come from the full chain's standing, not from single op verdicts.
@@ -165,15 +172,13 @@ quarantined today, and `Op.authored` refuses its name as off the wire vocabulary
 ## 5. What comparable systems do
 
 - **Keyhive (pre-alpha, unaudited) keeps membership visible.** "Relays must see membership to evaluate capabilities" [cited 2]. This
-  conflicts with our wording about wrapping delegation payloads.
+  conflicts with our old wording about wrapping delegation payloads.
 - **Keyhive gives readers all history.** "A current reader can decrypt all history ... Op-based CRDTs cannot
   materialise with gaps" [cited 2]. Each block carries its direct ancestors' keys, at a cost: "Forward secrecy: no" [cited 1].
 - **BeeKEM** needs only causal order. Alone it gives forward secrecy; "Keyhive as a whole does not" [cited 3].
-- **Beelay** syncs the membership graph first, then documents, with commit hashes kept outside the encryption [cited 4].
-  Keyhive's README now calls Subduction "the successor to Beelay" [cited 5], so our Beelay references are dated.
-- **MLS** denies joiners earlier messages: they "are protected with keys that are not accessible to the client" [cited 6].
-  It also warns that if group operations are encrypted, clients with inconsistent policies may "end up in different
-  cryptographic states" [cited 6]. MLS assumes a linear order of epochs [cited 7], which Lattice does not have.
+- **Beelay** syncs the membership graph first, with commit hashes outside the encryption [cited 4]. Its successor is Subduction [cited 5].
+- **MLS** denies joiners earlier messages, which "are protected with keys that are not accessible to the client", and warns that
+  inconsistent policies over encrypted group operations can split clients' state [cited 6]. It assumes linear epochs [cited 7].
 
 ## 6. Options
 
@@ -181,35 +186,31 @@ quarantined today, and `Op.authored` refuses its name as off the wire vocabulary
 |---|---|---|
 | A. Seal bodies and delegations, no old keys | No [run 07-09] | Unsafe. Reject |
 | B. Seal bodies whole, authority clear, no old keys | Authority yes, commands no [run 04, 05] | Readable ops can still split |
-| C. A or B, plus all old keys to joiners | Yes, once keys arrive [run 10], after fixing the signature re-check [run 17] | No forward secrecy; one lost key breaks judging; an opening step in both judges |
-| D. **Seal free-text fields only** | Yes, keys or not [run 12, 13] | Command names, targets and membership stay visible |
+| C. A or B, plus all old keys to joiners | Yes, after opening [run 10] and after fixing the signature re-check [run 17] | No forward secrecy; one lost key breaks judging; an opening step in both judges |
+| D. **Seal only fields that pass the rule** | Yes, keys or not [run 12, 13] | Command names, targets, titles and membership stay visible |
 | E. Signed checkpoint for joiners | Only if they trust the signer | Below |
 
 **Option E in detail.** [ADR 0006](../adr/0006-compaction.md) says a snapshot-only joiner "must **trust** the snapshot", and
-that production needs a snapshot-aware judge mode and an unsettled trust anchor [code]. A checkpoint would also
-have to carry facts such as "archived" and "who wrote post X" [reasoned]. It would replace verification with trust,
-and in return the joiner would need no old keys.
+that production needs a snapshot-aware judge mode and an unsettled trust anchor [code]. It
+would also have to carry facts such as "archived" and "who wrote post X", and it replaces verification with trust [reasoned].
 
 ### Recommendation: D, with old text keys optional
 
 - **It keeps the property the project depends on.** Key possession cannot change the judge's input, so it cannot change a
-  verdict. In the prototype, the log needs no opening and passes today's wire check [run 12].
+  verdict or the reduced state. In the prototype, the log needs no opening and passes today's wire check [run 12].
 - **It separates two choices.** Whether joiners read old messages becomes a product decision. Withholding old keys
   hides old text but breaks no verdicts.
 - **It fails softly.** A lost key means one unreadable message, not a different moderator.
 
 Its limits:
 
-- It is content privacy, not metadata privacy. The relay still learns the group's structure and activity.
-- Values the reducer compares should stay clear. With randomized sealing, a name added by `join` is not removed by `leave`,
-  because the two seals differ [run 14].
+- A value used as identity breaks under randomized sealing. Besides Space thread titles [run 20], a name added by `join` in the
+  demo thread is not removed by `leave`, because the two seals differ [run 14].
 - A member can post text nobody can open. The judge honors it, identically everywhere, and the app must show "cannot be
   opened" [run 15].
-- Future rules cannot depend on the wording of sealed text. Each new command must declare which fields are sealed [reasoned].
+- Each new command, reducer or tool must be checked against the rule before a field is sealed [reasoned].
 - The real scheme must commit each ciphertext to one key, or two members could open different text. It should also bind
   the ciphertext to its replica and author, so it cannot be copied into another post [reasoned].
-
-If command names and targets must later be hidden, choose C with authority clear, and accept that every member needs every old key.
 
 ## 7. Not tested
 
@@ -218,27 +219,26 @@ If command names and targets must later be hidden, choose C with authority clear
 - Concurrent histories with sealed ops. Option D does not depend on this, since every party judges the same bytes. The
   all-keys results (runs 02 and 10) were shown only on linear histories.
 - Leases, beacons, witnessed succession, member continuity and catalog replacement under sealing.
-- Signed checkpoints (option E), and whether each "smallest found" counterexample is the true minimum.
+- Fields in other replicas, such as Township; signed checkpoints; whether each "smallest found" case is the true minimum.
 
 ## 8. Corrected wording for path_to_real.md
 
 The Keyhive bullet in section 3 now reads as follows, applied with this note:
 
-> * **Keyhive (confidentiality).** Encrypt the free-text fields inside commands under group keys, and sign the
->   ciphertext. Keep authority ops, command names, target ids and membership values readable. The DAG, sync, reduction
->   and quarantine logic then stay unchanged, and replicas holding different keys still reach the same verdicts. This
->   hides content, not metadata: the relay still sees who acts, when, and on what.
->   Encrypting whole bodies or delegation payloads is **not** a transparent layer. The judge reads them, so a replica
->   missing an old key can reach different verdicts and state, and can honor a revoked author. That design
->   would need every reader to hold all historical keys, or to trust a signed checkpoint.
->   Key rotation needs new signed records and judge rules, a definition of who may read, and, for Treehouse, the
->   Space membership commands as well as grant/transfer/revoke. See `docs/research/encryption_claim.md`.
+> * **Keyhive (confidentiality).** Encrypt selected fields inside commands under group keys, and sign the ciphertext. A field
+>   qualifies only if no reducer, command rule or other protocol code uses its value for identity, equality, ordering or lookup.
+>   In Treehouse today that is post and edit text; thread titles do not qualify. For such fields the existing DAG, sync,
+>   reduction and quarantine logic stays unchanged, and replicas holding different keys still reach the same verdicts.
+>   This hides content, not metadata: the relay still sees who acts, when, and on what.
+>   Encrypting whole command bodies or delegation payloads is **not** a transparent layer. The existing judge reads them, so a
+>   replica missing an old key can reach different verdicts and state, and can honor a revoked author. In the prototype,
+>   handing over the old keys restored agreement; other designs, such as a signed checkpoint, were not tested.
+>   Key rotation needs new signed records and judge rules, a definition of who may read, and, for Treehouse, the Space
+>   membership commands as well as grant/transfer/revoke. Evidence: `docs/research/encryption_claim.md`.
 
 [threat_model_v2.md](../threat_model_v2.md#what-keyhive-style-e2ee-would-add) repeated the claim and has the same correction.
 
 ## Sources
-
-All read on 2026-12-22. Keyhive files are pinned to one commit.
 
 1. Keyhive, [Causal Encryption](https://github.com/inkandswitch/keyhive/blob/527c0fedb70363c1dc9697afbfe9b3d21ec0e782/design/causal_encryption.md)
 2. Keyhive, [Threat Model](https://github.com/inkandswitch/keyhive/blob/527c0fedb70363c1dc9697afbfe9b3d21ec0e782/design/threat_model.md), sections T8, Non-Goals and the opening warning

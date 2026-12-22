@@ -3,10 +3,16 @@
 # `Seal` is a labelled, padded envelope. "Holding a key" means listing its name. It stands
 # in for real encryption so the unmodified Lattice judge can be run over what each party
 # could read. Run from apps/lattice_core; the exact command is in the document.
+#
+# ENCRYPTION_CLAIM_MUTANT=no_seal seals nothing; =all_keys lets every party open everything.
+# Both must make tests fail. They show the assertions depend on sealing and on missing keys.
 
 defmodule EncryptionClaim.Seal do
   @magic "SEALED/"
   @pad 1024
+  @mutant System.get_env("ENCRYPTION_CLAIM_MUTANT", "none")
+
+  def mutant, do: @mutant
 
   def seal(term, key) when byte_size(key) == 2 do
     plain = :erlang.term_to_binary(term, [:deterministic])
@@ -25,7 +31,7 @@ defmodule EncryptionClaim.Seal do
 
   # {:ok, term} | :no_key | :undecipherable
   def open(@magic <> <<key::binary-size(2), _::64, size::32, rest::binary>>, keys) do
-    if key in keys do
+    if key in keys or @mutant == "all_keys" do
       try do
         {:ok, rest |> binary_part(0, size) |> :erlang.binary_to_term()}
       rescue
@@ -43,14 +49,9 @@ defmodule EncryptionClaim.Harness do
   alias Lattice.Authority.Delegation
 
   @realms ~w(root alice bob)
-  # Free-text argument positions, the only thing sealed in :fields mode.
-  @content %{
-    post: [0],
-    author_edit: [2],
-    create_thread: [0],
-    create_space: [0],
-    space_thread: [1]
-  }
+  # Argument positions sealed in :fields mode, by {command, arity}. :titles adds both thread titles.
+  @fields %{{:post, 1} => 0, {:author_edit, 3} => 2, {:create_space, 1} => 0}
+  @titles Map.merge(@fields, %{{:create_thread, 1} => 0, {:create_thread, 2} => 1})
 
   # step: {label, realm, kind, key, fn ctx -> {body, cap} end}. Each step is authored on that
   # realm's real log and synced to the others, so histories are causally linear.
@@ -68,23 +69,24 @@ defmodule EncryptionClaim.Harness do
     end)
   end
 
-  defp dress(:plain, _kind, body, _key), do: body
-  defp dress(:bodies, :command, body, key), do: Seal.seal(body, key)
-  defp dress(:authority, :authority, body, key), do: Seal.seal(body, key)
-  defp dress(:both, kind, body, key) when kind != :tombstone, do: Seal.seal(body, key)
-
-  defp dress(:fields, :command, {cmd, args}, key) do
-    name = if cmd == :create_thread and length(args) == 2, do: :space_thread, else: cmd
-
-    {cmd,
-     args
-     |> Enum.with_index()
-     |> Enum.map(fn {arg, i} ->
-       if i in Map.get(@content, name, []), do: Base.encode64(Seal.seal(arg, key)), else: arg
-     end)}
+  defp dress(mode, kind, body, key) do
+    if Seal.mutant() == "no_seal", do: body, else: seal_as(mode, kind, body, key)
   end
 
-  defp dress(_mode, _kind, body, _key), do: body
+  defp seal_as(:bodies, :command, body, key), do: Seal.seal(body, key)
+  defp seal_as(:authority, :authority, body, key), do: Seal.seal(body, key)
+  defp seal_as(:both, _kind, body, key), do: Seal.seal(body, key)
+
+  defp seal_as(mode, :command, {cmd, args}, key) when mode in [:fields, :titles] do
+    positions = if mode == :fields, do: @fields, else: @titles
+
+    case positions[{cmd, length(args)}] do
+      nil -> {cmd, args}
+      at -> {cmd, List.update_at(args, at, &Base.encode64(Seal.seal(&1, key)))}
+    end
+  end
+
+  defp seal_as(_mode, _kind, body, _key), do: body
 
   # What a party holding `keys` hands to the judge: same ops, same ids, readable bodies opened.
   def view(%Log{} = log, keys) do
@@ -105,13 +107,45 @@ defmodule EncryptionClaim.Harness do
   def analyze(ctx, keys), do: Authority.analyze(ctx.module, view_of(ctx, keys))
   def state(ctx, keys), do: Lattice.state(ctx.module, view_of(ctx, keys))
 
+  # State for display: sealed fields opened, op ids replaced by labels, so that histories whose
+  # ids differ can be compared in full.
+  def shown(ctx, keys) do
+    labels = Map.new(ctx.ids, fn {label, id} -> {id, label} end)
+    show(state(ctx, keys), labels, keys)
+  end
+
+  defp show(%{} = map, labels, keys),
+    do: Map.new(map, fn {k, v} -> {show(k, labels, keys), show(v, labels, keys)} end)
+
+  defp show(list, labels, keys) when is_list(list), do: Enum.map(list, &show(&1, labels, keys))
+
+  defp show(text, labels, keys) when is_binary(text) do
+    with {:ok, raw} <- Base.decode64(text), true <- Seal.sealed?(raw) do
+      case Seal.open(raw, keys) do
+        {:ok, plain} -> plain
+        reason -> reason
+      end
+    else
+      _ -> Map.get(labels, text, text)
+    end
+  end
+
+  defp show(other, _labels, _keys), do: other
+
+  def body(ctx, label) do
+    {:ok, op} = Log.fetch(log(ctx), ctx.ids[label])
+    op.body
+  end
+
+  def field_sealed?(text), do: Seal.sealed?(Base.decode64!(text))
+
   # Verdicts by label, so histories whose op ids differ can be compared.
   def verdicts(ctx, keys) do
     reasons = analyze(ctx, keys).reasons
     Map.new(ctx.ids, fn {label, id} -> {label, Map.get(reasons, id, :honored)} end)
   end
 
-  # Everything a party without the sealing key sees, with op ids replaced by labels.
+  # The op's signed fields without the ciphertext itself, with op ids replaced by labels.
   def shape(ctx, label) do
     labels = Map.new(ctx.ids, fn {label, id} -> {id, label} end)
     {:ok, op} = Log.fetch(log(ctx), ctx.ids[label])
@@ -135,7 +169,7 @@ defmodule EncryptionClaim.Harness do
     parent = Keyword.get_lazy(opts, :parent, fn -> root_deleg(ctx) end)
 
     Delegation.new(Sim.identity(ctx.sim, from), ctx.sim.replica, pub(ctx, to),
-      ops: Keyword.get(opts, :ops, [:post]),
+      ops: Keyword.get(opts, :ops, [:post, :author_edit]),
       roles: Keyword.get(opts, :roles, []),
       parent_id: parent.id
     )
@@ -181,6 +215,9 @@ defmodule EncryptionClaimTest do
       grant(:grant_alice, "alice", "k1"),
       grant(:grant_bob, "bob", "k1"),
       post(:post_a, "alice", "k1", "one"),
+      {:edit_ok, "alice", :command, "k1",
+       &{{:author_edit, [&1.ids.post_a, &1.ids.post_a, "one, edited"]},
+        deleg(&1, "root", "alice").id}},
       revoke(:revoke_alice, "alice", "k1"),
       post(:post_after_revoke, "alice", "k1", "refused"),
       root_cmd(:edit_wrong_author, "k2", &{:author_edit, [&1.ids.post_a, &1.ids.post_a, "x"]}),
@@ -227,26 +264,64 @@ defmodule EncryptionClaimTest do
     assert expected.post_after_revoke == :revoked_capability
     assert expected.edit_wrong_author == :application_wrong_author
     assert expected.post_after_archive == :application_archived_thread
-    assert Enum.count(expected, fn {_, v} -> v == :honored end) == 9
+    assert Enum.count(expected, fn {_, v} -> v == :honored end) == 10
 
     for mode <- [:bodies, :authority, :both] do
       sealed = play(TThread, thread_history(), mode)
+      assert Seal.sealed?(body(sealed, if(mode == :authority, do: :genesis, else: :post_a)))
       assert verdicts(sealed, @all) == expected
-      assert state(sealed, @all).posts == state(plain, @none).posts
-      assert state(sealed, @all).archived == true
+      assert shown(sealed, @all) == shown(plain, @none)
     end
   end
 
   test "03 the judge itself is not unchanged: raw sealed ops do not judge at all" do
     ctx = play(TThread, thread_history(), :both)
+    # Raw log, no view at all.
     assert Authority.root(log(ctx)) == nil
     refute :honored in Map.values(Map.take(verdicts(ctx, @none), [:create, :post_a, :post_b]))
   end
 
+  # Authority with a succession policy, a heartbeat and two refused authority ops.
+  defp governed_history do
+    policy = fn ctx -> %{moderator: %{successor: pub(ctx, "bob"), dormant_ticks: 5}} end
+
+    succeed = fn ctx ->
+      bob = Sim.identity(ctx.sim, "bob")
+
+      d =
+        Lattice.Authority.Delegation.new(bob, ctx.sim.replica, bob.pub,
+          ops: [:archive_thread],
+          roles: [:moderator]
+        )
+
+      {{:succeed, :moderator, d, 6}, nil}
+    end
+
+    [
+      {:genesis, "root", :authority, "k1", &{{:genesis, root_deleg(&1), policy.(&1)}, nil}},
+      grant(:grant_alice, "alice", "k1"),
+      {:beat, "root", :authority, "k1", fn _ -> {{:heartbeat, :moderator, 4}, nil} end},
+      {:bad_revoke, "bob", :authority, "k1", &{{:revoke, deleg(&1, "root", "alice").id}, nil}},
+      {:early_claim, "bob", :authority, "k1", succeed},
+      post(:post, "alice", "k1", "hello"),
+      revoke(:revoke_alice, "alice", "k1")
+    ]
+  end
+
   test "04 refutation attempt: bodies sealed, authority clear, keyless party judges authority" do
-    ctx = play(TThread, thread_history(), :bodies)
+    ctx = play(TThread, governed_history(), :bodies)
     member = analyze(ctx, @all)
     keyless = analyze(ctx, @none)
+
+    # The keyless party really is keyless: it cannot judge the command.
+    assert Seal.sealed?(body(ctx, :post))
+    assert verdicts(ctx, @none).post == :malformed_command
+
+    # Not vacuous: there is a policy, and two authority ops are refused for different reasons.
+    # :premature_succession depends on the policy and on the heartbeat (6 < 4 + 5).
+    assert %{moderator: %{dormant_ticks: 5}} = keyless.policies
+    assert verdicts(ctx, @none).bad_revoke == :unauthorized_revoke
+    assert verdicts(ctx, @none).early_claim == :premature_succession
 
     assert Authority.root(view_of(ctx, @none)) == pub(ctx, "root")
     assert keyless.holders == member.holders
@@ -256,6 +331,16 @@ defmodule EncryptionClaimTest do
     authority_ids = for {id, %{kind: :authority}} <- Log.ops(log(ctx)), do: id
     assert Map.take(keyless.reasons, authority_ids) == Map.take(member.reasons, authority_ids)
     assert Authority.revoked?(log(ctx), deleg(ctx, "root", "alice").id)
+
+    # A tombstone is judged by kind, author and root only, so even its body can be opaque.
+    for {by, obeyed} <- [{"root", true}, {"bob", false}] do
+      {sim, op} = Sim.append(ctx.sim, by, :tombstone, Seal.seal({:tombstone, "end"}, "k1"))
+      log = Sim.log(sim, by)
+      assert Authority.tombstoned?(view(log, @none)) == obeyed
+
+      assert Authority.analyze(TThread, view(log, @none)).reasons[op.id] ==
+               if(obeyed, do: nil, else: :unauthorized_tombstone)
+    end
   end
 
   defp archived(second) do
@@ -274,10 +359,11 @@ defmodule EncryptionClaimTest do
     assert state(ctx, @joiner).posts == ["hello"]
   end
 
-  test "06 no smarter rule can fix 05: two histories look the same and need opposite verdicts" do
+  test "06 the fields outside the ciphertext do not settle 05: same shape, opposite verdicts" do
     archive = play(TThread, archived({:archive_thread, []}), :bodies)
     chat = play(TThread, archived({:post, ["hi"]}), :bodies)
 
+    assert Seal.sealed?(body(archive, :hidden))
     assert shape(archive, :hidden) == shape(chat, :hidden)
     assert verdicts(archive, @all).post == :application_archived_thread
     assert verdicts(chat, @all).post == :honored
@@ -315,6 +401,7 @@ defmodule EncryptionClaimTest do
     # Nothing reports the gap: the unreadable authority op is not quarantined.
     assert verdicts(revoke, @joiner).hidden == :honored
 
+    assert Seal.sealed?(body(revoke, :hidden))
     assert shape(revoke, :hidden) == shape(beat, :hidden)
     assert verdicts(beat, @all).post == :honored
   end
@@ -342,7 +429,7 @@ defmodule EncryptionClaimTest do
     assert state(ctx, @joiner).locked? == false
   end
 
-  test "10 refutation attempt: give the joiner the old keys and every difference disappears" do
+  test "10 refutation attempt: given the old keys, a joiner agrees on verdicts and state" do
     ctx = play(TThread, thread_history(), :both)
     refute verdicts(ctx, @joiner) == verdicts(ctx, @all)
 
@@ -369,40 +456,73 @@ defmodule EncryptionClaimTest do
     assert verdicts(sealed, removed).post == :honored
   end
 
-  test "12 field sealing: only free text sealed, unmodified judge, no key, same verdicts" do
+  test "12 field sealing on Treehouse.Thread: unmodified judge, no key, plaintext verdicts" do
     plain = play(TThread, thread_history(), :plain)
-    ctx = play(TThread, thread_history(), :fields)
-    assert verdicts(ctx, @none) == verdicts(plain, @none)
 
-    # The log needs no opening, so key possession cannot change the judge's input.
-    assert view_of(ctx, @none) == view_of(ctx, @all)
-    assert Enum.all?(Log.topo_ops(log(ctx)), &match?({:ok, _}, Wire.encode_op_checked(&1)))
+    for mode <- [:fields, :titles] do
+      ctx = play(TThread, thread_history(), mode)
 
-    # Text is opened only for display.
-    [sealed] = state(ctx, @none).posts
-    assert {:ok, "one"} = sealed |> Base.decode64!() |> Seal.open(["k1"])
-    assert :no_key = sealed |> Base.decode64!() |> Seal.open(["k2"])
-    assert state(plain, @none).posts == ["one"]
+      # The intended fields hold ciphertext.
+      assert {:post, [text]} = body(ctx, :post_a)
+      assert {:author_edit, [_, _, edit]} = body(ctx, :edit_ok)
+      assert {:create_thread, [title]} = body(ctx, :create)
+      assert field_sealed?(text) and field_sealed?(edit)
+      assert title == "Title" == (mode == :fields)
+
+      assert verdicts(ctx, @none) == verdicts(plain, @none)
+      assert verdicts(ctx, @none).edit_ok == :honored
+
+      # The log needs no opening, so key possession cannot change the judge's input.
+      assert view_of(ctx, @none) == view_of(ctx, @all)
+      assert Enum.all?(Log.topo_ops(log(ctx)), &match?({:ok, _}, Wire.encode_op_checked(&1)))
+
+      # Whole state equals plaintext once displayed; without k1 the text stays closed.
+      assert shown(ctx, @all) == shown(plain, @none)
+      assert shown(plain, @none).posts == ["one, edited"]
+      assert shown(ctx, @joiner).posts == [:no_key]
+    end
   end
 
-  test "13 Treehouse.Space: whole-body sealing splits an invitation, field sealing does not" do
-    steps = [
+  defp space_history do
+    accept = fn ctx ->
+      invite = {:issue_invitation, [Base.encode64(pub(ctx, "alice")), ["replica:t1"]]}
+      {:ok, op} = Log.fetch(log(ctx), ctx.ids.invite)
+      alice = Sim.identity(ctx.sim, "alice")
+      sig = Treehouse.Invitation.accept(alice, ctx.sim.replica, %{op | body: invite})
+      {:admit_member, [op.id, Base.encode64(alice.pub), "member", sig]}
+    end
+
+    [
       genesis("k1"),
       root_cmd(:space, "k1", fn _ -> {:create_space, ["Tree"]} end),
-      root_cmd(:thread, "k1", fn _ -> {:create_thread, ["replica:t1", "Secret title"]} end),
+      root_cmd(:thread, "k1", fn _ -> {:create_thread, ["replica:t1", "Title"]} end),
       root_cmd(
         :invite,
         "k2",
         &{:issue_invitation, [Base.encode64(pub(&1, "alice")), ["replica:t1"]]}
-      )
+      ),
+      root_cmd(:admit, "k2", accept),
+      root_cmd(:late_thread, "k2", fn _ -> {:create_thread, ["replica:t2", "Later"]} end),
+      root_cmd(:readmit, "k2", accept)
     ]
+  end
 
-    bodies = play(Treehouse.Space, steps, :bodies)
-    assert verdicts(bodies, @all).invite == :honored
+  test "13 Treehouse.Space: whole-body sealing splits an invitation, sealing the name does not" do
+    plain = play(Treehouse.Space, space_history(), :plain)
+    expected = verdicts(plain, @none)
+    assert expected.admit == :honored
+    assert expected.readmit == :application_invalid_invitation
+
+    bodies = play(Treehouse.Space, space_history(), :bodies)
+    assert verdicts(bodies, @all) == expected
     assert verdicts(bodies, @joiner).invite == :application_invalid_invitation
 
-    fields = play(Treehouse.Space, steps, :fields)
-    assert Enum.uniq(Map.values(verdicts(fields, @none))) == [:honored]
+    fields = play(Treehouse.Space, space_history(), :fields)
+    assert {:create_space, [name]} = body(fields, :space)
+    assert field_sealed?(name)
+    assert verdicts(fields, @none) == expected
+    assert shown(fields, @all) == shown(plain, @none)
+    assert shown(fields, @joiner).name == :no_key
   end
 
   test "14 limit of field sealing: values the reducer compares cannot be sealed" do
@@ -461,7 +581,8 @@ defmodule EncryptionClaimTest do
         {Base.url_encode64(:crypto.hash(:sha256, bytes), padding: false), {audience, ops}}
       end
 
-    assert {_, {audience, [:post]}} = List.keyfind(guesses, post.cap, 0)
+    assert Seal.sealed?(body(ctx, :g))
+    assert {_, {audience, [:post, :author_edit]}} = List.keyfind(guesses, post.cap, 0)
     assert audience == pub(ctx, "alice")
   end
 
@@ -510,5 +631,35 @@ defmodule EncryptionClaimTest do
     ctx = play(TThread, steps, :plain)
     assert verdicts(ctx, @none).late_grant == :honored
     assert verdicts(ctx, @none).post == :revoked_capability
+  end
+
+  test "20 a Space thread title cannot be sealed: the set element is the whole map" do
+    twice = fn label ->
+      root_cmd(label, "k1", fn _ -> {:create_thread, ["replica:t1", "Title"]} end)
+    end
+
+    steps = [genesis("k1"), twice.(:first), twice.(:second)]
+    plain = play(Treehouse.Space, steps, :plain)
+    sealed = play(Treehouse.Space, steps, :titles)
+    entry = %{"replica" => "replica:t1", "title" => "Title"}
+
+    assert state(plain, @none).threads == [entry]
+    # Verdicts agree and every replica agrees, but reduction no longer matches plaintext.
+    assert verdicts(sealed, @none) == verdicts(plain, @none)
+    assert length(state(sealed, @none).threads) == 2
+    assert shown(sealed, @all).threads == [entry, entry]
+  end
+
+  test "21 a sealed Space name breaks a creation retry unless the ciphertext is reused" do
+    root = Lattice.Identity.from_seed("root", "encryption-claim:retry")
+    seal = fn -> Base.encode64(Seal.seal("Tree", "k1")) end
+    prepare = &Treehouse.Space.prepare_creation(root, "replica:retry", &1, &2)
+
+    first = seal.()
+    {:ok, %{replica: replica, pending: pending}} = prepare.(first, nil)
+    retained = Enum.reduce(pending, Log.new(replica), &Log.append!(&2, &1))
+
+    assert {:ok, %{status: :ready, pending: []}} = prepare.(first, retained)
+    assert {:error, :different_initialization} = prepare.(seal.(), retained)
   end
 end

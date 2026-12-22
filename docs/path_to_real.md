@@ -101,17 +101,18 @@ change the observable contract (converge to identical op sets, idempotently).
 
 ## 3. Where Keyhive/Beelay interop slots in
 
-* **Keyhive (confidentiality).** Encrypt the free-text fields inside commands under group
-  keys, and sign the ciphertext. Keep authority ops, command names, target ids and membership
-  values readable. The DAG, sync, reduction and quarantine logic then stay unchanged, and
-  replicas holding different keys still reach the same verdicts. This hides content, not
-  metadata: the relay still sees who acts, when, and on what.
-  Encrypting whole bodies or delegation payloads is **not** a transparent layer. The judge
-  reads them, so a replica missing an old key can reach different verdicts and state, and can
-  honor a revoked author. That design would need every reader to hold all historical keys, or
-  to trust a signed checkpoint. Key rotation needs new signed records and judge rules, a
-  definition of who may read, and, for Treehouse, the Space membership commands as well as
-  grant/transfer/revoke. Evidence:
+* **Keyhive (confidentiality).** Encrypt selected fields inside commands under group keys, and
+  sign the ciphertext. A field qualifies only if no reducer, command rule or other protocol code
+  uses its value for identity, equality, ordering or lookup. In Treehouse today that is post and
+  edit text; thread titles do not qualify. For such fields the existing DAG, sync, reduction and
+  quarantine logic stays unchanged, and replicas holding different keys still reach the same
+  verdicts. This hides content, not metadata: the relay still sees who acts, when, and on what.
+  Encrypting whole command bodies or delegation payloads is **not** a transparent layer. The
+  existing judge reads them, so a replica missing an old key can reach different verdicts and
+  state, and can honor a revoked author. In the prototype, handing over the old keys restored
+  agreement; other designs, such as a signed checkpoint, were not tested. Key rotation needs new
+  signed records and judge rules, a definition of who may read, and, for Treehouse, the Space
+  membership commands as well as grant/transfer/revoke. Evidence:
   `docs/research/encryption_claim.md`.
 * **Beelay (sync/storage).** Adopt Beelay's frontier negotiation and its
   Sedimentree-style storage/compaction (below) in place of `Lattice.Sync`'s naive diff

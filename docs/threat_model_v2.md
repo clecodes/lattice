@@ -55,13 +55,16 @@ v2 adds a **durable, signed, content-addressed op-log** as the unit of identity 
 
 ### What Keyhive-style E2EE would add
 
-Keyhive/BeeKEM would layer **confidentiality** on top of this integrity substrate. Only the
-free-text fields inside commands can be encrypted without touching the DAG, reduction or
-quarantine logic. Authority ops, command names, target ids and membership values must stay
-readable: the judge reads them, and a replica missing an old key would otherwise reach
-different verdicts, including honoring a revoked author. So this layer would hide content
-from the relay, not who acts, when, or on what. Rotating keys so that a removed member cannot
-read later text needs new signed records and judge rules. Evidence and options:
+Keyhive/BeeKEM would layer **confidentiality** on top of this integrity substrate. The tested
+way to do that without changing the existing DAG, reduction or quarantine logic is to encrypt
+only command fields whose value no reducer, command rule or other protocol code uses for
+identity, equality, ordering or lookup. In Treehouse today that is post and edit text; thread
+titles do not qualify. The existing judge reads the bodies of `:authority` ops, command names,
+target ids and membership values, so those stay readable in this design. If they were encrypted,
+a replica missing an old key could reach different verdicts, including honoring a revoked author.
+(Tombstone bodies are not read and could be opaque.) So this layer would hide content from the
+relay, not who acts, when, or on what. Rotating keys so that a removed member cannot read later
+text needs new signed records and judge rules. Evidence and options:
 `docs/research/encryption_claim.md`. It is deliberately not built here.
 
 ## Trust assumptions per realm
