@@ -114,6 +114,63 @@ defmodule Treehouse.MemberContinuityConflictTest do
              :application_continuity_ineligible_member
   end
 
+  test "a relay-repeated dependency on one competing wrapper gives the original-copy verdict" do
+    {sim, original} = Fixture.founded()
+    root = Sim.identity(sim, "root")
+    {sim, invite} = Sim.command(sim, "root", :issue_invitation, [Base.encode64(root.pub), []])
+
+    {sim, admission} =
+      Sim.command(sim, "root", :admit_member, [
+        invite.id,
+        Base.encode64(root.pub),
+        "member",
+        Invitation.accept(root, sim.replica, invite)
+      ])
+
+    log = Sim.log(sim, "root")
+    first = %{original | deps: Log.frontier(log)}
+    a = op(sim, first)
+    b = op(sim, %{first | old_pub: root.pub, old_admission: admission.id})
+    copy = %{b | deps: b.deps ++ [hd(b.deps)]}
+    assert copy.id == b.id and Op.valid?(copy)
+
+    verdicts = fn second ->
+      joined = append(log, [a, second])
+      reasons = Authority.analyze(Space, joined).reasons
+      {reasons[a.id], reasons[b.id]}
+    end
+
+    # The copy is the same op: the verdict must equal the unmodified copy's, never "first wins".
+    assert verdicts.(copy) == verdicts.(b)
+
+    assert verdicts.(copy) ==
+             {:application_continuity_conflicting_target,
+              :application_continuity_conflicting_target}
+  end
+
+  test "a relay-repeated dependency on an earlier wrapper gives the original-copy verdict for a later one" do
+    {sim, original} = Fixture.founded()
+    log = Sim.log(sim, "root")
+    a = op(sim, %{original | deps: Log.frontier(log)})
+    copy = %{a | deps: a.deps ++ [hd(a.deps)]}
+    assert copy.id == a.id and Op.valid?(copy)
+
+    verdicts = fn first ->
+      with_first = append(log, [first])
+
+      later =
+        op(sim, %{original | deps: Log.frontier(with_first), parents: [], nonce: <<9::256>>})
+
+      reasons = Authority.analyze(Space, append(with_first, [later])).reasons
+      {reasons[a.id], reasons[later.id]}
+    end
+
+    # The earlier wrapper is honoured on both copies, so a later one that names no parent is stale
+    # on both. Before plan 717 the repeated entry dropped the earlier wrapper and let the later in.
+    assert verdicts.(copy) == verdicts.(a)
+    assert verdicts.(copy) == {nil, :application_continuity_stale_context}
+  end
+
   test "unseen future parent conflict propagates without denying unrelated resolution vouchers" do
     {sim, original} = Fixture.founded()
     root = Sim.identity(sim, "root")

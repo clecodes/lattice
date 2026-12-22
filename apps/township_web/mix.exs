@@ -30,13 +30,15 @@ defmodule TownshipWeb.MixProject do
     [
       {:lattice_core, in_umbrella: true},
       {:lattice_web_socket, in_umbrella: true},
-      {:bandit, "~> 1.12"},
+      {:bandit, "~> 1.15"},
       {:esbuild, "~> 0.10", runtime: Mix.env() == :dev},
       {:jason, "~> 1.4"},
-      {:lazy_html, "~> 0.1.11", only: :test},
-      {:phoenix, "~> 1.8.9"},
-      {:phoenix_html, "~> 4.3"},
-      {:phoenix_live_view, "~> 1.1.32"},
+      {:lazy_html, "~> 0.1.16", only: :test},
+      {:phoenix, "~> 1.8.17"},
+      {:phoenix_html, "~> 4.4"},
+      {:phoenix_live_view, "~> 1.1.35"},
+      {:plug, ">= 1.20.4 and < 2.0.0"},
+      {:plug_crypto, ">= 2.2.1 and < 3.0.0"},
       {:sobelow, "~> 0.14", only: [:dev, :test], runtime: false}
     ]
   end
