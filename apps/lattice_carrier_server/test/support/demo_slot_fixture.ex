@@ -97,20 +97,21 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
 
   @doc """
   Two Treehouse instances whose trusted peers are the demo founder and neighbor,
-  their seed files, and a demo-endpoints.json naming the founder.
+  their seed files, and a demo-endpoints.json naming the steward. The steward is also
+  returned under `founder` for the tests that predate the rename.
   """
   def ecosystem(dir) do
     identities = Path.join(dir, "identities")
     File.mkdir_p!(identities)
     File.chmod!(identities, 0o700)
 
-    founder = seed_identity(identities, "participant_founder", "founder")
+    steward = seed_identity(identities, "participant_steward", "steward")
     neighbor = seed_identity(identities, "participant_neighbor", "neighbor")
 
     instances =
       for name <- ["treehouse_space", "treehouse_thread"] do
         server = seed_identity(identities, "carrier_#{name}", "relay-#{name}")
-        replica = Lattice.Authority.bind_replica("replica:treehouse:test:#{name}", founder.pub)
+        replica = Lattice.Authority.bind_replica("replica:treehouse:test:#{name}", steward.pub)
         log_path = Path.join(dir, "#{name}.log")
         :ok = Log.dump(Log.new(replica), log_path)
 
@@ -122,10 +123,10 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
           "listener" => %{"ip" => "127.0.0.1", "port" => 0},
           "trusted_peers" =>
             Enum.map(
-              [founder, neighbor],
+              [steward, neighbor],
               &%{"realm" => &1.realm_id, "pubkey" => Base.encode64(&1.pub)}
             ),
-          "relay_realms" => [founder.realm_id, neighbor.realm_id]
+          "relay_realms" => [steward.realm_id, neighbor.realm_id]
         }
       end
 
@@ -143,7 +144,7 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
     File.chmod!(manifest_path, 0o600)
 
     participants =
-      Map.new([founder, neighbor], fn who ->
+      Map.new([steward, neighbor], fn who ->
         {who.realm_id, %{"realm" => who.realm_id, "pubkey" => Base.encode64(who.pub)}}
       end)
 
@@ -152,7 +153,7 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
       Jason.encode!(%{"participants" => participants, "endpoints" => []})
     )
 
-    %{manifest_path: manifest_path, founder: founder, neighbor: neighbor}
+    %{manifest_path: manifest_path, steward: steward, founder: steward, neighbor: neighbor}
   end
 
   defp seed_identity(dir, file, realm) do

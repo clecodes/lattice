@@ -2,13 +2,13 @@
 
 Evidence tier: Core. This guide was walked on one macOS host with Node, Elixir and two
 isolated browser contexts over loopback. The mobile app's own demo path was not walked and is not covered here, and no physical device was used. You start one
-local relay and the browser starter, open the founder and the neighbor as two participants, and watch a
+local relay and the browser starter, open the steward and the neighbor as two participants, and watch a
 post made by one appear for the other.
 
 ## What you will see
 
 A small group chat ("General", in a space called "Canopy Demo Space") served by a local demo relay. The
-first participant is the seeded demo founder and the second is the seeded demo neighbor, each in its own
+first participant is the seeded demo steward (a delegated admin, not the root) and the second is the seeded demo neighbor, each in its own
 browser profile or private window on this host. A post from either one shows up for the other, and the
 second participant can go offline, post, and catch up after reconnecting.
 
@@ -78,16 +78,16 @@ Check the relay: `curl --noproxy '*' -s -o /dev/null -w '%{http_code}\n' http://
 
 ## Open the first participant (browser)
 
-In one browser profile or private window open `http://127.0.0.1:5180/?role=founder`. The identity shows
-`demo-founder`, the status reads `Online (Live Push)`, and the Treehouse panel shows the thread "General"
+In one browser profile or private window open `http://127.0.0.1:5180/?role=steward`. The identity shows
+`demo-steward`, the status reads `Online (Live Push)`, and the Treehouse panel shows the thread "General"
 with one welcome post.
 
 ## Open the second participant (the starter's neighbor role)
 
 In a different browser profile or private window open `http://127.0.0.1:5180/?role=neighbor`. Use a separate
 profile or private window so each participant keeps its own browser storage. The identity shows
-`demo-neighbor`. Type a post into the Treehouse post box and press Post: it appears in the founder's window
-within a few seconds, and a post from the founder appears here.
+`demo-neighbor`. Type a post into the Treehouse post box and press Post: it appears in the steward's window
+within a few seconds, and a post from the steward appears here.
 
 ## Invite and join
 
@@ -100,7 +100,7 @@ demo with its own group and relay, and it is not covered here.
 Pause sync and post on both sides, in the neighbor's window:
 
 1. Press the `Online (Live Push)` button. It changes to `Offline (Local Outbox)`.
-2. Post a message as the neighbor, then post a different message as the founder.
+2. Post a message as the neighbor, then post a different message as the steward.
 3. While the neighbor is offline neither window shows the other's message.
 4. Press the button again in the neighbor's window. Both messages appear in both windows.
 
@@ -112,11 +112,11 @@ guide.
 ## What this does not show
 
 - No end-to-end encryption: the relay is plaintext loopback and can read every stored operation.
-- Browser IndexedDB custody with fixed demo keys, not a native keychain.
+- Browser IndexedDB custody with per-fixture demo keys, not a native keychain.
 - No physical-device evidence of any kind, and no iOS Simulator run in this walkthrough. The mobile app's
   own demo (its invitation ceremony, with its own group and relay) was not walked, so this guide gives no
   commands for it; the phone does not join the browser starter's group.
-- Losing the founder is not survivable today.
+- Losing the unpublished root key is not survivable today, and the steward cannot replace it.
 - The group is the fixture's own; nothing here joins a group on any other relay.
 
 ## Troubleshooting

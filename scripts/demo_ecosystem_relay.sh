@@ -6,10 +6,12 @@ set -euo pipefail
 #
 # Usage:
 #   scripts/demo_ecosystem_relay.sh [--reset] [--dir <path>] [--base-port <port>]
+#                                   [--derive-keys]
 #                                   [--demo-admission [--admit-port <port>]
 #                                    [--demo-slots [--slot-base-port <port>]]]
 #
-# Assisted demo only: plaintext loopback WebSocket, static routes, deterministic demo keys.
+# Assisted demo only: plaintext loopback WebSocket, static routes. Keys are random per fixture;
+# --derive-keys makes every key a hash of a public string, for a repeatable local fixture only.
 #
 # --demo-admission (row 621, demo scaffolding) also serves a loopback admit endpoint
 # (POST http://127.0.0.1:<admit-port>/demo/admit, default port 4210) through which any
@@ -42,7 +44,7 @@ SLOT_BASE_PORT=4220
 SLOT_BASE_PORT_SET=0
 
 usage() {
-  echo "usage: $0 [--reset] [--dir <path>] [--base-port <port>] [--demo-admission [--admit-port <port>] [--demo-slots [--slot-base-port <port>]]]" >&2
+  echo "usage: $0 [--reset] [--dir <path>] [--base-port <port>] [--derive-keys] [--demo-admission [--admit-port <port>] [--demo-slots [--slot-base-port <port>]]]" >&2
   exit 64
 }
 
@@ -69,6 +71,10 @@ while [[ $# -gt 0 ]]; do
       need_value "$@"
       PREPARE_ARGS+=("--base-port" "$2")
       shift 2
+      ;;
+    --derive-keys)
+      PREPARE_ARGS+=("--derive-keys")
+      shift
       ;;
     --demo-admission)
       DEMO_ADMISSION=1

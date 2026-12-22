@@ -10,6 +10,7 @@ import {
   authorToolshedShedCommand,
   authorToolshedToolCommand,
   frontierIds,
+  isReplicaRoot,
   observeToolshedShed,
   observeToolshedTool,
   nextBeaconEpoch,
@@ -75,6 +76,14 @@ const isCustodyHomeHolder = computed(
   () =>
     props.identity !== null &&
     toolView.value?.custody.homeHolderPubkey === props.identity.publicKeyBase64,
+);
+
+/** Only the replica root signs a beacon: the judge refuses one from any other key. */
+const isToolRoot = computed(
+  () =>
+    props.identity !== null &&
+    props.toolFrames.length > 0 &&
+    isReplicaRoot("Toolshed.Tool", props.toolFrames, props.identity.publicKeyBase64, props.realmByPubkey),
 );
 
 async function run(label: string, fn: () => Promise<void>) {
@@ -454,11 +463,14 @@ async function advanceBeaconEpoch() {
           <button
             v-if="isCustodyHomeHolder"
             data-testid="toolshed-beacon-btn"
-            :disabled="busy"
+            :disabled="busy || !isToolRoot"
             @click="advanceBeaconEpoch"
           >
             Advance Beacon Epoch (+1)
           </button>
+          <span v-if="isCustodyHomeHolder && !isToolRoot" class="muted" data-testid="toolshed-beacon-note">
+            Only the unpublished replica root can sign a beacon.
+          </span>
         </div>
 
         <div v-if="signedConsentPreview" class="notice-box">

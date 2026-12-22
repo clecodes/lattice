@@ -230,11 +230,23 @@ defmodule Lattice.Carrier.WireVocabulary do
 
   @name_set MapSet.new(@names)
 
+  # The atoms themselves, held in this module's literals: loading the module interns every
+  # listed name, so a VM that restores a log can read any op a relay was able to admit.
+  @atoms Enum.map(@names, &String.to_atom/1)
+
   @reasons [:already_quarantined, :bad_signature, :wrong_replica]
 
   @doc "Every atom name a carrier op may carry, sorted."
   @spec names() :: [String.t()]
   def names, do: @names
+
+  @doc """
+  Every listed name as an atom. A caller that reads a stored log with atom creation off
+  (`Lattice.Log.restore/1`) calls this first: the wire decoder creates an atom for any listed
+  name, and no other module is guaranteed to hold all of them.
+  """
+  @spec atoms() :: [atom()]
+  def atoms, do: @atoms
 
   @doc "Whether `name` is on the closed vocabulary."
   @spec known?(term()) :: boolean()
