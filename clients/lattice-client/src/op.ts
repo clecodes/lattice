@@ -241,6 +241,11 @@ export function cmpHash(a: string, b: string): number {
   return a > b ? 1 : a < b ? -1 : 0;
 }
 
+/** Sorted, de-duplicated dependency list: the form an op id and signature commit to. */
+export function normalizeDeps(deps: readonly string[]): string[] {
+  return [...new Set(deps)].sort(compareUtf8);
+}
+
 /** BEAM binary order for product values; opaque legacy ordering stays unchanged. */
 export function compareUtf8(a: string, b: string): number {
   const encoder = new TextEncoder();

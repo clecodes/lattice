@@ -6,6 +6,7 @@ import { authorCarrierOp, canonicalBase64Bytes, verifyCarrierOp } from "./codec"
 import type { CarrierOpSigner } from "./codec";
 import { ancestors, canonicalOrder, concurrent } from "./dag";
 import { materialize } from "./materialize";
+import { normalizeDeps } from "./op";
 import type { Op } from "./op";
 import { frontier } from "./sync";
 import { townshipCapTerm } from "./township";
@@ -68,7 +69,7 @@ export function memberContinuityCommandStatus(
 ): MemberContinuityStatus {
   const certificate = certificateFor(op);
   if (certificate === null || certificate.claim.space !== op.replica ||
-      !same(certificate.claim.deps, op.deps)) return refuse("application_invalid_continuity");
+      !same(normalizeDeps(certificate.claim.deps), normalizeDeps(op.deps))) return refuse("application_invalid_continuity");
   const effective = finalCausalContext(context);
   const claim = certificate.claim;
   const target = targetStatus(claim, visible, effective);

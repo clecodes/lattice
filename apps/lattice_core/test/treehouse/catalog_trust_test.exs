@@ -348,6 +348,37 @@ defmodule Treehouse.CatalogTrustTest do
              })
   end
 
+  test "retained genesis accepts a null lease alias and rejects a changed payload" do
+    fixture = CatalogTrustVectors.fixture(0)
+    state = prepared(fixture)
+    [history] = state.histories
+    genesis = Enum.find(history.frames, &(&1["id"] == fixture.space.genesis.id))
+    ["tuple", [tag, ["delegation", delegation], metadata]] = genesis["body"]
+    refute Map.has_key?(delegation, "expires_epoch")
+
+    alias_frame = %{
+      genesis
+      | "body" => [
+          "tuple",
+          [tag, ["delegation", Map.put(delegation, "expires_epoch", nil)], metadata]
+        ]
+    }
+
+    assert %{kind: :unchanged, reason: :trust_pending, next: ^state} =
+             evaluate(state, fixture, histories: [%{history | frames: [alias_frame]}])
+
+    changed_frame = %{
+      genesis
+      | "body" => [
+          "tuple",
+          [tag, ["delegation", Map.put(delegation, "expires_epoch", 1)], metadata]
+        ]
+    }
+
+    assert %{kind: :reject, reason: :invalid_verified_history} =
+             evaluate(state, fixture, histories: [%{history | frames: [changed_frame]}])
+  end
+
   test "a blocked retained snapshot cannot mask corrupted installed signatures" do
     fixture = CatalogTrustVectors.fixture()
     state = installed(fixture)

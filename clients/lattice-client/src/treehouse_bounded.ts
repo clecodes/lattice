@@ -16,7 +16,7 @@ import { bindTownshipReplica, authorTownshipGenesis } from "./township";
 import { continuationFamily, continuationProfileBindingMatches, resolveContinuationPinsFromFrames, resolveContinuationProfileFromFrames } from "./authority";
 import { continuationProfileId, continuationProfileToCarrierTerm, normalizeContinuationProfile } from "./continuation";
 import type { ContinuationProfile } from "./continuation";
-import { authorTreehouseCommand, treehouseCatalogBootstrapsFromFrames, treehouseCommandDecoders, treehouseSpaceInitialization, treehouseSpaceSchema } from "./treehouse";
+import { authorTreehouseCommand, rivalSpaceCreation, treehouseCatalogBootstrapsFromFrames, treehouseCommandDecoders, treehouseSpaceInitialization, treehouseSpaceSchema } from "./treehouse";
 import type { TreehouseInitialization } from "./treehouse";
 import { catalogBootstrapToCarrierTerm, normalizeCatalogBootstrap } from "./treehouse_catalog_codec";
 import type { CatalogBootstrap } from "./treehouse_catalog_codec";
@@ -82,7 +82,7 @@ export async function prepareTreehouseBoundedSpaceCreation(input: {
       body[1][0]![0] === "atom" && body[1][0]![1] === "genesis";
   };
   if (retained.some((frame) => structuralGenesis(frame) && frame.id !== genesis.id && !pins.has(frame.id)) ||
-    ops.some((op) => op.kind === "command" && op.command === "create_space" && op.deps.length === 1 && op.deps[0] === genesis.id && op.id !== created.id)) {
+    retained.some((frame) => rivalSpaceCreation(frame, genesis.id) && frame.id !== created.id)) {
     throw new Error("different_initialization");
   }
   return { replica: genesis.replica, profile: "bounded_root_only", status: treehouseSpaceInitialization(ops),

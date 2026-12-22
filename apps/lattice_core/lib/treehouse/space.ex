@@ -494,8 +494,11 @@ defmodule Treehouse.Space do
 
     ready? =
       Enum.any?(honored, fn
-        %Op{kind: :command, body: {:create_space, [_]}, deps: [id]} -> id in roots
-        _ -> false
+        %Op{kind: :command, body: {:create_space, [_]}, deps: deps} ->
+          match?([_], Op.normalize_deps(deps)) and hd(Op.normalize_deps(deps)) in roots
+
+        _ ->
+          false
       end)
 
     cond do
@@ -514,7 +517,7 @@ defmodule Treehouse.Space do
         id != genesis.id and not MapSet.member?(exempt, id)
 
       {id, %Op{kind: :command, body: {:create_space, [_]}, deps: deps}} ->
-        deps == [genesis.id] and id != name_op.id
+        Op.normalize_deps(deps) == [genesis.id] and id != name_op.id
 
       _ ->
         false
@@ -529,8 +532,9 @@ defmodule Treehouse.Space do
       {:ok, op} ->
         op
 
-      {:error, :unknown_atom} ->
-        raise ArgumentError, "operation names an atom outside the wire vocabulary"
+      {:error, reason} when reason in [:unknown_atom, :unportable_integer] ->
+        raise ArgumentError,
+              "operation names an atom outside the wire vocabulary or an unportable integer"
     end
   end
 

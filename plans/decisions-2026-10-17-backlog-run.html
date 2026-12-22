@@ -5037,6 +5037,48 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Open</dt><dd>The Fly measurement of the full-log rewrite cost (row 642) is not done. <code>fly.toml</code> does not set <code>DEMO_SLOTS</code>, so the next plain <code>fly deploy</code> turns the pool off (the slot files stay on the volume). Rows 677, 678 and 679 were still TODO at the deploy, though each says its faults must close before the slot pool is deployed, and D-1000 did not waive them: until they close, the pool needs an explicit operator waiver recorded here, or the operator disables it.</dd>
 <dt>Status</dt><dd>Deployed; the rows 677 to 679 gate is unmet (see Open).</dd>
 </dl></section>
+<section id="d1002"><h2><span>D-1002</span> Security review of 2026-12-08: remediation run, its order, and the merge monitor</h2><dl>
+<dt>When</dt><dd>2026-12-09, remediation plan for the security review (ledger branch claude/ledger-2026-12-09)</dd>
+<dt>Decision</dt><dd>The review's findings are worked as rows 760 to 786 plus the existing rows named in the index section. Order: repository settings, then the public testbed (rows 761 to 764 and the deploy in row 766), then judge parity (rows 767 to 771 and row 717), then session, server and desktop-key hardening. The public testbed stays up until that deploy. Post-quantum work is design records only (row 780), except that session version negotiation is added with row 773. Decision records are taken in the order 777, 779, 708, 778. The merge monitor stays disabled. It may run again only after <code>main</code> has a ruleset and its task prompt skips pull requests that touch workflows, custody documents, signing scripts, vector fixtures, rule 3 paths or agent instruction files. In that respect this supersedes D-956.</dd>
+<dt>Reason</dt><dd>Read on 2026-12-09: the repository settings that row 183 asked the operator to enable were not yet in place, the signing environment was not yet limited to <code>main</code>, and the monitor's prompt had no path exclusions. Pull requests are authored as one account and the command-line token on the build machine is the other, so a code-owner rule gives a human gate only when the owner is an account agents cannot act as. That account is the operator's to name (row 760).</dd>
+<dt>Status</dt><dd>Operator confirmed (2026-12-09: "go with your recommendations on all decisions"). The repository settings themselves are operator actions and are not done.</dd>
+</dl></section>
+<section id="d1003"><h2><span>D-1003</span> Rule 10 exception: the Township web app as served on the public testbed</h2><dl>
+<dt>When</dt><dd>2026-12-09, rows 761, 764 and 773</dd>
+<dt>Decision</dt><dd>Three diffs may touch frozen Township files: the files listed in plan 764's Scope under <code>apps/township_web</code>; the dependency requirements in <code>apps/township_web/mix.exs</code> for row 761; and the session version constant in the Township shell for row 773. Nothing else in Township or Toolshed is unfrozen.</dd>
+<dt>Reason</dt><dd><code>/township</code> and <code>/live</code> are routed on the public testbed, so the freeze does not make that code unreachable. The alternative was to drop the page from the testbed image.</dd>
+<dt>Status</dt><dd>Operator confirmed (2026-12-09) for rows 764 and 773. The <code>mix.exs</code> requirement edit for row 761 is assumed under delegation, reversible: the same packages serve the same page.</dd>
+</dl></section>
+<section id="d1004"><h2><span>D-1004</span> Rows 212 and 214: which side changes when the BEAM admits a frame TypeScript refuses</h2><dl>
+<dt>When</dt><dd>2026-12-09, row 769</dd>
+<dt>Decision</dt><dd>Delegation shapes keep the operator's ruling of 2026-10-30 (plan 214): the BEAM admits only the shape TypeScript admits. Draft PR #305 holds that work and is rebased or redone. For integers above 2^53-1: ticks and <code>dormant_ticks</code> are carried as <code>bigint</code> in TypeScript; command arguments and <code>cap</code> are constrained on the BEAM side to the portable range. This answers row 212's open question.</dd>
+<dt>Reason</dt><dd><code>Township.Matter</code> uses ticks up to 2^64-1 on purpose, so the BEAM cannot be narrowed there. Loosening the TypeScript delegation encoder was proposed by a second reviewer and not taken: it contradicts the 2026-10-30 ruling and changes a path that also signs.</dd>
+<dt>Status</dt><dd>Operator confirmed (2026-12-09).</dd>
+</dl></section>
+<section id="d1005"><h2><span>D-1005</span> Public repository: what is written down, and pushed, before a fix is deployed</h2><dl>
+<dt>When</dt><dd>2026-12-09, rows 762, 763 and 769</dd>
+<dt>Decision</dt><dd>For these three rows, the input that triggers the problem stays out of row text, decision text, branch names and pull request titles until the fix is merged and, for 762 and 763, deployed. Their plan files are kept outside the repository until then. For 762 and 763 the branch is not pushed until both are verified locally; they are then pushed, merged and deployed in one sitting.</dd>
+<dt>Reason</dt><dd>The repository is public and the testbed is live. A pushed branch with a failing-first test describes the problem as well as a row would.</dd>
+<dt>Status</dt><dd>Operator confirmed (2026-12-09) for the wording rule. Holding the branches unpushed is assumed under delegation, reversible.</dd>
+</dl></section>
+<section id="d1006"><h2><span>D-1006</span> The Android pilot signing job split is a design row gated on the certificate pin</h2><dl>
+<dt>When</dt><dd>2026-12-09, rows 760 and 783</dd>
+<dt>Decision</dt><dd>Row 760 keeps the guard files and a contract test. Splitting <code>android_pilot</code> into a secret-free build and a signing job that runs no repository script moves to row 783 and is due before <code>TOWNSHIP_PILOT_CERT_SHA256</code> is provisioned.</dd>
+<dt>Reason</dt><dd>Signing happens inside the Gradle release build, so the split is a redesign of the pilot signing path that cannot be exercised without the signing identity (rule 8). Read on <code>b15c7c6b</code>: while the in-repo pin is null, the job's detect step either reports the secrets absent or exits with an error before any install or build step, so no repository script runs with the keystore in its environment today. A pull request that edits the workflow itself is covered by the settings in D-1002.</dd>
+<dt>Status</dt><dd>Assumed under operator delegation (2026-12-09), reversible. The remediation plan first put the split in row 760.</dd>
+</dl></section>
+<section id="d1007"><h2><span>D-1007</span> The workflow boundary test is a tripwire and parses YAML with Ruby</h2><dl>
+<dt>When</dt><dd>2026-12-09, row 760</dd>
+<dt>Decision</dt><dd><code>scripts/tests/workflow_secret_boundary.mjs</code> exists to make an accidental or careless change to the workflow secret boundary fail a pull request. It is not a defence against an author who sets out to defeat it; review of workflow changes (the ruleset and <code>CODEOWNERS</code>, row 790) is that control. It parses the workflows with the YAML parser in Ruby's standard library, which is on the hosted Ubuntu runner, and fails if <code>ruby</code> is missing.</dd>
+<dt>Reason</dt><dd>Plan 760 said to scan the workflow text because the repository has no YAML parser. Three review rounds showed that does not converge: the scanner first missed YAML forms, and once hardened it refused ordinary edits. A real parser makes the check short and exact, and adds no dependency to any lockfile.</dd>
+<dt>Status</dt><dd>Assumed under operator delegation (2026-12-09), reversible. Departs from plan 760 as written.</dd>
+</dl></section>
+<section id="d1009"><h2><span>D-1009</span> Codex reviews moved to Sol 6.2; which of its findings a slice fixes</h2><dl>
+<dt>When</dt><dd>2026-12-09, security remediation run</dd>
+<dt>Decision</dt><dd>The operator's standing instruction moved Codex reviews from Sol 6.1 to Sol 6.2 on 2026-12-09, and this run's helper was still on 6.1 for its first rounds. A Sol 6.1 pass is not counted as a review: every open slice gets a Sol 6.2 read of its final head. Sol 6.2 reports far more per read, so each finding is sorted by one rule. A slice fixes a finding when a party in the slice's stated threat model can trigger it (a socket peer, a public visitor, a stored log at boot, the container entrypoint), when the change itself broke something that worked on <code>main</code>, or when it makes the slice's stated property false. Anything else (it needs write access to the server's disk, a direct call from inside the VM, a developer's own flag, or an author who sets out to defeat a tripwire) is recorded in the pull request or a follow-up row with the reason. After the fixes, one more Sol 6.2 read; a further finding that an outside party can trigger goes to the operator as a design question.</dd>
+<dt>Reason</dt><dd>Fixing every reported input one at a time did not converge on rows 760, 762 and 763, and the working policy makes a third round on one class of finding a design question. The rule names the boundary each slice defends, so the reviews can be read against it.</dd>
+<dt>Status</dt><dd>Assumed under operator delegation (2026-12-09), reversible. D-1008 (row 763) is held with that row's plan file until it is deployed (D-1005).</dd>
+</dl></section>
 </main>
 </body>
 </html>

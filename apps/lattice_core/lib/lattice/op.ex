@@ -80,15 +80,27 @@ defmodule Lattice.Op do
   Every peer would refuse a frame naming such an atom, which would strand its descendants as
   pending, so every production path that authors a locally signed op uses this instead of
   `new/6`. `Lattice.Sim` stays on `new/6`: adversarial tests author off-list names through it.
+
+  It likewise refuses, with `{:error, :unportable_integer}`, a delegation whose `expires_epoch`
+  is above 2^53-1, which no peer admits (row 214).
   """
   @spec authored(Identity.t(), String.t(), [id()], kind(), term(), keyword()) ::
-          {:ok, t()} | {:error, :unknown_atom}
+          {:ok, t()} | {:error, :unknown_atom | :unportable_integer}
   def authored(%Identity{} = identity, replica, deps, kind, body, opts \\ [])
       when is_binary(replica) and is_list(deps) and
              kind in [:command, :authority, :inbox, :tombstone] do
-    if Wire.listed_term?(body) and Wire.listed_term?(Keyword.get(opts, :cap)),
-      do: {:ok, new(identity, replica, deps, kind, body, opts)},
-      else: {:error, :unknown_atom}
+    cap = Keyword.get(opts, :cap)
+
+    cond do
+      not (Wire.listed_term?(body) and Wire.listed_term?(cap)) ->
+        {:error, :unknown_atom}
+
+      not (Wire.portable_leases?(body) and Wire.portable_leases?(cap)) ->
+        {:error, :unportable_integer}
+
+      true ->
+        {:ok, new(identity, replica, deps, kind, body, opts)}
+    end
   end
 
   @doc "Recompute the canonical encoding (the signed/hashed bytes) of an op."

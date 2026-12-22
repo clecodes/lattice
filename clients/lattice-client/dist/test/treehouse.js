@@ -4,7 +4,8 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { authorTownshipGenesis, authorTreehouseCommand, carrierOpsToSemanticOps, materialize, treehouseCommandDecoders, treehouseThreadSchema, treehouseSpaceSchema, acceptTreehouseInvitation, authorCarrierOp, analyzeAuthority, canonicalOrder, index, canonicalBytesForCarrierOp, prepareTreehouseSpaceCreation, authorTreehouseRoleTransfer, treehouseSpaceInitialization, observeTreehouse, authorTreehouseWitnessedSuccession, } from "../src/index";
+import { authorTownshipGenesis, authorTreehouseCommand, carrierOpsToSemanticOps, materialize, treehouseCommandDecoders, treehouseThreadSchema, treehouseSpaceSchema, acceptTreehouseInvitation, authorCarrierOp, analyzeAuthority, canonicalOrder, index, canonicalBytesForCarrierOp, prepareTreehouseSpaceCreation, authorTreehouseRoleTransfer, treehouseSpaceInitialization, observeTreehouse, authorTreehouseWitnessedSuccession, verifyCarrierOp, } from "../src/index";
+import { rivalSpaceCreation } from "../src/treehouse";
 const privateSeed = createHash("sha256").update("treehouse-ts:root").digest();
 const signer = { publicKey: ed25519.getPublicKey(privateSeed), sign: (bytes) => ed25519.sign(bytes, privateSeed) };
 const preparation = await prepareTreehouseSpaceCreation({ replica: "treehouse:ts:creation", name: "Canopy", signer });
@@ -194,3 +195,56 @@ for (const command of [
 await authorTreehouseCommand({ product: "Treehouse.Space", replica: spaceGenesis.replica, deps: [spaceGenesis.id], signer, capId: spaceCap,
     command: { command: "create_thread", title: "tree \u{1F333} \u{10000}\u{10FFFF}", threadReplica: "thread:astral" } });
 console.log("PASS ill-formed UTF-16 text is refused before signing, matching BEAM's invalid-UTF-8 refusal");
+// Plan 717: a verdict depends on an op's dependency set. The id and signature cover the sorted,
+// de-duplicated list, so a relay may reorder or repeat the stored list of an honest op.
+{
+    const depsVariants = (frame) => [
+        ...(frame.deps.length >= 2 ? [{ ...frame, deps: [...frame.deps].reverse() }] : []),
+        { ...frame, deps: [...frame.deps, frame.deps[0]] },
+    ];
+    const verifier = { verify: async (pub, bytes, sig) => ed25519.verify(sig, bytes, Buffer.from(pub, "base64")) };
+    const sameOp = async (original, copy) => {
+        assert.equal(copy.id, original.id);
+        assert.equal((await verifyCarrierOp(copy, verifier)).valid, true);
+    };
+    const decodeSpace = (frames) => carrierOpsToSemanticOps(frames, {}, treehouseCommandDecoders("Treehouse.Space"));
+    const replica = "treehouse:ts:717";
+    const prepared = await prepareTreehouseSpaceCreation({ replica, name: "Canopy", signer });
+    const [normGenesis, normCreation] = prepared.pending;
+    assert.equal(treehouseSpaceInitialization(decodeSpace([normGenesis, normCreation])), "ready");
+    for (const copy of depsVariants(normCreation)) {
+        await sameOp(normCreation, copy);
+        assert.equal(treehouseSpaceInitialization(decodeSpace([normGenesis, copy])), "ready");
+    }
+    const rival = await authorTreehouseCommand({ product: "Treehouse.Space", replica: normGenesis.replica, deps: [normGenesis.id], signer,
+        capId: carrierDelegationsFromFrames([normGenesis])[0].id, command: { command: "create_space", name: "Other" } });
+    for (const copy of [rival, ...depsVariants(rival)]) {
+        await sameOp(rival, copy);
+        await assert.rejects(() => prepareTreehouseSpaceCreation({ replica, name: "Canopy", signer, retained: [normGenesis, copy] }), /different_initialization/);
+    }
+    // A create_space of another arity is not a rival creation, on either copy, as in the BEAM.
+    const noArgument = await authorCarrierOp({ replica: normGenesis.replica, deps: [normGenesis.id], signer, kind: "command", cap: rival.cap,
+        body: ["tuple", [["atom", "create_space"], ["list", []]]] });
+    for (const copy of [noArgument, ...depsVariants(noArgument)]) {
+        await sameOp(noArgument, copy);
+        const again = await prepareTreehouseSpaceCreation({ replica, name: "Canopy", signer, retained: [normGenesis, copy] });
+        assert.equal(again.status, "incomplete");
+        assert.deepEqual(again.pending, [normCreation]);
+    }
+    // A binary command name is not the atom the BEAM pattern matches, with or without an argument.
+    const noArgs = [];
+    const oneArg = [["bin", "T3RoZXI="]];
+    for (const args of [noArgs, oneArg]) {
+        const binaryHead = await authorCarrierOp({ replica: normGenesis.replica, deps: [normGenesis.id], signer, kind: "command", cap: rival.cap,
+            body: ["tuple", [["bin", Buffer.from("create_space").toString("base64")], ["list", args]]] });
+        for (const copy of [binaryHead, ...depsVariants(binaryHead)]) {
+            const again = await prepareTreehouseSpaceCreation({ replica, name: "Canopy", signer, retained: [normGenesis, copy] });
+            assert.deepEqual(again.pending, [normCreation]);
+        }
+    }
+    // A tuple tag with an extra element is not a term the BEAM decodes, so it is not a rival either.
+    const extraElement = { ...rival, body: [...rival.body, null] };
+    assert.equal(rivalSpaceCreation(rival, normGenesis.id), true);
+    assert.equal(rivalSpaceCreation(extraElement, normGenesis.id), false);
+    console.log("PASS reordered or repeated deps give the same Space initialization status and creation refusal");
+}

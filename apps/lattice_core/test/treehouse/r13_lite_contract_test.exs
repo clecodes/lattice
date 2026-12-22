@@ -6,7 +6,7 @@ defmodule Lattice.Treehouse.R13LiteContractTest do
   Keychain custody, fixture relay, pre-seeded admission, directory-sync approximation) cannot be
   quoted away. The scans cover the surfaces that carry claim language: the plan's Completion claim
   section, every ledger line that mentions R13-lite, the evidence record, the README row, the
-  CLAUDE.md note and the enrollment-build shell copy.
+  Township agent notes and the enrollment-build shell copy.
   """
   use ExUnit.Case, async: true
 
@@ -22,7 +22,7 @@ defmodule Lattice.Treehouse.R13LiteContractTest do
                    @repo_root,
                    "docs/research/evidence/treehouse-roadmap-integration-20260907.md"
                  )
-  @claude_path Path.join(@repo_root, "CLAUDE.md")
+  @township_notes_path Path.join(@repo_root, "docs/township_agent_notes.md")
   @shell_src Path.join(@repo_root, "clients/treehouse-tauri-shell/src")
 
   @carve_out_heading "## R13-lite carve-out (2026-10-07)"
@@ -180,7 +180,7 @@ defmodule Lattice.Treehouse.R13LiteContractTest do
           {"README row 181", readme_row()},
           {"R13-lite ledger lines", Enum.join(ledger_lines(), "\n")},
           {"plan 158 note", plan158_note()},
-          {"CLAUDE.md note", claude_note()}
+          {"Township notes", township_note()}
         ] do
       refute String.contains?(text, "—"), "#{label} contains an em dash"
     end
@@ -295,8 +295,8 @@ defmodule Lattice.Treehouse.R13LiteContractTest do
            "item 3 of the R01a amendment must stay as written"
   end
 
-  test "CLAUDE.md carries a narrow non-claim note for plan 181" do
-    note = claude_note() |> normalize()
+  test "the Township agent notes carry a narrow non-claim note for plan 181" do
+    note = township_note() |> normalize()
 
     assert note =~ "Plan 181"
     assert note =~ "test variant"
@@ -320,7 +320,7 @@ defmodule Lattice.Treehouse.R13LiteContractTest do
       {"R13-lite ledger lines", Enum.join(ledger_lines(), "\n")},
       {"evidence carve-out", carve_out()},
       {"README row 181", readme_row()},
-      {"CLAUDE.md note", claude_note()},
+      {"Township notes", township_note()},
       {"plan 158 note", plan158_note()}
     ] ++ shell_copy()
   end
@@ -400,14 +400,14 @@ defmodule Lattice.Treehouse.R13LiteContractTest do
     Enum.join(note, "\n\n")
   end
 
-  defp claude_note do
+  defp township_note do
     note =
-      @claude_path
+      @township_notes_path
       |> File.read!()
       |> String.split("\n\n")
       |> Enum.filter(&String.contains?(&1, "Plan 181"))
 
-    assert note != [], "CLAUDE.md has no Plan 181 note"
+    assert note != [], "docs/township_agent_notes.md has no Plan 181 note"
     Enum.join(note, "\n\n")
   end
 
