@@ -1,5 +1,7 @@
 # Lattice 2.0 — Threat Model (delta from v1)
 
+> Covers the v2 signed op-log engine only. For the relay, the public demo, the clients and Treehouse groups as they run today, see [threat_model_current.md](threat_model_current.md).
+
 This is a falsifiable POC, not a production system. This document states plainly what
 the 2.0 model defends against, what it explicitly does **not**, and the trust
 assumptions on each realm. Read it before drawing any security conclusion.
