@@ -199,6 +199,14 @@ function routingViolations({ jobs }) {
       }
     }
   }
+  // Actions evaluates needs.<job> for a job not listed in `needs` to an empty string, so a gate on it
+  // silently skips the job every time.
+  for (const [name, job] of Object.entries(jobs)) {
+    const read = new Set([...JSON.stringify(job).matchAll(/\bneeds\.([\w-]+)\./g)].map(([, other]) => other));
+    for (const other of read) {
+      if (!needs(name).includes(other)) out.push(`${name} reads needs.${other} without needing ${other}`);
+    }
+  }
   return out;
 }
 
@@ -210,6 +218,12 @@ test("a job dropped from required.needs is reported", () => {
   const copy = structuredClone(flagship);
   copy.jobs.required.needs = copy.jobs.required.needs.filter((name) => name !== "browser_starter");
   assert.deepEqual(routingViolations(copy), ["browser_starter is not in required.needs"]);
+});
+
+test("a job that reads a job it does not need is reported", () => {
+  const copy = structuredClone(flagship);
+  copy.jobs.browser_starter.needs = [];
+  assert.deepEqual(routingViolations(copy), ["browser_starter reads needs.changes without needing changes"]);
 });
 
 test("a misspelled output in a job or a step condition is reported", () => {
