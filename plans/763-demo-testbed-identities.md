@@ -4,8 +4,8 @@ Written 2026-12-09 against `origin/main` @ `b15c7c6b`. Security review 2026-12-0
 
 ## Status
 
-Parts A to C are DONE: merged in PR #326 and deployed 2026-12-22 (row 766, D-1013). Part D is in
-progress. This file was held outside the repository until the deploy (D-1005).
+Parts A to C are DONE: merged in PR #326 and deployed 2026-12-22 (row 766, D-1013). Part D is
+DONE: PR #328. This file was held outside the repository until the deploy (D-1005).
 
 - **Part A** (fixture, publication, starter, repo scripts): must merge before the deploy.
 - **Part B** (mobile demo): independent of A. Merge it before the deploy as well.
