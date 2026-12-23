@@ -32,21 +32,45 @@ defmodule Treehouse.CatalogValidCapacityTest do
   end
 
   defp assert_both_runtimes(path) do
-    peer = Task.async(fn -> client(["consume", path]) end)
+    peer = start_client(["consume", path])
     path |> File.read!() |> Jason.decode!() |> assert_bundle()
-    # The test limit bounds the wait.
-    assert Task.await(peer, :infinity) == %{"checked" => true}
+    assert await_client(peer) == %{"checked" => true}
   end
 
-  defp client(args) do
-    {reply, 0} =
-      System.cmd(
-        "node",
-        ["--import", "tsx", "test/support/catalog_valid_capacity_peer.ts" | args],
-        cd: @client
-      )
+  defp client(args), do: args |> start_client() |> await_client()
 
-    Jason.decode!(reply)
+  # Closing a port does not stop its program, and the client computes for a minute without reading
+  # its input. So a test that fails or times out first has to kill it.
+  defp start_client(args) do
+    port =
+      Port.open({:spawn_executable, System.find_executable("node")}, [
+        :binary,
+        :exit_status,
+        args: ["--import", "tsx", "test/support/catalog_valid_capacity_peer.ts" | args],
+        cd: @client
+      ])
+
+    {:os_pid, os_pid} = Port.info(port, :os_pid)
+
+    on_exit({:client, port}, fn ->
+      System.cmd("kill", ["-KILL", "#{os_pid}"], stderr_to_stdout: true)
+    end)
+
+    port
+  end
+
+  # The test limit bounds the wait.
+  defp await_client(port, output \\ "") do
+    receive do
+      {^port, {:data, data}} ->
+        await_client(port, output <> data)
+
+      {^port, {:exit_status, status}} ->
+        # The process is gone and its pid may be reused, so there is nothing left to kill.
+        on_exit({:client, port}, fn -> :ok end)
+        assert status == 0
+        Jason.decode!(output)
+    end
   end
 
   defp assert_bundle(raw) do

@@ -200,6 +200,13 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-22 · test: stop a leaked client and read all of a failed start (row 742 review)
+
+From the reviews of row 742. `spawnDemoRelayNode` reported a failed start on the child process `exit` event, which can
+come before the last of its output; it now waits for `close`, so the occupied-port test always sees the reason. Test
+support only. Ran: `tsc --noEmit` (exit 0), `demo_relay_ports` and `demo_start_group` (11 of 11 pass). Not run: the rest of
+`test:core` after this change, any smoke script, simulator or device. Tier: Core.
+
 ### 2026-12-22 · test(treehouse-mobile): the local relay binds its own ports (row 742)
 
 The hosted Core suite failed once on PR #329 because the harness chose a free admission port, released it, and something

@@ -71,7 +71,8 @@ export async function spawnDemoRelayNode(
           settle();
         }
       });
-      child.once("exit", (code) => {
+      // Not "exit": that can come before the last of the output, which says why the relay stopped.
+      child.once("close", (code) => {
         clearTimeout(timeout);
         reject(new Error(`demo relay exited (${code}) before ready:\n${output.join("")}`));
       });
