@@ -63,11 +63,12 @@ function compare(label: string, ops: Op[], included?: Set<string>) {
 }
 
 // Random signed histories: archives by the moderator and an intruder, concurrent with and before
-// posts; edits of earlier edits and of other posts; tombstones; partial and dangling included sets.
+// posts; edits of earlier edits and of other posts; tombstones of posts and of edits; a revoke, epoch
+// beacons past the member's lease and a moderator hand-over; partial and dangling included sets.
 for (let round = 0; round < 60; round++) {
   const history = await threadHistory();
   const { frames } = history;
-  await history.admit();
+  await history.admit(2);
   const posts: string[] = [];
   const edits: { post: string; edit: string }[] = [];
   const tips = () => {
@@ -80,6 +81,13 @@ for (let round = 0; round < 60; round++) {
     const by = who === 0 ? "intruder" : who <= 2 ? "member" : "founder";
     const roll = rnd(16);
     const post = posts[rnd(posts.length || 1)];
+    if (rnd(12) === 0) {
+      const authority = rnd(4);
+      if (authority === 0) await history.revoke(tips());
+      else if (authority === 1) await history.transfer(tips());
+      else await history.beacon(1 + rnd(4), tips());
+      continue;
+    }
     if (roll === 0) await history.add({ command: "archive_thread" }, tips(), by);
     else if (roll <= 3 && post !== undefined) {
       const prior = edits.filter((edit) => edit.post === post);
@@ -87,7 +95,9 @@ for (let round = 0; round < 60; round++) {
       edits.push({ post, edit: await history.add({ command: "author_edit", postId: post, targetId, text: "e" }, tips(), by) });
     } else if (roll <= 5 && post !== undefined) {
       const command = rnd(2) ? "author_tombstone" : "moderator_tombstone";
-      await history.add({ command, postId: post, targetId: post }, tips(), by);
+      const prior = edits.filter((edit) => edit.post === post);
+      const targetId = prior.length && rnd(2) ? prior[rnd(prior.length)]!.edit : post;
+      await history.add({ command, postId: post, targetId }, tips(), by);
     } else posts.push(await history.add({ command: "post", text: `p ${i}` }, tips(), by));
   }
   const ops = history.ops();
@@ -108,6 +118,21 @@ for (let round = 0; round < 60; round++) {
     compare(`round ${round}: absent dependency`, dangling);
   }
 }
+// A tombstone that names the last of a chain of edits is judged on the whole chain.
+for (const [first, refusal] of [["founder", undefined], ["intruder", "application_target_quarantined"]] as const) {
+  for (const command of ["author_tombstone", "moderator_tombstone"] as const) {
+    const history = await threadHistory();
+    const post = await history.add({ command: "post", text: "p" }, [history.frames[0]!.id]);
+    const one = await history.add({ command: "author_edit", postId: post, targetId: post, text: "a" }, [post], first);
+    const two = await history.add({ command: "author_edit", postId: post, targetId: one, text: "b" }, [one]);
+    const three = await history.add({ command: "author_edit", postId: post, targetId: two, text: "c" }, [two]);
+    const tombstone = await history.add({ command, postId: post, targetId: three }, [three]);
+    const ops = history.ops();
+    assert.equal(new Map(judged(ops).reasons).get(tombstone), refusal, `${command} after an edit by ${first}`);
+    compare(`${command} after an edit by ${first}`, ops);
+  }
+}
+
 // Hand-built arguments: an edit that names no post and targets a refused edit without arguments,
 // outside its causal past. The rule stops at what it cannot see, so this must not throw.
 {
@@ -120,11 +145,14 @@ for (let round = 0; round < 60; round++) {
     : op.id === edit ? { ...op, commandArgs: [undefined, unseen] } : op) as Op[];
   assert.ok("ok" in outcome(() => reference(ops)), "the full-context path judges it");
   compare("unseen edit without arguments", ops);
+  for (const commandArgs of [undefined, { 0: post, 1: post }]) {
+    compare("edit arguments that are not an array", ops.map((op) => op.id === edit ? { ...op, commandArgs } : op) as Op[]);
+  }
 }
 
 for (const reason of ["application_archived_thread", "application_already_tombstoned", "application_wrong_target",
   "application_wrong_author", "application_target_not_visible", "application_target_quarantined", "malformed_term",
-  "TypeError"]) {
+  "revoked_capability", "lease_expired", "stale_holder", "capability_not_visible", "TypeError"]) {
   assert.ok((tally.get(reason) ?? 0) > 0, `no history produced ${reason}`);
 }
 
@@ -165,6 +193,14 @@ for (let round = 0; round < 400; round++) {
       if (want.ok.has(name)) members++;
     }
   }
+}
+// An index answers only for the ops it was built over.
+{
+  const over = (deps: string[]) => index([{ id: "a", deps }, { id: "b", deps: [] }, { id: "c", deps: [] }] as unknown as Op[]);
+  const cache = new Map<string, Set<string>>();
+  indexAncestors(cache, over(["b"]));
+  const past = pastOf("a", over(["c"]), cache);
+  assert.deepEqual([past("b"), past("c")], [false, true]);
 }
 assert.ok(cycles > 0 && typeErrors > 0 && members > 0, "the random graphs cover cycles, bad deps and members");
 

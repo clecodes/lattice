@@ -5,7 +5,8 @@ import {
   authorCarrierDelegation, authorCarrierOp, authorTownshipGenesis, authorTreehouseCommand, carrierDelegationsFromFrames, carrierOpsToSemanticOps,
   treehouseCommandDecoders,
 } from "../../src/index";
-import type { CarrierOpFrame, Op, TreehouseCommand } from "../../src/index";
+import type { CarrierOpFrame, CarrierTerm, Op, TreehouseCommand } from "../../src/index";
+import { townshipRevokeBody } from "../../src/township";
 
 const product = "Treehouse.Thread";
 
@@ -26,10 +27,10 @@ export async function threadHistory() {
   const frames: CarrierOpFrame[] = [genesis];
   /** Grants a second author, who may post, edit and tombstone their own posts. */
   let memberCapId: string | undefined;
-  async function admit() {
+  async function admit(expiresEpoch?: number) {
     const delegation = await authorCarrierDelegation({
       replica, signer: founder, audiencePubkey: member.publicKey, parentId: capId,
-      ops: ["author_edit", "author_tombstone", "post"], roles: [],
+      ops: ["author_edit", "author_tombstone", "post"], roles: [], ...(expiresEpoch === undefined ? {} : { expiresEpoch }),
     });
     memberCapId = delegation.id;
     frames.push(await authorCarrierOp({
@@ -37,9 +38,23 @@ export async function threadHistory() {
       body: ["tuple", [["atom", "grant"], ["delegation", delegation]]],
     }));
   }
+  async function authority(body: CarrierTerm, deps: string[]) {
+    frames.push(await authorCarrierOp({ replica, deps, signer: founder, kind: "authority", cap: ["nil"], body }));
+  }
   return {
     frames,
     admit,
+    /** Withdraws the member's grant. */
+    revoke: (deps: string[]) => authority(townshipRevokeBody(memberCapId!), deps),
+    beacon: (epoch: number, deps: string[]) => authority(["tuple", [["atom", "beacon"], ["int", epoch]]], deps),
+    /** Hands the moderator role to the member. */
+    async transfer(deps: string[]) {
+      const delegation = await authorCarrierDelegation({
+        replica, signer: founder, audiencePubkey: member.publicKey, parentId: capId,
+        ops: ["archive_thread", "moderator_tombstone"], roles: ["moderator"],
+      });
+      await authority(["tuple", [["atom", "transfer"], ["atom", "moderator"], ["delegation", delegation], ["int", 0]]], deps);
+    },
     async add(command: TreehouseCommand, deps: string[], by: "founder" | "member" | "intruder" = "founder"): Promise<string> {
       const frame = await authorTreehouseCommand({
         product, replica, deps, signer: by === "founder" ? founder : by === "member" ? member : intruder,
