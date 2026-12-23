@@ -290,7 +290,7 @@ defmodule Lattice2.JudgeDifferentialTest do
     assert code == 0
     assert "class chain: 1 cases, 0 disagreements" in lines
 
-    assert "case chain/chain/0: no cross-runtime disagreement (allowlist not consulted)" in lines
+    assert "case chain/chain/0: no disagreement (allowlist not consulted)" in lines
 
     # A class list and a case id must both match.
     {code, _lines, detail} =
@@ -323,7 +323,7 @@ defmodule Lattice2.JudgeDifferentialTest do
       {code, lines, _} = run(dir, ["--peer", "beam", "--case", id])
 
       assert code == 0
-      assert "case #{id}: no cross-runtime disagreement (allowlist not consulted)" in lines
+      assert "case #{id}: no disagreement (allowlist not consulted)" in lines
     end
   end
 
@@ -349,7 +349,7 @@ defmodule Lattice2.JudgeDifferentialTest do
     assert code == 1
     assert "record case=planted/variant/5 variant=spaced kind=cross label=state" in lines
 
-    assert "case planted/variant/5: 1 cross-runtime disagreements (allowlist not consulted)" in lines
+    assert "case planted/variant/5: 2 disagreements (allowlist not consulted)" in lines
   end
 
   test "a report cut off mid-line keeps the complete lines before it and says so",
@@ -495,6 +495,64 @@ defmodule Lattice2.JudgeDifferentialTest do
              {"other", "cross", "state"},
              {"other", "peer_variant", "state"}
            ]
+  end
+
+  # No committed case differs only between its variants, so this one is written by hand: the
+  # two runtimes agree on both variants, and the variants differ.
+  test "a replayed case that differs only between its variants fails" do
+    line = fn variant, title ->
+      state = %{"field" => %{"title" => ["b", title]}, "holder" => %{}}
+
+      %{"case" => "a/b/0", "variant" => variant, "crash" => nil, "state" => state}
+      |> Map.merge(%{"frames" => [], "ops" => %{}})
+    end
+
+    variants = [%{"name" => "base"}, %{"name" => "other"}]
+    corpus = %{"cases" => [%{"id" => "a/b/0", "class" => "custody", "variants" => variants}]}
+    report = [line.("base", "00"), line.("other", "01")]
+    result = Runner.compare(corpus, report, report)
+
+    assert Enum.sort(Enum.map(result.records, & &1["kind"])) == ["beam_variant", "peer_variant"]
+
+    verdict = Runner.decide_case(result, "a/b/0", [])
+    assert verdict.exit == 1
+    assert verdict.message == "case a/b/0: 2 disagreements (allowlist not consulted)"
+
+    same = [line.("base", "00"), line.("other", "00")]
+    verdict = Runner.decide_case(Runner.compare(corpus, same, same), "a/b/0", [])
+    assert verdict.exit == 0
+    assert verdict.message == "case a/b/0: no disagreement (allowlist not consulted)"
+  end
+
+  test "an argument that is not understood is a harness failure, not the default run",
+       %{tmp_dir: dir} do
+    base = ["--peer", "beam", "--case", "101/baseline/0", "--out", Path.join(dir, "out")]
+    assert {0, _} = Runner.run(base)
+
+    for {extra, problem} <- [
+          {["--sedes", "101"], "option --sedes is unknown or has no value"},
+          {["--class"], "option --class is unknown or has no value"},
+          {["extra"], "argument extra is not an option"},
+          {["--case", "101/baseline/1"], "option --case is given twice"},
+          {["--seeds", "101,x"], ~s(--seeds: "x" is not an integer)},
+          {["--class", "baseline,txt"], ~s(--class: no class "txt")},
+          {["--known", Path.join(dir, "missing.json")], "--known: no such file"},
+          {["--known", dir], "--known: no such file"}
+        ] do
+      assert Runner.run(base ++ extra) == {2, ["harness: " <> problem, "exit 2"]}
+    end
+
+    assert Runner.run(["--peer", "nod"]) == {2, [~s(harness: --peer: no peer "nod"), "exit 2"]}
+  end
+
+  test "a missing node or tsx fails the tests that ask for the TypeScript judge",
+       %{tmp_dir: dir} do
+    assert node!("node", dir) == "node"
+    assert_raise ExUnit.AssertionError, ~r/node is not on PATH/, fn -> node!(nil, dir) end
+
+    assert_raise ExUnit.AssertionError, ~r/tsx is not installed/, fn ->
+      node!("node", Path.join(dir, "missing"))
+    end
   end
 
   describe "a stand-in peer process" do
@@ -721,175 +779,162 @@ defmodule Lattice2.JudgeDifferentialTest do
     @describetag :judge_differential_node
     @describetag timeout: 300_000
 
+    # These tests run only when they are asked for, so a missing prerequisite fails them.
     setup do
-      node = System.find_executable("node")
       tsx = Path.expand("../../../../clients/lattice-client/node_modules/tsx", __DIR__)
-
-      if node && File.dir?(tsx), do: {:ok, node: node}, else: {:ok, skip: true}
+      {:ok, node: node!(System.find_executable("node"), tsx)}
     end
 
     test "agrees with the BEAM on a honoured custody handoff", ctx do
-      unless ctx[:skip] do
-        {code, lines, detail} = run(ctx.tmp_dir, ["--case", "custody/handoff/0"])
+      {code, lines, detail} = run(ctx.tmp_dir, ["--case", "custody/handoff/0"])
 
-        assert detail["records"] == []
-        assert code == 0
-        assert "class custody: 1 cases, 0 disagreements" in lines
-      end
+      assert detail["records"] == []
+      assert code == 0
+      assert "class custody: 1 cases, 0 disagreements" in lines
     end
 
     test "agrees with the BEAM on honest histories, with a relative output path", ctx do
-      unless ctx[:skip] do
-        # A relative `--out` is resolved before the peer, which starts in another directory.
-        relative = Path.relative_to_cwd(ctx.tmp_dir)
+      # A relative `--out` is resolved before the peer, which starts in another directory.
+      relative = Path.relative_to_cwd(ctx.tmp_dir)
 
-        {code, lines, detail} =
-          run(relative, ["--class", "baseline", "--seeds", "101", "--known", "none"])
+      {code, lines, detail} =
+        run(relative, ["--class", "baseline", "--seeds", "101", "--known", "none"])
 
-        assert code == 0
-        assert detail["records"] == []
-        assert "class baseline: 8 cases, 0 disagreements" in lines
-      end
+      assert code == 0
+      assert detail["records"] == []
+      assert "class baseline: 8 cases, 0 disagreements" in lines
     end
 
     test "reads a number spelling in a frame as the BEAM does", ctx do
-      unless ctx[:skip] do
-        corpus = Corpus.build([101], classes: ["baseline"])
-        kase = Enum.find(corpus["cases"], &(&1["profile"] == "matter"))
-        [first | rest] = hd(kase["variants"])["frames"]
-        text = Base.decode64!(first)
-        spelled = String.replace(text, ~s("v":1}), ~s("v":1.0}))
-        assert spelled != text
+      corpus = Corpus.build([101], classes: ["baseline"])
+      kase = Enum.find(corpus["cases"], &(&1["profile"] == "matter"))
+      [first | rest] = hd(kase["variants"])["frames"]
+      text = Base.decode64!(first)
+      spelled = String.replace(text, ~s("v":1}), ~s("v":1.0}))
+      assert spelled != text
 
-        variant = %{"name" => "base", "frames" => [Base.encode64(spelled) | rest]}
-        corpus = %{corpus | "cases" => [%{kase | "variants" => [variant]}]}
+      variant = %{"name" => "base", "frames" => [Base.encode64(spelled) | rest]}
+      corpus = %{corpus | "cases" => [%{kase | "variants" => [variant]}]}
 
-        [beam] = BeamJudge.judge_corpus(corpus)
-        [peer] = run_peer(ctx, corpus)
+      [beam] = BeamJudge.judge_corpus(corpus)
+      [peer] = run_peer(ctx, corpus)
 
-        assert hd(beam["frames"])["admit"] == false
-        assert peer["frames"] == beam["frames"]
-      end
+      assert hd(beam["frames"])["admit"] == false
+      assert peer["frames"] == beam["frames"]
     end
 
     test "names the stage that threw, and keeps the verdicts delivery reached", ctx do
-      unless ctx[:skip] do
-        corpus = Corpus.build([101], classes: ["baseline"])
-        kase = Enum.find(corpus["cases"], &(&1["profile"] == "matter"))
-        [honest] = run_peer(ctx, %{corpus | "cases" => [kase]})
-        assert honest["crash"] == nil
+      corpus = Corpus.build([101], classes: ["baseline"])
+      kase = Enum.find(corpus["cases"], &(&1["profile"] == "matter"))
+      [honest] = run_peer(ctx, %{corpus | "cases" => [kase]})
+      assert honest["crash"] == nil
 
-        # A schema of a product whose command decoders were not used is refused by the
-        # judging; one with no fields at all breaks the call where no error names the stage.
-        for {schema, stage} <- [
-              {%{"name" => "Treehouse.Space", "fields" => %{}}, "analyze"},
-              {%{"name" => "T"}, "materialize"}
-            ] do
-          profiles = %{"matter" => %{"schema" => schema}}
-          [line] = run_peer(ctx, %{corpus | "cases" => [kase], "profiles" => profiles})
+      # A schema of a product whose command decoders were not used is refused by the
+      # judging; one with no fields at all breaks the call where no error names the stage.
+      for {schema, stage} <- [
+            {%{"name" => "Treehouse.Space", "fields" => %{}}, "analyze"},
+            {%{"name" => "T"}, "materialize"}
+          ] do
+        profiles = %{"matter" => %{"schema" => schema}}
+        [line] = run_peer(ctx, %{corpus | "cases" => [kase], "profiles" => profiles})
 
-          assert line["crash"] == stage
-          assert line["frames"] == honest["frames"]
-          assert line["state"] == nil
-          assert Map.keys(line["ops"]) == Map.keys(honest["ops"])
-          assert line["ops"] |> Map.values() |> Enum.all?(&(&1["verdict"] == "accepted"))
-        end
+        assert line["crash"] == stage
+        assert line["frames"] == honest["frames"]
+        assert line["state"] == nil
+        assert Map.keys(line["ops"]) == Map.keys(honest["ops"])
+        assert line["ops"] |> Map.values() |> Enum.all?(&(&1["verdict"] == "accepted"))
       end
     end
 
     test "projects every key, and keys and text in authority and gated fields, as the BEAM does",
          ctx do
-      unless ctx[:skip] do
-        schema = Corpus.build_fixed([:custody])["profiles"]["tool"]["schema"]
-        key = :binary.copy(<<7>>, 32)
+      schema = Corpus.build_fixed([:custody])["profiles"]["tool"]["schema"]
+      key = :binary.copy(<<7>>, 32)
 
-        states = [
-          %{},
-          %{"holder" => nil},
-          %{"holder" => "abcd"},
-          %{"holder" => Base.encode64(key)},
-          %{"custody" => Base.encode64(key)},
-          %{"surprise" => 1}
-        ]
+      states = [
+        %{},
+        %{"holder" => nil},
+        %{"holder" => "abcd"},
+        %{"holder" => Base.encode64(key)},
+        %{"custody" => Base.encode64(key)},
+        %{"surprise" => 1}
+      ]
 
-        out =
-          run_ts(ctx, %{"schema" => schema, "states" => states}, """
-          console.log(JSON.stringify(input.states.map((s) => peer.projectState(input.schema, s))));
-          """)
+      out =
+        run_ts(ctx, %{"schema" => schema, "states" => states}, """
+        console.log(JSON.stringify(input.states.map((s) => peer.projectState(input.schema, s))));
+        """)
 
-        assert out == [
-                 BeamJudge.project_state(Toolshed.Tool, %{}, %{}),
-                 BeamJudge.project_state(Toolshed.Tool, %{holder: nil}, %{}),
-                 BeamJudge.project_state(Toolshed.Tool, %{holder: "abcd"}, %{}),
-                 BeamJudge.project_state(Toolshed.Tool, %{holder: key}, %{}),
-                 BeamJudge.project_state(Toolshed.Tool, %{}, %{custody: key}),
-                 BeamJudge.project_state(Toolshed.Tool, %{surprise: 1}, %{})
-               ]
-      end
+      assert out == [
+               BeamJudge.project_state(Toolshed.Tool, %{}, %{}),
+               BeamJudge.project_state(Toolshed.Tool, %{holder: nil}, %{}),
+               BeamJudge.project_state(Toolshed.Tool, %{holder: "abcd"}, %{}),
+               BeamJudge.project_state(Toolshed.Tool, %{holder: key}, %{}),
+               BeamJudge.project_state(Toolshed.Tool, %{}, %{custody: key}),
+               BeamJudge.project_state(Toolshed.Tool, %{surprise: 1}, %{})
+             ]
     end
 
     test "tags a key apart from 32 characters of text", ctx do
-      unless ctx[:skip] do
-        schema = Corpus.build_fixed([:custody])["profiles"]["tool"]["schema"]
-        text = String.duplicate("a", 32)
+      schema = Corpus.build_fixed([:custody])["profiles"]["tool"]["schema"]
+      text = String.duplicate("a", 32)
 
-        [as_text, as_key] =
-          run_ts(
-            ctx,
-            %{
-              "schema" => schema,
-              "states" => [%{"holder" => text}, %{"holder" => Base.encode64(text)}]
-            },
-            """
-            console.log(JSON.stringify(input.states.map((s) => peer.projectState(input.schema, s).field.holder)));
-            """
-          )
+      [as_text, as_key] =
+        run_ts(
+          ctx,
+          %{
+            "schema" => schema,
+            "states" => [%{"holder" => text}, %{"holder" => Base.encode64(text)}]
+          },
+          """
+          console.log(JSON.stringify(input.states.map((s) => peer.projectState(input.schema, s).field.holder)));
+          """
+        )
 
-        assert as_text == ["b", Base.encode16(text, case: :lower)]
-        assert as_key == ["k", Base.encode16(text, case: :lower)]
-      end
+      assert as_text == ["b", Base.encode16(text, case: :lower)]
+      assert as_key == ["k", Base.encode16(text, case: :lower)]
     end
 
     test "tells a key present with an undefined value from a missing key", ctx do
-      unless ctx[:skip] do
-        [present, missing] =
-          run_ts(ctx, %{}, """
-          const schema = {name: "T", fields: {title: {merge: "lww"}}};
-          console.log(JSON.stringify([peer.projectState(schema, {title: undefined}), peer.projectState(schema, {})]));
-          """)
+      [present, missing] =
+        run_ts(ctx, %{}, """
+        const schema = {name: "T", fields: {title: {merge: "lww"}}};
+        console.log(JSON.stringify([peer.projectState(schema, {title: undefined}), peer.projectState(schema, {})]));
+        """)
 
-        assert present == %{"field" => %{"title" => ["undefined"]}, "holder" => %{}}
-        assert missing == %{"field" => %{}, "holder" => %{}}
-      end
+      assert present == %{"field" => %{"title" => ["undefined"]}, "holder" => %{}}
+      assert missing == %{"field" => %{}, "holder" => %{}}
     end
 
     test "tells a byte array from a record, and refuses an object of an unknown class", ctx do
-      unless ctx[:skip] do
-        out =
-          run_ts(ctx, %{}, """
-          class Unknown {}
-          let refused = false;
-          try { peer.tree(new Unknown()); } catch (e) { refused = e instanceof peer.ProjectionError; }
-          console.log(JSON.stringify([peer.tree(Uint8Array.of(65)), peer.tree({"0": 65}), refused]));
-          """)
+      out =
+        run_ts(ctx, %{}, """
+        class Unknown {}
+        let refused = false;
+        try { peer.tree(new Unknown()); } catch (e) { refused = e instanceof peer.ProjectionError; }
+        console.log(JSON.stringify([peer.tree(Uint8Array.of(65)), peer.tree({"0": 65}), refused]));
+        """)
 
-        assert out == [["y", "41"], ["m", [[["b", "30"], ["i", "65"]]]], true]
-      end
+      assert out == [["y", "41"], ["m", [[["b", "30"], ["i", "65"]]]], true]
     end
 
     test "refuses two authority fields that name one role, instead of merging them", ctx do
-      unless ctx[:skip] do
-        out =
-          run_ts(ctx, %{}, """
-          const schema = {name: "T", fields: {a: {authority: "r"}, b: {authority: "r"}}};
-          let refused = false;
-          try { peer.projectState(schema, {a: "x", b: "y"}); } catch (e) { refused = e instanceof peer.ProjectionError; }
-          console.log(JSON.stringify(refused));
-          """)
+      out =
+        run_ts(ctx, %{}, """
+        const schema = {name: "T", fields: {a: {authority: "r"}, b: {authority: "r"}}};
+        let refused = false;
+        try { peer.projectState(schema, {a: "x", b: "y"}); } catch (e) { refused = e instanceof peer.ProjectionError; }
+        console.log(JSON.stringify(refused));
+        """)
 
-        assert out == true
-      end
+      assert out == true
     end
+  end
+
+  defp node!(node, tsx) do
+    unless node, do: flunk("node is not on PATH")
+    unless File.dir?(tsx), do: flunk("tsx is not installed: run npm ci in clients/lattice-client")
+    node
   end
 
   # The report lines of the peer script itself for `corpus`.

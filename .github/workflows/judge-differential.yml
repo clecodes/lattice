@@ -68,11 +68,13 @@ jobs:
         working-directory: clients/lattice-client
         run: npm ci
       - name: Compare the BEAM and TypeScript judges
+        id: compare
         env:
           MIX_ENV: test
         run: mix run --no-start scripts/judge_differential.exs
-      # Also after a reported disagreement: that is a result, not a reason to skip these.
+      # Also after a reported disagreement: that is a result, not a reason to skip these. Not
+      # after a failed setup, which skips the comparison.
       - name: Run the tests that need the real TypeScript judge
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.compare.outcome == 'success' || steps.compare.outcome == 'failure') }}
         working-directory: apps/lattice_core
         run: mix test test/lattice2/judge_differential_test.exs --include judge_differential_node

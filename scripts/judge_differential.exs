@@ -8,8 +8,8 @@
 # --case replays one case id; the id names its own seed, inside the committed list or not.
 #
 # Exit codes: 0 every disagreement is pinned, 1 a disagreement, count or pinned document
-# digest outside the allowlist (with --case: any cross-runtime disagreement; the allowlist
-# is not read), 2 a harness failure. The detail file is written in the run's own
+# digest outside the allowlist (with --case: any disagreement; the allowlist is not read),
+# 2 a harness failure, an argument that is not understood included. The detail file is written in the run's own
 # directory, and its path is printed.
 {:ok, _} = Application.ensure_all_started(:jason)
 {:ok, _} = Application.ensure_all_started(:crypto)

@@ -63,11 +63,19 @@ defmodule JudgeDifferential.Runner do
 
   @doc """
   Run with command-line style `argv`. Returns `{exit_code, output_lines}`. `clock` gives the
-  milliseconds the peer's deadline is measured in; a test passes its own.
+  milliseconds the peer's deadline is measured in; a test passes its own. An argument that is
+  not understood is a harness failure and nothing is judged: a mistyped option must not run
+  as the default.
   """
   @spec run([String.t()], (-> integer())) :: {0 | 1 | 2, [String.t()]}
   def run(argv, clock \\ fn -> System.monotonic_time(:millisecond) end) do
-    opts = argv |> parse() |> Keyword.put(:clock, clock)
+    case parse(argv) do
+      {opts, []} -> run_checked(Keyword.put(opts, :clock, clock))
+      {_opts, problems} -> {2, Enum.map(problems, &"harness: #{&1}") ++ ["exit 2"]}
+    end
+  end
+
+  defp run_checked(opts) do
     out_dir = opts |> out_dir() |> Path.expand()
     work = work_dir(out_dir)
 
@@ -110,12 +118,12 @@ defmodule JudgeDifferential.Runner do
 
     verdict =
       if opts[:case] != nil,
-        do: decide_case(result, peer_problems),
+        do: decide_case(result, opts[:case], peer_problems),
         else: decide(result, opts, digests, filtered, peer_problems)
 
     detail_path = Path.join(work, "detail.json")
     write_atomically(detail_path, Json.encode(detail(result, verdict, corpus, dropped)))
-    lines = summary(result, verdict, digests, corpus, dropped, opts) ++ ["detail #{detail_path}"]
+    lines = summary(result, verdict, digests, corpus, dropped) ++ ["detail #{detail_path}"]
     {verdict.exit, lines ++ ["exit #{verdict.exit}"]}
   end
 
@@ -149,20 +157,33 @@ defmodule JudgeDifferential.Runner do
 
   # --- Options and files -------------------------------------------------------------
 
+  # Returns `{opts, problems}`.
   defp parse(argv) do
-    {opts, _rest, _invalid} =
+    {opts, rest, invalid} =
       OptionParser.parse(argv,
         strict: [
-          seeds: :string,
-          class: :string,
-          case: :string,
-          known: :string,
-          out: :string,
-          peer: :string,
-          node: :string
+          seeds: [:string, :keep],
+          class: [:string, :keep],
+          case: [:string, :keep],
+          known: [:string, :keep],
+          out: [:string, :keep],
+          peer: [:string, :keep],
+          node: [:string, :keep]
         ]
       )
 
+    keys = Keyword.keys(opts)
+
+    problems =
+      Enum.map(invalid, fn {name, _value} -> "option #{name} is unknown or has no value" end) ++
+        Enum.map(rest, &"argument #{&1} is not an option") ++
+        Enum.map(Enum.uniq(keys -- Enum.uniq(keys)), &"option --#{&1} is given twice") ++
+        Enum.flat_map(opts, &value_problems/1)
+
+    if problems == [], do: {values(opts), []}, else: {opts, problems}
+  end
+
+  defp values(opts) do
     opts
     |> Keyword.update(:seeds, nil, fn s ->
       s |> String.split(",") |> Enum.map(&String.to_integer/1) |> Enum.uniq()
@@ -170,6 +191,28 @@ defmodule JudgeDifferential.Runner do
     |> Keyword.update(:class, nil, &String.split(&1, ","))
     |> Keyword.put_new(:peer, "node")
   end
+
+  defp value_problems({:seeds, text}) do
+    for part <- String.split(text, ","),
+        not match?({_, ""}, Integer.parse(part)),
+        do: "--seeds: #{inspect(part)} is not an integer"
+  end
+
+  defp value_problems({:class, text}) do
+    known = Corpus.classes() ++ ~w(chain custody planted)
+
+    for part <- String.split(text, ","),
+        part not in known,
+        do: "--class: no class #{inspect(part)}"
+  end
+
+  defp value_problems({:peer, peer}) when peer not in ~w(node planted beam),
+    do: ["--peer: no peer #{inspect(peer)}"]
+
+  defp value_problems({:known, path}) when path != "none",
+    do: if(File.regular?(path), do: [], else: ["--known: no such file"])
+
+  defp value_problems(_), do: []
 
   # A seeded case id starts with its seed, so the id alone is enough to replay a case, also
   # one of a seed outside the committed list. A fixed or planted case needs no seed.
@@ -250,7 +293,7 @@ defmodule JudgeDifferential.Runner do
   defp load_known("none"), do: {[], []}
 
   defp load_known(path) do
-    with true <- File.exists?(path),
+    with true <- File.regular?(path),
          {:ok, entries} when is_list(entries) <- path |> File.read!() |> Jason.decode() do
       bad = Enum.reject(entries, &pin?/1)
       keys = entries |> Enum.filter(&pin?/1) |> Enum.map(&pin_key/1)
@@ -262,7 +305,7 @@ defmodule JudgeDifferential.Runner do
 
       {Enum.filter(entries, &pin?/1), problems}
     else
-      false -> {[], []}
+      false -> {[], ["there is no allowlist file"]}
       _ -> {[], ["allowlist does not decode as a list"]}
     end
   end
@@ -647,20 +690,23 @@ defmodule JudgeDifferential.Runner do
 
   # --- Decision ----------------------------------------------------------------------
 
-  # A single case is a replay: the allowlist is not consulted, and any cross-runtime
-  # record fails it.
-  defp decide_case(result, peer_problems) do
+  # A single case is a replay: the allowlist is not consulted, and any record fails it,
+  # between the runtimes or between the variants inside one. Public for its test.
+  @doc false
+  def decide_case(result, id, peer_problems) do
     harness = baseline_failures(result) ++ empty_failures(result) ++ peer_problems
-    cross = Enum.count(result.records, &(&1["kind"] == "cross"))
+    count = length(result.records)
+    found = if count == 0, do: "no disagreement", else: "#{count} disagreements"
 
     exit =
       cond do
         harness != [] -> 2
-        cross > 0 -> 1
+        count > 0 -> 1
         true -> 0
       end
 
-    %{exit: exit, mode: :case, cross: cross, harness: harness}
+    message = "case #{id}: #{found} (allowlist not consulted)"
+    %{exit: exit, mode: :case, message: message, harness: harness}
   end
 
   defp decide(result, opts, digests, filtered, peer_problems) do
@@ -762,11 +808,11 @@ defmodule JudgeDifferential.Runner do
 
   # --- Output ------------------------------------------------------------------------
 
-  defp summary(result, verdict, digests, corpus, dropped, opts) do
+  defp summary(result, verdict, digests, corpus, dropped) do
     class_lines(result) ++
       corpus_lines(corpus, dropped) ++
       crash_lines(result) ++
-      record_lines(result, verdict, opts) ++
+      record_lines(result, verdict) ++
       reach_lines(result) ++
       digest_lines(digests) ++ problem_lines(verdict)
   end
@@ -791,7 +837,7 @@ defmodule JudgeDifferential.Runner do
     skipped ++ ["corpus duplicates dropped=#{length(dropped)}"]
   end
 
-  defp record_lines(result, %{mode: :case} = verdict, opts) do
+  defp record_lines(result, %{mode: :case} = verdict) do
     records =
       result.records
       |> Enum.sort_by(&{&1["case"], &1["variant"], &1["kind"]})
@@ -799,17 +845,10 @@ defmodule JudgeDifferential.Runner do
         "record case=#{r["case"]} variant=#{r["variant"]} kind=#{r["kind"]} label=#{r["label"]}"
       end)
 
-    tail =
-      if verdict.cross == 0,
-        do: "case #{opts[:case]}: no cross-runtime disagreement (allowlist not consulted)",
-        else:
-          "case #{opts[:case]}: #{verdict.cross} cross-runtime disagreements " <>
-            "(allowlist not consulted)"
-
-    records ++ [tail]
+    records ++ [verdict.message]
   end
 
-  defp record_lines(result, verdict, _opts) do
+  defp record_lines(result, verdict) do
     bad =
       MapSet.new(
         Enum.map(verdict.unpinned, &elem(&1, 0)) ++ Enum.map(verdict.wrong, &elem(&1, 0))
