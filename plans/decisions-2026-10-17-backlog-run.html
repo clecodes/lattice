@@ -5127,6 +5127,14 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Reason</dt><dd>The operator asked for the backlog to be worked through with working code at every step. One machine and merge attention still set the pace.</dd>
 <dt>Status</dt><dd>Operator confirmed (2026-12-22) for the direction and the reviewers; the limits are assumed and reversible.</dd>
 </dl></section>
+<section id="d1016"><h2><span>D-1016</span> How row 769 applies the D-1004 limit</h2><dl>
+<dt>When</dt><dd>2026-12-22, row 769 (PR #330)</dd>
+<dt>Decision</dt><dd>The D-1004 limit applies when an operation is authored or admitted, never when a stored one is read. Local authoring refuses the same integers and delegation widths that admission refuses. Integer positions D-1004 does not name keep their range. Catalog trust keeps its narrower reader (D-993, row 608).</dd>
+<dt>Older clients</dt><dd>Ticks up to 2^53-1 are stored as before. A larger one is stored exactly, beside a bound with which an older client reading the log finds the succession premature, never due.</dd>
+<dt>Left as is</dt><dd>TypeScript still refuses a stored delegation of the wrong width, and reports a stored high integer in a built-in Township or Toolshed command as <code>malformed_term</code>. Township authoring in TypeScript cannot write a high <code>dormant_ticks</code>; that surface is frozen.</dd>
+<dt>Reason</dt><dd>Refusing a stored operation would split a group between the two readers. Refusing a new one only stops what no carrier would accept.</dd>
+<dt>Status</dt><dd>Assumed under delegation, within D-1004. Two reviews and two confirming reviews.</dd>
+</dl></section>
 </main>
 </body>
 </html>
