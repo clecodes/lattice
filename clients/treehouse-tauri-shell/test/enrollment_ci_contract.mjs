@@ -80,16 +80,28 @@ import { isAlias, isMap, isScalar, isSeq, parseDocument, visit } from "yaml";
 //   therefore count as the keys GitHub Actions would see. continue-on-error remains forbidden in any
 //   spelling. No workflow step body changed, so both digests are unchanged.
 
+// Re-pinned for row 705 on 2026-12-23 (one ordinary macOS job, and macOS build caches). No pin was deleted or
+// loosened. What moved, and why:
+// - treehouse_packaged_macos is gone: its steps were all repeated in treehouse_offline_enrollment_macos, which
+//   PREVIEW_JOB now names. Every structural check and mutation reads that job, and its digest now also covers
+//   the offline enrollment and initial-bundle steps, which no digest covered before.
+// - The Space export is followed by the offline enrollment step instead of the upload. The upload is still last.
+// - Each macOS job gains one cache step for deps, _build and the township_bench native library. The ordinary
+//   Treehouse job and packaged_macos now have separate Cargo cache keys, each with only its own target
+//   directory: they shared one immutable key, so whichever finished first left the other one always cold.
+
 const shellRoot = dirname(fileURLToPath(new URL("../package.json", import.meta.url)));
 const repoRoot = resolve(shellRoot, "..", "..");
 
 const JOB = "treehouse_packaged_macos_enrollment";
-const PREVIEW_JOB = "treehouse_packaged_macos";
+const PREVIEW_JOB = "treehouse_offline_enrollment_macos";
 const ENROLLMENT_GATE = "needs.changes.outputs.treehouse == 'true'";
 const SHELL_DIR = "clients/treehouse-tauri-shell";
 const CLASSIFY_STEP = "Classify ordinary Treehouse bundle";
 const REPLAY_STEP = "Independently replay exact packaged Treehouse frames";
 const EXPORT_STEP = "Export Space frames from the packaged app and verify with the ceremony reader";
+const OFFLINE_ENROLLMENT_STEP =
+  "Ordinary packaged offline invitation and admission with independent Keychains";
 const PREVIEW_UPLOAD_STEP = "Upload public Treehouse preview evidence";
 const EXPORT_RUN = "npm run packaged:export";
 const CLASSIFY_CALL =
@@ -132,12 +144,12 @@ const REAL_DATA = "dev.treetop.lattice.treehouse";
 // Digest of every packaged_macos step body. These bodies are operator-reviewed and pinned.
 // Re-pinned for plan 183 on 2026-10-08: the Treehouse preview steps (and the classification step) left this job,
 // so the digest now covers the Township smokes and their setup only. It was a7457cfa3c27586c… before the move.
-const PACKAGED_MACOS_DIGEST = "0210087e513128d0a0db75e9fd0225515666183479a1d2424b63b7493f6e497b";
+const PACKAGED_MACOS_DIGEST = "911a3a7fe91006abcc5b50a86502029ed9c6081212b26396bb64ec2d00b4d2c6";
 
-// Digest of every treehouse_packaged_macos step body except the classification and Space export steps, which
+// Digest of every treehouse_offline_enrollment_macos step body except the classification and Space export steps, which
 // are checked structurally below. Added for plan 183 on 2026-10-08 so the moved preview bodies stay pinned
 // exactly as they were while they lived in packaged_macos (the old digest covered them).
-const TREEHOUSE_PREVIEW_DIGEST = "dc7e02d0255fb2d32dc53455ca0888df10fca7cec499e38b2e5e1f0cce76c4df";
+const TREEHOUSE_PREVIEW_DIGEST = "2bd4c8f1f2b90820fb2c277df77827b04f7ece2055771015d94c682288e2d099";
 
 // Re-pinned for plan 183 on 2026-10-08: android_pilot also needs the changes classifier, whose output its
 // township gate reads. The list is exact and in workflow order.
@@ -488,8 +500,9 @@ export function check(workflow, pkg, harnessSource) {
     else {
       const exportAt = names.indexOf(EXPORT_STEP);
       if (names[exportAt - 1] !== REPLAY_STEP) fail("the Space export must run immediately after the frame replay");
-      if (names[exportAt + 1] !== PREVIEW_UPLOAD_STEP)
-        fail("the Space export must run immediately before the evidence upload");
+      if (names[exportAt + 1] !== OFFLINE_ENROLLMENT_STEP)
+        fail("the Space export must run immediately before the offline enrollment");
+      if (names.at(-1) !== PREVIEW_UPLOAD_STEP) fail("the ordinary evidence upload must be the last step");
       const step = exports[0];
       const run = scalar(step, "run") ?? "";
       if (run.trim() !== EXPORT_RUN) fail(`the Space export must run exactly ${EXPORT_RUN}`);
@@ -1146,14 +1159,14 @@ const mutations = {
   "job-level VITE_TREEHOUSE_ENROLLMENT on the ordinary job (row 201)": (text) =>
     mutate(
       text,
-      `  ${PREVIEW_JOB}:\n    name: Packaged macOS Treehouse preview\n`,
-      `  ${PREVIEW_JOB}:\n    name: Packaged macOS Treehouse preview\n    env:\n      VITE_TREEHOUSE_ENROLLMENT: "1"\n`,
+      `  ${PREVIEW_JOB}:\n    name: Ordinary macOS Treehouse offline enrollment\n`,
+      `  ${PREVIEW_JOB}:\n    name: Ordinary macOS Treehouse offline enrollment\n    env:\n      VITE_TREEHOUSE_ENROLLMENT: "1"\n`,
     ),
   "job-level VITE_TREEHOUSE_DEV_TRACE on the ordinary job": (text) =>
     mutate(
       text,
-      `  ${PREVIEW_JOB}:\n    name: Packaged macOS Treehouse preview\n`,
-      `  ${PREVIEW_JOB}:\n    name: Packaged macOS Treehouse preview\n    env:\n      VITE_TREEHOUSE_DEV_TRACE: "1"\n`,
+      `  ${PREVIEW_JOB}:\n    name: Ordinary macOS Treehouse offline enrollment\n`,
+      `  ${PREVIEW_JOB}:\n    name: Ordinary macOS Treehouse offline enrollment\n    env:\n      VITE_TREEHOUSE_DEV_TRACE: "1"\n`,
     ),
   "workflow-level VITE_TREEHOUSE_ENROLLMENT": (text) => mutate(text, "\njobs:\n", '\nenv:\n  VITE_TREEHOUSE_ENROLLMENT: "1"\n\njobs:\n'),
   "step env VITE_TREEHOUSE_DEV_TRACE on the ordinary build": (text) =>
@@ -1181,20 +1194,20 @@ const mutations = {
   "YAML-escaped variant keys on the ordinary job (review)": (text) =>
     mutate(
       text,
-      `  ${PREVIEW_JOB}:\n    name: Packaged macOS Treehouse preview\n`,
-      `  ${PREVIEW_JOB}:\n    name: Packaged macOS Treehouse preview\n    env:\n      "VITE\\u005fTREEHOUSE_ENROLLMENT": "1"\n      "VITE\\x5fTREEHOUSE_DEV_TRACE": "1"\n`,
+      `  ${PREVIEW_JOB}:\n    name: Ordinary macOS Treehouse offline enrollment\n`,
+      `  ${PREVIEW_JOB}:\n    name: Ordinary macOS Treehouse offline enrollment\n    env:\n      "VITE\\u005fTREEHOUSE_ENROLLMENT": "1"\n      "VITE\\x5fTREEHOUSE_DEV_TRACE": "1"\n`,
     ),
   "variant key after comment line continuation": (text) =>
     mutate(
       text,
-      `  ${PREVIEW_JOB}:\n    name: Packaged macOS Treehouse preview\n`,
-      `  ${PREVIEW_JOB}:\n    name: Packaged macOS Treehouse preview\n    # noop \\\n      VITE_TREEHOUSE_DEV_TRACE: "1"\n`,
+      `  ${PREVIEW_JOB}:\n    name: Ordinary macOS Treehouse offline enrollment\n`,
+      `  ${PREVIEW_JOB}:\n    name: Ordinary macOS Treehouse offline enrollment\n    # noop \\\n      VITE_TREEHOUSE_DEV_TRACE: "1"\n`,
     ),
   "variant key after quoted hash in a flow map": (text) =>
     mutate(
       text,
-      `  ${PREVIEW_JOB}:\n    name: Packaged macOS Treehouse preview\n`,
-      `  ${PREVIEW_JOB}:\n    name: Packaged macOS Treehouse preview\n    env: { NOTE: "safe #", VITE_TREEHOUSE_ENROLLMENT: "1" }\n`,
+      `  ${PREVIEW_JOB}:\n    name: Ordinary macOS Treehouse offline enrollment\n`,
+      `  ${PREVIEW_JOB}:\n    name: Ordinary macOS Treehouse offline enrollment\n    env: { NOTE: "safe #", VITE_TREEHOUSE_ENROLLMENT: "1" }\n`,
     ),
   "dev-trace classification removed": (text) =>
     mutateJob(text, (job) => job.replace(stepBlocks(job).find((step) => stepName(step) === CLASSIFY_DEV_TRACE_STEP) ?? "", "")),
@@ -1256,6 +1269,13 @@ const mutations = {
     mutate(text, "run: npm run tauri:feed:smoke\n", "run: npm run tauri:feed:smoke -- --skip\n"),
   "preview job step body edited": (text) =>
     mutate(text, "run: npm run packaged\n", "run: npm run packaged -- --skip\n"),
+  "offline enrollment step edited (row 705)": (text) =>
+    mutate(text, "run: npm run packaged:offline-enrollment\n", "run: npm run packaged:offline-enrollment -- --skip\n"),
+  "offline enrollment step removed (row 705)": (text) => {
+    const step = stepBlocks(findJob(text, PREVIEW_JOB)).find((s) => stepName(s) === OFFLINE_ENROLLMENT_STEP);
+    assert.ok(step, "the offline enrollment step must exist to remove it");
+    return text.replace(step, "");
+  },
   "export step removed (row 236)": (text) => {
     const step = stepBlocks(findJob(text, PREVIEW_JOB)).find((s) => stepName(s) === EXPORT_STEP);
     assert.ok(step, "the export step must exist to remove it");
@@ -1355,7 +1375,7 @@ const mutations = {
   "enrollment job stops needing the classifier": (text) =>
     mutateJob(text, (job) => mutate(job, "    needs: changes\n", "")),
   "required drops the enrollment job": (text) =>
-    mutate(text, "treehouse_packaged_macos, treehouse_packaged_macos_enrollment, ", "treehouse_packaged_macos, "),
+    mutate(text, "packaged_macos, treehouse_packaged_macos_enrollment, ", "packaged_macos, "),
   "required removed": (text) => text.replace(findJob(text, "required") ?? "", ""),
   "a second job references the enrollment job": (text) =>
     mutate(
@@ -1448,11 +1468,11 @@ test("the pinned packaged_macos digest is a real sha256", () => {
   assert.match(PACKAGED_MACOS_DIGEST, /^[0-9a-f]{64}$/u);
 });
 
-test("the pinned treehouse_packaged_macos digest is a real sha256", () => {
+test("the pinned ordinary Treehouse job digest is a real sha256", () => {
   assert.match(TREEHOUSE_PREVIEW_DIGEST, /^[0-9a-f]{64}$/u);
 });
 
-test("the Treehouse preview job is a distinct sibling of packaged_macos", () => {
+test("the ordinary Treehouse job is a distinct sibling of packaged_macos", () => {
   const names = jobBlocks(workflow).map(jobName);
   assert.equal(names.filter((name) => name === PREVIEW_JOB).length, 1);
   assert.ok(names.includes("packaged_macos"));
