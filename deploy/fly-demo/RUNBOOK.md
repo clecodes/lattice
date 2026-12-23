@@ -437,7 +437,8 @@ slots-off form is not rehearsed.
 1. Take a snapshot (step 1). Ops relayed after it are lost with the wipe, as intended.
 2. Fence the machine from public routing before touching its state, so no new client reaches a
    relay whose fixture is being removed, and an interruption before step 4 leaves nothing public
-   serving against missing state:
+   serving against missing state. Note the image it runs (the Image line of the status); with
+   demo slots on, the deploys below need it:
 
    ```sh
    fly machine cordon 85762e9f022508 -a lattice-demo-wss
@@ -677,7 +678,11 @@ the next boot.
 
 **Slot-only reset** (operator only, not rehearsed on Fly). It leaves the main demo logs alone.
 The slot files are removed only while the machine runs with slots off, so no slot owner or
-listener holds them. This also recovers a boot refused with `demo_slots_refused`.
+listener holds them. This also recovers a `demo_slots_refused` boot caused by what is in the
+slots directory (`slots_dir`, `claims_unreadable`, `claims_exceed_slots`,
+`slot_log_exceeds_ceiling`, `claims_temp_cleanup`, `uncommitted_slot_cleanup`). It does not fix
+the other refusals, such as `slot_port_in_use`, `invalid_config`, or `slots_dir_unsynced` for a
+directory above the slots directory.
 
 1. Take a snapshot (step 1).
 2. Fence the machine from public routing first (as in the wipe above), so no client is handed a
