@@ -33,6 +33,18 @@ defmodule Treehouse.Thread do
 
   command(:archive_thread, [], do: [{:archived, {:write, true}}])
 
+  @doc false
+  # The honored commands `command_op_status/3` asks about, as the judge indexes
+  # them in `context.honored_index`. Each clause mirrors one scan below.
+  @spec command_index_key(Op.t()) :: :archived | {:tombstoned, term()} | nil
+  def command_index_key(%Op{body: {:archive_thread, []}}), do: :archived
+
+  def command_index_key(%Op{body: {command, [post, _]}})
+      when command in [:author_tombstone, :moderator_tombstone],
+      do: {:tombstoned, post}
+
+  def command_index_key(_op), do: nil
+
   defp edit(post, target, text) when is_binary(post) and is_binary(target) do
     text!(target)
     [{:posts, {:edit, text!(post), text!(text)}}]
@@ -119,6 +131,10 @@ defmodule Treehouse.Thread do
       end)
   end
 
+  # A context built without the index is scanned instead.
+  defp tombstoned?(post, %{honored_index: index}),
+    do: MapSet.member?(index, {:tombstoned, post})
+
   defp tombstoned?(post, context) do
     Enum.any?(context.visible_ops, fn
       {id, %Op{kind: :command, body: {command, [^post, _]}}}
@@ -131,14 +147,18 @@ defmodule Treehouse.Thread do
   end
 
   defp archive_status(context) do
-    if Enum.any?(context.visible_ops, fn
-         {id, %Op{kind: :command, body: {:archive_thread, []}}} ->
-           context.verdicts[id] == :honored
+    if archived?(context), do: {:error, :application_archived_thread}, else: :ok
+  end
 
-         _ ->
-           false
-       end),
-       do: {:error, :application_archived_thread},
-       else: :ok
+  defp archived?(%{honored_index: index}), do: MapSet.member?(index, :archived)
+
+  defp archived?(context) do
+    Enum.any?(context.visible_ops, fn
+      {id, %Op{kind: :command, body: {:archive_thread, []}}} ->
+        context.verdicts[id] == :honored
+
+      _ ->
+        false
+    end)
   end
 end
