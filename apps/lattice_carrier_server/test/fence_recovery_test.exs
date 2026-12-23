@@ -189,7 +189,7 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
     {holder, path, author} = holder(dir, gate!())
     Fault.arm(dir, :after)
     assert {:error, {:persistence_failed, _}} = Holder.relay(holder, "author", op(author, "one"))
-    {bytes, inode, _mtime} = file_snapshot(path)
+    {bytes, _inode, _mtime} = file_snapshot(path)
 
     for {fault, steps} <- [
           before: [:sync_file],
@@ -209,7 +209,8 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
     assert :ok = Holder.ready?(holder)
     assert recorded_steps() == [:sync_file, :rename, :sync_directory]
     assert {^bytes, proven, _mtime} = file_snapshot(path)
-    assert proven not in [inode, unproven]
+    # Only the file it replaced: the number of an earlier, unlinked one can be used again.
+    assert proven != unproven
   end
 
   @tag :tmp_dir
