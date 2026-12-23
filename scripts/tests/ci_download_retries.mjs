@@ -189,7 +189,11 @@ function uses(list) {
 }
 
 // Downloads that are safe to run again. A build or a test never belongs here: a retry hides its failure.
-const ALLOWED = ["bash .github/scripts/android_sdk_install.sh"];
+const ALLOWED = [
+  "bash .github/scripts/android_sdk_install.sh",
+  "sudo apt-get update",
+  "sudo apt-get install -y --download-only \"${packages[@]}\"",
+];
 const notAllowed = (list) => uses(list).filter((use) => !ALLOWED.includes(use.command));
 
 /** The longest the helper can take, in seconds. */
@@ -231,5 +235,68 @@ test("workflow: the four Android jobs install the NDK through the helper, under 
     const calls = uses([{ where: job, text: step.run }]);
     assert.deepEqual(calls.map((call) => call.command), ["bash .github/scripts/android_sdk_install.sh"], job);
     assertCapped(step, job, calls);
+  }
+});
+
+const PACKAGES =
+  "libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev";
+
+/** A sandbox whose apt-get logs its arguments and fails for the phase named in FAIL. */
+function aptSandbox(t) {
+  return sandbox(t, {
+    "apt-get": [
+      'echo "apt-get $*" >> "$CALL_LOG"',
+      'case " $* " in *" --download-only "*) phase=download ;; *) phase=install ;; esac',
+      '[ "$phase" != "${FAIL:-}" ]',
+    ].join("\n"),
+  });
+}
+
+test("tauri: downloads first, then installs from the archives alone", (t) => {
+  const box = aptSandbox(t);
+  const run = box.run("tauri_apt_install.sh");
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(box.calls("apt-get"), [
+    `apt-get install -y --download-only ${PACKAGES}`,
+    `apt-get install -y --no-download ${PACKAGES}`,
+  ]);
+});
+
+test("tauri: a download that keeps failing never reaches the install", (t) => {
+  const box = aptSandbox(t);
+  assert.notEqual(box.run("tauri_apt_install.sh", [], { FAIL: "download" }).status, 0);
+  assert.deepEqual(box.calls("apt-get"), Array(2).fill(`apt-get install -y --download-only ${PACKAGES}`));
+});
+
+test("tauri: a failing install runs once, because retrying dpkg is not safe", (t) => {
+  const box = aptSandbox(t);
+  assert.notEqual(box.run("tauri_apt_install.sh", [], { FAIL: "install" }).status, 0);
+  assert.equal(box.calls("apt-get install -y --no-download").length, 1);
+});
+
+test("workflow: every apt index verification step has a timeout that fits the retries", () => {
+  const update = uses(sources).filter((use) => use.where === "apt_archive_cache.sh");
+  assert.deepEqual(update.map((use) => use.command), ["sudo apt-get update"]);
+  const callers = runsOf(/apt_archive_cache\.sh/);
+  assert.deepEqual(callers.map(({ job }) => job).sort(), ["treehouse_native_variants", "unit", "verify"]);
+  for (const { job, step } of callers) assertCapped(step, job, update);
+});
+
+test("workflow: both Tauri prerequisite steps use the one script, under a timeout that fits it", () => {
+  const downloads = uses(sources).filter((use) => use.where === "tauri_apt_install.sh");
+  assert.equal(downloads.length, 1);
+  assert.deepEqual(runsOf(/libwebkit2gtk/), []);
+  const callers = runsOf(/tauri_apt_install\.sh/);
+  assert.deepEqual(callers.map(({ job }) => job).sort(), ["treehouse_native_variants", "unit"]);
+  for (const { job, step } of callers) assertCapped(step, job, downloads);
+});
+
+test("workflow: the apt caches that restore Tauri archives are keyed on the package list", () => {
+  for (const job of ["unit", "treehouse_native_variants"]) {
+    const restore = steps.find((s) => s.job === job && /-apt-(tauri|treehouse-native)-/.test(s.step.with?.key ?? ""));
+    assert.ok(restore, job);
+    for (const script of ["tauri_apt_install.sh", "retry_download.sh"]) {
+      assert.ok(restore.step.with.key.includes(`'.github/scripts/${script}'`), `${job}: ${script}`);
+    }
   }
 });
