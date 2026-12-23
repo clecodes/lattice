@@ -866,29 +866,8 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       manifest: manifest,
       slots_dir: slots_dir
     } do
-      boot!(
-        manifest,
-        admission_config(),
-        slots_config(slots_dir,
-          base_port: free_base_port(),
-          slots: 2,
-          public_origin: "https://demo.example"
-        )
-      )
-
-      a = disposable()
-      assert {200, _, _} = post_admit(a.pub)
-      prepared = space_genesis(a)
-      assert {200, first, _} = post_claim(prepared.genesis)
-      holder = GenServer.whereis(Holder.via({:demo_slot, 1}))
-
-      [instance] =
-        for {_, pid, _, _} <- DynamicSupervisor.which_children(DemoSlots.Instances),
-            Enum.any?(Supervisor.which_children(pid), &(elem(&1, 1) == holder)),
-            do: pid
-
-      [listener] =
-        for {id, pid, _, _} <- Supervisor.which_children(instance), pid != holder, do: id
+      %{prepared: prepared, first: first, holder: holder, instance: instance, listener: listener} =
+        claim_public_slot!(manifest, slots_dir)
 
       :ok = Supervisor.terminate_child(instance, listener)
       assert GenServer.whereis(Holder.via({:demo_slot, 1})) == holder
@@ -898,6 +877,36 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       assert {:ok, _pid} = Supervisor.restart_child(instance, listener)
       assert {200, ^first, _} = post_claim(prepared.genesis)
       assert stringify(DemoSlots.route(1)) == first
+    end
+
+    # Ranch keeps the stored port of a listener supervisor that died abnormally,
+    # so the port alone still answers. Its parent is suspended to hold that state.
+    test "a public-origin slot whose listener supervisor was killed is not routed", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      %{prepared: prepared, holder: holder, listener_pid: parent} =
+        claim_public_slot!(manifest, slots_dir)
+
+      killed = :ranch_server.get_listener_sup(LatticeCarrierServer.Listener.ref({:demo_slot, 1}))
+
+      {_, acceptors, _, _} =
+        List.keyfind(Supervisor.which_children(killed), :ranch_acceptors_sup, 0)
+
+      # The acceptors own the socket, so the listener is closed once both are down.
+      refs = Enum.map([killed, acceptors], &Process.monitor/1)
+      :ok = :sys.suspend(parent)
+
+      try do
+        Process.exit(killed, :kill)
+        for ref <- refs, do: assert_receive({:DOWN, ^ref, :process, _pid, _reason})
+        assert GenServer.whereis(Holder.via({:demo_slot, 1})) == holder
+        assert is_integer(LatticeCarrierServer.port({:demo_slot, 1}))
+        assert {503, %{"error" => "unavailable"}, _} = post_claim(prepared.genesis)
+        assert DemoSlots.route(1) == nil
+      after
+        :ok = :sys.resume(parent)
+      end
     end
 
     test "a failed directory sync after the claims rename answers 503 and fences new claims until the next boot",
@@ -2117,6 +2126,42 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
   end
 
   # --- deployment fixture ----------------------------------------------------------------
+
+  # A public-origin boot with slot 1 claimed, and its supervision pids.
+  defp claim_public_slot!(manifest, slots_dir) do
+    boot!(
+      manifest,
+      admission_config(),
+      slots_config(slots_dir,
+        base_port: free_base_port(),
+        slots: 2,
+        public_origin: "https://demo.example"
+      )
+    )
+
+    a = disposable()
+    assert {200, _, _} = post_admit(a.pub)
+    prepared = space_genesis(a)
+    assert {200, first, _} = post_claim(prepared.genesis)
+    holder = GenServer.whereis(Holder.via({:demo_slot, 1}))
+
+    [instance] =
+      for {_, pid, _, _} <- DynamicSupervisor.which_children(DemoSlots.Instances),
+          Enum.any?(Supervisor.which_children(pid), &(elem(&1, 1) == holder)),
+          do: pid
+
+    [{listener, listener_pid}] =
+      for {id, pid, _, _} <- Supervisor.which_children(instance), pid != holder, do: {id, pid}
+
+    %{
+      prepared: prepared,
+      first: first,
+      holder: holder,
+      instance: instance,
+      listener: listener,
+      listener_pid: listener_pid
+    }
+  end
 
   defp admission_config(instances \\ ["space", "thread"], overrides \\ []),
     do: [instances: instances, port: 0] ++ overrides
