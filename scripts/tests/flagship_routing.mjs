@@ -170,3 +170,52 @@ test("the fan-in passes only a due success or an undue skip", () => {
   }
   assert.deepEqual(passed, ["success:true:success", "success:false:skipped"]);
 });
+
+// Row 725: required_job_results.sh judges only the jobs `required` needs, so a job left out of that list
+// is never looked at. The pilot jobs run on main only and report through their own check.
+const OUTSIDE_REQUIRED = ["required", "android_pilot", "android_pilot_required"];
+const BEHIND_FAN_IN = { treehouse_native_variants: "treehouse_native" };
+
+/** Every way a parsed flagship.yml hides a job or a flag from the required check. */
+function routingViolations({ jobs }) {
+  const out = [];
+  const needs = (name) => [jobs[name]?.needs ?? []].flat();
+  for (const name of Object.keys(jobs)) {
+    if (OUTSIDE_REQUIRED.includes(name)) continue;
+    const via = BEHIND_FAN_IN[name];
+    if (via) {
+      if (!needs(via).includes(name)) out.push(`${name} is not in ${via}.needs`);
+      if (!needs("required").includes(via)) out.push(`${via} is not in required.needs`);
+    } else if (!needs("required").includes(name)) out.push(`${name} is not in required.needs`);
+  }
+  const declared = Object.keys(jobs.changes.outputs);
+  for (const [name, job] of Object.entries(jobs)) {
+    for (const condition of [job.if, ...(job.steps ?? []).map((step) => step.if)]) {
+      for (const [, flag] of String(condition ?? "").matchAll(/needs\.changes\.outputs\.([\w-]+)/g)) {
+        if (!declared.includes(flag)) out.push(`${name} reads undeclared output ${flag}`);
+      }
+    }
+  }
+  return out;
+}
+
+test("every gated job reaches the required check and reads a declared flag", () => {
+  assert.deepEqual(routingViolations(flagship), []);
+});
+
+test("a job dropped from required.needs is reported", () => {
+  const copy = structuredClone(flagship);
+  copy.jobs.required.needs = copy.jobs.required.needs.filter((name) => name !== "browser_starter");
+  assert.deepEqual(routingViolations(copy), ["browser_starter is not in required.needs"]);
+});
+
+test("a misspelled output in a job or a step condition is reported", () => {
+  const copy = structuredClone(flagship);
+  copy.jobs.browser_starter.if = "needs.changes.outputs.startr == \x27true\x27";
+  copy.jobs.unit.steps.find((step) => step.if?.includes("outputs.township")).if =
+    "needs.changes.outputs.townshp == \x27true\x27";
+  assert.deepEqual(routingViolations(copy).sort(), [
+    "browser_starter reads undeclared output startr",
+    "unit reads undeclared output townshp",
+  ]);
+});
