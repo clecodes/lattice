@@ -3,7 +3,8 @@
 // workflow may do neither.
 //
 // The same job takes no cache either (row 707): what a cache restores was written by another run, and
-// this job signs what it builds. Its only cache input is setup-node's npm download cache.
+// this job signs what it builds. It may use only the actions listed in SIGNING_ACTIONS, and its only
+// cache input is setup-node's npm download cache.
 //
 // The workflows are parsed with the YAML parser in Ruby's standard library, because Node has none and
 // the repository has no YAML dependency. Ruby is on the hosted Ubuntu runner this test runs on. A file
@@ -137,13 +138,20 @@ function triggers(on) {
 
 const pinned = (uses) => typeof uses === "string" && (uses.startsWith("./") || /@[0-9a-f]{40}$/.test(uses));
 
-/** True when a step restores or saves a cache, other than setup-node's npm download cache. */
+// The only actions the signing job may use. An allowlist, because many actions restore a cache without
+// saying so (setup-go, setup-ruby and rust-cache among them).
+const SIGNING_ACTIONS = ["actions/checkout", "actions/setup-node", "actions/upload-artifact"];
+
+/** True when a step could restore or save a cache, other than setup-node's npm download cache. */
 function caches(step) {
   if (!isMap(step)) return false;
   const uses = String(step.uses ?? "").toLowerCase();
-  if (/^(actions\/cache([\/@]|$)|gradle\/actions[\/@]|actions\/setup-java@)/.test(uses)) return true;
-  const input = isMap(step.with) ? step.with.cache : undefined;
-  return input !== undefined && !(uses.startsWith("actions/setup-node@") && input === "npm");
+  if (step.uses !== undefined && !SIGNING_ACTIONS.includes(uses.split("@")[0])) return true;
+  // Actions reads input names without regard to letter case.
+  const inputs = isMap(step.with) ? Object.entries(step.with) : [];
+  return inputs.some(
+    ([name, value]) => name.toLowerCase() === "cache" && !(uses.startsWith("actions/setup-node@") && value === "npm"),
+  );
 }
 
 /** Check parsed workflows; returns [{file, rule, detail}]. */
@@ -165,6 +173,8 @@ export function violations(workflows) {
       if (allowed) {
         if (!mainOnly(job.if)) add("main_only", name);
         for (const step of job.steps ?? []) if (caches(step)) add("cache", `${name}: ${step.uses}`);
+        // A reusable workflow runs steps this check does not read.
+        if ("uses" in job) add("cache", `${name}: ${job.uses}`);
       } else {
         if ("environment" in job) add("environment", name);
         // `secrets:` on a job passes secrets to a reusable workflow (`inherit` passes all of them).
@@ -355,6 +365,27 @@ for (const [label, step] of [
 ]) {
   test(`a cache in the signing job is reported: ${label}`, () => assert.deepEqual(rules(withPilotStep(step)), ["cache"]));
 }
+
+for (const [label, step] of [
+  ["rust-cache", `      - uses: Swatinem/rust-cache@${PIN}\n`],
+  ["another cache action", `      - uses: buildjet/cache@${PIN}\n`],
+  ["setup-go, which caches by default", `      - uses: actions/setup-go@${PIN}\n`],
+  ["setup-ruby", `      - uses: ruby/setup-ruby@${PIN}\n`],
+  ["a local action", "      - uses: ./.github/actions/local\n"],
+  ["a path under an allowed action", `      - uses: actions/checkout/other@${PIN}\n`],
+  ["a cache input in another letter case", `      - uses: actions/setup-node@${PIN}\n        with:\n          Cache: yarn\n`],
+]) {
+  test(`a cache in the signing job is reported: ${label}`, () => assert.deepEqual(rules(withPilotStep(step)), ["cache"]));
+}
+
+test("a reusable workflow call as the signing job is reported", () => {
+  const call = `  android_pilot:\n    if: github.ref == 'refs/heads/main'\n    uses: org/repo/.github/workflows/x.yml@${PIN}\n`;
+  assert.deepEqual(rules(GOOD.slice(0, GOOD.indexOf("  android_pilot:\n")) + call), ["cache"]);
+});
+
+test("the signing job may check out and upload an artifact", () => {
+  assert.deepEqual(rules(withPilotStep(`      - uses: actions/checkout@${PIN}\n      - uses: actions/upload-artifact@${PIN}\n`)), []);
+});
 
 test("the signing job may keep setup-node's npm cache", () => {
   assert.deepEqual(rules(withPilotStep(`      - uses: actions/setup-node@${PIN}\n        with:\n          cache: npm\n`)), []);
