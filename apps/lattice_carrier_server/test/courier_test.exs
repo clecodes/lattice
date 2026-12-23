@@ -50,6 +50,20 @@ defmodule LatticeCarrierServer.CourierTest do
   end
 
   setup do
+    # These tests keep faults armed, hangs included: keep fence recovery out of their way.
+    previous = Application.fetch_env(:lattice_carrier_server, :fence_recovery_initial_ms)
+    Application.put_env(:lattice_carrier_server, :fence_recovery_initial_ms, 600_000)
+
+    on_exit(fn ->
+      case previous do
+        {:ok, value} ->
+          Application.put_env(:lattice_carrier_server, :fence_recovery_initial_ms, value)
+
+        :error ->
+          Application.delete_env(:lattice_carrier_server, :fence_recovery_initial_ms)
+      end
+    end)
+
     start_supervised!({ReleaseGate, latch: :atomics.new(1, [])})
     %{owner: ReleaseGate.owner()}
   end

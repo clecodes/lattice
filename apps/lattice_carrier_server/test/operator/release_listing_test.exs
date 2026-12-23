@@ -653,11 +653,15 @@ defmodule LatticeCarrierServer.Operator.ReleaseListingTest do
 
       assert File.read!(f.active_log) == Process.get(:disk_drift_bytes)
       assert {:ok, f.catalogued} == Journal.read(f.root)
-      assert :ok = Holder.ready?(Holder.via(space_instance(f).name))
+      assert Holder.ready?(Holder.via(space_instance(f).name)) == readiness_after(expected_error)
     after
       restore_env(:listing_courier_hook, previous)
     end
   end
+
+  # A refused write against a diverged file fences the holder; a refusal before any write does not.
+  defp readiness_after(:disk_history_diverged), do: {:error, :persistence_ambiguous}
+  defp readiness_after(:served_history_changed), do: :ok
 
   defp owner_crash!(f, stage) do
     previous = System.fetch_env!("PATH")
