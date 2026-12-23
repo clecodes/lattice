@@ -615,7 +615,7 @@ It can:
 - Possibly fence slots. Locally (macOS, load average above 200, not Fly), filling all 16 slots
   at once from empty with about 40 KB ops to the 512 KiB cap made some relays pass the 4 s
   persistence deadline (`persistence_timeout`) in each of three runs; such a slot then answers
-  `unavailable` until the next boot. The same fill with a 64 KiB ceiling did not time out in
+  `unavailable` until it has proven its storage again (below). The same fill with a 64 KiB ceiling did not time out in
   three runs, and one slot at a time stayed near 100 ms per relay. The cause is not isolated
   and it is not measured on Fly.
 
@@ -626,8 +626,12 @@ It cannot:
 - reach a slot as the public steward or neighbor;
 - author or approve semantic authority (readers decide what is honored).
 
-A slot fenced by a persistence timeout recovers with a plain restart, which restores it from its
-claim and log without deleting either. Clearing slots that reached their cap, or taking slots back
+A slot fenced by a persistence timeout recovers by itself once its storage answers: it retries after
+1 s, doubling to 60 s, and accepts writes again when its file matches what it serves (or the one
+unacknowledged write) and has been rewritten durably. The log says `persistence fenced` and then
+`persistence recovered`; `/readyz` does not cover slots. A slot that stays fenced (its file holds
+another history, or storage keeps failing) needs a plain restart, which restores it from its claim
+and log without deleting either. Clearing slots that reached their cap, or taking slots back
 from a holder, needs the pool-wide slot-only reset below (remove `slots` and restart); there is no
 per-slot reset.
 

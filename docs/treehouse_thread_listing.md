@@ -78,8 +78,9 @@ snapshot hashing; this does not extend the persistence worker's timeout or the e
 five-second drain deadline.
 
 `disk_history_diverged` means the disk differs from the holder's current deterministic
-dump. The writer refuses under the target lock before replacing any bytes; preserve that
-history and reconcile through controlled restart, not a manual overwrite.
+dump. The writer refuses under the target lock before replacing any bytes and fences the
+holder. Preserve that history and reconcile it deliberately; the holder never overwrites it
+and accepts writes again only if its own exact bytes return.
 
 `stale_served_history` means the Space changed between review and delivery. Retry from
 fresh evidence. A caller killed before its probe connects can leave a `readiness_probe_busy`
@@ -90,11 +91,21 @@ of current histories. A lapsed immutable reference retains its catalog slot. Rep
 is the separate row 244 workflow; signing another same-revision catalog is not recovery.
 
 A known pre-rename persistence failure is retryable. An ambiguous failure or timeout
-fences writes for the entire release incarnation. Its release owner retains outstanding
-write-worker leases; restarting a holder child cannot clear the fence. Fenced holders
-refuse mutations, readiness and drain capture. Recovery needs a controlled release restart
-with verified disk restore in a new incarnation; there is no local unfence command.
-Keep single-process ownership, stop the old VM before another process uses its paths,
+fences writes. Fenced holders refuse mutations, readiness and drain capture while reads stay
+served. The release owner retains outstanding write-worker leases, and restarting a holder
+child cannot clear the fence.
+
+The holder recovers on its own, without a restart. While the release is still accepting, it
+retries with a growing delay (1 s, doubling to 60 s): under the target lock it requires the
+file to equal, byte for byte, either the served log or the one write whose outcome was
+unknown, rewrites those bytes through write, file sync, rename and directory sync, and only
+then serves them and accepts writes. An operation found on disk this way was never
+acknowledged; resending it answers as a duplicate. There is no unfence command.
+
+An operator is still needed when the file holds any other history (the holder stays fenced
+and leaves it untouched), when the release gate is closed or invalid (no more retries in
+that incarnation), or when storage keeps failing. That takes a controlled release restart
+with verified disk restore in a new incarnation. Keep single-process ownership, stop the old VM before another process uses its paths,
 and preserve the failed attempt's evidence. A worker must reauthorize its old-owner lease
 after acquiring the target lock, so it cannot begin late effects under a replacement owner.
 Do not claim a clean drain receipt for an ambiguous or still-running writer.
