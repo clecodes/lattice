@@ -280,4 +280,19 @@ const until = async (ready: () => boolean) => {
   client.close();
 }
 
+{
+  // Closing during a delay clears the default timer.
+  const timers = () => process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;
+  const before = timers();
+  const client = new CarrierWebSocketClient(new ScriptedPageSocket(() => limited));
+  const read = assert.rejects(client.pull([]), /carrier websocket closed/);
+  await until(() => timers() > before);
+  // Let the refusal reach the backoff: the request timer is gone and the delay timer is pending.
+  for (let turn = 0; turn < 100; turn++) await Promise.resolve();
+  assert.equal(timers(), before + 1);
+  client.close();
+  await read;
+  assert.equal(timers(), before);
+}
+
 console.log("PASS carrier reads retry a rate limit within one bounded call");
