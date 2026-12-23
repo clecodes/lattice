@@ -1798,7 +1798,7 @@ defmodule Lattice.Authority do
             if is_map_key(waiting, op.id) do
               # The op's own verdict is final only now.
               reason = Map.get(base_reasons, op.id) || Map.get(quarantine, op.id) || :honored
-              Map.put(pasts, op.id, include_op(past, op, reason, index_key))
+              Map.put(pasts, op.id, include_op(past, op.id, op, reason, index_key))
             else
               pasts
             end
@@ -1835,16 +1835,14 @@ defmodule Lattice.Authority do
   defp causal_past(op, ops, pasts, reason_of, index_key) do
     deps = present_deps(op, ops)
 
+    # A log built by hand can hold an op under a key that is not its id. That
+    # dependency has no kept past, and the walk below covers it.
     base =
-      case deps do
-        [] ->
-          %{visible_ops: %{}, verdicts: %{}, index: MapSet.new()}
-
-        _ ->
-          deps
-          |> Enum.map(&Map.fetch!(pasts, &1))
-          |> Enum.max_by(&map_size(&1.visible_ops))
-      end
+      deps
+      |> Enum.flat_map(&List.wrap(Map.get(pasts, &1)))
+      |> Enum.max_by(&map_size(&1.visible_ops), fn ->
+        %{visible_ops: %{}, verdicts: %{}, index: MapSet.new()}
+      end)
 
     add_ancestors(deps, base, ops, reason_of, index_key)
   end
@@ -1855,7 +1853,7 @@ defmodule Lattice.Authority do
   defp add_ancestors([id | rest], past, ops, reason_of, index_key) do
     case ops do
       %{^id => op} when not is_map_key(past.visible_ops, id) ->
-        past = include_op(past, op, reason_of.(id), index_key)
+        past = include_op(past, id, op, reason_of.(id), index_key)
         add_ancestors(op.deps ++ rest, past, ops, reason_of, index_key)
 
       _held_or_outside_the_set ->
@@ -1863,13 +1861,13 @@ defmodule Lattice.Authority do
     end
   end
 
-  defp include_op(past, op, reason, index_key) do
+  defp include_op(past, id, op, reason, index_key) do
     key = if index_key && op.kind == :command && reason == :honored, do: index_key.(op)
 
     %{
-      visible_ops: Map.put(past.visible_ops, op.id, op),
-      verdicts: Map.put(past.verdicts, op.id, reason),
-      index: if(key, do: MapSet.put(past.index, key), else: past.index)
+      visible_ops: Map.put(past.visible_ops, id, op),
+      verdicts: Map.put(past.verdicts, id, reason),
+      index: if(is_nil(key), do: past.index, else: MapSet.put(past.index, key))
     }
   end
 

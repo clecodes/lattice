@@ -101,6 +101,17 @@ defmodule Lattice2.CausalContextDifferentialTest do
 
   # --- comparison ----------------------------------------------------------
 
+  test "an op stored under a key that is not its id is judged, not raised on" do
+    root = Lattice.Identity.generate("root")
+    replica = "treehouse:thread:misfiled"
+    genesis = Lattice.Op.new(root, replica, [], :command, {:post, ["first"]})
+    later = Lattice.Op.new(root, replica, ["misfiled"], :command, {:post, ["second"]})
+    log = Lattice.Log.from_ops(replica, %{"misfiled" => genesis, later.id => later})
+
+    assert %{reasons: %{}} = analysis = Lattice.Authority.analyze(Treehouse.Thread, log)
+    assert Map.has_key?(analysis.reasons, later.id)
+  end
+
   defp compare!(schema, log) do
     {analysis, calls} = traced_analysis(schema, log)
     ops = Log.ops(log)

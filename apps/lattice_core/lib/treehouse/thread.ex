@@ -132,7 +132,7 @@ defmodule Treehouse.Thread do
   end
 
   # A context built without the index is scanned instead.
-  defp tombstoned?(post, %{honored_index: index}),
+  defp tombstoned?(post, %{honored_index: %MapSet{} = index}),
     do: MapSet.member?(index, {:tombstoned, post})
 
   defp tombstoned?(post, context) do
@@ -150,7 +150,7 @@ defmodule Treehouse.Thread do
     if archived?(context), do: {:error, :application_archived_thread}, else: :ok
   end
 
-  defp archived?(%{honored_index: index}), do: MapSet.member?(index, :archived)
+  defp archived?(%{honored_index: %MapSet{} = index}), do: MapSet.member?(index, :archived)
 
   defp archived?(context) do
     Enum.any?(context.visible_ops, fn
