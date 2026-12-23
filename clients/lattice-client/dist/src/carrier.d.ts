@@ -59,6 +59,11 @@ export interface CarrierWebSocketClientOptions {
      * rejects the request with `carrier request timeout`. Defaults to `carrierRequestTimeoutMs`.
      */
     requestTimeoutMs?: number;
+    /**
+     * Runs `wake` after `ms` and returns a cancel; the delay before a rate-limited read is sent again.
+     * A test seam. Defaults to `setTimeout`.
+     */
+    scheduleReadBackoff?: (wake: () => void, ms: number) => () => void;
 }
 /**
  * Row 196 (D3, 2026-10-14): the dial and every request/response round trip are bounded at this one
@@ -265,13 +270,21 @@ export declare class CarrierWebSocketClient {
     private readonly socket;
     private pendingServerNonce;
     private pendingRequest;
+    private pendingBackoff;
     private availabilityRoute;
     private closed;
     private readonly requestTimeoutMs;
+    private readonly scheduleReadBackoff;
     constructor(socket: WebSocketLike, options?: CarrierWebSocketClientOptions);
     advertise(): Promise<string[]>;
     pull(have: string[]): Promise<unknown[]>;
     private readPages;
+    /**
+     * A read refused with `rate_limited` is sent again unchanged, so the pages already held survive. Only
+     * reads come through here: a relay or push refusal stays with its caller.
+     */
+    private readRequest;
+    private readBackoff;
     push(ops: unknown[]): Promise<CarrierPushReport>;
     relay(op: CarrierOpFrame): Promise<CarrierPushReport>;
     status(): Promise<string>;
