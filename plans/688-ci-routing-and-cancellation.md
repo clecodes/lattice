@@ -57,6 +57,11 @@ jobs is visible to `required`.
   A re-run keeps the group but cancels nothing, because it may carry an older commit than the run in progress.
   A superseded PR run loses nothing: the newer run classifies the whole PR diff (PR base SHA).
 
+- **Changed-path lists** are NUL separated (`-z`), so Git quotes no name.
+- **Popcorn trigger**: no `paths` filter. GitHub judges it on the whole PR diff, so a push that reverts the last
+  matching change would start no run and leave the old one going. A `changes` job picks the paths instead and
+  fails closed. The cost is one short job on every PR.
+
 ### Rejected
 - `cancel-in-progress` expression with the per-ref group (old plan step 1): main still evicts pending runs.
 - Classifier script (old plan step 2): breaks the frozen contract above.

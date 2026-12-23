@@ -49,7 +49,7 @@ function write(repo, path) {
 }
 
 /** Classify a commit that adds `paths` (or moves `rename`) on top of a base commit. */
-function outputs({ paths = [], rename, event = "pull_request", base }) {
+function outputs({ paths = [], rename, event = "pull_request", base }, script = classify) {
   const dir = mkdtempSync(join(tmpdir(), "flagship-routing-"));
   try {
     const repo = join(dir, "repo");
@@ -68,7 +68,7 @@ function outputs({ paths = [], rename, event = "pull_request", base }) {
     git(repo, "commit", "-q", "--allow-empty", "-m", "change");
     const output = join(dir, "output");
     writeFileSync(output, "");
-    const run = spawnSync("bash", ["-c", classify], {
+    const run = spawnSync("bash", ["-c", script], {
       cwd: repo,
       env: {
         ...ENV,
@@ -247,5 +247,57 @@ for (const [file, name] of [["formal.yml", "formal"], ["popcorn-spike.yml", "pop
       group: `${name}-\${{ github.event_name == \x27pull_request\x27 && github.ref || github.run_id }}`,
       "cancel-in-progress": "${{ github.event_name == \x27pull_request\x27 && github.run_attempt == 1 }}",
     });
+  });
+}
+
+// A run that never starts cancels nothing, and a path filter is judged on the whole pull request diff: once a
+// push reverts the last matching change, no run starts and the superseded one keeps going. So these
+// workflows start on every pull request, and popcorn decides inside the run what to build.
+for (const file of ["formal.yml", "popcorn-spike.yml"]) {
+  test(`${file} starts on every pull request`, () => {
+    // Ruby reads the YAML 1.1 key `on` as a boolean.
+    const workflow = parse(file);
+    const trigger = (workflow.on ?? workflow.true).pull_request ?? {};
+    for (const filter of ["paths", "paths-ignore", "branches", "branches-ignore"]) {
+      assert.equal(trigger[filter], undefined, `pull_request must not set ${filter}`);
+    }
+  });
+}
+
+const popcorn = parse("popcorn-spike.yml").jobs;
+const popcornClassify = popcorn.changes?.steps.find((step) => step.id === "classify").run;
+
+test("the popcorn proof runs only when its classifier asks", () => {
+  assert.deepEqual(popcorn.changes.outputs, { popcorn: "${{ steps.classify.outputs.popcorn }}" });
+  assert.equal(popcorn["browser-proof"].needs, "changes");
+  assert.equal(popcorn["browser-proof"].if, "needs.changes.outputs.popcorn == \x27true\x27");
+});
+
+const POPCORN_ROWS = [
+  // [label, input, does the proof run]
+  ["prose only", { paths: ["docs/x.md", "README.md"] }, false],
+  ["another app", { paths: ["apps/township_web/x"] }, false],
+  ["empty commit", {}, false],
+  ...[
+    "apps/lattice_popcorn_spike/x",
+    "apps/lattice_core/lib/lattice/op.ex",
+    "apps/lattice_server/x",
+    "apps/lattice_demo/x",
+    "mix.exs",
+    "mix.lock",
+    "config/config.exs",
+    ".github/workflows/popcorn-spike.yml",
+    "apps/lattice_core/caf\u00e9.ex",
+  ].map((path) => [path, { paths: [path] }, true]),
+  ["rename out of a watched app", { rename: ["apps/lattice_core/x", "docs/x.md"] }, true],
+  ["dispatch", { paths: ["docs/x.md"], event: "workflow_dispatch" }, true],
+  ["zero base", { paths: ["docs/x.md"], base: ZERO }, true],
+  ["empty base", { paths: ["docs/x.md"], base: "" }, true],
+  ["unresolvable base", { paths: ["docs/x.md"], base: "1".repeat(40) }, true],
+];
+
+for (const [label, input, due] of POPCORN_ROWS) {
+  test(`popcorn classify: ${label}`, () => {
+    assert.deepEqual(outputs(input, popcornClassify), { popcorn: String(due) });
   });
 }
