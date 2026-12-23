@@ -612,7 +612,7 @@ export const ceremonyRefusalCopy: Record<CeremonyRefusal, string> = {
   grant_revoked: "Posting in a thread this invitation covers was taken back, so this invitation can't give it again.",
   grant_expired: "Posting for this phone in a thread did not renew in time.",
   invalid_acceptance: "This acceptance is not signed by the invited phone.",
-  thread_key_unavailable: "A thread in this group needs the phone that created it to admit new members.",
+  thread_key_unavailable: "This phone has no lasting access to pass on for a thread in this group, so it can't admit new members.",
   thread_scope_exceeds_routes: "This group has more threads than an invitation can cover right now.",
   thread_not_available: "A thread in this group is not on this phone yet. Sync and try again.",
   route_replica_mismatch: "The offer's relay addresses do not match its threads.",

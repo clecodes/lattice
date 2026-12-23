@@ -83,7 +83,7 @@ async function continuedSpace({ admitNominee }: { admitNominee: boolean }) {
   const routes = [space.replica, thread.replica];
 
   if (admitNominee) {
-    const phone = await openPhone({ group: { admin: starter, members: [], space, thread }, chainedThreadGrants: true });
+    const phone = await openPhone({ group: { admin: starter, members: [], space, thread } });
     try {
       const admitted = await admit(phone, nominee);
       assert.ok(admitted.ok, JSON.stringify(admitted));
@@ -137,11 +137,8 @@ async function admit(phone: CommandPhone, joiner: TestIdentity) {
   return { ...admitted, signed: phone.signs.count - signsBefore };
 }
 
-const phoneFor = (made: Awaited<ReturnType<typeof continuedSpace>>, chained?: boolean) =>
-  openPhone({
-    group: { admin: made.nominee, members: [], space: made.space, thread: made.thread },
-    ...(chained ? { chainedThreadGrants: true } : {}),
-  });
+const phoneFor = (made: Awaited<ReturnType<typeof continuedSpace>>) =>
+  openPhone({ group: { admin: made.nominee, members: [], space: made.space, thread: made.thread } });
 
 test("the continued admin may act, and its lapsed grant says why", async () => {
   const made = await continuedSpace({ admitNominee: true });
@@ -167,24 +164,9 @@ test("the continued admin may act, and its lapsed grant says why", async () => {
   }
 });
 
-test("without chainedThreadGrants the continued admin is refused thread_key_unavailable and admits nobody", async () => {
+test("an admitted continued admin admits, and the new member's post is honored", async () => {
   const made = await continuedSpace({ admitNominee: true });
   const phone = await phoneFor(made);
-  try {
-    const fresh = testIdentity("fresh");
-    const admitted = await admit(phone, fresh);
-    assert.ok(!admitted.ok);
-    assert.equal(admitted.reason, "thread_key_unavailable");
-    assert.equal(admitted.signed, 0, "the refusal comes before any signature");
-    assert.equal(isMember(phone.store.profile(made.space.replica)!.frames, fresh), false);
-  } finally {
-    await phone.close();
-  }
-});
-
-test("with chainedThreadGrants an admitted continued admin admits, and the new member's post is honored", async () => {
-  const made = await continuedSpace({ admitNominee: true });
-  const phone = await phoneFor(made, true);
   try {
     const fresh = testIdentity("fresh");
     const general = (audience: TestIdentity) =>
@@ -214,7 +196,7 @@ test("with chainedThreadGrants an admitted continued admin admits, and the new m
 test("a continued admin that was never admitted holds no General grant to chain from", async () => {
   const made = await continuedSpace({ admitNominee: false });
   assert.equal(carrierDelegationsFromFrames(made.thread.frames).filter((d) => d.audience === made.nominee.pubkey).length, 0);
-  const phone = await phoneFor(made, true);
+  const phone = await phoneFor(made);
   try {
     const fresh = testIdentity("fresh");
     const admitted = await admit(phone, fresh);
@@ -229,7 +211,7 @@ test("a continued admin that was never admitted holds no General grant to chain 
 
 test("the continued admin hands admin on, and is no longer offered its continuation grant", async () => {
   const made = await continuedSpace({ admitNominee: true });
-  const phone = await phoneFor(made, true);
+  const phone = await phoneFor(made);
   try {
     const heir = testIdentity("heir");
     const admitted = await admit(phone, heir);

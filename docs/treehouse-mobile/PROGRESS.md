@@ -80,8 +80,8 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Row 625: read_only is ambiguous | the phone cannot tell "no submit access" from "demo budget used up" or "relay full"; with nothing accepted in this run the line now names all three (review round 1), so it is no longer wrong, only vague | row 625 follow-up (a typed relay reason needs an apps/ change) |
 | Row 625: own-key demo budget | under "This phone's key" the 32 KiB budget per admitted key stops a larger reseed part way (`read_only` after some accepted); honest, but not a full reseed | row 625 |
 | Row 625: a stale copy reseeds a smaller set | a phone that missed ops sends what it holds and cannot know it is not the whole history; the copy says so and never claims completeness | Plan 177 AF-1 |
-| Row 758: no new General access from a release composition | without `chainedThreadGrants` every admin, a continued one included, is refused `thread_key_unavailable` for a recipient that needs a new General grant; with it, only an admin holding a live General grant can admit such a recipient | row 758 |
-| Mobile custody holds one key | cannot create bounded Threads or grant them to new members, except that the demo start group (row 641) chains members' grants from the founder's own Thread delegation | M1a.1, O-11 |
+| Row 758: someone who admitted others can't be removed | a newcomer's General grant is chained from the admin who admitted them, so removing that admin later is refused `grant_has_dependents`; and an admin whose own General access is missing or leased is refused `thread_key_unavailable` for a recipient that needs a new grant | row 814 |
+| Mobile custody holds one key | cannot create bounded Threads; a new member's grant in one is always chained from the admin's own live, unleased grant there (rows 641 and 758) | M1a.1, O-11 |
 | Row 641: the demo start group's Thread has no living root | T signs once and is gone, so the founder's Thread grant can never be revoked and the Thread can never be pinned, rolled over or given a successor; New thread and rollover are not offered (05) | 05 G-2, O-11 |
 | Row 641: the founder dials its own slots in the admitted class | under its `demo-key-` realm (one transport realm per RouteConfig), so its own group's root gets the 32 KiB per-row budget, the 24 h row and `read_only`; a per-route transport realm would fix it | row 641 follow-up |
 | Row 641: a Space slot can be spent for good | if the pool fills between the two claims the Space stays reserved with no Thread (`full_after_space`); slots are never given back; the operator reset is removing `<dir>/slots` | row 623, row 641 |
@@ -229,6 +229,24 @@ Known limits (see Known gaps): read from lattice-client and not exercised by a t
 holds no grant to author from still stops the whole admit; screens are checked only through their pure helpers.
 Ran: `tsc --noEmit` (exit 0), `npm test` in clients/treehouse-mobile (568 of 568 pass, 7 of them new in
 `ended_log.test.mts`, which failed before the change). Not run: any smoke script, Simulator or device. Tier: Core.
+
+### 2026-12-23 · feat(treehouse): an admin passes on its own General access (row 758)
+
+Every build now does what only the demo's own-key composition did: when an admin admits someone who needs a new grant in
+a bounded Thread, the grant is chained from the admin's own live grant there. The `chainedThreadGrants` option is gone
+from the session, `AppSessionDeps`, the composition root and the tests. The admin's own grant must also be unleased,
+as `lattice-client` already requires of a parent (row 757); without one the admission is refused
+`thread_key_unavailable` before anything is signed. The desktop shell follows the same rule where it lacks the
+Thread's root key. The refusal line no longer says the phone that created the thread is needed. Operator decision
+D-1025. No judge, codec or signed format changed.
+
+Known limit: a person who admitted others can't be removed (`grant_has_dependents`), since that would end the others'
+access too (known gaps, row 814).
+
+Ran: typecheck 0; Core 566/566 (the test of the refusal without the option is gone; unleased, leased and missing own
+grants are now three cases of one test); founder-loss probe E `PROBE_OK`; desktop shell `npm test` 0, with the same three
+cases and one where the device holds the root key but cannot sign with it, which still refuses (review round 1). A bounded
+Thread this phone does not hold yet now refuses `thread_not_available`, whose line says to sync (review round 2). Tier: Core. Not run: Simulator, device.
 
 ### 2026-12-23 · fix(treehouse): select honored continuation grants (row 757)
 

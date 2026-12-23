@@ -28,12 +28,6 @@ export interface CommandContext {
   /** Ask the relay link to sync; never awaited by the caller, never throws. */
   nudge(): void;
   /**
-   * Admit and grant in a bounded Thread whose root key this phone does not hold: true lets this key chain the new
-   * member's grant from its own live delegation there when that covers the member ops (row 641, set only by the
-   * demo's own-key composition). Default false: such a Thread refuses `thread_key_unavailable`, as before.
-   */
-  chainedThreadGrants?: boolean;
-  /**
    * Row 638: the session's current Ability for `command` in `replica` (`models.abilities`), the same snapshot the
    * button used (03 step 1), or null when none is known. Only its holder arm gates signing: a key whose role moved
    * to someone else is refused `not_holder` before anything is signed.
