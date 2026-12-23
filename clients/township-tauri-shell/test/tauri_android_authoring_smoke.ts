@@ -9,6 +9,7 @@ import {
   canonicalBytesForCarrierOp,
   carrierDelegationsFromFrames,
   carrierOpsToSemanticOps,
+  localOpLogText,
   connectCarrierWebSocket,
   frontier,
   type CarrierOpFrame,
@@ -197,7 +198,7 @@ async function seedNativeTownshipState(
     keyId,
   };
 
-  await kvSet(cdp, TOWNSHIP_LOCAL_OP_LOG_KEY, JSON.stringify(localOps));
+  await kvSet(cdp, TOWNSHIP_LOCAL_OP_LOG_KEY, localOpLogText(localOps));
   await kvSet(cdp, TOWNSHIP_CARRIER_OUTBOX_KEY, JSON.stringify([grantFrame]));
   await kvSet(cdp, TOWNSHIP_DELEGATION_FRAMES_KEY, JSON.stringify([...vector.clientBaseCarrierOps, grantFrame]));
   await kvSet(cdp, TOWNSHIP_CARRIER_PAIRING_KEY, JSON.stringify(peerConfig));

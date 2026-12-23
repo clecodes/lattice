@@ -1,0 +1,883 @@
+{
+  "canonicalOps": [
+    {
+      "bytesHex": "874d6c6174746963652d6f702d7632585b7265706c6963613a6d61747465723a776972652d686967682d7265636f766572792d706f6c696369657323726f6f743a6f316f43646c614e444154465a39545033466943455a6a734d4a707a6c686e5a38387264534756694965495820c0261f272a83d4a0a8402c187ffe44f5433afa3f0f6886e5280788dcb2ef95cd80d9ea6049617574686f72697479d9ea6183d9ea604767656e65736973d9ea6389582b5a3037675459613056657631734f71444834765963766b7a5f626a737a335431566a5f776c52546e555134585b7265706c6963613a6d61747465723a776972652d686967682d7265636f766572792d706f6c696369657323726f6f743a6f316f43646c614e444154465a39545033466943455a6a734d4a707a6c686e5a38387264534756694965495820c0261f272a83d4a0a8402c187ffe44f5433afa3f0f6886e5280788dcb2ef95cd5820c0261f272a83d4a0a8402c187ffe44f5433afa3f0f6886e5280788dcb2ef95cdf688d9ea604561646d6974d9ea604c636c6f73655f6d6174746572d9ea604d6c696e6b5f656c656374696f6ed9ea6044706f7374d9ea604d72656d6f76655f6d656d626572d9ea604d72656f70656e5f6d6174746572d9ea604b7365745f73756d6d617279d9ea60497365745f7469746c6581d9ea6045636c65726bf55840b1b5fc88f0b3699f65ca300dc6e1bef09aedc3bb62b5dd125b048d75ee2969d968d23d099584936a1d2bf64a8edcde001e83460c73d1cd5809a90e28fd94bc01a1d9ea6045636c65726ba2d9ea60487265636f76657279a4d9ea60446d6f6465d9ea60497769746e6573736564d9ea604776657273696f6e01d9ea60497468726573686f6c6402d9ea60497769746e6573736573825820155ac704ecdf731df7a8e28727b0f013562c670d71733b595b12b8945ff66ee3582070cf6e75725bef6fbb2483b1904cb6b034b9270a561f3e2df86923e9e229d892d9ea6049737563636573736f7258207095d336fce605a3060df1f9231b999a39a7447cb6472f1f9030671beacd5433f6",
+      "hash": "EhknHjwS1G3eVhEWa_yCaiQIgf9c1irBZYvjGB-Nt3Q",
+      "id": "EhknHjwS1G3eVhEWa_yCaiQIgf9c1irBZYvjGB-Nt3Q",
+      "suite": "lattice-cbor-v1"
+    },
+    {
+      "bytesHex": "874d6c6174746963652d6f702d7632585b7265706c6963613a6d61747465723a776972652d686967682d7265636f766572792d706f6c696369657323726f6f743a6f316f43646c614e444154465a39545033466943455a6a734d4a707a6c686e5a38387264534756694965495820c0261f272a83d4a0a8402c187ffe44f5433afa3f0f6886e5280788dcb2ef95cd81582b45686b6e486a77533147336556684557615f79436169514967663963316972425a59766a47422d4e743351d9ea6049617574686f72697479d9ea6183d9ea604767656e65736973d9ea6389582b5a3037675459613056657631734f71444834765963766b7a5f626a737a335431566a5f776c52546e555134585b7265706c6963613a6d61747465723a776972652d686967682d7265636f766572792d706f6c696369657323726f6f743a6f316f43646c614e444154465a39545033466943455a6a734d4a707a6c686e5a38387264534756694965495820c0261f272a83d4a0a8402c187ffe44f5433afa3f0f6886e5280788dcb2ef95cd5820c0261f272a83d4a0a8402c187ffe44f5433afa3f0f6886e5280788dcb2ef95cdf688d9ea604561646d6974d9ea604c636c6f73655f6d6174746572d9ea604d6c696e6b5f656c656374696f6ed9ea6044706f7374d9ea604d72656d6f76655f6d656d626572d9ea604d72656f70656e5f6d6174746572d9ea604b7365745f73756d6d617279d9ea60497365745f7469746c6581d9ea6045636c65726bf55840b1b5fc88f0b3699f65ca300dc6e1bef09aedc3bb62b5dd125b048d75ee2969d968d23d099584936a1d2bf64a8edcde001e83460c73d1cd5809a90e28fd94bc01a1d9ea6045636c65726ba2d9ea60487265636f76657279a4d9ea60446d6f6465d9ea60497769746e6573736564d9ea604776657273696f6e1bffffffffffffffffd9ea60497468726573686f6c6402d9ea60497769746e6573736573825820155ac704ecdf731df7a8e28727b0f013562c670d71733b595b12b8945ff66ee3582070cf6e75725bef6fbb2483b1904cb6b034b9270a561f3e2df86923e9e229d892d9ea6049737563636573736f7258207095d336fce605a3060df1f9231b999a39a7447cb6472f1f9030671beacd5433f6",
+      "hash": "atwkXpiOq4XbvgBYcur6eYXuEs41cAMpuLfr-JM3zko",
+      "id": "atwkXpiOq4XbvgBYcur6eYXuEs41cAMpuLfr-JM3zko",
+      "suite": "lattice-cbor-v1"
+    },
+    {
+      "bytesHex": "874d6c6174746963652d6f702d7632585b7265706c6963613a6d61747465723a776972652d686967682d7265636f766572792d706f6c696369657323726f6f743a6f316f43646c614e444154465a39545033466943455a6a734d4a707a6c686e5a38387264534756694965495820c0261f272a83d4a0a8402c187ffe44f5433afa3f0f6886e5280788dcb2ef95cd81582b6174776b5870694f713458627667425963757236655958754573343163414d70754c66722d4a4d337a6b6fd9ea6049617574686f72697479d9ea6183d9ea604767656e65736973d9ea6389582b5a3037675459613056657631734f71444834765963766b7a5f626a737a335431566a5f776c52546e555134585b7265706c6963613a6d61747465723a776972652d686967682d7265636f766572792d706f6c696369657323726f6f743a6f316f43646c614e444154465a39545033466943455a6a734d4a707a6c686e5a38387264534756694965495820c0261f272a83d4a0a8402c187ffe44f5433afa3f0f6886e5280788dcb2ef95cd5820c0261f272a83d4a0a8402c187ffe44f5433afa3f0f6886e5280788dcb2ef95cdf688d9ea604561646d6974d9ea604c636c6f73655f6d6174746572d9ea604d6c696e6b5f656c656374696f6ed9ea6044706f7374d9ea604d72656d6f76655f6d656d626572d9ea604d72656f70656e5f6d6174746572d9ea604b7365745f73756d6d617279d9ea60497365745f7469746c6581d9ea6045636c65726bf55840b1b5fc88f0b3699f65ca300dc6e1bef09aedc3bb62b5dd125b048d75ee2969d968d23d099584936a1d2bf64a8edcde001e83460c73d1cd5809a90e28fd94bc01a1d9ea6045636c65726ba2d9ea60487265636f76657279a4d9ea60446d6f6465d9ea60497769746e6573736564d9ea604776657273696f6e01d9ea60497468726573686f6c641bffffffffffffffffd9ea60497769746e6573736573825820155ac704ecdf731df7a8e28727b0f013562c670d71733b595b12b8945ff66ee3582070cf6e75725bef6fbb2483b1904cb6b034b9270a561f3e2df86923e9e229d892d9ea6049737563636573736f7258207095d336fce605a3060df1f9231b999a39a7447cb6472f1f9030671beacd5433f6",
+      "hash": "lLKY0wkIBb8n8HFrHYEonWCp5VB07TfAwODctSxrWC0",
+      "id": "lLKY0wkIBb8n8HFrHYEonWCp5VB07TfAwODctSxrWC0",
+      "suite": "lattice-cbor-v1"
+    },
+    {
+      "bytesHex": "874d6c6174746963652d6f702d7632585b7265706c6963613a6d61747465723a776972652d686967682d7265636f766572792d706f6c696369657323726f6f743a6f316f43646c614e444154465a39545033466943455a6a734d4a707a6c686e5a383872645347566949654958207095d336fce605a3060df1f9231b999a39a7447cb6472f1f9030671beacd543381582b6c4c4b5930776b494262386e384846724859456f6e5743703556423037546641774f446374537872574330d9ea6049617574686f72697479d9ea6184d9ea604773756363656564d9ea6045636c65726bd9ea6389582b476c68764352744d3454487058305375617632325f7443483575657272737556656477687673755f636245585b7265706c6963613a6d61747465723a776972652d686967682d7265636f766572792d706f6c696369657323726f6f743a6f316f43646c614e444154465a39545033466943455a6a734d4a707a6c686e5a383872645347566949654958207095d336fce605a3060df1f9231b999a39a7447cb6472f1f9030671beacd543358207095d336fce605a3060df1f9231b999a39a7447cb6472f1f9030671beacd5433f682d9ea60446c6f636bd9ea6046756e6c6f636b81d9ea6045636c65726bf45840f45ba078d730075a64e538d0735b101d159114c19f5adf442c5a205eccc5d721d38eec4dd8514a497fcb33ed90850955b29c701bde691be6f5b632dafda81c01d9ea6182d9ea60497769746e6573736564a2d9ea6045636c61696da7d9ea6044726f6c65d9ea6045636c65726bd9ea6046686f6c6465725820c0261f272a83d4a0a8402c187ffe44f5433afa3f0f6886e5280788dcb2ef95cdd9ea60477265706c696361585b7265706c6963613a6d61747465723a776972652d686967682d7265636f766572792d706f6c696369657323726f6f743a6f316f43646c614e444154465a39545033466943455a6a734d4a707a6c686e5a3838726453475669496549d9ea604776657273696f6e01d9ea6049706f6c6963795f6964582b5f6841525531545465526f6d70324676576a6f7962476a6f534c307542596935616b78627053444d364967d9ea6049737563636573736f7258207095d336fce605a3060df1f9231b999a39a7447cb6472f1f9030671beacd5433d9ea604c686f6c6465725f65706f6368582b45686b6e486a77533147336556684557615f79436169514967663963316972425a59766a47422d4e743351d9ea604a7369676e61747572657382a2d9ea60477769746e6573735820155ac704ecdf731df7a8e28727b0f013562c670d71733b595b12b8945ff66ee3d9ea60497369676e61747572655840e777468d4c40fb785580512ccaa94eb2bdba7c6c3e859cc06d914810a254401592b68386689dadf06a4829c7d011f7c53cf0883376b9b2a56acdae8e656d4e03a2d9ea60477769746e657373582070cf6e75725bef6fbb2483b1904cb6b034b9270a561f3e2df86923e9e229d892d9ea60497369676e6174757265584085457323ccf52ee87ba7532e311ec9d506d42ed15350427915280ff30d21781bce44fcf67941c95061e46235a5afdba581ab3efd375771b20369da4c1859450cf6",
+      "hash": "NwSYnaG098ZrqVkL00ofvEiBRbwxq00PsgLWpziBZ-I",
+      "id": "NwSYnaG098ZrqVkL00ofvEiBRbwxq00PsgLWpziBZ-I",
+      "suite": "lattice-cbor-v1"
+    },
+    {
+      "bytesHex": "874d6c6174746963652d6f702d7632585b7265706c6963613a6d61747465723a776972652d686967682d7265636f766572792d706f6c696369657323726f6f743a6f316f43646c614e444154465a39545033466943455a6a734d4a707a6c686e5a383872645347566949654958207095d336fce605a3060df1f9231b999a39a7447cb6472f1f9030671beacd543381582b4e7753596e61473039385a7271566b4c30306f6676456942526277787130305073674c57707a69425a2d49d9ea6049617574686f72697479d9ea6184d9ea604773756363656564d9ea6045636c65726bd9ea6389582b476c68764352744d3454487058305375617632325f7443483575657272737556656477687673755f636245585b7265706c6963613a6d61747465723a776972652d686967682d7265636f766572792d706f6c696369657323726f6f743a6f316f43646c614e444154465a39545033466943455a6a734d4a707a6c686e5a383872645347566949654958207095d336fce605a3060df1f9231b999a39a7447cb6472f1f9030671beacd543358207095d336fce605a3060df1f9231b999a39a7447cb6472f1f9030671beacd5433f682d9ea60446c6f636bd9ea6046756e6c6f636b81d9ea6045636c65726bf45840f45ba078d730075a64e538d0735b101d159114c19f5adf442c5a205eccc5d721d38eec4dd8514a497fcb33ed90850955b29c701bde691be6f5b632dafda81c011bfffffffffffffffff6",
+      "hash": "fx5Np8eMjrkgSOHTOBCj0cSYYZfozYahGedf09Kftp4",
+      "id": "fx5Np8eMjrkgSOHTOBCj0cSYYZfozYahGedf09Kftp4",
+      "suite": "lattice-cbor-v1"
+    },
+    {
+      "bytesHex": "874d6c6174746963652d6f702d7632585b7265706c6963613a6d61747465723a776972652d686967682d7265636f766572792d706f6c696369657323726f6f743a6f316f43646c614e444154465a39545033466943455a6a734d4a707a6c686e5a38387264534756694965495820c0261f272a83d4a0a8402c187ffe44f5433afa3f0f6886e5280788dcb2ef95cd81582b6678354e7038654d6a726b67534f48544f42436a30635359595a666f7a5961684765646630394b66747034d9ea6047636f6d6d616e64d9ea6182d9ea604c636c6f73655f6d617474657280582b5a3037675459613056657631734f71444834765963766b7a5f626a737a335431566a5f776c52546e555134",
+      "hash": "vR131cuPnC7MldMN2hEhKtc3f0to2v4tfzlR38JIBIk",
+      "id": "vR131cuPnC7MldMN2hEhKtc3f0to2v4tfzlR38JIBIk",
+      "suite": "lattice-cbor-v1"
+    }
+  ],
+  "capabilityCase": {
+    "case": "wire_high_recovery_policies",
+    "honoredOperationId": "vR131cuPnC7MldMN2hEhKtc3f0to2v4tfzlR38JIBIk",
+    "quarantineReasons": [
+      [
+        "NwSYnaG098ZrqVkL00ofvEiBRbwxq00PsgLWpziBZ-I",
+        "invalid_recovery_policy"
+      ],
+      [
+        "fx5Np8eMjrkgSOHTOBCj0cSYYZfozYahGedf09Kftp4",
+        "invalid_recovery_policy"
+      ]
+    ]
+  },
+  "expectAtFrontier": [],
+  "expectAtFullFrontier": {
+    "authorityQuarantine": [
+      [
+        "NwSYnaG098ZrqVkL00ofvEiBRbwxq00PsgLWpziBZ-I",
+        "invalid_recovery_policy"
+      ],
+      [
+        "fx5Np8eMjrkgSOHTOBCj0cSYYZfozYahGedf09Kftp4",
+        "invalid_recovery_policy"
+      ]
+    ],
+    "quarantine": [
+      "NwSYnaG098ZrqVkL00ofvEiBRbwxq00PsgLWpziBZ-I",
+      "fx5Np8eMjrkgSOHTOBCj0cSYYZfozYahGedf09Kftp4"
+    ],
+    "state": {
+      "clerk": "clerk",
+      "clerk_locked": true,
+      "members": [],
+      "posts": [],
+      "summary": "",
+      "title": ""
+    },
+    "winners": {
+      "clerk": "lLKY0wkIBb8n8HFrHYEonWCp5VB07TfAwODctSxrWC0",
+      "clerk_locked": "vR131cuPnC7MldMN2hEhKtc3f0to2v4tfzlR38JIBIk",
+      "summary": null,
+      "title": null
+    }
+  },
+  "generatedBy": "Lattice.Sim",
+  "ops": [
+    {
+      "author": "clerk",
+      "command": "genesis clerk",
+      "deps": [],
+      "field": "clerk",
+      "hash": "EhknHjwS1G3eVhEWa_yCaiQIgf9c1irBZYvjGB-Nt3Q",
+      "id": "EhknHjwS1G3eVhEWa_yCaiQIgf9c1irBZYvjGB-Nt3Q",
+      "kind": "authority",
+      "mutation": "write",
+      "value": "clerk"
+    },
+    {
+      "author": "clerk",
+      "command": "genesis clerk",
+      "deps": [
+        "EhknHjwS1G3eVhEWa_yCaiQIgf9c1irBZYvjGB-Nt3Q"
+      ],
+      "field": "clerk",
+      "hash": "atwkXpiOq4XbvgBYcur6eYXuEs41cAMpuLfr-JM3zko",
+      "id": "atwkXpiOq4XbvgBYcur6eYXuEs41cAMpuLfr-JM3zko",
+      "kind": "authority",
+      "mutation": "write",
+      "value": "clerk"
+    },
+    {
+      "author": "clerk",
+      "command": "genesis clerk",
+      "deps": [
+        "atwkXpiOq4XbvgBYcur6eYXuEs41cAMpuLfr-JM3zko"
+      ],
+      "field": "clerk",
+      "hash": "lLKY0wkIBb8n8HFrHYEonWCp5VB07TfAwODctSxrWC0",
+      "id": "lLKY0wkIBb8n8HFrHYEonWCp5VB07TfAwODctSxrWC0",
+      "kind": "authority",
+      "mutation": "write",
+      "value": "clerk"
+    },
+    {
+      "author": "resident",
+      "command": "succeed clerk",
+      "deps": [
+        "lLKY0wkIBb8n8HFrHYEonWCp5VB07TfAwODctSxrWC0"
+      ],
+      "field": "clerk",
+      "hash": "NwSYnaG098ZrqVkL00ofvEiBRbwxq00PsgLWpziBZ-I",
+      "id": "NwSYnaG098ZrqVkL00ofvEiBRbwxq00PsgLWpziBZ-I",
+      "kind": "authority",
+      "mutation": "write",
+      "value": "resident"
+    },
+    {
+      "author": "resident",
+      "command": "succeed clerk",
+      "deps": [
+        "NwSYnaG098ZrqVkL00ofvEiBRbwxq00PsgLWpziBZ-I"
+      ],
+      "field": "clerk",
+      "hash": "fx5Np8eMjrkgSOHTOBCj0cSYYZfozYahGedf09Kftp4",
+      "id": "fx5Np8eMjrkgSOHTOBCj0cSYYZfozYahGedf09Kftp4",
+      "kind": "authority",
+      "mutation": "write",
+      "value": "resident"
+    },
+    {
+      "author": "clerk",
+      "command": "close_matter",
+      "deps": [
+        "fx5Np8eMjrkgSOHTOBCj0cSYYZfozYahGedf09Kftp4"
+      ],
+      "field": "clerk_locked",
+      "hash": "vR131cuPnC7MldMN2hEhKtc3f0to2v4tfzlR38JIBIk",
+      "id": "vR131cuPnC7MldMN2hEhKtc3f0to2v4tfzlR38JIBIk",
+      "kind": "command",
+      "mutation": "write",
+      "value": true
+    }
+  ],
+  "oracleCarrierOps": [
+    {
+      "author": "wCYfJyqD1KCoQCwYf/5E9UM6+j8PaIblKAeI3LLvlc0=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "genesis"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "wCYfJyqD1KCoQCwYf/5E9UM6+j8PaIblKAeI3LLvlc0=",
+              "id": "Z07gTYa0Vev1sOqDH4vYcvkz_bjsz3T1Vj_wlRTnUQ4",
+              "issuer": "wCYfJyqD1KCoQCwYf/5E9UM6+j8PaIblKAeI3LLvlc0=",
+              "live": true,
+              "ops": [
+                "admit",
+                "close_matter",
+                "link_election",
+                "post",
+                "remove_member",
+                "reopen_matter",
+                "set_summary",
+                "set_title"
+              ],
+              "parent_id": null,
+              "replica": "replica:matter:wire-high-recovery-policies#root:o1oCdlaNDATFZ9TP3FiCEZjsMJpzlhnZ88rdSGViIeI",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "sbX8iPCzaZ9lyjANxuG+8Jrtw7titd0SWwSNde4padlo0j0JlYSTah0r9kqO3N4AHoNGDHPRzVgJqQ4o/ZS8AQ=="
+            }
+          ],
+          [
+            "map",
+            [
+              [
+                [
+                  "atom",
+                  "clerk"
+                ],
+                [
+                  "map",
+                  [
+                    [
+                      [
+                        "atom",
+                        "recovery"
+                      ],
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "mode"
+                            ],
+                            [
+                              "atom",
+                              "witnessed"
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "version"
+                            ],
+                            [
+                              "int",
+                              1
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "threshold"
+                            ],
+                            [
+                              "int",
+                              2
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "witnesses"
+                            ],
+                            [
+                              "list",
+                              [
+                                [
+                                  "bin",
+                                  "FVrHBOzfcx33qOKHJ7DwE1YsZw1xcztZWxK4lF/2buM="
+                                ],
+                                [
+                                  "bin",
+                                  "cM9udXJb72+7JIOxkEy2sDS5JwpWHz4t+Gkj6eIp2JI="
+                                ]
+                              ]
+                            ]
+                          ]
+                        ]
+                      ]
+                    ],
+                    [
+                      [
+                        "atom",
+                        "successor"
+                      ],
+                      [
+                        "bin",
+                        "cJXTNvzmBaMGDfH5IxuZmjmnRHy2Ry8fkDBnG+rNVDM="
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [],
+      "id": "EhknHjwS1G3eVhEWa_yCaiQIgf9c1irBZYvjGB-Nt3Q",
+      "kind": "authority",
+      "replica": "replica:matter:wire-high-recovery-policies#root:o1oCdlaNDATFZ9TP3FiCEZjsMJpzlhnZ88rdSGViIeI",
+      "sig": "kbD6aHJKoBOW0ZrZ5UHKMioBVmyu6tU4SjE4gibHlX3Q5iT4ZMMRnFiEKjRlUd8mFDSxLh1Xt2S38vvzFgu8Dw==",
+      "v": 1
+    },
+    {
+      "author": "wCYfJyqD1KCoQCwYf/5E9UM6+j8PaIblKAeI3LLvlc0=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "genesis"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "wCYfJyqD1KCoQCwYf/5E9UM6+j8PaIblKAeI3LLvlc0=",
+              "id": "Z07gTYa0Vev1sOqDH4vYcvkz_bjsz3T1Vj_wlRTnUQ4",
+              "issuer": "wCYfJyqD1KCoQCwYf/5E9UM6+j8PaIblKAeI3LLvlc0=",
+              "live": true,
+              "ops": [
+                "admit",
+                "close_matter",
+                "link_election",
+                "post",
+                "remove_member",
+                "reopen_matter",
+                "set_summary",
+                "set_title"
+              ],
+              "parent_id": null,
+              "replica": "replica:matter:wire-high-recovery-policies#root:o1oCdlaNDATFZ9TP3FiCEZjsMJpzlhnZ88rdSGViIeI",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "sbX8iPCzaZ9lyjANxuG+8Jrtw7titd0SWwSNde4padlo0j0JlYSTah0r9kqO3N4AHoNGDHPRzVgJqQ4o/ZS8AQ=="
+            }
+          ],
+          [
+            "map",
+            [
+              [
+                [
+                  "atom",
+                  "clerk"
+                ],
+                [
+                  "map",
+                  [
+                    [
+                      [
+                        "atom",
+                        "recovery"
+                      ],
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "mode"
+                            ],
+                            [
+                              "atom",
+                              "witnessed"
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "version"
+                            ],
+                            [
+                              "int",
+                              "18446744073709551615"
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "threshold"
+                            ],
+                            [
+                              "int",
+                              2
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "witnesses"
+                            ],
+                            [
+                              "list",
+                              [
+                                [
+                                  "bin",
+                                  "FVrHBOzfcx33qOKHJ7DwE1YsZw1xcztZWxK4lF/2buM="
+                                ],
+                                [
+                                  "bin",
+                                  "cM9udXJb72+7JIOxkEy2sDS5JwpWHz4t+Gkj6eIp2JI="
+                                ]
+                              ]
+                            ]
+                          ]
+                        ]
+                      ]
+                    ],
+                    [
+                      [
+                        "atom",
+                        "successor"
+                      ],
+                      [
+                        "bin",
+                        "cJXTNvzmBaMGDfH5IxuZmjmnRHy2Ry8fkDBnG+rNVDM="
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "EhknHjwS1G3eVhEWa_yCaiQIgf9c1irBZYvjGB-Nt3Q"
+      ],
+      "id": "atwkXpiOq4XbvgBYcur6eYXuEs41cAMpuLfr-JM3zko",
+      "kind": "authority",
+      "replica": "replica:matter:wire-high-recovery-policies#root:o1oCdlaNDATFZ9TP3FiCEZjsMJpzlhnZ88rdSGViIeI",
+      "sig": "4dudAAcs9atXx7Je4QFuOVXHGRzETVqj24lwS/N/7KktceEhjbyb1KNDJVBam0VfmFy+KtNFDK18DLFaaBNPAw==",
+      "v": 1
+    },
+    {
+      "author": "wCYfJyqD1KCoQCwYf/5E9UM6+j8PaIblKAeI3LLvlc0=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "genesis"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "wCYfJyqD1KCoQCwYf/5E9UM6+j8PaIblKAeI3LLvlc0=",
+              "id": "Z07gTYa0Vev1sOqDH4vYcvkz_bjsz3T1Vj_wlRTnUQ4",
+              "issuer": "wCYfJyqD1KCoQCwYf/5E9UM6+j8PaIblKAeI3LLvlc0=",
+              "live": true,
+              "ops": [
+                "admit",
+                "close_matter",
+                "link_election",
+                "post",
+                "remove_member",
+                "reopen_matter",
+                "set_summary",
+                "set_title"
+              ],
+              "parent_id": null,
+              "replica": "replica:matter:wire-high-recovery-policies#root:o1oCdlaNDATFZ9TP3FiCEZjsMJpzlhnZ88rdSGViIeI",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "sbX8iPCzaZ9lyjANxuG+8Jrtw7titd0SWwSNde4padlo0j0JlYSTah0r9kqO3N4AHoNGDHPRzVgJqQ4o/ZS8AQ=="
+            }
+          ],
+          [
+            "map",
+            [
+              [
+                [
+                  "atom",
+                  "clerk"
+                ],
+                [
+                  "map",
+                  [
+                    [
+                      [
+                        "atom",
+                        "recovery"
+                      ],
+                      [
+                        "map",
+                        [
+                          [
+                            [
+                              "atom",
+                              "mode"
+                            ],
+                            [
+                              "atom",
+                              "witnessed"
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "version"
+                            ],
+                            [
+                              "int",
+                              1
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "threshold"
+                            ],
+                            [
+                              "int",
+                              "18446744073709551615"
+                            ]
+                          ],
+                          [
+                            [
+                              "atom",
+                              "witnesses"
+                            ],
+                            [
+                              "list",
+                              [
+                                [
+                                  "bin",
+                                  "FVrHBOzfcx33qOKHJ7DwE1YsZw1xcztZWxK4lF/2buM="
+                                ],
+                                [
+                                  "bin",
+                                  "cM9udXJb72+7JIOxkEy2sDS5JwpWHz4t+Gkj6eIp2JI="
+                                ]
+                              ]
+                            ]
+                          ]
+                        ]
+                      ]
+                    ],
+                    [
+                      [
+                        "atom",
+                        "successor"
+                      ],
+                      [
+                        "bin",
+                        "cJXTNvzmBaMGDfH5IxuZmjmnRHy2Ry8fkDBnG+rNVDM="
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "atwkXpiOq4XbvgBYcur6eYXuEs41cAMpuLfr-JM3zko"
+      ],
+      "id": "lLKY0wkIBb8n8HFrHYEonWCp5VB07TfAwODctSxrWC0",
+      "kind": "authority",
+      "replica": "replica:matter:wire-high-recovery-policies#root:o1oCdlaNDATFZ9TP3FiCEZjsMJpzlhnZ88rdSGViIeI",
+      "sig": "Sv/EwyuIsi3Ogj7az/HZomimYlPwLsNKo1Gpe/R4m+61CumrduqtqVMMEo3gGF7ozelC71qzCrv6ClX2lPtKBg==",
+      "v": 1
+    },
+    {
+      "author": "cJXTNvzmBaMGDfH5IxuZmjmnRHy2Ry8fkDBnG+rNVDM=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "succeed"
+          ],
+          [
+            "atom",
+            "clerk"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "cJXTNvzmBaMGDfH5IxuZmjmnRHy2Ry8fkDBnG+rNVDM=",
+              "id": "GlhvCRtM4THpX0Suav22_tCH5uerrsuVedwhvsu_cbE",
+              "issuer": "cJXTNvzmBaMGDfH5IxuZmjmnRHy2Ry8fkDBnG+rNVDM=",
+              "live": false,
+              "ops": [
+                "lock",
+                "unlock"
+              ],
+              "parent_id": null,
+              "replica": "replica:matter:wire-high-recovery-policies#root:o1oCdlaNDATFZ9TP3FiCEZjsMJpzlhnZ88rdSGViIeI",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "9FugeNcwB1pk5TjQc1sQHRWRFMGfWt9ELFogXszF1yHTjuxN2FFKSX/LM+2QhQlVspxwG95pG+b1tjLa/agcAQ=="
+            }
+          ],
+          [
+            "tuple",
+            [
+              [
+                "atom",
+                "witnessed"
+              ],
+              [
+                "map",
+                [
+                  [
+                    [
+                      "atom",
+                      "claim"
+                    ],
+                    [
+                      "map",
+                      [
+                        [
+                          [
+                            "atom",
+                            "role"
+                          ],
+                          [
+                            "atom",
+                            "clerk"
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "holder"
+                          ],
+                          [
+                            "bin",
+                            "wCYfJyqD1KCoQCwYf/5E9UM6+j8PaIblKAeI3LLvlc0="
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "replica"
+                          ],
+                          [
+                            "bin",
+                            "cmVwbGljYTptYXR0ZXI6d2lyZS1oaWdoLXJlY292ZXJ5LXBvbGljaWVzI3Jvb3Q6bzFvQ2RsYU5EQVRGWjlUUDNGaUNFWmpzTUpwemxoblo4OHJkU0dWaUllSQ=="
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "version"
+                          ],
+                          [
+                            "int",
+                            1
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "policy_id"
+                          ],
+                          [
+                            "bin",
+                            "X2hBUlUxVFRlUm9tcDJGdldqb3liR2pvU0wwdUJZaTVha3hicFNETTZJZw=="
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "successor"
+                          ],
+                          [
+                            "bin",
+                            "cJXTNvzmBaMGDfH5IxuZmjmnRHy2Ry8fkDBnG+rNVDM="
+                          ]
+                        ],
+                        [
+                          [
+                            "atom",
+                            "holder_epoch"
+                          ],
+                          [
+                            "bin",
+                            "RWhrbkhqd1MxRzNlVmhFV2FfeUNhaVFJZ2Y5YzFpckJaWXZqR0ItTnQzUQ=="
+                          ]
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    [
+                      "atom",
+                      "signatures"
+                    ],
+                    [
+                      "list",
+                      [
+                        [
+                          "map",
+                          [
+                            [
+                              [
+                                "atom",
+                                "witness"
+                              ],
+                              [
+                                "bin",
+                                "FVrHBOzfcx33qOKHJ7DwE1YsZw1xcztZWxK4lF/2buM="
+                              ]
+                            ],
+                            [
+                              [
+                                "atom",
+                                "signature"
+                              ],
+                              [
+                                "bin",
+                                "53dGjUxA+3hVgFEsyqlOsr26fGw+hZzAbZFIEKJUQBWStoOGaJ2t8GpIKcfQEffFPPCIM3a5sqVqza6OZW1OAw=="
+                              ]
+                            ]
+                          ]
+                        ],
+                        [
+                          "map",
+                          [
+                            [
+                              [
+                                "atom",
+                                "witness"
+                              ],
+                              [
+                                "bin",
+                                "cM9udXJb72+7JIOxkEy2sDS5JwpWHz4t+Gkj6eIp2JI="
+                              ]
+                            ],
+                            [
+                              [
+                                "atom",
+                                "signature"
+                              ],
+                              [
+                                "bin",
+                                "hUVzI8z1Luh7p1MuMR7J1QbULtFTUEJ5FSgP8w0heBvORPz2eUHJUGHkYjWlr9ulgas+/TdXcbIDadpMGFlFDA=="
+                              ]
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "lLKY0wkIBb8n8HFrHYEonWCp5VB07TfAwODctSxrWC0"
+      ],
+      "id": "NwSYnaG098ZrqVkL00ofvEiBRbwxq00PsgLWpziBZ-I",
+      "kind": "authority",
+      "replica": "replica:matter:wire-high-recovery-policies#root:o1oCdlaNDATFZ9TP3FiCEZjsMJpzlhnZ88rdSGViIeI",
+      "sig": "R3lLo9emXRGCUPMNjXT88c9N8REEIM/nwaU2FxMFLM9/QENquHlkbGliEi7az3Rd/uvtdQ/KlytoAHK+/X21BA==",
+      "v": 1
+    },
+    {
+      "author": "cJXTNvzmBaMGDfH5IxuZmjmnRHy2Ry8fkDBnG+rNVDM=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "succeed"
+          ],
+          [
+            "atom",
+            "clerk"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "cJXTNvzmBaMGDfH5IxuZmjmnRHy2Ry8fkDBnG+rNVDM=",
+              "id": "GlhvCRtM4THpX0Suav22_tCH5uerrsuVedwhvsu_cbE",
+              "issuer": "cJXTNvzmBaMGDfH5IxuZmjmnRHy2Ry8fkDBnG+rNVDM=",
+              "live": false,
+              "ops": [
+                "lock",
+                "unlock"
+              ],
+              "parent_id": null,
+              "replica": "replica:matter:wire-high-recovery-policies#root:o1oCdlaNDATFZ9TP3FiCEZjsMJpzlhnZ88rdSGViIeI",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "9FugeNcwB1pk5TjQc1sQHRWRFMGfWt9ELFogXszF1yHTjuxN2FFKSX/LM+2QhQlVspxwG95pG+b1tjLa/agcAQ=="
+            }
+          ],
+          [
+            "int",
+            "18446744073709551615"
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "NwSYnaG098ZrqVkL00ofvEiBRbwxq00PsgLWpziBZ-I"
+      ],
+      "id": "fx5Np8eMjrkgSOHTOBCj0cSYYZfozYahGedf09Kftp4",
+      "kind": "authority",
+      "replica": "replica:matter:wire-high-recovery-policies#root:o1oCdlaNDATFZ9TP3FiCEZjsMJpzlhnZ88rdSGViIeI",
+      "sig": "OA5OWen7GNcBgRYljGfBh9Yv+w6tzJi6qBw/QVSlre47u1EhFB6gR6264JqYYpqB1xr40noYxbqUV7HGMMxpCQ==",
+      "v": 1
+    },
+    {
+      "author": "wCYfJyqD1KCoQCwYf/5E9UM6+j8PaIblKAeI3LLvlc0=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "close_matter"
+          ],
+          [
+            "list",
+            []
+          ]
+        ]
+      ],
+      "cap": [
+        "bin",
+        "WjA3Z1RZYTBWZXYxc09xREg0dlljdmt6X2Jqc3ozVDFWal93bFJUblVRNA=="
+      ],
+      "deps": [
+        "fx5Np8eMjrkgSOHTOBCj0cSYYZfozYahGedf09Kftp4"
+      ],
+      "id": "vR131cuPnC7MldMN2hEhKtc3f0to2v4tfzlR38JIBIk",
+      "kind": "command",
+      "replica": "replica:matter:wire-high-recovery-policies#root:o1oCdlaNDATFZ9TP3FiCEZjsMJpzlhnZ88rdSGViIeI",
+      "sig": "lL36fToyl2GXn0wzHXj9Mcn+8/ffAgw2DRwpvsc1DG3Vdrnwsz8jZtx7YWbZMcJ3TDp3xPxdZ5TKlQeYUIe7Ag==",
+      "v": 1
+    }
+  ],
+  "perspectives": [],
+  "realmByPubkey": {
+    "FVrHBOzfcx33qOKHJ7DwE1YsZw1xcztZWxK4lF/2buM=": "w0",
+    "cJXTNvzmBaMGDfH5IxuZmjmnRHy2Ry8fkDBnG+rNVDM=": "resident",
+    "cM9udXJb72+7JIOxkEy2sDS5JwpWHz4t+Gkj6eIp2JI=": "w1",
+    "wCYfJyqD1KCoQCwYf/5E9UM6+j8PaIblKAeI3LLvlc0=": "clerk"
+  },
+  "replica": "replica:matter:wire-high-recovery-policies#root:o1oCdlaNDATFZ9TP3FiCEZjsMJpzlhnZ88rdSGViIeI",
+  "scenario": "township_wire_high_recovery_policies",
+  "scenarioKind": "adversarial",
+  "schema": {
+    "fields": {
+      "clerk": {
+        "authority": "clerk"
+      },
+      "clerk_locked": {
+        "default": false,
+        "gatedBy": "clerk",
+        "merge": "lww"
+      },
+      "members": {
+        "merge": "or_set"
+      },
+      "posts": {
+        "merge": "causal_list"
+      },
+      "summary": {
+        "default": "",
+        "merge": "lww"
+      },
+      "title": {
+        "default": "",
+        "merge": "lww"
+      }
+    },
+    "name": "Township.Matter"
+  }
+}

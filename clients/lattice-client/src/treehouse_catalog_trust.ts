@@ -11,9 +11,10 @@ import type { CatalogCutoff } from "./treehouse_catalog_codec";
 // to compare atomically with both trust and history generations.
 import { sha256 } from "@noble/hashes/sha2.js";
 import { canonicalBase64Bytes, canonicalBytesForCarrierOp, canonicalHash } from "./codec";
-import { carrierOpsToSemanticOps, decodeCarrierOpFrame } from "./carrier";
+import { carrierOpsToSemanticOps } from "./carrier";
+import { decodeCatalogCarrierOpFrame } from "./treehouse_catalog_frame_reader";
 import type { CarrierOpFrame } from "./carrier";
-import { analyzeAuthority, continuationFamily, resolveContinuationProfileFromFrames } from "./authority";
+import { analyzeAuthority, continuationFamily, resolveContinuationProfileFromCatalogFrames } from "./authority";
 import { canonicalOrder, index } from "./dag";
 import { compareUtf8 } from "./op";
 import type { Op } from "./op";
@@ -106,7 +107,7 @@ export async function prepareTreehouseCatalogInstallation(input: {
     if (selected.record.spaceRoot !== value.review.spaceRoot || selected.record.space !== value.review.space) fail("wrong_catalog_scope");
     const ids = sorted(observed.bootstraps.map((b) => b.id));
     if (!equal(ids, value.review.observedBootstrapIds)) fail("catalog_fork", ids);
-    const profile = await resolveContinuationProfileFromFrames(history.raw);
+    const profile = await resolveContinuationProfileFromCatalogFrames(history.raw);
     if (!profile.ok || profile.root !== value.review.spaceRoot || profile.profileGenesis !== selected.record.profileGenesis ||
       profile.profileId !== selected.record.profileId) fail("wrong_catalog_scope");
     const next: InstalledTreehouseCatalogTrustV1 = {version: 1, review: value.review, histories: [history.raw],
@@ -178,7 +179,7 @@ async function evaluateSnapshot(value: {
     const query = await treehouseCatalogBootstrapsFromFrames(space.raw);
     if (!query.ok) fail("invalid_verified_history");
     const bootstrapIds = sorted(query.bootstraps.map((b) => b.id));
-    const profile = await resolveContinuationProfileFromFrames(space.raw);
+    const profile = await resolveContinuationProfileFromCatalogFrames(space.raw);
     const replacement = profile.ok && profile.root === bootstrap.spaceRoot && profile.profileGenesis === bootstrap.profileGenesis && profile.profileId === bootstrap.profileId;
     // Reclassify accepted evidence before examining a candidate: an invalid new
     // artifact must not hide a security event established by the full raw union.
@@ -629,7 +630,7 @@ async function observeHistory(raw: TreehouseCatalogRawHistory): Promise<Observed
   const cutoff = await deriveTreehouseCatalogCutoff(raw);
   if (!cutoff.ok) fail(cutoff.reason);
   let frames: CarrierOpFrame[];
-  try { frames = raw.frames.map(decodeCarrierOpFrame); } catch { fail("unsupported_cutoff"); }
+  try { frames = raw.frames.map(decodeCatalogCarrierOpFrame); } catch { fail("unsupported_cutoff"); }
   const product = family === "space" ? "Treehouse.Space" : "Treehouse.Thread";
   const schema = family === "space" ? treehouseSpaceSchema : treehouseThreadSchema;
   const ops = carrierOpsToSemanticOps(frames, {}, treehouseCommandDecoders(product));

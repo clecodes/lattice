@@ -388,17 +388,16 @@ const pinShaped = (delegation) => authorCarrierOp({ replica: vector.replica,
     }
     assert.ok(decoyFirst, "a qualifying decoy genesis sorts ahead of the creation genesis");
 }
-// Row 212 residual, fail-closed: a pin re-signed with an extra uint64 policy entry is a history the TS judge cannot
-// read. BEAM names a genuine one and resumes; TS refuses rather than ignore an unreadable genesis (a forged one,
-// with a flipped delegation signature, must never resume). The structural genesis match refuses it even if decoded.
+// Rows 212 and 769: a pin re-signed with an extra uint64 policy entry is a history the TS judge reads as BEAM does. A
+// genuine one is named and resumes; a forged one, with a flipped delegation signature, must never resume.
 {
     const body = structuredClone(pin.body);
     assert.ok(body[0] === "tuple" && body[1][2]?.[0] === "map");
     body[1][2][1].push([["atom", "admin"], ["int", "9007199254740992"]]);
     const wide = await authorCarrierOp({ replica: vector.replica, deps: pin.deps, kind: "authority", signer: root, cap: pin.cap, body });
-    assert.equal(await pinsOf(vector.replica, [...creation.pending, wide]), "invalid_verified_history");
-    await rejects(() => prepareTreehouseBoundedSpaceCreation({ replica: vector.nonce_replica, name: vector.name, signer: root,
-        retained: [...creation.pending, wide] }), "invalid_retained_log");
+    assert.deepEqual(await pinsOf(vector.replica, [...creation.pending, wide]), [wide.id]);
+    assert.deepEqual((await prepareTreehouseBoundedSpaceCreation({ replica: vector.nonce_replica, name: vector.name, signer: root,
+        retained: [...creation.pending, wide] })).pending, []);
     const d = carrierDelegationsFromFrames([pin])[0];
     const sig = Buffer.from(d.sig, "base64");
     sig[0] ^= 1;
@@ -407,7 +406,7 @@ const pinShaped = (delegation) => authorCarrierOp({ replica: vector.replica,
     forgedBody[1][1] = ["delegation", { ...d, sig: sig.toString("base64") }];
     const forgedWide = await authorCarrierOp({ replica: vector.replica, deps: pin.deps, kind: "authority", signer: root, cap: pin.cap, body: forgedBody });
     await rejects(() => prepareTreehouseBoundedSpaceCreation({ replica: vector.nonce_replica, name: vector.name, signer: root,
-        retained: [...creation.pending, forgedWide] }), "invalid_retained_log");
+        retained: [...creation.pending, forgedWide] }), "different_initialization");
 }
 console.log("PASS retained pins come from the judge: forged and foreign pin shapes refuse, genuine pins resume, decoy caps are tried");
 // 7. resolveContinuationPinsFromFrames unit cases.

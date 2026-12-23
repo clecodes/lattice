@@ -200,6 +200,24 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-22 · test: stop a leaked client and read all of a failed start (row 742 review)
+
+From the reviews of row 742. `spawnDemoRelayNode` reported a failed start on the child process `exit` event, which can
+come before the last of its output; it now waits for `close`, so the occupied-port test always sees the reason. Test
+support only. Ran: `tsc --noEmit` (exit 0), `demo_relay_ports` and `demo_start_group` (11 of 11 pass). Not run: the rest of
+`test:core` after this change, any smoke script, simulator or device. Tier: Core.
+
+### 2026-12-22 · test(treehouse-mobile): the local relay binds its own ports (row 742)
+
+The hosted Core suite failed once on PR #329 because the harness chose a free admission port, released it, and something
+else took it before the relay bound it (`eaddrinuse`). `startLocalRelay` now boots the relay on port 0 for the Space, the
+Thread and the admission endpoint and uses the ports the relay reports; a restart names those same ports, because the
+routes must not move. New `demo_relay_ports.test.mts`: a relay boots while every port the harness releases is taken at
+once (fails with `eaddrinuse` on the old helper), a restart keeps the reported ports, and an occupied fixed port still
+fails the start. A restart can still lose its port to another process; the existing five attempts are unchanged. Test
+support only: no app or relay code changed. Ran: `tsc --noEmit` (exit 0), `npm run test:core` (561 of 561 pass). Not run:
+any smoke script, simulator or device. Tier: Core.
+
 ### 2026-12-22 · docs(treehouse-mobile): the Simulator scenario names the steward (row 763 Part D review)
 
 The scenario in 07 still told the reader to expect the retired Founder identity, which the loopback demo no longer

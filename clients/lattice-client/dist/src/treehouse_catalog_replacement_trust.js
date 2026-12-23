@@ -30,7 +30,8 @@
 // judges only the reviewed bootstrap and does not resolve a truncated control history. A sidecar catalog bound to a held replacement op is admitted only
 // if its signature verifies against that op's claimed catalog key, once per catalog id. wrapReplacementTrust carries the trust
 // state's accepted watermark and cumulative routes into the graph state.
-import { carrierOpsToSemanticOps, decodeCarrierOpFrame } from "./carrier";
+import { carrierOpsToSemanticOps } from "./carrier";
+import { decodeCatalogCarrierOpFrame } from "./treehouse_catalog_frame_reader";
 import { treehouseCatalogBootstrapsFromFrames, treehouseCommandDecoders } from "./treehouse";
 import { advanceCatalogBindingState, resolveCatalogBindingGraph } from "./treehouse_catalog_binding_graph";
 import { catalogEnvelopeFromCarrierTerm, catalogRotationEnvelopeFromCarrierTerm, catalogRotationId, catalogServiceRealm, transportCatalogId, verifyCatalogEnvelope } from "./treehouse_catalog_codec";
@@ -207,7 +208,7 @@ function catalogKeys(trust) {
         const space = trust.histories.find((h) => h.replica === trust.review.space);
         if (space === undefined)
             return keys;
-        const frames = space.frames.map((f) => decodeCarrierOpFrame(structuredClone(f)));
+        const frames = space.frames.map((f) => decodeCatalogCarrierOpFrame(structuredClone(f)));
         for (const op of carrierOpsToSemanticOps(frames, {}, treehouseCommandDecoders("Treehouse.Space"))) {
             if (op.command !== "replace_catalog_v1" || op.commandError !== undefined || !Array.isArray(op.commandArgs))
                 continue;

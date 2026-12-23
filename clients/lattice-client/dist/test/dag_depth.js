@@ -398,7 +398,7 @@ function trackAncestorCaches(ids, firstKey, run) {
         quarantined: [...a.quarantinedWrites].sort(),
         reasons: [...a.quarantineReasons].sort(),
         acquires: [...a.acquiresByRole].sort(),
-    });
+    }, (_key, item) => typeof item === "bigint" ? { bigint: item.toString() } : item);
     const cases = [
         ["township_beacon_unauthorized.json", "beacon"],
         ["township_authority_double_transfer.json", "transfer"],

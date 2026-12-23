@@ -6,37 +6,71 @@ defmodule Treehouse.CatalogValidCapacityTest do
   @client Path.expand("../../../../clients/lattice-client", __DIR__)
   @expected %{trust_revision: 0, history_generation: 0}
 
+  # Each test is one maximum-size (64 MiB) history judged by both runtimes, and almost all of the
+  # time is production work: pure-JS Ed25519 and SHA-256 over about 1,140 frames per pass in the
+  # client. The two judgements share only the bundle file, so they run side by side.
+  @tag :tmp_dir
   @tag timeout: 300_000
-  test "genuine portable evidence distinguishes exact saved and proposed envelope capacity" do
-    {json, 0} =
-      System.cmd("node", ["--import", "tsx", "test/support/catalog_valid_capacity_peer.ts"],
-        cd: @client
-      )
-
-    assert_bundle(Jason.decode!(json))
+  test "genuine portable evidence distinguishes exact saved and proposed envelope capacity", %{
+    tmp_dir: directory
+  } do
+    on_exit(fn -> File.rm_rf!(directory) end)
+    path = Path.join(directory, "client.json")
+    assert client(["produce", path]) == %{"produced" => true}
+    assert_both_runtimes(path)
   end
 
+  @tag :tmp_dir
   @tag timeout: 300_000
-  test "independent BEAM maximum with a matching saved proof agrees in the actual client" do
-    raw = beam_bundle() |> Jason.encode!() |> Jason.decode!()
-
-    directory =
-      Path.join(System.tmp_dir!(), "valid-capacity-#{System.unique_integer([:positive])}")
-
-    File.mkdir_p!(directory)
+  test "independent BEAM maximum with a matching saved proof agrees in the actual client", %{
+    tmp_dir: directory
+  } do
     on_exit(fn -> File.rm_rf!(directory) end)
     path = Path.join(directory, "beam.json")
-    File.write!(path, Jason.encode!(raw))
+    File.write!(path, Jason.encode!(beam_bundle()))
+    assert_both_runtimes(path)
+  end
 
-    {reply, 0} =
-      System.cmd(
-        "node",
-        ["--import", "tsx", "test/support/catalog_valid_capacity_peer.ts", "consume", path],
+  defp assert_both_runtimes(path) do
+    peer = start_client(["consume", path])
+    path |> File.read!() |> Jason.decode!() |> assert_bundle()
+    assert await_client(peer) == %{"checked" => true}
+  end
+
+  defp client(args), do: args |> start_client() |> await_client()
+
+  # Closing a port does not stop its program, and the client computes for a minute without reading
+  # its input. So a test that fails or times out first has to kill it.
+  defp start_client(args) do
+    port =
+      Port.open({:spawn_executable, System.find_executable("node")}, [
+        :binary,
+        :exit_status,
+        args: ["--import", "tsx", "test/support/catalog_valid_capacity_peer.ts" | args],
         cd: @client
-      )
+      ])
 
-    assert Jason.decode!(reply) == %{"checked" => true}
-    assert_bundle(raw)
+    {:os_pid, os_pid} = Port.info(port, :os_pid)
+
+    on_exit({:client, port}, fn ->
+      System.cmd("kill", ["-KILL", "#{os_pid}"], stderr_to_stdout: true)
+    end)
+
+    port
+  end
+
+  # The test limit bounds the wait.
+  defp await_client(port, output \\ "") do
+    receive do
+      {^port, {:data, data}} ->
+        await_client(port, output <> data)
+
+      {^port, {:exit_status, status}} ->
+        # The process is gone and its pid may be reused, so there is nothing left to kill.
+        on_exit({:client, port}, fn -> :ok end)
+        assert status == 0
+        Jason.decode!(output)
+    end
   end
 
   defp assert_bundle(raw) do

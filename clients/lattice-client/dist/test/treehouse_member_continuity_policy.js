@@ -6,6 +6,7 @@ import * as codec from "../src/treehouse_member_continuity_codec";
 import { bindTownshipReplica, townshipCapTerm } from "../src/township";
 import { memberContinuityCommandConflicts, memberContinuityCommandStatus, memberContinuityHeads, observeMemberContinuityFromFrames, reviewMemberContinuityFromFrames, assembleMemberContinuityFromFrames, } from "../src/treehouse_member_continuity";
 import { memberContinuityFixture } from "./support/export_member_continuity";
+import { authorCarrierOpUnchecked } from "./support/unchecked_author";
 import { treehouseCommandOpStatus, treehouseSpaceSchema } from "../src/treehouse";
 import { authorTreehouseCommand, treehouseCommandDecoders, treehouseInvitationAcceptanceBytes } from "../src/treehouse";
 import { commandConflicts } from "../src/policy";
@@ -315,7 +316,7 @@ test("review derives consent from signed history and assembly never invokes a si
     // Row 336: a signed high-uint64 argument (on any command name, any head) is one quarantined op in
     // the history BEAM Wire.decode_ops admits, so review and assemble still succeed, as observe does.
     for (const head of [["atom", "create_space"], ["nil"], ["bin", "cG9zdA=="]]) {
-        const highArgument = await authorCarrierOp({ replica: genesis.replica, deps: [epoch.id], kind: "command",
+        const highArgument = await authorCarrierOpUnchecked({ replica: genesis.replica, deps: [epoch.id], kind: "command",
             cap: townshipCapTerm(delegation.id), signer: adminSigner,
             body: ["tuple", [head, ["list", [["int", "9007199254740992"]]]]] });
         const highFrames = [...frames, highArgument];
