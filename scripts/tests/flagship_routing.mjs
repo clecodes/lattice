@@ -240,7 +240,6 @@ test("a misspelled output in a job or a step condition is reported", () => {
 // Only a first-attempt pull request run may share a concurrency group or be cancelled: a group keeps a
 // single pending run, so any other sharing lets a later arrival evict an earlier one before it starts,
 // whatever cancel-in-progress says. A re-run may carry an older commit, so it has a group of its own.
-// flagship.yml is not listed yet (plan 688 step 5).
 
 /** Evaluate one `${{ }}` expression made of github.* reads, string literals, ==, && and ||. */
 function evaluate(expression, github) {
@@ -265,7 +264,11 @@ const RUNS = ["pull_request", "push", "workflow_dispatch"]
   )
   .map((run, index) => ({ ...run, run_id: 1000 + index }));
 
-for (const [file, name] of [["formal.yml", "formal"], ["popcorn-spike.yml", "popcorn"]]) {
+for (const [file, name] of [
+  ["flagship.yml", "flagship"],
+  ["formal.yml", "formal"],
+  ["popcorn-spike.yml", "popcorn"],
+]) {
   test(`${file} shares a group only between first attempts of one pull request`, () => {
     const { group, "cancel-in-progress": cancel } = parse(file).concurrency;
     const superseding = (run) => run.event_name === "pull_request" && run.run_attempt === 1;
