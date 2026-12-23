@@ -370,6 +370,18 @@ defmodule Treehouse.CatalogTrustTest do
              evaluate(state, fixture, histories: [%{history | frames: [changed_frame]}])
   end
 
+  test "an incoming copy of a retained frame that repeats a map entry is refused" do
+    fixture = CatalogTrustVectors.fixture(0)
+    state = prepared(fixture)
+    [history] = state.histories
+    bootstrap = Enum.find(history.frames, &(&1["id"] == fixture.space.bootstrap.id))
+    repeated = Map.update!(bootstrap, "body", &repeat_map_entries/1)
+    assert repeated != bootstrap
+
+    assert %{kind: :reject, reason: :invalid_verified_history} =
+             evaluate(state, fixture, histories: [%{history | frames: [repeated]}])
+  end
+
   test "a blocked retained snapshot cannot mask corrupted installed signatures" do
     fixture = CatalogTrustVectors.fixture()
     state = installed(fixture)
@@ -1124,4 +1136,8 @@ defmodule Treehouse.CatalogTrustTest do
         do: transfer
     end) || flunk("could not construct deterministic concurrent Thread transfer")
   end
+
+  defp repeat_map_entries(["map", [first | _] = pairs]), do: ["map", pairs ++ [first]]
+  defp repeat_map_entries(list) when is_list(list), do: Enum.map(list, &repeat_map_entries/1)
+  defp repeat_map_entries(other), do: other
 end
