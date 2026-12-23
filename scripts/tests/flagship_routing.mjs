@@ -274,7 +274,7 @@ for (const [file, name] of [
     const superseding = (run) => run.event_name === "pull_request" && run.run_attempt === 1;
     for (const run of RUNS) {
       assert.ok(interpolate(group, run).startsWith(`${name}-`));
-      if (superseding(run)) assert.equal(interpolate(cancel, run), "true");
+      assert.equal(interpolate(cancel, run), String(run.event_name === "pull_request"));
       for (const other of RUNS.filter((candidate) => candidate !== run)) {
         assert.equal(
           interpolate(group, run) === interpolate(group, other),
@@ -300,7 +300,7 @@ function triggerViolations(workflow) {
     .map((filter) => `pull_request sets ${filter}`);
 }
 
-for (const file of ["formal.yml", "popcorn-spike.yml"]) {
+for (const file of ["flagship.yml", "formal.yml", "popcorn-spike.yml"]) {
   test(`${file} starts on every pull request`, () => assert.deepEqual(triggerViolations(parse(file)), []));
 }
 
