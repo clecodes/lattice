@@ -13,6 +13,11 @@ import type { AuthorityAnalysis } from "./authority";
 export interface CommandPolicyScope {
     included: ReadonlySet<string>;
     reasonsSoFar: ReadonlyMap<string, string>;
+    /**
+     * The ids in an op's causal past that its policy reads, or a superset; the visible causal past
+     * is used where this is absent or returns undefined.
+     */
+    contextCandidates?: (op: Op) => readonly string[] | undefined;
 }
 /**
  * The ONE quarantine predicate (V-01).

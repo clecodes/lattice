@@ -2,6 +2,8 @@ import { cmpHash, compareUtf8 } from "./op";
 import { fieldEffects, isAuthorityField } from "./schema";
 import { index, depth, ancestors, canonicalOrder } from "./dag";
 import { isQuarantined } from "./quarantine";
+import { indexAncestors } from "./reach";
+import { threadContextCandidates } from "./thread_context";
 import { lww, orSetWith, causalList } from "./crdt/reducers";
 import { analyzeAuthority } from "./authority";
 import { commandConflicts } from "./policy";
@@ -92,6 +94,13 @@ export function materialize(schema, ops, included, carrierAuthorityReport = null
         const role = authorityFailureRole(schema, ops, authorityIncluded);
         throw new V01UnvalidatedAuthorityError(role, authorityWriteCount(schema, ops, authorityIncluded), error);
     }
+    // A Thread judges from an ancestry index and a context of only the ops its policy reads. An
+    // included id with no op keeps the full-context path, and its errors.
+    const contextCandidates = schema.name === "Treehouse.Thread"
+        ? threadContextCandidates(authorityIncluded, byId)
+        : undefined;
+    if (contextCandidates !== undefined)
+        indexAncestors(ancCache, byId);
     // 1. quarantine pass (deps-decidable, over the included set)
     const quarantine = [];
     const quarantineReasons = new Map(authority.quarantineReasons);
@@ -111,6 +120,7 @@ export function materialize(schema, ops, included, carrierAuthorityReport = null
         const q = isQuarantined(op, schema, byId, authority, ancCache, {
             included: authorityIncluded,
             reasonsSoFar: quarantineReasons,
+            ...(contextCandidates === undefined ? {} : { contextCandidates }),
         });
         if (q.quarantined) {
             quarantine.push(id);
