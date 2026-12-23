@@ -785,9 +785,9 @@ jobs:
         run: cargo test --locked
       - name: Treehouse dev-trace identity seam
         if: matrix.variant == 'tracing'
-        # Plan 181 5b. The seam is compiled out of the ordinary build, so its tests run only here.
-        working-directory: clients/treehouse-tauri-shell/src-tauri
-        run: cargo test --locked --features treehouse-dev-trace
+        # Plan 181 5b. The seam is compiled out of the ordinary build, so its tests run only here. The
+        # catalog evaluator tests are the same with or without the feature and run in the ordinary variant.
+        run: .github/scripts/treehouse_dev_trace_tests.sh
 
   treehouse_mobile:
     # Treehouse Mobile slice M1a.8: typecheck and the Node Core suite against the in-process and local
