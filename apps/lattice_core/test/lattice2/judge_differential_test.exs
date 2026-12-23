@@ -497,6 +497,49 @@ defmodule Lattice2.JudgeDifferentialTest do
            ]
   end
 
+  test "a repeated map entry must be refused by both runtimes, whatever else they agree on" do
+    line = fn variant, admits ->
+      frames =
+        for admit <- admits,
+            do: %{"parse" => true, "admit" => admit, "authentic" => nil, "id" => nil}
+
+      %{"case" => "a/b/0", "variant" => variant, "crash" => nil, "state" => nil}
+      |> Map.merge(%{"frames" => frames, "ops" => %{}})
+    end
+
+    variants = [
+      %{"name" => "base", "frames" => ["g", "m"]},
+      %{"name" => "map_repeated", "frames" => ["g", "mm"]}
+    ]
+
+    corpus = %{"cases" => [%{"id" => "a/b/0", "class" => "custody", "variants" => variants}]}
+
+    found = fn beam, peer ->
+      Runner.compare(corpus, beam, peer).records
+      |> Enum.map(&{&1["variant"], &1["kind"], &1["label"]})
+      |> Enum.sort()
+    end
+
+    refused = [line.("base", [true, true]), line.("map_repeated", [true, false])]
+    accepted = [line.("base", [true, true]), line.("map_repeated", [true, true])]
+    # A refusal of another frame is not a refusal of the changed one.
+    elsewhere = [line.("base", [true, true]), line.("map_repeated", [false, true])]
+
+    assert found.(refused, refused) == []
+
+    for both <- [accepted, elsewhere] do
+      assert found.(both, both) == [
+               {"map_repeated", "beam_variant", "not_refused"},
+               {"map_repeated", "peer_variant", "not_refused"}
+             ]
+    end
+
+    assert found.(refused, accepted) == [
+             {"map_repeated", "cross", "decode"},
+             {"map_repeated", "peer_variant", "not_refused"}
+           ]
+  end
+
   # No committed case differs only between its variants, so this one is written by hand: the
   # two runtimes agree on both variants, and the variants differ.
   test "a replayed case that differs only between its variants fails" do

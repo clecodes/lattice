@@ -53,6 +53,9 @@ defmodule JudgeDifferential.Corpus do
   @all_classes ["baseline" | @odd_classes]
   @baseline_count 8
   @odd_count 16
+  # Wire variants that repeat a map or set entry. Both readers refuse them (row 807). Repeated
+  # names in a grant are read as a set, so `names_repeated` must change nothing.
+  @refused ~w(map_repeated)
   @planted_kinds ~w(decode verdict reason state crash variant)
   @past_max "18446744073709551616"
   @text_forms 9
@@ -117,6 +120,10 @@ defmodule JudgeDifferential.Corpus do
 
   defp slot_id({:skip, _class, id}), do: id
   defp slot_id(%{"id" => id}), do: id
+
+  @doc "The names of the variants whose changed frames both runtimes must refuse."
+  @spec refused() :: [String.t()]
+  def refused, do: @refused
 
   @doc """
   Drop seeded cases whose variants are byte-identical to an earlier case of the same
@@ -870,7 +877,8 @@ defmodule JudgeDifferential.Corpus do
 
     variants = [
       {"map_permuted", &map_transform(&1, :permute)},
-      {"map_repeated", &map_transform(&1, :repeat)}
+      {"map_repeated", &map_transform(&1, :repeat)},
+      {"names_repeated", &map_transform(&1, :repeat_names)}
     ]
 
     # A case whose odd value sits in a command argument carries no wire variants, so its
@@ -1155,11 +1163,16 @@ defmodule JudgeDifferential.Corpus do
 
   defp shuffle(items, :permute), do: Enum.reverse(items)
   defp shuffle(items, :repeat), do: items ++ Enum.take(items, 1)
+  defp shuffle(items, :repeat_names), do: items
+
+  defp shuffle_list(items, :permute), do: Enum.reverse(items)
+  defp shuffle_list(items, :repeat), do: items
+  defp shuffle_list(items, :repeat_names), do: items ++ Enum.take(items, 1)
 
   defp shuffle_names(d, mode) do
     Enum.reduce(["ops", "roles"], d, fn name, acc ->
       case acc do
-        %{^name => list} when is_list(list) -> Map.put(acc, name, shuffle(list, mode))
+        %{^name => list} when is_list(list) -> Map.put(acc, name, shuffle_list(list, mode))
         _ -> acc
       end
     end)

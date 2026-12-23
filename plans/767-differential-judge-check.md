@@ -142,7 +142,8 @@ Classes, keyed by a stable label used in reports and the allowlist. All but `bas
 - `arity`: authority and command bodies with one tuple element added or removed, for every
   authority body `Lattice.Sim` can author (`sim.ex:57` to `:216`); delegation terms likewise.
 - `deps`: the same op with `deps` reordered, or with an entry repeated.
-- `map`: maps with mixed key types; pairs and set members permuted or repeated on the wire.
+- `map`: maps with mixed key types; pairs and set members permuted or repeated on the wire, and
+  the names in a grant repeated.
 - `delegation`: malformed delegations. Missing or extra frame keys; an issuer, audience or
   signature one byte short or long; names in `ops` and `roles` that are not atoms or not text;
   a role in an authority body that is not an atom; odd parent ids and expiry values.
@@ -153,7 +154,7 @@ Classes, keyed by a stable label used in reports and the allowlist. All but `bas
 Bounds. 8 seeds. Each seed gives 8 baseline cases and 16 cases for each of the eight odd
 classes from `text` to `genesis`, rotated over the profiles a class applies to (a profile
 adds no cases). A variant has at most 40 frames; only `deps` and `map` cases have wire
-variants, at most two each. That is 1088 cases, at most 1600 variants and 64000 frames.
+variants, at most three each. That is 1088 cases, at most 1600 variants and 64000 frames.
 `chain` is at most 6 fixed cases, not per seed, in a separate peer process. Target wall time
 is under 5 minutes (an estimate; Step 4 measures it); the workflow timeout is 30 minutes.
 
@@ -188,8 +189,10 @@ Report. Each runtime writes JSON Lines, one line per case variant, with sorted k
 Comparison. Two documents agree when their digests are equal; nothing else decides it. The
 runner compares the BEAM with TypeScript for every variant (`cross`), and the base variant with
 each other variant inside one runtime (`beam_variant`, `peer_variant`), because a wire variant
-keeps every op id and so must not change a verdict or the state. A record is one variant and one
-kind of comparison. Its label names every part that differs, of `crash`, `decode` (the `parse`,
+keeps every op id and so must not change a verdict or the state. The exception is `map_repeated`:
+both readers refuse a repeated map or set entry (row 807), so inside each runtime every frame that
+variant changed must be refused, and one that is not is labelled `not_refused`. A record is one
+variant and one kind of comparison. Its label names every part that differs, of `crash`, `decode` (the `parse`,
 `admit` and `authentic` values of each frame), `verdict`, `reason` and `state`. The runner also
 counts, per odd class, the odd ops the BEAM refused at admission, quarantined and honoured:
 the reach counts. An odd class that reaches none of the outcomes it declares fails the harness.

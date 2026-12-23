@@ -584,13 +584,26 @@ defmodule JudgeDifferential.Runner do
           record = differ(beam_by[{id, name}], peer_by[{id, name}]),
           do: {name, "cross", record}
 
+    {refused, kept} = Enum.split_with(tl(kase["variants"]), &(&1["name"] in Corpus.refused()))
+
+    # Both readers must refuse the frames such a variant changed, so it is held to that and
+    # not to the base variant's verdicts and state.
+    accepted =
+      for variant <- refused,
+          {side, kind} <- [{beam_by, "beam_variant"}, {peer_by, "peer_variant"}],
+          line = side[{id, variant["name"]}],
+          not refuses?(line, changed_frames(hd(kase["variants"]), variant)),
+          do:
+            {variant["name"], kind,
+             {"not_refused", digest_or_missing(side[{id, base}]), digest_or_missing(line)}}
+
     within =
-      for name <- tl(names),
+      for %{"name" => name} <- kept,
           {side, kind} <- [{beam_by, "beam_variant"}, {peer_by, "peer_variant"}],
           record = differ(side[{id, base}], side[{id, name}]),
           do: {name, kind, record}
 
-    for {variant, kind, {label, a, b}} <- across ++ within do
+    for {variant, kind, {label, a, b}} <- across ++ within ++ accepted do
       %{
         "case" => id,
         "class" => kase["class"],
@@ -602,6 +615,22 @@ defmodule JudgeDifferential.Runner do
       }
     end
   end
+
+  defp changed_frames(base, variant) do
+    for {{a, b}, index} <- Enum.with_index(Enum.zip(base["frames"], variant["frames"])),
+        a != b,
+        do: index
+  end
+
+  defp refuses?(nil, _changed), do: false
+
+  defp refuses?(line, changed),
+    do:
+      changed != [] and
+        Enum.all?(changed, &match?(%{"admit" => false}, Enum.at(line["frames"], &1)))
+
+  defp digest_or_missing(nil), do: "missing"
+  defp digest_or_missing(line), do: document_digest(line)
 
   # `nil` when the two documents agree, which is when their digests are equal. Otherwise
   # `{label, digest a, digest b}`. A missing document (already a harness failure) differs
