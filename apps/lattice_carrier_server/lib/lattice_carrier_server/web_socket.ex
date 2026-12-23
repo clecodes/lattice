@@ -9,6 +9,12 @@ defmodule LatticeCarrierServer.WebSocket do
   realms, and stays unsyncable to clients enforcing the 64,000-byte frame
   budget. Pagination does not raise that limit or change operation verification
   or semantic authority.
+
+  Each connection has a read budget: a burst of 4,096 Holder-backed reads
+  (`frontier`, `pull`, `state`), refilled at 200 a second. A read past it
+  answers `rate_limited` without a Holder call, and the same message succeeds
+  once the bucket refills. It is not a peer-level or IP-level cap: another
+  connection has its own bucket.
   """
 
   @behaviour :cowboy_websocket
@@ -24,6 +30,16 @@ defmodule LatticeCarrierServer.WebSocket do
   @probe_types ["frontier", "pull"]
   @read_types ["frontier", "pull", "state"]
   @probe_refused_types ["carrier_challenge", "relay", "subscribe", "unsubscribe", "state"]
+  # A client reads at most 1,024 pages per call, so one advertise and one pull
+  # stay within half the burst.
+  @read_burst_capacity 4_096
+  @read_refill_tokens_per_second 200
+  @read_token_units 1_000
+  @read_capacity_units @read_burst_capacity * @read_token_units
+  @read_refill_units_per_millisecond div(
+                                       @read_refill_tokens_per_second * @read_token_units,
+                                       1_000
+                                     )
   # Match the existing 120-per-10-second server budget: one connection may drain a
   # 120-op outbox immediately, then is held to 12 relay frames/s. A second budget
   # of the same size is counted per (instance, realm) in `RelayBudget`, so a
@@ -405,19 +421,19 @@ defmodule LatticeCarrierServer.WebSocket do
       {:ok, state} ->
         case RelayBudget.take(Map.get(state, :instance), state.peer_realm) do
           :ok -> {handle_message("relay", message, state), state}
-          {:error, :rate_limited} -> relay_rate_limited(state, :realm)
+          {:error, :rate_limited} -> rate_limited(state, :realm)
         end
 
       {:error, state} ->
-        relay_rate_limited(state, :socket)
+        rate_limited(state, :socket)
     end
   end
 
   defp authenticated_request(type, message, state) when type in @read_types do
     if holder_read?(type, message) do
-      case await_holder_backlog(state) do
-        {:ok, state} -> read_request(type, message, state)
-        {:unavailable, state} -> {holder_unavailable_reply(), state}
+      case take_read_token(state) do
+        {:ok, state} -> holder_request(type, message, state)
+        :error -> rate_limited(state, :read)
       end
     else
       {handle_message(type, message, state), state}
@@ -428,7 +444,14 @@ defmodule LatticeCarrierServer.WebSocket do
     {handle_message(type, message, state), state}
   end
 
-  defp relay_rate_limited(state, scope) do
+  defp holder_request(type, message, state) do
+    case await_holder_backlog(state) do
+      {:ok, state} -> read_request(type, message, state)
+      {:unavailable, state} -> {holder_unavailable_reply(), state}
+    end
+  end
+
+  defp rate_limited(state, scope) do
     Telemetry.execute(
       [:lattice, :carrier, :rate_limited],
       %{},
@@ -469,6 +492,31 @@ defmodule LatticeCarrierServer.WebSocket do
   defp holder_read?(_type, _message), do: true
 
   defp holder_unavailable_reply, do: %{type: "error", reason: "unavailable"}
+
+  # A state with no bucket yet starts full. A refusal leaves the state as it was,
+  # so the refill stays computed from the last read that spent a token. The clock
+  # never moves back.
+  defp take_read_token(state) do
+    now_ms = System.monotonic_time(:millisecond)
+    refilled_at_ms = Map.get(state, :read_refilled_at_ms, now_ms)
+    elapsed_ms = max(now_ms - refilled_at_ms, 0)
+
+    available_units =
+      min(
+        @read_capacity_units,
+        Map.get(state, :read_token_units, @read_capacity_units) +
+          elapsed_ms * @read_refill_units_per_millisecond
+      )
+
+    if available_units >= @read_token_units do
+      {:ok,
+       state
+       |> Map.put(:read_token_units, available_units - @read_token_units)
+       |> Map.put(:read_refilled_at_ms, max(now_ms, refilled_at_ms))}
+    else
+      :error
+    end
+  end
 
   defp take_relay_token(state) do
     now_ms = System.monotonic_time(:millisecond)

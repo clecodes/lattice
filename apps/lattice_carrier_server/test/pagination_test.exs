@@ -186,7 +186,7 @@ defmodule LatticeCarrierServer.PaginationTest do
   defp request(holder, message) do
     state = %{authenticated?: true, holder: holder}
 
-    assert {:reply, {:text, response}, ^state} =
+    assert {:reply, {:text, response}, %{authenticated?: true}} =
              WebSocket.websocket_handle({:text, Jason.encode!(message)}, state)
 
     response

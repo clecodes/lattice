@@ -200,7 +200,7 @@ defmodule LatticeCarrierServerTest do
     for message <- [%{type: "frontier"}, %{type: "pull", have: []}, %{type: "state"}] do
       state = %{authenticated?: true, holder: holder}
 
-      assert {:reply, {:text, response}, ^state} =
+      assert {:reply, {:text, response}, %{authenticated?: true}} =
                ServerWebSocket.websocket_handle({:text, Jason.encode!(message)}, state)
 
       assert %{"type" => "error", "reason" => "unavailable"} = Jason.decode!(response)
@@ -312,7 +312,7 @@ defmodule LatticeCarrierServerTest do
         {:ok, holder} = StoppingHolder.start(reason)
         state = %{authenticated?: true, holder: holder}
 
-        assert {:reply, {:text, response}, ^state} =
+        assert {:reply, {:text, response}, %{authenticated?: true}} =
                  ServerWebSocket.websocket_handle({:text, Jason.encode!(message)}, state)
 
         assert %{"type" => "error", "reason" => "unavailable"} = Jason.decode!(response)
