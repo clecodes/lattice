@@ -1468,9 +1468,9 @@ jobs:
             clients/lattice-client/package-lock.json
             clients/treehouse-tauri-shell/package-lock.json
       - name: Install Android NDK and Rust target
+        timeout-minutes: 15
         run: |
-          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "ndk;27.1.12297006" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          .github/scripts/retry_download.sh "Android SDK install" 3 240 bash .github/scripts/android_sdk_install.sh
           rustup target add aarch64-linux-android
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
@@ -1565,9 +1565,9 @@ jobs:
             clients/lattice-client/package-lock.json
             clients/treehouse-tauri-shell/package-lock.json
       - name: Install Android NDK and Rust target
+        timeout-minutes: 15
         run: |
-          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "ndk;27.1.12297006" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          .github/scripts/retry_download.sh "Android SDK install" 3 240 bash .github/scripts/android_sdk_install.sh
           rustup target add x86_64-linux-android
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
@@ -1680,9 +1680,9 @@ jobs:
             clients/township-tauri-shell/package-lock.json
 
       - name: Install Android NDK and Rust target
+        timeout-minutes: 15
         run: |
-          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "ndk;27.1.12297006" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          .github/scripts/retry_download.sh "Android SDK install" 3 240 bash .github/scripts/android_sdk_install.sh
           rustup target add aarch64-linux-android
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
@@ -1875,9 +1875,9 @@ jobs:
 
       - name: Install Android NDK and Rust target
         if: steps.pilot.outputs.present == 'true'
+        timeout-minutes: 15
         run: |
-          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "ndk;27.1.12297006" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          .github/scripts/retry_download.sh "Android SDK install" 3 240 bash .github/scripts/android_sdk_install.sh
           rustup target add aarch64-linux-android
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"

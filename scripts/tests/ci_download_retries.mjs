@@ -5,11 +5,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+const WORKFLOWS = fileURLToPath(new URL("../../.github/workflows/", import.meta.url));
 const SCRIPTS = fileURLToPath(new URL("../../.github/scripts/", import.meta.url));
 
 /** A temporary directory with a `bin` of stubs, a call log, and a way to run a script against them. */
@@ -97,3 +98,138 @@ for (const [label, args] of [
     assert.equal(box.calls("fetch").length, 0);
   });
 }
+
+const NDK = "ndk/27.1.12297006";
+
+/** A sandbox with an ANDROID_HOME whose sdkmanager logs its answer and arguments, then runs `body`. */
+function androidSandbox(t, body) {
+  const box = sandbox(t);
+  const home = join(box.dir, "android");
+  const tools = join(home, "cmdline-tools/latest/bin");
+  mkdirSync(tools, { recursive: true });
+  box.stub(join(tools, "sdkmanager"), `read -r answer\necho "sdkmanager $answer $*" >> "$CALL_LOG"\n${body}`);
+  return { ...box, ndk: join(home, NDK), install: (env = {}) => box.run("android_sdk_install.sh", [], { ANDROID_HOME: home, ...env }) };
+}
+const UNPACK = `mkdir -p "$ANDROID_HOME/${NDK}" && touch "$ANDROID_HOME/${NDK}/source.properties"`;
+
+test("sdk: accepts the licences, installs the three packages and finds the NDK", (t) => {
+  const box = androidSandbox(t, UNPACK);
+  const run = box.install();
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(box.calls("sdkmanager"), ["sdkmanager y --install ndk;27.1.12297006 platforms;android-36 build-tools;36.0.0"]);
+});
+
+test("sdk: fails when sdkmanager exits 0 but leaves no NDK", (t) => {
+  const box = androidSandbox(t, "exit 0");
+  assert.notEqual(box.install().status, 0);
+  assert.equal(box.calls("sdkmanager").length, 1);
+});
+
+test("sdk: fails when sdkmanager fails, even with an NDK already there", (t) => {
+  const box = androidSandbox(t, `${UNPACK}\nexit 1`);
+  assert.notEqual(box.install().status, 0);
+});
+
+test("sdk: clears an NDK directory without package.xml before installing, and keeps one with it", (t) => {
+  for (const [complete, kept] of [[false, false], [true, true]]) {
+    const box = androidSandbox(t, UNPACK);
+    mkdirSync(box.ndk, { recursive: true });
+    writeFileSync(join(box.ndk, "leftover"), "");
+    if (complete) writeFileSync(join(box.ndk, "package.xml"), "");
+    assert.equal(box.install().status, 0);
+    assert.equal(existsSync(join(box.ndk, "leftover")), kept);
+  }
+});
+
+test("sdk: refuses to run without ANDROID_HOME", (t) => {
+  const box = androidSandbox(t, UNPACK);
+  assert.notEqual(box.install({ ANDROID_HOME: "" }).status, 0);
+  assert.equal(box.calls("sdkmanager").length, 0);
+});
+
+// The workflows, parsed with the YAML parser in Ruby, as the sibling workflow tests do.
+const PARSE = `require "yaml"; require "json"; require "date"
+puts JSON.generate(ARGV.to_h { |p| [File.basename(p), YAML.safe_load(File.read(p), permitted_classes: [Date, Time, Symbol])] })`;
+const parsed = spawnSync(
+  "ruby",
+  ["-e", PARSE, ...readdirSync(WORKFLOWS).filter((name) => /\.ya?ml$/.test(name)).map((name) => join(WORKFLOWS, name))],
+  { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+);
+if (parsed.status !== 0) throw new Error(`ruby is needed to parse workflow YAML: ${parsed.error?.message ?? parsed.stderr}`);
+const workflows = JSON.parse(parsed.stdout);
+
+/** Every step of every workflow, with the job it belongs to. */
+const steps = Object.entries(workflows).flatMap(([file, doc]) =>
+  Object.entries(doc.jobs).flatMap(([job, body]) => (body.steps ?? []).map((step, index) => ({ file, job, index, step }))),
+);
+const runsOf = (pattern) => steps.filter(({ step }) => pattern.test(step.run ?? ""));
+
+/** Every workflow `run` block and every CI shell script other than the helper itself. */
+const sources = [
+  ...steps.filter(({ step }) => step.run).map(({ file, job, step }) => ({ where: `${file} ${job}: ${step.name}`, text: step.run })),
+  ...readdirSync(SCRIPTS)
+    .filter((name) => name !== "retry_download.sh")
+    .map((name) => ({ where: name, text: readFileSync(join(SCRIPTS, name), "utf8") })),
+];
+
+const INVOCATION = /retry_download\.sh"?\s+"[^"]+"\s+(\d+)\s+(\d+)\s+(.+?)\s*$/;
+
+/** Each use of the helper: its attempts, limit and wrapped command. A use it cannot read has no command. */
+function uses(list) {
+  return list.flatMap(({ where, text }) =>
+    text
+      .replace(/\\\n\s*/g, "")
+      .split("\n")
+      .filter((line) => !/^\s*#/.test(line) && line.includes("retry_download.sh"))
+      .map((line) => {
+        const match = INVOCATION.exec(line);
+        return { where, attempts: Number(match?.[1]), limit: Number(match?.[2]), command: match?.[3] ?? null };
+      }),
+  );
+}
+
+// Downloads that are safe to run again. A build or a test never belongs here: a retry hides its failure.
+const ALLOWED = ["bash .github/scripts/android_sdk_install.sh"];
+const notAllowed = (list) => uses(list).filter((use) => !ALLOWED.includes(use.command));
+
+/** The longest the helper can take, in seconds. */
+const worstSeconds = ({ attempts, limit }) => attempts * (limit + 10) + (15 * attempts * (attempts - 1)) / 2;
+
+/** The helper calls in a step must fit under the step's own timeout. */
+function assertCapped(step, where, calls) {
+  const needed = calls.reduce((sum, call) => sum + worstSeconds(call), 0);
+  assert.ok(step["timeout-minutes"] * 60 >= needed, `${where} needs a step timeout of at least ${needed} seconds`);
+}
+
+test("workflow: the helper wraps the allowed downloads and nothing else", () => {
+  assert.deepEqual(notAllowed(sources), []);
+  assert.deepEqual([...new Set(uses(sources).map((use) => use.command))].sort(), [...ALLOWED].sort());
+});
+
+for (const [label, text] of [
+  ["a test run", '.github/scripts/retry_download.sh "Tests" 3 600 mix test'],
+  ["a build behind an allowed command", '.github/scripts/retry_download.sh "x" 3 60 sudo apt-get update && ./gradlew check'],
+  ["a continued line", '.github/scripts/retry_download.sh "x" 2 60 \\\n  npm run build'],
+  ["a helper held in a variable", "retry=.github/scripts/retry_download.sh"],
+]) {
+  test(`workflow: a wrapped command outside the allowlist is reported: ${label}`, () => {
+    assert.equal(notAllowed([...sources, { where: "fixture", text }]).length, 1);
+  });
+}
+
+test("workflow: the four Android jobs install the NDK through the helper, under a step timeout", () => {
+  // The packages are named in the script alone, so no step can install them unretried.
+  assert.deepEqual(runsOf(/ndk;/), []);
+  const installs = runsOf(/android_sdk_install\.sh/);
+  assert.deepEqual(installs.map(({ job }) => job).sort(), [
+    "android_pilot",
+    "android_pilot_verify",
+    "treehouse_android_launch",
+    "treehouse_android_preview",
+  ]);
+  for (const { job, step } of installs) {
+    const calls = uses([{ where: job, text: step.run }]);
+    assert.deepEqual(calls.map((call) => call.command), ["bash .github/scripts/android_sdk_install.sh"], job);
+    assertCapped(step, job, calls);
+  }
+});
