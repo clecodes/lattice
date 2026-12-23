@@ -78,8 +78,8 @@ export function materialize(schema, ops, included, carrierAuthorityReport = null
         .map((op) => op.id));
     const authorityIncluded = new Set([...inc].filter((id) => !structurallyQuarantined.has(id)));
     const authorityOrder = order.filter((id) => authorityIncluded.has(id));
-    // One ancestor cache for this call, filled by the judge and read by the OR-set reducer, so no
-    // closure is computed twice and two copies of the ancestry are never live. Released after reduction.
+    // The judge's shared ancestor cache for this call, read again by the OR-set reducer and released
+    // after reduction.
     const ancCache = new Map();
     const ancestorsOf = (id) => ancestors(id, byId, ancCache);
     const depthCache = new Map();
