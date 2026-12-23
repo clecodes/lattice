@@ -1164,7 +1164,7 @@ fn rust_beacon_history() -> Value {
     let raw = authority_summary(&raw_dag).unwrap();
     assert_eq!(raw["reasons"][id(&malformed)], json!("malformed_term"));
     // The raw BEAM authority component classifies this retained witnessed
-    // uint64 input. TS's later strict carrier reader refuses its precision;
+    // uint64 input. TS's catalog trust reader refuses its precision;
     // do not misrepresent it as a portable catalog history.
     let actual = peer(
         "beam",

@@ -22,7 +22,7 @@ import type { RouteOutcome } from "../src/treehouse_host";
 import { parseState } from "../src/treehouse_state";
 import type { RelayRoute } from "../src/treehouse_state";
 import { TreehouseWorkflow, fromBase64 } from "../src/treehouse_workflow";
-import { freeTcpPort, makeGateRoot, runBeamSupport } from "@treetopdevs/lattice-shell-kit/testing/beam";
+import { makeGateRoot, runBeamSupport } from "@treetopdevs/lattice-shell-kit/testing/beam";
 import { spawnPilotManifestServer, writePilotManifest } from "./support/relay_peer";
 import type { PilotRelay } from "./support/relay_peer";
 import { assertNoSecrets, assertScannerDetects } from "@treetopdevs/lattice-shell-kit/testing/packaged";
@@ -150,7 +150,8 @@ try {
   console.log("PASS founder holds a real Space and two Threads before any relay exists");
 
   // ---- 2. hand-written manifest, empty logs, relay boot -------------------------------------------
-  const ports = { space: await freeTcpPort(), general: await freeTcpPort(), questions: await freeTcpPort() };
+  // Port 0 on the first boot: the relay binds free ports itself and reports them. The restart names the bound ones.
+  const ports = { space: 0, general: 0, questions: 0 };
   const relaySeed = (label: Label) => createHash("sha256").update(`${SEED}:relay:${label}`).digest();
   const relayPub = (label: Label) => Buffer.from(ed25519.getPublicKey(relaySeed(label))).toString("base64");
   const observerSeed = privSeed("observer");
@@ -160,7 +161,7 @@ try {
     [root, ...LABELS.map((label) => `${label}=${replicas[label]}`)],
     "FIXTURE_READY",
   );
-  const manifestPath = writePilotManifest({
+  const writeManifest = () => writePilotManifest({
     dir: root,
     trustedPeers: [
       { realm: "founder", pubkey: pub64("founder") },
@@ -175,7 +176,8 @@ try {
       relayRealms: RELAY_REALMS[label],
     })),
   });
-  relay = await spawnPilotManifestServer(manifestPath);
+  relay = await spawnPilotManifestServer(writeManifest());
+  for (const label of LABELS) ports[label] = relay.instances[label]!.port;
   const routeFor = (label: Label): RelayRoute => {
     assert.equal(relay!.instances[label]!.pubkey, relayPub(label), "the relay holds the seeded transport key");
     return {
@@ -486,7 +488,7 @@ try {
     const profile = profileOf(joiner, replicas.general)!;
     assert.deepEqual(profile.outbox.filter((id) => !profile.acked.includes(id)), [offlineJoiner], "the offline post is pending");
   }
-  relay = await spawnPilotManifestServer(manifestPath);
+  relay = await spawnPilotManifestServer(writeManifest());
   assert.notEqual(relay.pid, snapshot.relayPid, "the relay is a new process");
   for (const label of LABELS) {
     assert.equal(relay.instances[label]!.port, ports[label], "the same port is reused");

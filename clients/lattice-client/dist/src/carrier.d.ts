@@ -158,14 +158,12 @@ export interface CarrierDelegation {
     expires_epoch?: number;
 }
 export declare function carrierDelegationsFromFrames(frames: readonly CarrierOpFrame[]): CarrierDelegation[];
-export type DecodedTerm = null | boolean | number | {
-    type: "invalid_beacon_integer";
-} | {
+export type DecodedTerm = null | boolean | number | HighIntegerTerm | BinTerm | AtomTerm | ListTerm | TupleTerm | MapTerm | MapSetTerm | DelegationTerm;
+/** A wire uint64 above MAX_SAFE_INTEGER. A reader that wants a number refuses it like any other type. */
+interface HighIntegerTerm {
     type: "opaque_high_integer";
-} | {
-    type: "legacy_beacon_epoch";
-    decimal: string;
-} | BinTerm | AtomTerm | ListTerm | TupleTerm | MapTerm | MapSetTerm | DelegationTerm;
+    value: bigint;
+}
 interface BinTerm {
     type: "bin";
     bytes: Uint8Array;
@@ -208,9 +206,9 @@ export interface Payload {
 /**
  * One command's argument decoder. A decoder in an injected `CommandDecoderMap` may receive
  * `{type: "opaque_high_integer"}` anywhere in its argument list (a wire uint64 above
- * MAX_SAFE_INTEGER, which `decodeCarrierCommandJudgeFrame` admits in every command's argument
- * list) and must refuse it like any other wrongly typed value (row 336). The built-in tables, used
- * when no map is injected, never receive it.
+ * MAX_SAFE_INTEGER) and must refuse it (row 336). A decoder that does not read every argument
+ * strictly calls `refuseHighIntegers` first, which gives the operation the reason the built-in
+ * tables give it. Those tables, used when no map is injected, never receive one.
  */
 export interface CommandDecoder {
     arity: number;
@@ -219,6 +217,12 @@ export interface CommandDecoder {
 export interface CommandDecoderMap extends ReadonlyMap<string, CommandDecoder> {
     readonly product?: string;
 }
+/**
+ * Refuse an argument list that holds a wire integer above MAX_SAFE_INTEGER at any depth. Thrown
+ * from a `CommandDecoder` it makes the operation `malformed_term`, as in the built-in tables; any
+ * other error a decoder throws is `malformed_command`.
+ */
+export declare function refuseHighIntegers(args: readonly DecodedTerm[]): void;
 /** Command names decoded for the Township matter carrier boundary. */
 export declare function townshipCarrierCommandNames(): string[];
 /** Command names and arities decoded for the Township matter carrier boundary. */
@@ -297,15 +301,13 @@ export declare class CarrierPeerError extends Error {
  */
 export declare function carrierPeerErrorReason(error: unknown): string | null;
 export declare function carrierOpsToSemanticOps(frames: unknown[], realmByPubkey?: Record<string, string>, commandDecoders?: CommandDecoderMap): Op[];
-export declare function decodeCarrierOpFrame(frame: unknown): CarrierOpFrame;
 /**
- * Frame admission for a Space/Thread command judge (row 336): like `decodeCarrierOpFrame`, but a
- * canonical wire uint64 above MAX_SAFE_INTEGER is admitted in every command's argument list, as
- * BEAM Wire.decode_ops does, so the injected decoder refuses that one op with BEAM's reason
- * instead of the whole history failing. Product and catalog-trust readers keep
- * `decodeCarrierOpFrame`, whose outcomes row 336 must not change.
+ * Read one op frame, or throw. It admits what BEAM `Wire.decode_op/1` admits: an integer up to
+ * 2^64-1 at any position is that operation's own evidence and never refuses the frame (row 769).
  */
-export declare function decodeCarrierCommandJudgeFrame(frame: unknown): CarrierOpFrame;
+export declare function decodeCarrierOpFrame(frame: unknown): CarrierOpFrame;
+/** The same reader. It differed while the generic one refused a high command argument (rows 336, 769). */
+export declare const decodeCarrierCommandJudgeFrame: typeof decodeCarrierOpFrame;
 export declare function carrierOpToSemanticOp(frame: unknown, realmByPubkey?: Record<string, string>, commandDecoders?: CommandDecoderMap): Op;
 /**
  * Deterministic `Lattice.Canonical` bytes for the JS value subset the client

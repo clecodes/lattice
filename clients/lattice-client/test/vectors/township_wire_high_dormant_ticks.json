@@ -1,0 +1,317 @@
+{
+  "canonicalOps": [
+    {
+      "bytesHex": "874d6c6174746963652d6f702d763258517265706c6963613a6d61747465723a776972652d686967682d646f726d616e7423726f6f743a49426d714d67796d56386f71325150744b4655786352537531736a764e7677374e4f5051705059364f5663582013847d0f9216edb2703554f572a30dec8c3e0b0659d0db4c55a420a1a2e4e7fa80d9ea6049617574686f72697479d9ea6183d9ea604767656e65736973d9ea6389582b564b744245717174624739627176333337684836506b614a2d597650717836684558456d476c5865346e6358517265706c6963613a6d61747465723a776972652d686967682d646f726d616e7423726f6f743a49426d714d67796d56386f71325150744b4655786352537531736a764e7677374e4f5051705059364f5663582013847d0f9216edb2703554f572a30dec8c3e0b0659d0db4c55a420a1a2e4e7fa582013847d0f9216edb2703554f572a30dec8c3e0b0659d0db4c55a420a1a2e4e7faf688d9ea604561646d6974d9ea604c636c6f73655f6d6174746572d9ea604d6c696e6b5f656c656374696f6ed9ea6044706f7374d9ea604d72656d6f76655f6d656d626572d9ea604d72656f70656e5f6d6174746572d9ea604b7365745f73756d6d617279d9ea60497365745f7469746c6581d9ea6045636c65726bf558403622c74f6bb4f561b41b0479eecfc3dd7ae55271d0a5a6bd4852c8e844e9ca00cdae9d50c94d416156d27a899ff5d6c6380d8c4aaf6e0e50961d91769c605e05a1d9ea6045636c65726ba2d9ea6049737563636573736f725820a2d114297d0c3aadc4572bb79b982b59a89ac298494293f0ba90cca8f2bc720ad9ea604d646f726d616e745f7469636b731bfffffffffffffffff6",
+      "hash": "EtijdyzSmTBU9CFhhE5myGZq92R5eJO3uBvpD2nCagA",
+      "id": "EtijdyzSmTBU9CFhhE5myGZq92R5eJO3uBvpD2nCagA",
+      "suite": "lattice-cbor-v1"
+    },
+    {
+      "bytesHex": "874d6c6174746963652d6f702d763258517265706c6963613a6d61747465723a776972652d686967682d646f726d616e7423726f6f743a49426d714d67796d56386f71325150744b4655786352537531736a764e7677374e4f5051705059364f56635820a2d114297d0c3aadc4572bb79b982b59a89ac298494293f0ba90cca8f2bc720a81582b4574696a64797a536d544255394346686845356d79475a7139325235654a4f337542767044326e43616741d9ea6049617574686f72697479d9ea6184d9ea604773756363656564d9ea6045636c65726bd9ea6389582b676757574a3649784f346753627a4a776c47586e586b495554415468386d6d4a2d446b6b7435316b4d447358517265706c6963613a6d61747465723a776972652d686967682d646f726d616e7423726f6f743a49426d714d67796d56386f71325150744b4655786352537531736a764e7677374e4f5051705059364f56635820a2d114297d0c3aadc4572bb79b982b59a89ac298494293f0ba90cca8f2bc720a5820a2d114297d0c3aadc4572bb79b982b59a89ac298494293f0ba90cca8f2bc720af682d9ea604c636c6f73655f6d6174746572d9ea604d72656f70656e5f6d617474657281d9ea6045636c65726bf4584045ab7fd82890d28c907bba1f8a81bddf40627585153e7170e8017fc3c8d040208d81b9452ae2c3d1c76fb24e7df9017de322233919f1ca4757161fd273d7d0011bfffffffffffffffef6",
+      "hash": "C2TYr1xX3W3NIPsfbZkaKRkNmhkIdifpmMHyE_fWm1I",
+      "id": "C2TYr1xX3W3NIPsfbZkaKRkNmhkIdifpmMHyE_fWm1I",
+      "suite": "lattice-cbor-v1"
+    },
+    {
+      "bytesHex": "874d6c6174746963652d6f702d763258517265706c6963613a6d61747465723a776972652d686967682d646f726d616e7423726f6f743a49426d714d67796d56386f71325150744b4655786352537531736a764e7677374e4f5051705059364f56635820a2d114297d0c3aadc4572bb79b982b59a89ac298494293f0ba90cca8f2bc720a81582b43325459723178583357334e49507366625a6b614b526b4e6d686b49646966706d4d4879455f66576d3149d9ea6049617574686f72697479d9ea6184d9ea604773756363656564d9ea6045636c65726bd9ea6389582b676757574a3649784f346753627a4a776c47586e586b495554415468386d6d4a2d446b6b7435316b4d447358517265706c6963613a6d61747465723a776972652d686967682d646f726d616e7423726f6f743a49426d714d67796d56386f71325150744b4655786352537531736a764e7677374e4f5051705059364f56635820a2d114297d0c3aadc4572bb79b982b59a89ac298494293f0ba90cca8f2bc720a5820a2d114297d0c3aadc4572bb79b982b59a89ac298494293f0ba90cca8f2bc720af682d9ea604c636c6f73655f6d6174746572d9ea604d72656f70656e5f6d617474657281d9ea6045636c65726bf4584045ab7fd82890d28c907bba1f8a81bddf40627585153e7170e8017fc3c8d040208d81b9452ae2c3d1c76fb24e7df9017de322233919f1ca4757161fd273d7d0011bfffffffffffffffff6",
+      "hash": "g-U6X7tZXQi3pgby8bA1vgxnn3gVOU53KO1pmc-1otk",
+      "id": "g-U6X7tZXQi3pgby8bA1vgxnn3gVOU53KO1pmc-1otk",
+      "suite": "lattice-cbor-v1"
+    }
+  ],
+  "capabilityCase": {
+    "case": "wire_high_dormant_ticks",
+    "honoredOperationId": "g-U6X7tZXQi3pgby8bA1vgxnn3gVOU53KO1pmc-1otk",
+    "quarantineReasons": [
+      [
+        "C2TYr1xX3W3NIPsfbZkaKRkNmhkIdifpmMHyE_fWm1I",
+        "premature_succession"
+      ]
+    ]
+  },
+  "expectAtFrontier": [],
+  "expectAtFullFrontier": {
+    "authorityQuarantine": [
+      [
+        "C2TYr1xX3W3NIPsfbZkaKRkNmhkIdifpmMHyE_fWm1I",
+        "premature_succession"
+      ]
+    ],
+    "quarantine": [
+      "C2TYr1xX3W3NIPsfbZkaKRkNmhkIdifpmMHyE_fWm1I"
+    ],
+    "state": {
+      "clerk": "resident",
+      "clerk_locked": false,
+      "members": [],
+      "posts": [],
+      "summary": "",
+      "title": ""
+    },
+    "winners": {
+      "clerk": "g-U6X7tZXQi3pgby8bA1vgxnn3gVOU53KO1pmc-1otk",
+      "clerk_locked": null,
+      "summary": null,
+      "title": null
+    }
+  },
+  "generatedBy": "Lattice.Sim",
+  "ops": [
+    {
+      "author": "clerk",
+      "command": "genesis clerk",
+      "deps": [],
+      "field": "clerk",
+      "hash": "EtijdyzSmTBU9CFhhE5myGZq92R5eJO3uBvpD2nCagA",
+      "id": "EtijdyzSmTBU9CFhhE5myGZq92R5eJO3uBvpD2nCagA",
+      "kind": "authority",
+      "mutation": "write",
+      "value": "clerk"
+    },
+    {
+      "author": "resident",
+      "command": "succeed clerk",
+      "deps": [
+        "EtijdyzSmTBU9CFhhE5myGZq92R5eJO3uBvpD2nCagA"
+      ],
+      "field": "clerk",
+      "hash": "C2TYr1xX3W3NIPsfbZkaKRkNmhkIdifpmMHyE_fWm1I",
+      "id": "C2TYr1xX3W3NIPsfbZkaKRkNmhkIdifpmMHyE_fWm1I",
+      "kind": "authority",
+      "mutation": "write",
+      "value": "resident"
+    },
+    {
+      "author": "resident",
+      "command": "succeed clerk",
+      "deps": [
+        "C2TYr1xX3W3NIPsfbZkaKRkNmhkIdifpmMHyE_fWm1I"
+      ],
+      "field": "clerk",
+      "hash": "g-U6X7tZXQi3pgby8bA1vgxnn3gVOU53KO1pmc-1otk",
+      "id": "g-U6X7tZXQi3pgby8bA1vgxnn3gVOU53KO1pmc-1otk",
+      "kind": "authority",
+      "mutation": "write",
+      "value": "resident"
+    }
+  ],
+  "oracleCarrierOps": [
+    {
+      "author": "E4R9D5IW7bJwNVT1cqMN7Iw+CwZZ0NtMVaQgoaLk5/o=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "genesis"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "E4R9D5IW7bJwNVT1cqMN7Iw+CwZZ0NtMVaQgoaLk5/o=",
+              "id": "VKtBEqqtbG9bqv337hH6PkaJ-YvPqx6hEXEmGlXe4nc",
+              "issuer": "E4R9D5IW7bJwNVT1cqMN7Iw+CwZZ0NtMVaQgoaLk5/o=",
+              "live": true,
+              "ops": [
+                "admit",
+                "close_matter",
+                "link_election",
+                "post",
+                "remove_member",
+                "reopen_matter",
+                "set_summary",
+                "set_title"
+              ],
+              "parent_id": null,
+              "replica": "replica:matter:wire-high-dormant#root:IBmqMgymV8oq2QPtKFUxcRSu1sjvNvw7NOPQpPY6OVc",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "NiLHT2u09WG0GwR57s/D3XrlUnHQpaa9SFLI6ETpygDNrp1QyU1BYVbSeomf9dbGOA2MSq9uDlCWHZF2nGBeBQ=="
+            }
+          ],
+          [
+            "map",
+            [
+              [
+                [
+                  "atom",
+                  "clerk"
+                ],
+                [
+                  "map",
+                  [
+                    [
+                      [
+                        "atom",
+                        "successor"
+                      ],
+                      [
+                        "bin",
+                        "otEUKX0MOq3EVyu3m5grWaiawphJQpPwupDMqPK8cgo="
+                      ]
+                    ],
+                    [
+                      [
+                        "atom",
+                        "dormant_ticks"
+                      ],
+                      [
+                        "int",
+                        "18446744073709551615"
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [],
+      "id": "EtijdyzSmTBU9CFhhE5myGZq92R5eJO3uBvpD2nCagA",
+      "kind": "authority",
+      "replica": "replica:matter:wire-high-dormant#root:IBmqMgymV8oq2QPtKFUxcRSu1sjvNvw7NOPQpPY6OVc",
+      "sig": "lB7krTC5jAqUJTMSP78SqPIA0mShS3wSWy2FCrEbl/qe/TAsR2dojqCtl+IFFKQ1zJTrn6iFt/wsREc8dRTLDQ==",
+      "v": 1
+    },
+    {
+      "author": "otEUKX0MOq3EVyu3m5grWaiawphJQpPwupDMqPK8cgo=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "succeed"
+          ],
+          [
+            "atom",
+            "clerk"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "otEUKX0MOq3EVyu3m5grWaiawphJQpPwupDMqPK8cgo=",
+              "id": "ggWWJ6IxO4gSbzJwlGXnXkIUTATh8mmJ-Dkkt51kMDs",
+              "issuer": "otEUKX0MOq3EVyu3m5grWaiawphJQpPwupDMqPK8cgo=",
+              "live": false,
+              "ops": [
+                "close_matter",
+                "reopen_matter"
+              ],
+              "parent_id": null,
+              "replica": "replica:matter:wire-high-dormant#root:IBmqMgymV8oq2QPtKFUxcRSu1sjvNvw7NOPQpPY6OVc",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "Rat/2CiQ0oyQe7ofioG930BidYUVPnFw6AF/w8jQQCCNgblFKuLD0cdvsk59+QF94yIjORnxykdXFh/Sc9fQAQ=="
+            }
+          ],
+          [
+            "int",
+            "18446744073709551614"
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "EtijdyzSmTBU9CFhhE5myGZq92R5eJO3uBvpD2nCagA"
+      ],
+      "id": "C2TYr1xX3W3NIPsfbZkaKRkNmhkIdifpmMHyE_fWm1I",
+      "kind": "authority",
+      "replica": "replica:matter:wire-high-dormant#root:IBmqMgymV8oq2QPtKFUxcRSu1sjvNvw7NOPQpPY6OVc",
+      "sig": "I29SZAn/k81wWWZswCmQ5iYOF6NJmnnwZaIom/Z416b9PGt/nmQIgHEqc79qB387uSIpSnsdyvfWYhJYPGdhAg==",
+      "v": 1
+    },
+    {
+      "author": "otEUKX0MOq3EVyu3m5grWaiawphJQpPwupDMqPK8cgo=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "succeed"
+          ],
+          [
+            "atom",
+            "clerk"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "otEUKX0MOq3EVyu3m5grWaiawphJQpPwupDMqPK8cgo=",
+              "id": "ggWWJ6IxO4gSbzJwlGXnXkIUTATh8mmJ-Dkkt51kMDs",
+              "issuer": "otEUKX0MOq3EVyu3m5grWaiawphJQpPwupDMqPK8cgo=",
+              "live": false,
+              "ops": [
+                "close_matter",
+                "reopen_matter"
+              ],
+              "parent_id": null,
+              "replica": "replica:matter:wire-high-dormant#root:IBmqMgymV8oq2QPtKFUxcRSu1sjvNvw7NOPQpPY6OVc",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "Rat/2CiQ0oyQe7ofioG930BidYUVPnFw6AF/w8jQQCCNgblFKuLD0cdvsk59+QF94yIjORnxykdXFh/Sc9fQAQ=="
+            }
+          ],
+          [
+            "int",
+            "18446744073709551615"
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "C2TYr1xX3W3NIPsfbZkaKRkNmhkIdifpmMHyE_fWm1I"
+      ],
+      "id": "g-U6X7tZXQi3pgby8bA1vgxnn3gVOU53KO1pmc-1otk",
+      "kind": "authority",
+      "replica": "replica:matter:wire-high-dormant#root:IBmqMgymV8oq2QPtKFUxcRSu1sjvNvw7NOPQpPY6OVc",
+      "sig": "eGuD79Jv2LRRlqew0bsecI/ng64A9mH7IKPmSyh3+xtYvIFkLHShpbqriVI2QHqySHZQ1jDmmucT8FcYgXluDw==",
+      "v": 1
+    }
+  ],
+  "perspectives": [],
+  "realmByPubkey": {
+    "E4R9D5IW7bJwNVT1cqMN7Iw+CwZZ0NtMVaQgoaLk5/o=": "clerk",
+    "otEUKX0MOq3EVyu3m5grWaiawphJQpPwupDMqPK8cgo=": "resident"
+  },
+  "replica": "replica:matter:wire-high-dormant#root:IBmqMgymV8oq2QPtKFUxcRSu1sjvNvw7NOPQpPY6OVc",
+  "scenario": "township_wire_high_dormant_ticks",
+  "scenarioKind": "adversarial",
+  "schema": {
+    "fields": {
+      "clerk": {
+        "authority": "clerk"
+      },
+      "clerk_locked": {
+        "default": false,
+        "gatedBy": "clerk",
+        "merge": "lww"
+      },
+      "members": {
+        "merge": "or_set"
+      },
+      "posts": {
+        "merge": "causal_list"
+      },
+      "summary": {
+        "default": "",
+        "merge": "lww"
+      },
+      "title": {
+        "default": "",
+        "merge": "lww"
+      }
+    },
+    "name": "Township.Matter"
+  }
+}

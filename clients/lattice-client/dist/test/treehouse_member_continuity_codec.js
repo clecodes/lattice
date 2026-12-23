@@ -144,7 +144,7 @@ test("the narrow decoded-argument adapter consumes real signed carrier decode an
     carrierOpsToSemanticOps([frame], {}, decoders);
     assert.deepEqual(captured, certificate);
     for (const position of [0, 1, 2]) {
-        for (const sentinel of [{ type: "invalid_beacon_integer" }, { type: "opaque_high_integer" }]) {
+        for (const sentinel of [{ type: "opaque_high_integer", value: 9007199254740992n }]) {
             const invalid = structuredClone(decoded);
             invalid[position] = sentinel;
             assert.equal(codec.memberContinuityCertificateFromDecodedArguments(invalid), null);

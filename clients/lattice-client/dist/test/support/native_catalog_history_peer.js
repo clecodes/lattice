@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { trustFixture } from "./export_treehouse_catalog_trust";
 import { carrierOpsToSemanticOps, decodeCarrierOpFrame } from "../../src/carrier";
+import { decodeCatalogCarrierOpFrame } from "../../src/treehouse_catalog_frame_reader";
 import { verifyCarrierOp, canonicalBytesForCarrierTerm, authorCarrierOp } from "../../src/codec";
 import { canonicalBase64Bytes } from "../../src/codec";
 import { ed25519 } from "@noble/curves/ed25519.js";
@@ -196,7 +197,7 @@ else if (process.argv[2] === "strict-portability") {
     const input = JSON.parse(readFileSync(0, "utf8"));
     console.log(JSON.stringify({ portable: input.histories.map(h => {
             try {
-                h.frames.map(decodeCarrierOpFrame);
+                h.frames.map(decodeCatalogCarrierOpFrame);
                 return true;
             }
             catch {

@@ -16,6 +16,7 @@ import type { ContinuationProfile } from "../../src/continuation";
 import { observeTreehouse, treehouseCommandDecoders } from "../../src/treehouse";
 import { deriveTreehouseCatalogCutoff } from "../../src/treehouse_catalog_cutoff";
 import { compareUtf8 } from "../../src/op";
+import { authorCarrierOpUnchecked } from "./unchecked_author";
 import {
   canonicalBytesForCatalogInventory, canonicalBytesForCatalogReplacementClaim, canonicalBytesForCatalogReplacementPossession,
   catalogBootstrapToCarrierTerm, catalogEntryToCarrierTerm, catalogInventoryId, catalogReplacementClaimToCarrierTerm,
@@ -121,7 +122,8 @@ export async function replacementHistory(base: ReplacementBase, prefix = "r316-t
     ["bin", b64(newCatalog.sign(canonicalBytesForCatalogReplacementPossession("catalog", value)) as Uint8Array)],
     ["bin", b64(newService.sign(canonicalBytesForCatalogReplacementPossession("service", value)) as Uint8Array)]];
   const op = (args: CarrierTerm[], overrides: Partial<Parameters<typeof authorCarrierOp>[0]> = {}) =>
-    authorCarrierOp({ replica: base.replica, signer: base.root, deps: [beacon.id], kind: "command", cap,
+    // Unchecked: some cases hold an integer the authoring helper does not sign (row 769); the bytes are the same.
+    authorCarrierOpUnchecked({ replica: base.replica, signer: base.root, deps: [beacon.id], kind: "command", cap,
       body: tuple(atom("replace_catalog_v1"), ["list", args]), ...overrides });
   const args = sign(claim);
   const replacement = await op(args);

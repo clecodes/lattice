@@ -143,13 +143,11 @@ defmodule LatticeNodeSpike.WsHandler do
   end
 
   defp handle_msg("push", %{"ops" => encoded}, %{peer: peer}) when is_list(encoded) do
-    case CarrierWire.decode_ops(encoded) do
-      {:ok, ops} ->
-        report = Peer.deliver(peer, ops)
-        CarrierWire.encode_push_result(report)
-
-      {:error, :malformed_op} ->
-        %{type: "error", reason: "malformed_op"}
+    with {:ok, ops} <- CarrierWire.decode_ops(encoded),
+         {:ok, report} <- Peer.push(peer, ops) do
+      CarrierWire.encode_push_result(report)
+    else
+      _refused -> %{type: "error", reason: "malformed_op"}
     end
   end
 

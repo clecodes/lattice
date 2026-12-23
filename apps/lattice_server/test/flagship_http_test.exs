@@ -6,17 +6,17 @@ defmodule LatticeServer.FlagshipHttpTest do
   setup do
     Lattice.Flagship.reset()
     listener = :"lattice_flagship_http_test_#{System.unique_integer([:positive])}"
-    port = HTTP.free_port()
 
     {:ok, _pid} =
       LatticeServer.start_http(
         listener: listener,
-        port: port,
+        port: 0,
         static_dir: Path.expand("../../../examples/flagship_demo", __DIR__),
         auto_story?: false,
         grant_targets: %{}
       )
 
+    port = :ranch.get_port(listener)
     on_exit(fn -> LatticeServer.stop_http(listener) end)
 
     {:ok, port: port}

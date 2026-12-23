@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   carrierDelegationsFromFrames,
   carrierOpsToSemanticOps,
+  localOpLogText,
   type CarrierOpFrame,
   type TauriInvoke,
 } from "@treetopdevs/lattice-client";
@@ -85,7 +86,7 @@ assert.deepEqual(TOWNSHIP_REALM_BY_PUBKEY, vector.realmByPubkey);
 const framesBeforePost = vector.clientDivergedCarrierOps.filter((frame) => frame.id !== postFixture.id);
 const localOpsBeforePost = carrierOpsToSemanticOps(framesBeforePost, vector.realmByPubkey);
 const values = new Map<string, string>([
-  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), JSON.stringify(localOpsBeforePost)],
+  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), localOpLogText(localOpsBeforePost)],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), "[]"],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), JSON.stringify(framesBeforePost)],
 ]);
@@ -517,7 +518,7 @@ const framesBeforeSummary = vector.clientDivergedCarrierOps.filter(
   (frame) => frame.id !== summaryFixture.id && frame.id !== postFixture.id,
 );
 const summaryValues = new Map<string, string>([
-  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), JSON.stringify(carrierOpsToSemanticOps(framesBeforeSummary, vector.realmByPubkey))],
+  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), localOpLogText(carrierOpsToSemanticOps(framesBeforeSummary, vector.realmByPubkey))],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), "[]"],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), JSON.stringify(framesBeforeSummary)],
 ]);
@@ -539,7 +540,7 @@ assert.deepEqual(
 assert.deepEqual(JSON.parse(summaryValues.get(storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY)) ?? "[]"), [summaryFixture]);
 
 const legacySummaryValues = new Map<string, string>([
-  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), JSON.stringify(carrierOpsToSemanticOps(framesBeforeSummary, vector.realmByPubkey))],
+  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), localOpLogText(carrierOpsToSemanticOps(framesBeforeSummary, vector.realmByPubkey))],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), JSON.stringify(framesBeforeSummary)],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), "[]"],
 ]);
@@ -668,7 +669,7 @@ function storageKey(key: string): string {
 
 function townshipValues(frames: CarrierOpFrame[]): Map<string, string> {
   return new Map([
-    [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), JSON.stringify(carrierOpsToSemanticOps(frames, vector.realmByPubkey))],
+    [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), localOpLogText(carrierOpsToSemanticOps(frames, vector.realmByPubkey))],
     [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), "[]"],
     [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), JSON.stringify(frames)],
   ]);
