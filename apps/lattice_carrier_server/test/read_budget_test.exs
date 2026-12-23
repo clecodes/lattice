@@ -65,6 +65,14 @@ defmodule LatticeCarrierServer.ReadBudgetTest do
     assert state.read_token_units < 1_000_000
   end
 
+  test "an idle connection never holds more than the burst" do
+    idle = bucket(state(start_holder(2)), 4_096_000, -60_000)
+    {reply, state} = handle(idle, %{type: "frontier"})
+
+    assert %{"type" => "frontier_result"} = reply
+    assert state.read_token_units == 4_095_000
+  end
+
   test "a read answered without the Holder keeps its reply and spends nothing" do
     exhausted = bucket(state(start_holder(2)), 0, 3_600_000)
 
