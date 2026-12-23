@@ -254,7 +254,9 @@ export async function admitAndGrant(
   if (!review.ok) return refuse(ceremonyRefusal(review.reason));
   const threads = threadFrames(ctx);
   const me = ctx.myKey()!;
-  for (const replica of review.threads.filter((r) => r.includes("#authority:"))) {
+  // Row 805: an ended Thread takes no grant, so whether this key could give one there does not matter.
+  const isEnded = (replica: string) => threadEnded(replica, ctx.store.profile(replica)?.frames ?? []);
+  for (const replica of review.threads.filter((r) => r.includes("#authority:") && !isEnded(r))) {
     const held = threads[replica] ?? [];
     if (held.length === 0) return refuse("thread_not_available");
     const live = liveTreehouseDelegations("Treehouse.Thread", held, replica);
@@ -266,13 +268,13 @@ export async function admitAndGrant(
   }
   let authored: Awaited<ReturnType<typeof authorTreehouseAdmitAndGrant>>;
   try {
-    authored = await authorTreehouseAdmitAndGrant({ signer, replica: space.replica, frames: space.frames, threadFrames: threads, acceptance });
+    authored = await authorTreehouseAdmitAndGrant({ signer, replica: space.replica, frames: space.frames, threadFrames: threads, acceptance, isEnded });
   } catch (error) {
     return refuse(ceremonyRefusal(error));
   }
-  // Row 805: a grant for a Thread that has ended (before this step or while custody signed) is discarded here:
-  // never stored, never sent. The check and the save run on the frames held now.
-  const grants = authored.grants.filter((g) => !threadEnded(g.replica, ctx.store.profile(g.replica)?.frames ?? []));
+  // Row 805: a grant for a Thread that ended while that grant was being signed is discarded here: never stored,
+  // never sent. The check and the save run on the frames held now.
+  const grants = authored.grants.filter((g) => !isEnded(g.replica));
   const frames = [...(authored.admit ? [authored.admit] : []), ...grants.map((g) => g.frame)];
   if (frames.length === 0) return ok({ admit: null, grants: [] });
   const judged = judgeNow(ctx, [
@@ -322,15 +324,22 @@ export async function signAcceptance(
 ): Promise<Outcome<string, CeremonyRefusal>> {
   const reviewed = reviewInvitation(ctx, invitationId, offerThreads);
   if (!reviewed.ok) return reviewed;
-  const held = spaceOf(ctx)!;
-  const ended = endedRefusal(held.replica, SPACE, held.frames);
-  if (ended !== null) return refuse(ended);
+  // Row 805: asked again after each wait on custody; the caller shows and stores what this returns.
+  const endedNow = () => {
+    const held = spaceOf(ctx)!;
+    return endedRefusal(held.replica, SPACE, held.frames);
+  };
+  const before = endedNow();
+  if (before !== null) return refuse(before);
   const signer = await signerOf(ctx);
   if (signer === null) return refuse("identity_unavailable");
   const space = spaceOf(ctx)!;
+  const ready = endedNow();
+  if (ready !== null) return refuse(ready);
   try {
     const acceptance = await signTreehouseAcceptance({ replica: space.replica, frames: space.frames, invitationId, signer });
-    return ok(encodeTreehouseAcceptance(acceptance));
+    const after = endedNow();
+    return after === null ? ok(encodeTreehouseAcceptance(acceptance)) : refuse(after);
   } catch (error) {
     return refuse(ceremonyRefusal(error));
   }

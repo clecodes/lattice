@@ -299,7 +299,7 @@ test("with one of two threads ended, admission skips it; removal and moderator c
   }
 });
 
-test("a thread that ends while custody signs an admit loses its grant; the admit is saved", async () => {
+test("a thread that ends while custody signs an admit gets no grant signed; the admit is saved", async () => {
   const group = await twoThreads(0);
   const joiner = testIdentity("joiner");
   const invitationId = await invite(group, [group.thread, group.second], joiner);
@@ -315,10 +315,12 @@ test("a thread that ends while custody signs an admit loses its grant; the admit
   });
   try {
     arm = true;
+    const signs = phone.signs.count;
     const admitted = await phone.session.admitAndGrant(acceptance);
     assert.ok(admitted.ok, JSON.stringify(admitted));
     assert.ok(admitted.value.admit);
     assert.equal(admitted.value.grants.length, 1);
+    assert.equal(phone.signs.count - signs, 3, "the admission and one grant, not two");
     assert.deepEqual(phone.store.profile(group.thread.replica)!.outbox, []);
   } finally {
     await phone.close();
@@ -327,9 +329,9 @@ test("a thread that ends while custody signs an admit loses its grant; the admit
 
 /**
  * A bounded Thread (`#authority:`) with a root the test can still sign as, so it can end it. The admin holds an
- * all-ops grant from that root, as in the demo start group (row 641). Referenced by the Space.
+ * all-ops grant from that root, as in the demo start group (row 641), unless told otherwise. Referenced by the Space.
  */
-async function boundedThread(group: Group): Promise<Log & { root: TestIdentity }> {
+async function boundedThread(group: Group, adminHoldsGrant = true): Promise<Log & { root: TestIdentity }> {
   const { admin } = group;
   const root = testIdentity("thread-root");
   const ops = [...treehouseCommandDecoders("Treehouse.Thread").keys()];
@@ -352,13 +354,13 @@ async function boundedThread(group: Group): Promise<Log & { root: TestIdentity }
   group.space.frames.push(
     await authorAs(admin, "Treehouse.Space", group.space.frames, { command: "create_thread", title: "Bounded", threadReplica: replica }, rootCap(group.space.frames)),
   );
-  return { replica, frames: [genesis, title, grant], root };
+  return { replica, frames: [genesis, title, ...(adminHoldsGrant ? [grant] : [])], root };
 }
 
-test("an ended bounded thread: the live thread is admitted and the ended one is not written", async () => {
+for (const adminHoldsGrant of [true, false]) test(`an ended bounded thread, admin ${adminHoldsGrant ? "with" : "without"} a grant there: the live thread is admitted and nothing is signed for the ended one`, async () => {
   // An invitation scopes at most two Threads: the fixture's live one and the bounded one.
   const group = await buildGroup({ members: 0 });
-  const bounded = await boundedThread(group);
+  const bounded = await boundedThread(group, adminHoldsGrant);
   const joiner = testIdentity("joiner");
   const invitationId = await invite(group, [group.thread, bounded], joiner);
   const acceptance = encodeTreehouseAcceptance(await accept(group, group.space.frames, joiner, invitationId));
@@ -366,14 +368,66 @@ test("an ended bounded thread: the live thread is admitted and the ended one is 
   try {
     await phone.store.adopt(bounded.replica, "Treehouse.Thread");
     await phone.deliver(bounded.replica, bounded.frames);
+    if (!adminHoldsGrant) assert.deepEqual(await phone.session.admitAndGrant(acceptance), refused("thread_key_unavailable"), "while it lives");
     await end(phone, bounded.replica, bounded.root);
+    const signs = phone.signs.count;
     const before = held(phone, bounded.replica).map((f) => f.id);
     const admitted = await phone.session.admitAndGrant(acceptance);
     assert.ok(admitted.ok, JSON.stringify(admitted));
     assert.ok(admitted.value.admit);
     assert.equal(admitted.value.grants.length, 1, "the live thread's grant only");
+    assert.equal(phone.signs.count - signs, 3, "the admission, and the live thread's grant (its delegation and its op)");
     assert.deepEqual(held(phone, bounded.replica).map((f) => f.id), before);
     assert.deepEqual(phone.store.profile(bounded.replica)!.outbox, []);
+  } finally {
+    await phone.close();
+  }
+});
+
+for (const during of ["status", "sign"] as const) test(`a group that ends during custody ${during}: no acceptance is given out`, async () => {
+  const group = await twoThreads(0);
+  const joiner = testIdentity("joiner");
+  const invitationId = await invite(group, [group.thread, group.second], joiner);
+  let phone!: CommandPhone;
+  let arm = false;
+  const endNow = async () => {
+    if (!arm) return;
+    arm = false;
+    await end(phone, group.space.replica, group.admin);
+  };
+  phone = await open(group, { as: () => joiner, ...(during === "status" ? { onStatus: endNow } : { onSign: endNow }) });
+  try {
+    const signs = phone.signs.count;
+    arm = true;
+    assert.deepEqual(await phone.session.signAcceptance(invitationId, [group.thread.replica, group.second.replica]), refused("group ended"));
+    assert.equal(arm, false, "the group ended during the call");
+    assert.equal(phone.signs.count - signs, during === "status" ? 0 : 1);
+  } finally {
+    await phone.close();
+  }
+});
+
+test("in an ended group the People tab still lists open invitations with Revoke, and no Invite", async () => {
+  const { peopleScreen } = await import("../../src/ui/people_view");
+  const group = await twoThreads(0);
+  const joiner = testIdentity("joiner");
+  const invitationId = await invite(group, [group.thread, group.second], joiner);
+  const phone = await open(group);
+  const screen = (admin: Parameters<typeof peopleScreen>[1] = []) => {
+    const m = phone.session.read();
+    return peopleScreen({ roster: m.roster, invitations: m.invitations, abilities: m.abilities, spaceReplica: group.space.replica }, admin, () => "Robin");
+  };
+  // A ceremony on this phone for the same invitation: its row goes, so the invitation must be listed instead.
+  const tracked = [{ recipient: joiner.pubkey, invitationId, petname: null, step: "invitation_shown" }] as unknown as Parameters<typeof peopleScreen>[1];
+  try {
+    await end(phone, group.space.replica);
+    for (const ended of [screen(), screen(tracked)]) {
+      assert.equal(ended.inviteAction, null);
+      assert.deepEqual(ended.inProgress, []);
+      assert.deepEqual(ended.outstanding, [{ invitationId, recipient: joiner.pubkey, name: "Robin", revoke: true }]);
+    }
+    assert.ok((await phone.session.revokeInvitation(invitationId)).ok);
+    assert.deepEqual(screen().outstanding, []);
   } finally {
     await phone.close();
   }

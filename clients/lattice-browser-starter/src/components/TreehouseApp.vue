@@ -112,7 +112,7 @@ async function run(label: string, fn: () => Promise<void>) {
 
 async function sendPost() {
   const text = postText.value.trim();
-  if (!text || !props.identity || !props.threadEndpoint) return;
+  if (!text || !props.identity || !props.threadEndpoint || threadEnded.value) return;
   await run("Signed and queued Treehouse post.", async () => {
     const frame = await authorTreehouseCommand({
       product: "Treehouse.Thread",
@@ -122,14 +122,14 @@ async function sendPost() {
       capId: postCap.value,
       command: { command: "post", text },
     });
-    postText.value = "";
     await props.onAppendFrame(props.threadEndpoint!.replica, frame);
+    postText.value = "";
   });
 }
 
 async function submitEdit(postId: string) {
   const text = editText.value.trim();
-  if (!text || !props.identity || !props.threadEndpoint) return;
+  if (!text || !props.identity || !props.threadEndpoint || threadEnded.value) return;
   await run("Signed and queued Treehouse post edit.", async () => {
     const frame = await authorTreehouseCommand({
       product: "Treehouse.Thread",
@@ -139,14 +139,14 @@ async function submitEdit(postId: string) {
       capId: editCap.value,
       command: { command: "author_edit", postId, targetId: postId, text },
     });
+    await props.onAppendFrame(props.threadEndpoint!.replica, frame);
     editingPostId.value = null;
     editText.value = "";
-    await props.onAppendFrame(props.threadEndpoint!.replica, frame);
   });
 }
 
 async function archiveThread(unauthorized: boolean) {
-  if (!props.identity || !props.threadEndpoint) return;
+  if (!props.identity || !props.threadEndpoint || threadEnded.value) return;
   const label = unauthorized
     ? "Authored unauthorized archive_thread op (check Quarantine Inspector)."
     : "Signed and queued archive_thread.";

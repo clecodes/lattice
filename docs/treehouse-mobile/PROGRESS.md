@@ -87,7 +87,6 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Row 641: a Space slot can be spent for good | if the pool fills between the two claims the Space stays reserved with no Thread (`full_after_space`); slots are never given back; the operator reset is removing `<dir>/slots` | row 623, row 641 |
 | Row 641: BEAM reader not run on the chained grant | Elixir `Authority.analyze` has not judged root, founder and member over an unpinned bounded Thread; the TypeScript judge and the slot smoke (root to member) agree | row 641 follow-up |
 | Row 641: screens not rendered | Choose's Start, the Start screen and the reconnect into the Group ran only as typed code and pure views; no simulator run | row 641 follow-up |
-| Row 805: an ended Thread can still stop an admit | from reading lattice-client, not tested: its admit helper authors a grant for every scoped Thread before this app drops the ended ones, so a Thread where this key holds no grant to author from (or the joiner has a revoked or lapsed one) refuses the whole admit | row 805 follow-up |
 | Row 805: ops already in the outbox | an op signed before the tombstone arrived is still sent and judged as before; a tombstone landing between the last check and the queued store write is not seen | row 805 |
 | Row 805: screens not rendered | the thread footer, Group banner and Invite line ran only as typed code and pure helpers | row 805 |
 | G-2 no self-service replica provisioning | no Start a group, New thread or rollover | 05 |
@@ -204,6 +203,17 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 ## Log
 
 Newest first.
+
+### 2026-12-23 · fix(treehouse-mobile): an ended Thread never blocks an admit (row 805 review)
+
+From the first review round of row 805 (Codex Sol and Neon). `authorTreehouseAdmitAndGrant` takes an optional `isEnded`,
+asked while planning and again before each grant is signed: an ended Thread needs no key or grant from the admin and
+nothing is signed for it. `signAcceptance` asks whether the Group ended again after custody answers and after it signs. In an
+ended Group the People tab lists every open invitation with Revoke, which replaces the known limit in the entry below.
+The browser starter's Treehouse buttons check again before signing, and keep the typed text when a save is refused.
+
+Ran: `tsc --noEmit`, `npm test`, lattice-client conformance and treehouse, browser starter test and typecheck. Tier: Core.
+Not run: any smoke script, Simulator or device.
 
 ### 2026-12-23 · fix(treehouse-mobile): ending a log never stops taking access away (row 805)
 
