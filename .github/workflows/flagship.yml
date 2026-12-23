@@ -371,6 +371,8 @@ jobs:
         run: node --test scripts/tests/workflow_secret_boundary.mjs
       - name: CI routing contract
         run: node --test scripts/tests/flagship_routing.mjs
+      - name: CI download retry contract
+        run: node --test scripts/tests/ci_download_retries.mjs
       - name: Committed TS client dist matches build
         # The package exports and the shells' file: dependency resolve to dist/src/index.js, so a src
         # edit committed without its rebuilt dist leaves them running the old code (c9a8748ec). The step
