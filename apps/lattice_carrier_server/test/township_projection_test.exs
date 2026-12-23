@@ -20,6 +20,7 @@ defmodule LatticeCarrierServer.TownshipProjectionTest do
     # The server binds a free port; the restart below must come back on the same one.
     server = spawn_server(0, observer)
     fixed_port = elem(server, 1)
+    assert fixed_port in 1..65_535
 
     topic = "township:stable-server:#{System.unique_integer([:positive])}"
 
@@ -81,6 +82,7 @@ defmodule LatticeCarrierServer.TownshipProjectionTest do
     # The server binds a free port; the restart below must come back on the same one.
     server = spawn_server(0, observer, relay_identity, source_path)
     fixed_port = elem(server, 1)
+    assert fixed_port in 1..65_535
 
     topic = "township:stable-relay:#{System.unique_integer([:positive])}"
 
@@ -167,6 +169,7 @@ defmodule LatticeCarrierServer.TownshipProjectionTest do
     # The server binds a free port; the restart below must come back on the same one.
     server = spawn_server(0, observer, relay_identity, source_path)
     fixed_port = elem(server, 1)
+    assert fixed_port in 1..65_535
     topic = "township:stable-feed:#{System.unique_integer([:positive])}"
 
     projection =

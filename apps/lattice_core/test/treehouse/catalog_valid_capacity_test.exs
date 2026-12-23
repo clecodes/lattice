@@ -14,6 +14,7 @@ defmodule Treehouse.CatalogValidCapacityTest do
   test "genuine portable evidence distinguishes exact saved and proposed envelope capacity", %{
     tmp_dir: directory
   } do
+    on_exit(fn -> File.rm_rf!(directory) end)
     path = Path.join(directory, "client.json")
     assert client(["produce", path]) == %{"produced" => true}
     assert_both_runtimes(path)
@@ -24,6 +25,7 @@ defmodule Treehouse.CatalogValidCapacityTest do
   test "independent BEAM maximum with a matching saved proof agrees in the actual client", %{
     tmp_dir: directory
   } do
+    on_exit(fn -> File.rm_rf!(directory) end)
     path = Path.join(directory, "beam.json")
     File.write!(path, Jason.encode!(beam_bundle()))
     assert_both_runtimes(path)

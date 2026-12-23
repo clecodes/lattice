@@ -1,5 +1,5 @@
 defmodule Treehouse.CatalogTrustTest do
-  # Not async: the three overflow tests evaluate about 1,023 retained artifacts several times each.
+  # Not async: the four overflow tests evaluate about 1,023 retained artifacts several times each.
   # Beside the other async modules one call took over 10 s on a hosted runner, and a test hit its
   # limit (backlog row 742). The rest of the module takes about 4 s.
   use ExUnit.Case, async: false
