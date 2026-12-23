@@ -226,7 +226,7 @@ defmodule LatticeCarrierServer.Holder do
   def format_status(status) do
     Map.new(status, fn
       {:state, %{identity: %Identity{} = identity} = state} ->
-        state = Map.replace(state, :snapshot, nil)
+        state = Map.delete(state, :snapshot)
         {:state, %{state | identity: %{identity | priv: :redacted}}}
 
       other ->

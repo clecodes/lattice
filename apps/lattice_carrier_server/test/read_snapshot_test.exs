@@ -150,8 +150,10 @@ defmodule LatticeCarrierServer.ReadSnapshotTest do
     state = :sys.get_state(holder)
     assert state.snapshot
 
-    assert %{state: %{snapshot: nil, identity: %{priv: :redacted}}} =
+    assert %{state: %{identity: %{priv: :redacted}} = formatted} =
              Holder.format_status(%{state: state})
+
+    refute Map.has_key?(formatted, :snapshot)
   end
 
   defp drain(holder, kind, have, cursor \\ nil, pages \\ []) do
