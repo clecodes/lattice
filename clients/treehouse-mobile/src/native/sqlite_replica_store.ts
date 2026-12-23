@@ -2,6 +2,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { CarrierOpFrame } from "@treetopdevs/lattice-client";
 import type { Clock, HeldProfile, HeldReplica, ReplicaStore, TreehouseProduct } from "../session/ports";
+import { productOfReplica } from "../session/route_validators";
 
 // M1a.2: the ReplicaStore over SQLite. One database per device identity. The schema is the one in 07:
 // inserts only, `authored` and `acked` move 0 to 1 and never back, no DELETE on frame, and each write is
@@ -106,7 +107,8 @@ export class SqliteReplicaStore implements ReplicaStore {
     const held = new Map<string, Held>();
     for (const r of replicas) {
       if (r.product !== "Treehouse.Space" && r.product !== "Treehouse.Thread") throw new Error(`unknown_product ${r.product}`);
-      held.set(r.replica, { product: r.product, frames: [], outbox: [], acked: [], firstSeen: new Map(), nextSeq: 0 });
+      // The name states the product (row 733): a stored value that contradicts it is read as the name says.
+      held.set(r.replica, { product: productOfReplica(r.replica) ?? r.product, frames: [], outbox: [], acked: [], firstSeen: new Map(), nextSeq: 0 });
     }
     // A row whose JSON does not parse makes its replica unreadable, not the whole store (closing review,
     // Codex): the intact replicas are still published for reading, so the problem card's Export can offer an
@@ -170,6 +172,7 @@ export class SqliteReplicaStore implements ReplicaStore {
 
   adopt(replica: string, product: TreehouseProduct): Promise<void> {
     return this.write(replica, async (db, current) => {
+      if ((productOfReplica(replica) ?? product) !== product) throw new Error("replica_product_mismatch");
       if (current) {
         if (current.product !== product) throw new Error("replica_product_mismatch");
         return null;

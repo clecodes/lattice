@@ -1,5 +1,6 @@
 import type { CarrierOpFrame } from "@treetopdevs/lattice-client";
 import type { Clock, HeldProfile, HeldReplica, ReplicaStore, TreehouseProduct } from "../ports";
+import { productOfReplica } from "../route_validators";
 
 // In-memory ReplicaStore for Core tests. The "disk" outlives a store object, so a test can restart a
 // session over the same durable state. Writes are copy-on-write and only ever add: frames and outbox ids
@@ -31,7 +32,9 @@ export class MemoryReplicaStore implements ReplicaStore {
   ) {}
 
   async open(): Promise<void> {
-    this.held = new Map([...this.disk.replicas].map(([replica, entry]) => [replica, copy(entry)]));
+    this.held = new Map(
+      [...this.disk.replicas].map(([replica, entry]) => [replica, { ...copy(entry), product: productOfReplica(replica) ?? entry.product }]),
+    );
   }
 
   replicas(): HeldReplica[] {
@@ -49,6 +52,7 @@ export class MemoryReplicaStore implements ReplicaStore {
 
   adopt(replica: string, product: TreehouseProduct): Promise<void> {
     return this.write(replica, (current) => {
+      if ((productOfReplica(replica) ?? product) !== product) throw new Error("replica_product_mismatch");
       if (current) {
         if (current.product !== product) throw new Error("replica_product_mismatch");
         return null;

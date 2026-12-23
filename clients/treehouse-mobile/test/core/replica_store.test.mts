@@ -122,6 +122,39 @@ for (const c of REPLICA_STORE_CONTRACT) {
   });
 }
 
+test("a replica product is the one its name says, whatever row is stored (row 733)", async () => {
+  const { SqliteReplicaStore } = await import("../../src/native/sqlite_replica_store");
+  const { MemoryReplicaDisk, MemoryReplicaStore } = await import("../../src/session/memory/replica_store");
+  const { ManualClock } = await import("../../src/session/memory/clock");
+  const space = "replica:treehouse:space:wrongrow";
+  const path = tempDb();
+  const clock = new ManualClock(1_000);
+  await new SqliteReplicaStore(async () => nodeSqliteDb(path), clock).open();
+  const raw = new DatabaseSync(path);
+  raw.prepare("INSERT INTO replica (replica, product) VALUES (?, ?)").run(space, "Treehouse.Thread");
+  raw.close();
+  const disk = new MemoryReplicaDisk();
+  disk.replicas.set(space, { product: "Treehouse.Thread", frames: [], outbox: [], acked: [], firstSeen: {} });
+
+  for (const store of [new SqliteReplicaStore(async () => nodeSqliteDb(path), clock), new MemoryReplicaStore(disk, clock)]) {
+    await store.open();
+    assert.deepEqual(store.replicas(), [{ replica: space, product: "Treehouse.Space" }]);
+    await store.adopt(space, "Treehouse.Space");
+    await assert.rejects(store.adopt(space, "Treehouse.Thread"), /replica_product_mismatch/);
+  }
+});
+
+test("a first adopt that contradicts the replica name is refused (row 733)", async () => {
+  const { SqliteReplicaStore } = await import("../../src/native/sqlite_replica_store");
+  const { MemoryReplicaStore } = await import("../../src/session/memory/replica_store");
+  for (const store of [new SqliteReplicaStore(async () => nodeSqliteDb(tempDb())), new MemoryReplicaStore()]) {
+    await store.open();
+    await assert.rejects(store.adopt("replica:treehouse:space:a", "Treehouse.Thread"), /replica_product_mismatch/);
+    await assert.rejects(store.adopt("replica:treehouse:thread:a", "Treehouse.Space"), /replica_product_mismatch/);
+    assert.deepEqual(store.replicas(), [], "no row");
+  }
+});
+
 test("no statement deletes or updates frame json", () => {
   const raw = readFileSync(new URL("../../src/native/sqlite_replica_store.ts", import.meta.url), "utf8");
   // Comments first, so an apostrophe in prose cannot open a "string" that hides a statement.

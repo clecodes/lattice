@@ -201,6 +201,13 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-23 · fix(treehouse-mobile): take a replica product from its name (row 733)
+
+- Both replica stores read a Treehouse replica product from its name prefix on open, and refuse an adopt
+  that contradicts it, the first one included. No SQL write changes a stored row.
+- Ran: two new `replica_store.test.mts` cases failed first, then passed; the Core suite (571/571);
+  `tsc --noEmit` clean. Tier: Core. Not run: expo-sqlite on a Simulator or device.
+
 ### 2026-12-23 · fix(treehouse-mobile): check the route set before adopting (row 661)
 
 - `openAppSession` now refuses, before it opens the replica store, a route set that fails the set check or
