@@ -16,6 +16,7 @@ defmodule LatticeCore.MixProject do
         extras: [
           "../../docs/lattice2_design.md",
           "../../docs/threat_model_v2.md",
+          "../../docs/threat_model_current.md",
           "../../docs/path_to_real.md"
         ]
       ]

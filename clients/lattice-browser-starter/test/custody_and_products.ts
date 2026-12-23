@@ -10,7 +10,7 @@ import {
   type CarrierTerm,
 } from "@treetopdevs/lattice-client";
 import type { FeedState, ShellHost } from "@treetopdevs/lattice-shell-kit/sync";
-import { BrowserEcosystemHost, type DemoEndpoint } from "../src/lib/browser_host";
+import { BrowserEcosystemHost, demoRoleFromQuery, type DemoEndpoint } from "../src/lib/browser_host";
 import {
   createIdentityFromSeedHex,
   MemoryDemoStorage,
@@ -1299,6 +1299,16 @@ function testConsentRequestIdBytes() {
   assert.equal(actual.state.holder, expected.state.holder);
 }
 
+/** Only a missing `?role=` means the default; a name that is not served is refused, never opened as the steward. */
+function testDemoRoleFromQuery() {
+  assert.equal(demoRoleFromQuery(""), "steward");
+  for (const role of ["steward", "neighbor", "observer"]) assert.equal(demoRoleFromQuery(`?role=${role}`), role);
+  for (const role of ["founder", "root", ""]) {
+    assert.throws(() => demoRoleFromQuery(`?role=${role}`), new RegExp(`^Error: No demo identity is named "${role}"`));
+  }
+}
+
+testDemoRoleFromQuery();
 await testCustodyAndStorage();
 await testToolshedDualSignedCustodyAndOverdue();
 await testShedAndTownshipQuarantine();
