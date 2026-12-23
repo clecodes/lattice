@@ -13,13 +13,13 @@ import type { Delivery, PostRefusalReason, Removed } from "../session/projection
 // "password", or a send time; and none of Plan 178's prohibited phrases. strings.test.mts enforces both.
 
 /** The one approved hosting sentence, short form for cards (01, "Hosting sentence"). */
-/** Row 805: a log its root has ended. Each says which one, and that nothing on this phone is lost. */
-export const THREAD_ENDED = "This thread has ended. Its history stays on this phone.";
-export const GROUP_ENDED = "This group has ended. Its history stays on this phone.";
-
 export const HOSTING_SENTENCE =
   "The relay keeps a readable copy of this group. Its operator can read it and can take the relay offline. " +
   "The relay cannot write messages in your name or change who is a member, and it cannot erase what is already on your phone.";
+
+/** Row 805: a log its root has ended. Each says which one, and that nothing on this phone is lost. */
+export const THREAD_ENDED = "This thread has ended. Its history stays on this phone.";
+export const GROUP_ENDED = "This group has ended. Its history stays on this phone.";
 
 /** Shown when the relay refuses this phone's key at the hello (04, join step 4; 03 pill "Relay refused this phone"). */
 export const NO_RELAY_ACCESS = "The relay does not know this phone yet. Ask the admin to check relay access.";

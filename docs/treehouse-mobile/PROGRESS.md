@@ -65,7 +65,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | M2.3 QR | todo | - | |
 | M2.4 People tab, invite screens, revoke | doing (M2 exit run on two simulators ran its beats on 2026-11-30 with scaffolding: the admin was the demo-founder role and the joiner key reached the relay manifest through the relay script, so "through the app alone" was not met as written; open: QR is M2.3, Person Save and Clear not run on a device; the first-tap problem on Create invitation did not recur in simulator pass 2 (Known gaps)) | Simulator | M2 exit run (`docs/treehouse-mobile/evidence/m2_exit_record.md`, `m2_exit_01` to `m2_exit_25`, `m2_exit_observer.txt`): fresh joiner install on C6AA2B68, admin on 0CD290A4, local relay; People roster with the petname, an invitation in progress, Revoke of an unused invitation, Person screen, joiner relaunch at Show your acceptance (operator's account; the committed before, after and copied acceptance files are byte-identical, but no still shows the relaunch); observer (no app imports, shared judge) counts one `issue_invitation`, one `admit_member`, one Thread grant and the post for the joiner, and one `revoke_invitation` of the other key's invitation, 0 not counted. Earlier, Core: PR review round 1 (ceremony scope, spent invitations, Cancel signs nothing) and round 2 (stuck admitted ceremonies end or restart, stale Done copy, Invite screen guards): `admin_scope.test.mts` 11/11 (scripted session), see Log. `revoke_invitation.test.mts` 4/4, `invite_screen.test.mts` 7/7 (the Admit panel after a refusal now also offers Revoke), `people_tab.test.mts` 5/5, `admin_app_ceremony.test.mts` 1/1 (Core twin of the exit run over the loopback relay), `loopback_demo.test.mts` 3/3, `app_session.test.mts` 13/13, `ceremony_saga.test.mts` 6/6, `ceremony_crash.test.mts` 32/32 alone plus 3 new revoke and step-gap cases; the screens' Simulator evidence is the M2 exit run above (Person Save and Clear typecheck only) |
 | M2.5 Member management | doing (row 638: commands, Person actions with confirmations, removed-phase refusal and removal line, petnames read model, all at Core; nothing in this row was seen on a simulator, so the Simulator gate of 06 is not met) | Core | `people_commands.test.mts` 22/22, `person_screen.test.mts` 5/5 (with the petnames read model; review round 1 added the missing-Thread, grants-during-signing, roleParent-order and Person-action cases; round 2 a grant between the saves, `removal_incomplete`, a recipient removed and a Thread added while custody signs), `people_vectors.test.mts` 3/3 (Sim `treehouse_space_roles` and `treehouse_space_membership` at the two frontiers Sim publishes per vector, plus the causal past of the removal, whose expected members are replayed from Sim's full-frontier events, and the pre-sign holder gate against a really signed candidate), `started_group_people.test.mts` 2/2, `people_two_phones.test.mts` 5/5 (local BEAM relay, two admitted phones, observer pull judged by `observeTreehouse`); `npm run demo:people` prints PEOPLE_DEMO OK |
-| Row 805 ended log is read-only | done (Core; screens not rendered; no simulator or device run) | Core | `ended_log.test.mts` 7/7 |
+| Row 805 ended log is read-only | done (Core; screens not rendered; no simulator or device run) | Core | `ended_log.test.mts` 11/11 |
 | M3 polish and first phones | todo | - | |
 | M4 Android | todo | - | |
 
@@ -203,6 +203,17 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 ## Log
 
 Newest first.
+
+### 2026-12-23 · test(treehouse-mobile): cover every ended-log guard (row 805)
+
+From the review of row 805: two guards could be removed with the suite still green. Each guard in the mobile diff was
+then removed one at a time and `ended_log.test.mts` run; the survivors got a test (an ended bounded Thread with no key
+policy, a Group ending while the grants of a saved admit or the rest of a removal are signed, the shared pre-judge,
+two copy and button cases). After that one removal still passes: the per-frame check in the enrollment save, which no
+session call reaches (the grant filter just above it asks first); it is kept as the save-time check. The two copy pins now use the exported constant or are dropped, and the constants moved below
+`HOSTING_SENTENCE`. The browser starter's `logEnded` now takes the replica from its caller. Ran: `tsc --noEmit`
+(exit 0) and `npm test` here, and in the browser starter `npm test`, its typecheck and `vite build`. Not run: any
+smoke script, Simulator or device. Tier: Core.
 
 ### 2026-12-23 · feat(treehouse-mobile): read-only ended log, and say which (row 805)
 
