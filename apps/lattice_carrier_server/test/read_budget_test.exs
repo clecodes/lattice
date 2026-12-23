@@ -71,6 +71,8 @@ defmodule LatticeCarrierServer.ReadBudgetTest do
 
     assert %{"type" => "frontier_result"} = reply
     assert state.read_token_units == 4_095_000
+    # The refill time moves up to now, so the same idle minute is not counted twice.
+    assert state.read_refilled_at_ms >= idle.read_refilled_at_ms + 60_000
   end
 
   test "a read answered without the Holder keeps its reply and spends nothing" do
