@@ -181,20 +181,22 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
 
     os_pid = port |> Port.info(:os_pid) |> elem(1)
 
-    case process_token(os_pid) do
-      {:ok, token} ->
-        on_exit(fn -> terminate(os_pid, token) end)
+    token =
+      case process_token(os_pid) do
+        {:ok, token} ->
+          on_exit(fn -> terminate(os_pid, token) end)
+          token
 
-      :error ->
-        # No token means no guarded kill. Closing the port gives the pilot
-        # stdin EOF, on which it halts itself once it reaches its reader.
-        output = drain(port)
-        if Port.info(port), do: Port.close(port)
-        flunk("process token unavailable for pid #{os_pid}:\n#{output}")
-    end
+        :error ->
+          # No token means no guarded kill. Closing the port gives the pilot
+          # stdin EOF, on which it halts itself once it reaches its reader.
+          output = drain(port)
+          if Port.info(port), do: Port.close(port)
+          flunk("process token unavailable for pid #{os_pid}:\n#{output}")
+      end
 
     seen = await(port, %{instances: %{}, lines: []}, [:pilot | wait])
-    Map.merge(seen, %{port: port, os_pid: os_pid})
+    Map.merge(seen, %{port: port, os_pid: os_pid, token: token})
   end
 
   defp await(_port, seen, []), do: seen
@@ -250,14 +252,27 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
     end
   end
 
-  @doc "Kills `os_pid` only while its start token is still `token`."
-  def terminate(os_pid, token) do
-    if process_token(os_pid) == {:ok, token} do
-      _ = System.cmd("kill", ["-9", Integer.to_string(os_pid)], stderr_to_stdout: true)
+  @doc """
+  Kills `os_pid` only while its start token is still `token`. The process is
+  stopped and verified again first: a stopped process does not exit by itself,
+  so its pid cannot pass to another between that check and the kill. Anything
+  else the second read finds is continued. `opts` replace the token read and the
+  signal for tests.
+  """
+  def terminate(os_pid, token, opts \\ []) do
+    read = Keyword.get(opts, :read, &process_token/1)
+    signal = Keyword.get(opts, :signal, &signal/2)
+
+    if read.(os_pid) == {:ok, token} do
+      signal.("STOP", os_pid)
+      signal.(if(read.(os_pid) == {:ok, token}, do: "KILL", else: "CONT"), os_pid)
     end
 
     :ok
   end
+
+  defp signal(name, os_pid),
+    do: System.cmd("kill", ["-" <> name, Integer.to_string(os_pid)], stderr_to_stdout: true)
 
   defp process_token(os_pid) do
     case proc_start_token(os_pid) do
@@ -291,8 +306,8 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
     end
   end
 
-  def kill(%{port: port, os_pid: os_pid}) do
-    {_output, 0} = System.cmd("kill", ["-9", Integer.to_string(os_pid)], stderr_to_stdout: true)
+  def kill(%{port: port, os_pid: os_pid, token: token}) do
+    :ok = terminate(os_pid, token)
     assert_receive {^port, {:exit_status, _status}}, 10_000
   end
 
