@@ -5170,6 +5170,12 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Rejected</dt><dd>Restarting the holder: the new one would serve whatever the file holds without comparing it to what was acknowledged, and would drop readers. An operator-only command, which still needs a person. Accepting any valid log found on disk, which could accept a rolled-back history.</dd>
 <dt>Status</dt><dd>Assumed under delegation. A third finding about a fence raised during a readiness check goes to the operator (rule 3).</dd>
 </dl></section>
+<section id="d1022"><h2><span>D-1022</span> Where the row 807 rule applies</h2><dl>
+<dt>When</dt><dd>2026-12-23, row 807</dd>
+<dt>Decision</dt><dd>The rule covers what carries op frames or is read by both runtimes: carrier messages, the offline invitation, catalog artifacts and the catalog binding payload. Join requests, offers, acceptances, the pairing handoff, routes and the demo manifest keep their own readers. Standalone values are read as before.</dd>
+<dt>Reason</dt><dd>The row is about two readers agreeing, and the others have only one known reader.</dd>
+<dt>Status</dt><dd>Assumed under delegation. Two reviews passed. Details follow D-1005 until the merge.</dd>
+</dl></section>
 </main>
 </body>
 </html>
