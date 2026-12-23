@@ -237,7 +237,9 @@ export async function admitAndGrant(
   const threads = threadFrames(ctx);
   const me = ctx.myKey()!;
   for (const replica of review.threads.filter((r) => r.includes("#authority:"))) {
-    const live = liveTreehouseDelegations("Treehouse.Thread", threads[replica] ?? [], replica);
+    const held = threads[replica] ?? [];
+    if (held.length === 0) return refuse("thread_not_available");
+    const live = liveTreehouseDelegations("Treehouse.Thread", held, replica);
     const covering = (audience: string) => live.filter((d) => d.audience === audience && MEMBER_OPS.every((op) => d.ops.includes(op)));
     if (covering(acceptance.recipient).length > 0) continue;
     // A leased grant cannot be the parent of the unleased member grant (lattice-client skips it too, row 757).

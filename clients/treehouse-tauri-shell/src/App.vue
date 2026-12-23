@@ -152,7 +152,7 @@ function describe(error: unknown): string {
     invalid_name: "Enter a name before creating.",
     not_bounded_space: "This older group cannot use bounded Thread setup. Use a new group in a separate profile.",
     invalid_public_key: "A public key is malformed. Check that each witness line contains a complete public key.",
-    thread_key_unavailable: "This device holds neither a Thread's root key nor lasting access of its own to pass on, so new member permissions cannot be signed. Saved history remains available.",
+    thread_key_unavailable: "This device can't use a Thread's root key or pass on lasting access of its own there, so new member permissions cannot be signed. Saved history remains available.",
     thread_abandon_not_allowed: "This setup cannot be discarded as a lost-key setup. Resume it if its key is still available.",
     invalid_thread_setup: "Enter a nominee and up to 16 distinct witness public keys separate from your own identity, a witness threshold, and a lease limit.",
     existing_thread_grant_unavailable: "Your posting permission in an existing Thread is unavailable. Resolve that permission before adding another Thread.",

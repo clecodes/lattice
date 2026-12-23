@@ -214,9 +214,10 @@ D-1025. No judge, codec or signed format changed.
 Known limit: a person who admitted others can't be removed (`grant_has_dependents`), since that would end the others'
 access too (known gaps, row 814).
 
-Ran: typecheck 0; Core 565/565 (the test of the refusal without the option is gone; unleased, leased and missing own
+Ran: typecheck 0; Core 566/566 (the test of the refusal without the option is gone; unleased, leased and missing own
 grants are now three cases of one test); founder-loss probe E `PROBE_OK`; desktop shell `npm test` 0, with the same three
-cases and one where the device holds the root key but cannot sign with it, which still refuses (review round 1). Tier: Core. Not run: Simulator, device.
+cases and one where the device holds the root key but cannot sign with it, which still refuses (review round 1). A bounded
+Thread this phone does not hold yet now refuses `thread_not_available`, whose line says to sync (review round 2). Tier: Core. Not run: Simulator, device.
 
 ### 2026-12-23 · fix(treehouse): select honored continuation grants (row 757)
 

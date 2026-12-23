@@ -255,6 +255,26 @@ test("bounded Thread: the grant is chained from this key's own unleased one, els
   }
 });
 
+test("admitting into a bounded Thread this phone does not hold yet refuses thread_not_available before signing", async () => {
+  const { randomBytes } = await import("node:crypto");
+  const { authorDemoGroupFrames } = await import("../../src/demo/start_group_frames");
+  const founder = testIdentity("founder"), joiner = testIdentity("joiner");
+  const nonce = () => randomBytes(32).toString("base64url");
+  const demo = await authorDemoGroupFrames({ founder: founder.signer, name: "Garden", spaceNonce: nonce(), threadNonce: nonce() });
+  const group: Group = { admin: founder, members: [], space: { replica: demo.spaceReplica, frames: demo.space },
+    thread: { replica: demo.threadReplica, frames: demo.thread } };
+  const phone = await openPhone({ group, holdThread: false });
+  try {
+    const invitation = await invitationFor(phone, joiner);
+    const text = await acceptanceText(phone, joiner, invitation.id);
+    const signsBefore = phone.signs.count;
+    assert.deepEqual(await phone.session.admitAndGrant(text), { ok: false, reason: "thread_not_available" });
+    assert.equal(phone.signs.count, signsBefore, "nothing signed");
+  } finally {
+    await phone.close();
+  }
+});
+
 test("issueInvitation never hands back a spent invitation: a current member's admitted one refuses already_admitted (row 670)", async () => {
   const phone = await openPhone({ members: 1 });
   try {
