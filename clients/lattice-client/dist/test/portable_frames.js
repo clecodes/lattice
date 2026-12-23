@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { authorCarrierOp, authorTownshipGenesis, CarrierWebSocketClient, canonicalBytesForCarrierOp, carrierDelegationsFromFrames, carrierOpToSemanticOp, carrierOpsToSemanticOps, createJsonLocalOpLogStore, decodeCarrierOpFrame, materialize, syncCarrierOnce, } from "../src/index";
+import { authorCarrierDelegation, authorCarrierOp, authorTownshipGenesis, CarrierWebSocketClient, canonicalBytesForCarrierOp, canonicalBytesForCarrierTerm, carrierDelegationsFromFrames, carrierOpToSemanticOp, carrierOpsToSemanticOps, createJsonLocalOpLogStore, decodeCarrierOpFrame, materialize, syncCarrierOnce, } from "../src/index";
 import { parseCarrierMessage } from "../src/wire_json";
 import { previousLoad, previousTickVerdict } from "./support/previous_local_log";
 const load = (name) => JSON.parse(readFileSync(new URL(`./vectors/${name}.json`, import.meta.url), "utf8"));
@@ -164,6 +164,97 @@ test("number spellings the BEAM reads as floats refuse the pull, and only those"
             assert.equal(await read.then(() => "admit", () => "malformed_op"), c.decode, c.name);
         }
     }
+});
+test("repeated entries and text escapes are read or refused as on the BEAM", () => {
+    const cases = load("township_wire_reader_agreement").capabilityCase.readerTextCases;
+    assert.ok(cases.length > 150);
+    const disagreements = cases.flatMap((c) => {
+        const text = Buffer.from(c.textBase64, "base64").toString("utf8");
+        let message;
+        try {
+            message = parseCarrierMessage(text);
+        }
+        catch {
+            return c.decode === "refuse" ? [] : [`${c.name}: refused, BEAM ${c.decode}`];
+        }
+        let got = "admit";
+        if (message.type === "ops") {
+            try {
+                message.ops.forEach(decodeCarrierOpFrame);
+            }
+            catch {
+                got = "malformed_op";
+            }
+        }
+        return got === c.decode ? [] : [`${c.name}: ${got}, BEAM ${c.decode}`];
+    });
+    assert.deepEqual(disagreements, []);
+});
+// Row 807: one rule for repeated entries.
+test("the reader and the canonical encoder apply one rule for repeated entries", () => {
+    const delegation = (ops, roles, extra = {}) => ["delegation", {
+            id: "d", replica: "r", issuer: Buffer.alloc(32, 1).toString("base64"), audience: Buffer.alloc(32, 2).toString("base64"),
+            parent_id: null, ops, roles, live: false, sig: Buffer.alloc(64, 3).toString("base64"), ...extra,
+        }];
+    const one = ["int", 1];
+    const leaves = [
+        ["nil"], ["bool", true], ["bool", false], one, ["int", "1"], ["int", 2], ["int", "18446744073709551615"],
+        ["bin", ""], ["bin", "AQ=="], ["atom", "post"], ["atom", "title"],
+        delegation(["post", "admit"], []), delegation(["admit", "post", "post"], []), delegation(["post"], []),
+        delegation([], ["post"]), delegation(["post"], [], { expires_epoch: 3 }), delegation(["post"], [], { note: 1 }),
+        delegation(["post"], [], { parent_id: "p" }), delegation(["post"], [], { live: true }),
+    ];
+    const nested = (a, b) => [
+        ["list", [a, b]], ["tuple", [a, b]], ["map", [[a, b]]], ["map", [[["int", 2], a], [["int", 3], b]]],
+        ["map", [[["int", 3], b], [["int", 2], a]]], ["mapset", [a]], ["mapset", [b]],
+    ];
+    const terms = [...leaves, ...nested(one, ["int", 2]), ...nested(["int", "2"], one), ...nested(one, ["int", "2"]),
+        ["map", [[["int", "3"], ["int", 2]], [["int", 2], ["int", "1"]]]], ["mapset", [one, ["int", 2]]],
+        ["mapset", [["int", 2], ["int", "1"]]],
+        // A nested value must not be able to imitate the separators around it.
+        ["list", [["atom", "post"], ["atom", "title"]]], ["list", [["list", [one]], one]],
+        ["list", [["list", [one, one]]]]];
+    const frame = (body) => ({ v: 1, id: "id", replica: "r", author: Buffer.alloc(32, 1).toString("base64"),
+        deps: [], kind: "command", body, cap: ["nil"], sig: Buffer.alloc(64, 1).toString("base64") });
+    const refuses = (read, message) => {
+        try {
+            read();
+            return false;
+        }
+        catch (error) {
+            assert.match(error.message, message);
+            return true;
+        }
+    };
+    let repeated = 0;
+    for (const a of terms)
+        for (const b of terms) {
+            for (const term of [["mapset", [a, b]], ["map", [[a, one], [b, ["int", 2]]]]]) {
+                const encoder = refuses(() => canonicalBytesForCarrierTerm(term), /duplicate canonical (map key|mapset element)/);
+                const reader = refuses(() => decodeCarrierOpFrame(frame(term)), /^malformed carrier op$/);
+                assert.equal(reader, encoder, JSON.stringify(term));
+                if (reader)
+                    repeated++;
+            }
+        }
+    assert.ok(repeated > terms.length * 2);
+});
+// Row 807: authoring follows the frame readers' rule for text escapes.
+test("authoring follows the frame readers' rule for text escapes", async () => {
+    let signed = 0;
+    const signer = { publicKey: new Uint8Array(32).fill(1), sign: () => { signed++; return new Uint8Array(64); } };
+    const replica = "replica:matter:refuse", cap = ["nil"];
+    const op = (input) => authorCarrierOp({ replica, deps: [], kind: "command", body: ["nil"], cap, signer, ...input });
+    const delegation = (input) => authorCarrierDelegation({ replica, audiencePubkey: signer.publicKey, signer, ...input });
+    for (const bad of ["\ud800", "a\udc00"]) {
+        for (const author of [() => op({ replica: bad }), () => op({ deps: [bad] }), () => delegation({ replica: bad }), () => delegation({ parentId: bad })]) {
+            await assert.rejects(author(), /unpaired surrogate/);
+        }
+    }
+    assert.equal(signed, 0);
+    await op({ replica: "replica:\u{1F600}", deps: ["\\ud800"] });
+    await delegation({ parentId: "\u{1F600}" });
+    assert.equal(signed, 2);
 });
 test("a message without op frames keeps its numbers", () => {
     assert.deepEqual(parseCarrierMessage('{"type":"state_result","state":{"a":1.0,"b":2.5,"c":1e3}}'), { type: "state_result", state: { a: 1, b: 2.5, c: 1000 } });

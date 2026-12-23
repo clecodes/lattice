@@ -1,3 +1,4 @@
+import { refuseUnpairedSurrogates } from "./wire_json";
 import { canonicalHighUint64Text, parseCanonicalUint64 } from "./uint64";
 import { isWireVocabularyName } from "./wire_vocabulary";
 export const canonicalSuite = "lattice-cbor-v1";
@@ -129,6 +130,10 @@ function hasHighInteger(term) {
             return false;
     }
 }
+/** Row 807: authoring follows the frame readers' rule for text escapes. */
+function refuseUnpairedText(signed) {
+    refuseUnpairedSurrogates(JSON.stringify(signed));
+}
 export async function authorCarrierOp(input) {
     // Refuse before anything is hashed or signed: every peer would refuse an off-list name.
     assertWireVocabularyTerm(input.body);
@@ -146,6 +151,7 @@ export async function authorCarrierOp(input) {
         sig: "",
     };
     const canonicalBytes = canonicalBytesForCarrierOp(unsignedFrame);
+    refuseUnpairedText([input.replica, input.deps, input.body, input.cap]);
     const id = await canonicalHash(canonicalBytes);
     const signature = await input.signer.sign(canonicalBytes);
     return {
@@ -246,6 +252,7 @@ export async function authorCarrierDelegation(input) {
     if (input.expiresEpoch !== undefined)
         unsignedDelegation.expires_epoch = input.expiresEpoch;
     const canonicalBytes = canonicalBytesForCarrierDelegation(unsignedDelegation);
+    refuseUnpairedText([input.replica, input.parentId, input.ops, input.roles]);
     const id = await canonicalHash(canonicalBytes);
     const signature = await input.signer.sign(canonicalBytes);
     return {
