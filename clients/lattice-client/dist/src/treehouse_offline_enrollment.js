@@ -6,6 +6,7 @@ import { treehouseCatalogBootstrapsFromFrames, treehouseCommandDecoders, observe
 import { treehouseSpaceFamily } from "./treehouse_bounded";
 import { verifyCarrierOp } from "./codec";
 import { buildSpaceFramesExport } from "./treehouse_public_frames";
+import { refuseUnpairedSurrogates } from "./wire_json";
 export const OFFLINE_INVITATION_FORMAT = "treehouse-offline-invitation-v1";
 export const OFFLINE_EVIDENCE_MAX_BYTES = 2 * 1024 * 1024;
 const fields = ["bootstrapId", "format", "invitationId", "product", "profiles", "recipient", "space", "spaceRoot"];
@@ -62,6 +63,7 @@ export async function reviewOfflineInvitation(bytes, recipient) {
             return refuse();
         const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         const doc = JSON.parse(text);
+        refuseUnpairedSurrogates(text);
         if (!closed(doc, fields) || doc.format !== OFFLINE_INVITATION_FORMAT || doc.product !== "treehouse" ||
             typeof doc.space !== "string" || typeof doc.spaceRoot !== "string" || typeof doc.bootstrapId !== "string" ||
             typeof doc.invitationId !== "string" || doc.recipient !== recipient ||

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import {
-  authorCarrierOp, authorTownshipGenesis, CarrierWebSocketClient, canonicalBytesForCarrierOp, canonicalBytesForCarrierTerm,
+  authorCarrierDelegation, authorCarrierOp, authorTownshipGenesis, CarrierWebSocketClient, canonicalBytesForCarrierOp, canonicalBytesForCarrierTerm,
   carrierDelegationsFromFrames, carrierOpToSemanticOp, carrierOpsToSemanticOps, createJsonLocalOpLogStore,
   decodeCarrierOpFrame, materialize, syncCarrierOnce,
 } from "../src/index";
@@ -240,6 +240,26 @@ test("the reader refuses a repeated entry exactly when the canonical encoder doe
     }
   }
   assert.ok(repeated > terms.length * 2);
+});
+
+// Row 807: the authoring side applies the readers' text rule before anything is signed.
+test("authoring refuses an unpaired surrogate before signing", async () => {
+  let signed = 0;
+  const signer = { publicKey: new Uint8Array(32).fill(1), sign: () => { signed++; return new Uint8Array(64); } };
+  const replica = "replica:matter:refuse", cap: CarrierTerm = ["nil"];
+  const op = (input: { replica?: string; deps?: string[] }) =>
+    authorCarrierOp({ replica, deps: [], kind: "command", body: ["nil"], cap, signer, ...input });
+  const delegation = (input: { replica?: string; parentId?: string }) =>
+    authorCarrierDelegation({ replica, audiencePubkey: signer.publicKey, signer, ...input });
+  for (const bad of ["\ud800", "a\udc00"]) {
+    for (const author of [() => op({ replica: bad }), () => op({ deps: [bad] }), () => delegation({ replica: bad }), () => delegation({ parentId: bad })]) {
+      await assert.rejects(author(), /unpaired surrogate/);
+    }
+  }
+  assert.equal(signed, 0);
+  await op({ replica: "replica:\u{1F600}", deps: ["\\ud800"] });
+  await delegation({ parentId: "\u{1F600}" });
+  assert.equal(signed, 2);
 });
 
 test("a message without op frames keeps its numbers", () => {

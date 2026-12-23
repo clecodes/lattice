@@ -1,3 +1,4 @@
+import { refuseUnpairedSurrogates } from "./wire_json";
 import { canonicalHighUint64Text, parseCanonicalUint64 } from "./uint64";
 import type { CarrierDelegation, CarrierOpFrame, CarrierTerm } from "./carrier";
 import type { Verifier } from "./identity";
@@ -226,6 +227,11 @@ function hasHighInteger(term: CarrierTerm): boolean {
   }
 }
 
+/** Row 807: the readers refuse an unpaired surrogate, so none is signed. */
+function refuseUnpairedText(signed: readonly unknown[]): void {
+  refuseUnpairedSurrogates(JSON.stringify(signed));
+}
+
 export async function authorCarrierOp(input: AuthorCarrierOpInput): Promise<CarrierOpFrame> {
   // Refuse before anything is hashed or signed: every peer would refuse an off-list name.
   assertWireVocabularyTerm(input.body);
@@ -243,6 +249,7 @@ export async function authorCarrierOp(input: AuthorCarrierOpInput): Promise<Carr
     sig: "",
   };
   const canonicalBytes = canonicalBytesForCarrierOp(unsignedFrame);
+  refuseUnpairedText([input.replica, input.deps, input.body, input.cap]);
   const id = await canonicalHash(canonicalBytes);
   const signature = await input.signer.sign(canonicalBytes);
 
@@ -368,6 +375,7 @@ export async function authorCarrierDelegation(
   };
   if (input.expiresEpoch !== undefined) unsignedDelegation.expires_epoch = input.expiresEpoch;
   const canonicalBytes = canonicalBytesForCarrierDelegation(unsignedDelegation);
+  refuseUnpairedText([input.replica, input.parentId, input.ops, input.roles]);
   const id = await canonicalHash(canonicalBytes);
   const signature = await input.signer.sign(canonicalBytes);
 
