@@ -2123,10 +2123,10 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
 
   defp slots_config(dir, overrides \\ []), do: Keyword.merge([dir: dir, base_port: 0], overrides)
 
-  # A base whose first two slot ports were free just now, drawn below the
-  # ephemeral range so the boot's own port-0 listeners cannot take them.
+  # A base whose first two slot ports were free just now, drawn below the Linux
+  # and macOS ephemeral ranges so the boot's own port-0 listeners cannot take them.
   defp free_base_port(attempts \\ 20) do
-    base = 20_000 + :rand.uniform(20_000)
+    base = 10_000 + :rand.uniform(20_000)
 
     cond do
       Enum.all?([base + 1, base + 2], &port_free?/1) -> base

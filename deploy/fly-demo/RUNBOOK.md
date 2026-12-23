@@ -470,7 +470,9 @@ slots-off form is not rehearsed.
 
    It must answer 204. Any other answer (503 when a log is not writable) means the wipe did not
    leave a serving relay: keep the machine cordoned and do not go on. Only after the 204, return
-   the machine to public routing and run the step 4 public health loop (expect 200, 200, 200):
+   the machine to public routing and run the step 4 public health loop (expect 200, 200, 200).
+   If slots were on before the wipe, do not run the uncordon below: run steps 6 and 7 of the
+   slot-only reset instead, then the health loop.
 
    ```sh
    fly machine uncordon 85762e9f022508 -a lattice-demo-wss
@@ -636,7 +638,7 @@ It cannot:
 
 A slot fenced by a persistence timeout recovers with a plain restart, which restores it from its
 claim and log without deleting either. Clearing slots that reached their cap, or taking slots back
-from a holder, needs the pool-wide slot-only reset below (remove `slots` and restart); there is no
+from a holder, needs the pool-wide slot-only reset below (remove `slots` with slots off); there is no
 per-slot reset.
 
 **Who can read and who can withhold.**
