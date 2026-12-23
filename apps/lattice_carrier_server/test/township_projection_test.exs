@@ -17,9 +17,9 @@ defmodule LatticeCarrierServer.TownshipProjectionTest do
     {:ok, source_log} = Log.restore(@source_path)
     observer = Identity.from_seed("instrument", "stable-server-projection")
     server_identity = Identity.from_seed("town-node", "stable-carrier-server")
-    fixed_port = free_port()
-    server = spawn_server(fixed_port, observer)
-    assert elem(server, 1) == fixed_port
+    # The server binds a free port; the restart below must come back on the same one.
+    server = spawn_server(0, observer)
+    fixed_port = elem(server, 1)
 
     topic = "township:stable-server:#{System.unique_integer([:positive])}"
 
@@ -78,9 +78,9 @@ defmodule LatticeCarrierServer.TownshipProjectionTest do
 
     observer = Identity.from_seed("instrument", "stable-relay-projection")
     server_identity = Identity.from_seed("town-node", "stable-carrier-server")
-    fixed_port = free_port()
-    server = spawn_server(fixed_port, observer, relay_identity, source_path)
-    assert elem(server, 1) == fixed_port
+    # The server binds a free port; the restart below must come back on the same one.
+    server = spawn_server(0, observer, relay_identity, source_path)
+    fixed_port = elem(server, 1)
 
     topic = "township:stable-relay:#{System.unique_integer([:positive])}"
 
@@ -164,8 +164,9 @@ defmodule LatticeCarrierServer.TownshipProjectionTest do
 
     observer = Identity.from_seed("instrument", "stable-feed-projection")
     server_identity = Identity.from_seed("town-node", "stable-carrier-server")
-    fixed_port = free_port()
-    server = spawn_server(fixed_port, observer, relay_identity, source_path)
+    # The server binds a free port; the restart below must come back on the same one.
+    server = spawn_server(0, observer, relay_identity, source_path)
+    fixed_port = elem(server, 1)
     topic = "township:stable-feed:#{System.unique_integer([:positive])}"
 
     projection =
@@ -412,13 +413,6 @@ defmodule LatticeCarrierServer.TownshipProjectionTest do
       path = System.find_executable("elixir") -> path
       true -> flunk("no elixir executable available to spawn the server")
     end
-  end
-
-  defp free_port do
-    {:ok, socket} = :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true])
-    {:ok, {_ip, port}} = :inet.sockname(socket)
-    :ok = :gen_tcp.close(socket)
-    port
   end
 
   defp repo_root, do: Path.expand("../../..", __DIR__)

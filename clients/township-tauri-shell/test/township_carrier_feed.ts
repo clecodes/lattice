@@ -18,7 +18,6 @@ import {
   type Verifier,
 } from "@treetopdevs/lattice-client";
 import {
-  freeTcpPort,
   runBeamSupport,
   spawnStableCarrierServer,
   stableCarrierUrl,
@@ -88,7 +87,8 @@ try {
   assert.equal(oracle.relayPubkey, relayIdentity.publicKeyBase64);
   assert.deepEqual(oracle.base.opIds, oracle.baseOpIds);
 
-  const port = await freeTcpPort();
+  // Port 0 on the first start: the server binds a free port itself. A restart names the bound one.
+  let port = 0;
   const spawnServer = () =>
     spawnStableCarrierServer({
       port,
@@ -102,6 +102,7 @@ try {
     });
 
   server = await spawnServer();
+  port = server.port;
   observer = await connect(observerRealm, observerIdentity, server, oracle.replica);
   relay = await connect(oracle.relayRealm, relayIdentity, server, oracle.replica);
 
