@@ -13,9 +13,10 @@ on:
   workflow_dispatch:
 
 # A newer push cancels the superseded pull request run; every other run has a group of its own.
+# A re-run may carry an older commit, so it waits in the group and cancels nothing.
 concurrency:
   group: formal-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
 
 jobs:
   lean:

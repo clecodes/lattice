@@ -238,13 +238,14 @@ test("a misspelled output in a job or a step condition is reported", () => {
 });
 
 // Only a pull request run may share a concurrency group or be cancelled: a group keeps a single pending
-// run, so any other sharing lets a later run evict an earlier one before it starts. flagship.yml is not
-// listed yet (plan 688 step 5).
+// run, so any other sharing lets a later run evict an earlier one before it starts. A re-run may carry an
+// older commit, so it waits in the group and cancels nothing, while a later push still cancels it.
+// flagship.yml is not listed yet (plan 688 step 5).
 for (const [file, name] of [["formal.yml", "formal"], ["popcorn-spike.yml", "popcorn"]]) {
   test(`${file} cancels only superseded pull request runs`, () => {
     assert.deepEqual(parse(file).concurrency, {
       group: `${name}-\${{ github.event_name == \x27pull_request\x27 && github.ref || github.run_id }}`,
-      "cancel-in-progress": "${{ github.event_name == \x27pull_request\x27 }}",
+      "cancel-in-progress": "${{ github.event_name == \x27pull_request\x27 && github.run_attempt == 1 }}",
     });
   });
 }
