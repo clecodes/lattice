@@ -80,9 +80,9 @@ defmodule LatticeCarrierServer.DemoSlots do
   they are. If the slots directory cannot be synced after `claims.json` is
   renamed, that claim answers unavailable, its slot stays claimed and down,
   and the owner refuses every further new claim until the next boot. Every
-  boot syncs the parent of the slots directory, the parent of every ancestor
-  it had to create, and the slots directory itself before reading
-  `claims.json`, and refuses (`:slots_dir_unsynced`) when it cannot. A new
+  boot syncs every directory above the slots directory, up to `/`, and the
+  slots directory itself before reading `claims.json`, and refuses
+  (`:slots_dir_unsynced`) when it cannot. A new
   slot directory is synced before `claims.json` commits its claim.
 
   Boundary: the claim reads the genesis frame's hash and signature, the
@@ -180,6 +180,8 @@ defmodule LatticeCarrierServer.DemoSlots do
          true <-
            base_port == 0 or (is_integer(base_port) and base_port in 1..(65_535 - @max_slots)),
          {:ok, origin} <- parse_origin(Keyword.get(config, :public_origin)),
+         # The public routes name fixed ports, so ephemeral listeners cannot serve them.
+         true <- origin == nil or base_port != 0,
          {:ok, limits} <- parse_limits(config) do
       {:ok, %{dir: Path.expand(dir), base_port: base_port, public_origin: origin, limits: limits}}
     else
@@ -419,7 +421,7 @@ defmodule LatticeCarrierServer.DemoSlots do
     require Logger
 
     alias Lattice.Log
-    alias LatticeCarrierServer.{DemoAdmission, DemoSlots, Durability, Holder, Manifest}
+    alias LatticeCarrierServer.{DemoAdmission, DemoSlots, Durability, Holder, Listener, Manifest}
 
     @claims "claims.json"
 
@@ -471,43 +473,31 @@ defmodule LatticeCarrierServer.DemoSlots do
     # lstat before chmod: chmod follows a symlink, so a symlinked slots
     # directory is refused before its target's mode is touched.
     defp private_dir(durability, dir) do
-      created = absent_ancestors(dir)
-
       with :ok <- File.mkdir_p(dir),
            {:ok, %File.Stat{type: :directory}} <- File.lstat(dir),
            :ok <- File.chmod(dir, 0o700),
            {:ok, %File.Stat{type: :directory, mode: mode}} <- File.lstat(dir),
            0o700 <- Bitwise.band(mode, 0o777) do
-        synced_parents(durability, dir, created)
+        synced_parents(durability, dir)
       else
         _other -> {:error, :slots_dir}
       end
     end
 
-    # The slots directory and every ancestor mkdir_p is about to create,
-    # deepest first.
-    defp absent_ancestors(dir) do
-      dir
-      |> Stream.iterate(&Path.dirname/1)
-      |> Enum.take_while(&(not File.exists?(&1) and Path.dirname(&1) != &1))
-    end
-
-    # The entry of each directory mkdir_p created lives in its parent, so
-    # each parent is synced (deepest first) before any claim is served;
+    # The entry of a directory lives in its parent, so every directory above
+    # the slots dir is synced, deepest first, before any claim is served;
     # otherwise a host crash could drop a fresh slots directory and every
-    # claim acknowledged in it. The slots directory's own parent is synced on
-    # every boot as well, which covers a previous boot that created it and
-    # crashed before this sync. A failure refuses boot.
-    defp synced_parents(durability, dir, created) do
-      [dir | created]
-      |> Enum.map(&Path.dirname/1)
-      |> Enum.uniq()
-      |> Enum.reduce_while(:ok, fn parent, :ok ->
-        case durability.sync_directory(parent) do
-          :ok -> {:cont, :ok}
-          {:error, _reason} -> {:halt, {:error, :slots_dir_unsynced}}
-        end
-      end)
+    # claim acknowledged in it. The walk goes to "/" on every boot: which
+    # ancestors an earlier boot created, and whether their entries were ever
+    # synced, is not recorded anywhere. A failure refuses boot.
+    defp synced_parents(durability, dir) do
+      parent = Path.dirname(dir)
+
+      cond do
+        parent == dir -> :ok
+        durability.sync_directory(parent) == :ok -> synced_parents(durability, parent)
+        true -> {:error, :slots_dir_unsynced}
+      end
     end
 
     # Every boot (and owner restart) syncs the slots directory before it
@@ -1046,13 +1036,13 @@ defmodule LatticeCarrierServer.DemoSlots do
       with %{replica: replica, product: product} <- Map.get(state.claims, n),
            {:ok, pub} <- Map.fetch(state.pubs, n),
            pid when is_pid(pid) <- GenServer.whereis(Holder.via(DemoSlots.instance(n))),
-           {:ok, url} <- url(n, state) do
+           {:ok, port} <- listen_port(n) do
         %{
           scaffolding: "demo",
           slot: n,
           product: Atom.to_string(product),
           replica: replica,
-          url: url,
+          url: url(n, port, state),
           peer_realm: realm(n),
           peer_pubkey: Base.encode64(pub),
           root_realm: DemoSlots.root_realm()
@@ -1062,14 +1052,30 @@ defmodule LatticeCarrierServer.DemoSlots do
       end
     end
 
-    defp url(n, %{public_origin: "https://" <> host}),
-      do: {:ok, "wss://#{host}/ws/slot/#{DemoSlots.label(n)}"}
+    # The holder starts before its listener and can outlive it. Ranch answers
+    # status and port from its own records, which can name a listener with no
+    # socket, so the socket itself is asked: the live acceptors supervisor
+    # holds it (ranch 2.2). Anything unexpected is down.
+    defp listen_port(n) do
+      sup = :ranch_server.get_listener_sup(Listener.ref(DemoSlots.instance(n)))
 
-    defp url(n, _state) do
-      {:ok, "ws://127.0.0.1:#{LatticeCarrierServer.port(DemoSlots.instance(n))}/carrier"}
+      with {_id, acceptors, _type, _modules} when is_pid(acceptors) <-
+             List.keyfind(:supervisor.which_children(sup), :ranch_acceptors_sup, 0),
+           {:dictionary, dictionary} <- Process.info(acceptors, :dictionary),
+           {:lsockets, [{_n, socket} | _]} <- List.keyfind(dictionary, :lsockets, 0),
+           {:ok, port} <- :inet.port(socket) do
+        {:ok, port}
+      else
+        _down -> :error
+      end
     catch
       _kind, _reason -> :error
     end
+
+    defp url(n, _port, %{public_origin: "https://" <> host}),
+      do: "wss://#{host}/ws/slot/#{DemoSlots.label(n)}"
+
+    defp url(_n, port, _state), do: "ws://127.0.0.1:#{port}/carrier"
 
     defp refill(%{limits: %{claims_per_hour: rate}} = state, now) do
       elapsed = max(now - state.refilled_at, 0)

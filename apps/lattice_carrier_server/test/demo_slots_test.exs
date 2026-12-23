@@ -125,8 +125,9 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       for bad <- [
             [base_port: 0],
             [dir: slots_dir, base_port: 70_000],
-            [dir: slots_dir, public_origin: "http://example.test"],
-            [dir: slots_dir, public_origin: "https://example.test/path"],
+            [dir: slots_dir, base_port: 4220, public_origin: "http://example.test"],
+            [dir: slots_dir, base_port: 4220, public_origin: "https://example.test/path"],
+            [dir: slots_dir, base_port: 0, public_origin: "https://example.test"],
             [dir: slots_dir, slots: -1],
             [dir: slots_dir, reclaim: true]
           ] do
@@ -208,10 +209,18 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
                DemoSlots.parse_config(dir: "x", slots: 2, claims_per_hour: 1)
 
       assert {:ok, %{public_origin: "https://demo.example"}} =
-               DemoSlots.parse_config(dir: "x", public_origin: "https://demo.example/")
+               DemoSlots.parse_config(
+                 dir: "x",
+                 base_port: 4220,
+                 public_origin: "https://demo.example/"
+               )
 
       assert {:ok, %{public_origin: "https://demo.example:8443"}} =
-               DemoSlots.parse_config(dir: "x", public_origin: "https://demo.example:8443/")
+               DemoSlots.parse_config(
+                 dir: "x",
+                 base_port: 4220,
+                 public_origin: "https://demo.example:8443/"
+               )
 
       longest =
         Enum.map_join(1..3, ".", fn _ -> String.duplicate("a", 63) end) <>
@@ -220,7 +229,19 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       assert byte_size(longest) == 253
 
       assert {:ok, _} =
-               DemoSlots.parse_config(dir: "x", public_origin: "https://" <> longest <> ":443")
+               DemoSlots.parse_config(
+                 dir: "x",
+                 base_port: 4220,
+                 public_origin: "https://" <> longest <> ":443"
+               )
+    end
+
+    # Row 677: an ephemeral listener port never matches the fixed public slot routes.
+    test "a public origin without a slot base port is refused" do
+      assert DemoSlots.parse_config(dir: "x", public_origin: "https://demo.example") == :error
+
+      assert DemoSlots.parse_config(dir: "x", base_port: 0, public_origin: "https://demo.example") ==
+               :error
     end
 
     test "a public origin with an invalid port or authority is refused" do
@@ -240,11 +261,12 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
             "https://demo.example.",
             "https://" <> Enum.map_join(1..4, ".", fn _ -> String.duplicate("a", 63) end)
           ] do
-        assert DemoSlots.parse_config(dir: "x", public_origin: origin) == :error, origin
+        config = [dir: "x", base_port: 4220, public_origin: origin]
+        assert DemoSlots.parse_config(config) == :error, origin
       end
     end
 
-    test "boot syncs the parent of every slots-dir ancestor it creates; a failed sync refuses boot",
+    test "boot syncs every directory above the slots dir; a failed sync refuses every boot",
          %{tmp_dir: tmp_dir, manifest: manifest} do
       Application.put_env(
         :lattice_carrier_server,
@@ -260,11 +282,12 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       __MODULE__.RecordingDir.record(self(), nil)
       nested = Path.join([tmp_dir, "a", "b", "slots"])
       boot!(manifest, admission_config(), slots_config(nested))
-      a_dir = Path.join(tmp_dir, "a")
-      b_dir = Path.join(a_dir, "b")
+      parts = Path.split(nested)
+      above = for n <- (length(parts) - 1)..1//-1, do: parts |> Enum.take(n) |> Path.join()
+      assert List.last(above) == "/"
 
-      # Deepest parent first, then the slots dir itself before claims.json is read.
-      assert synced() == [b_dir, a_dir, tmp_dir, nested]
+      # Deepest first up to "/", then the slots dir itself before claims.json is read.
+      assert synced() == above ++ [nested]
 
       # A new slot directory is synced before the claims.json commit syncs the slots dir;
       # a fresh claim does not sync its slot directory again after the commit (CodeRabbit on #289).
@@ -276,6 +299,12 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       :ok = safe_stop()
       fresh = Path.join([tmp_dir, "c", "slots"])
       __MODULE__.RecordingDir.record(self(), tmp_dir)
+
+      assert refused_boot(manifest, admission_config(), slots_config(fresh)) =~
+               "{:demo_slots_refused, :slots_dir_unsynced}"
+
+      # Row 678: the directories exist now, and the retry still syncs that far up.
+      assert File.dir?(fresh)
 
       assert refused_boot(manifest, admission_config(), slots_config(fresh)) =~
                "{:demo_slots_refused, :slots_dir_unsynced}"
@@ -819,7 +848,11 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       boot!(
         manifest,
         admission_config(),
-        slots_config(slots_dir, public_origin: "https://demo.example")
+        slots_config(slots_dir,
+          base_port: free_base_port(),
+          slots: 2,
+          public_origin: "https://demo.example"
+        )
       )
 
       a = disposable()
@@ -828,23 +861,116 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       assert reply["url"] == "wss://demo.example/ws/slot/01"
     end
 
+    # Row 677: the public URL is fixed text, so only the listener check refuses it.
+    test "a public-origin slot whose listener is down is not routed until it is back", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      %{prepared: prepared, first: first, holder: holder, instance: instance, listener: listener} =
+        claim_public_slot!(manifest, slots_dir)
+
+      :ok = Supervisor.terminate_child(instance, listener)
+      assert GenServer.whereis(Holder.via({:demo_slot, 1})) == holder
+      assert {503, %{"error" => "unavailable"}, _} = post_claim(prepared.genesis)
+      assert DemoSlots.route(1) == nil
+
+      assert {:ok, _pid} = Supervisor.restart_child(instance, listener)
+      assert {200, ^first, _} = post_claim(prepared.genesis)
+      assert stringify(DemoSlots.route(1)) == first
+    end
+
+    # Ranch keeps the stored port of a listener supervisor that died abnormally,
+    # so the port alone still answers. Its parent is suspended to hold that state.
+    test "a public-origin slot whose listener supervisor was killed is not routed", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      %{prepared: prepared, holder: holder, listener_pid: parent} =
+        claim_public_slot!(manifest, slots_dir)
+
+      killed = :ranch_server.get_listener_sup(LatticeCarrierServer.Listener.ref({:demo_slot, 1}))
+
+      {_, acceptors, _, _} =
+        List.keyfind(Supervisor.which_children(killed), :ranch_acceptors_sup, 0)
+
+      # The acceptors own the socket, so the listener is closed once both are down.
+      refs = Enum.map([killed, acceptors], &Process.monitor/1)
+      :ok = :sys.suspend(parent)
+
+      try do
+        Process.exit(killed, :kill)
+        for ref <- refs, do: assert_receive({:DOWN, ^ref, :process, _pid, _reason}, 5_000)
+        assert GenServer.whereis(Holder.via({:demo_slot, 1})) == holder
+        assert is_integer(LatticeCarrierServer.port({:demo_slot, 1}))
+        assert {503, %{"error" => "unavailable"}, _} = post_claim(prepared.genesis)
+        assert DemoSlots.route(1) == nil
+      after
+        :ok = :sys.resume(parent)
+      end
+    end
+
+    # Ranch calls a listener running whose acceptors child was deleted, and
+    # keeps its stored port.
+    test "a public-origin slot without a listen socket is not routed", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      %{prepared: prepared, holder: holder} = claim_public_slot!(manifest, slots_dir)
+
+      ref = LatticeCarrierServer.Listener.ref({:demo_slot, 1})
+      sup = :ranch_server.get_listener_sup(ref)
+      port = LatticeCarrierServer.port({:demo_slot, 1})
+
+      :ok = Supervisor.terminate_child(sup, :ranch_acceptors_sup)
+      :ok = Supervisor.delete_child(sup, :ranch_acceptors_sup)
+
+      assert refused?(port, 100)
+      assert :ranch.get_status(ref) == :running
+      assert LatticeCarrierServer.port({:demo_slot, 1}) == port
+      assert GenServer.whereis(Holder.via({:demo_slot, 1})) == holder
+
+      assert {503, %{"error" => "unavailable"}, _} = post_claim(prepared.genesis)
+      assert DemoSlots.route(1) == nil
+    end
+
+    test "a loopback slot with a suspended listener is not routed until it resumes", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+      prepared = space_genesis(a)
+      assert {200, _, _} = post_claim(prepared.genesis)
+      ref = LatticeCarrierServer.Listener.ref({:demo_slot, 1})
+
+      :ok = :ranch.suspend_listener(ref)
+      assert {503, %{"error" => "unavailable"}, _} = post_claim(prepared.genesis)
+      assert DemoSlots.route(1) == nil
+
+      :ok = :ranch.resume_listener(ref)
+      port = LatticeCarrierServer.port({:demo_slot, 1})
+      assert {200, reply, _} = post_claim(prepared.genesis)
+      assert reply["url"] == "ws://127.0.0.1:#{port}/carrier"
+    end
+
     test "a failed directory sync after the claims rename answers 503 and fences new claims until the next boot",
          %{manifest: manifest, slots_dir: slots_dir} do
       Application.put_env(:lattice_carrier_server, :demo_slots_durability, __MODULE__.UnsyncedDir)
 
       on_exit(fn ->
-        __MODULE__.UnsyncedDir.fail(false)
+        __MODULE__.UnsyncedDir.fail(nil)
         Application.delete_env(:lattice_carrier_server, :demo_slots_durability)
       end)
 
-      __MODULE__.UnsyncedDir.fail(false)
+      __MODULE__.UnsyncedDir.fail(nil)
       boot!(manifest, admission_config(), slots_config(slots_dir))
 
       [a, b] = for _ <- 1..2, do: disposable()
       for key <- [a, b], do: assert({200, _, _} = post_admit(key.pub))
       prepared = space_genesis(a)
 
-      __MODULE__.UnsyncedDir.fail(true)
+      __MODULE__.UnsyncedDir.fail(slots_dir)
       assert {503, %{"error" => "unavailable"}, _} = post_claim(prepared.genesis)
       # The rename landed, so the claim is held claimed and down, never handed out.
       assert File.read!(Path.join(slots_dir, "claims.json")) =~ prepared.replica
@@ -870,7 +996,7 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       assert File.read!(Path.join(slots_dir, "claims.json")) == claims
 
       # Once the sync succeeds, the boot re-reads claims.json and slot 1 restores.
-      __MODULE__.UnsyncedDir.fail(false)
+      __MODULE__.UnsyncedDir.fail(nil)
       boot!(manifest, admission_config(), slots_config(slots_dir))
       for key <- [a, b], do: assert({200, _, _} = post_admit(key.pub))
       assert {200, %{"slot" => 1}, _} = post_claim(prepared.genesis)
@@ -1670,8 +1796,8 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
 
   defmodule UnsyncedDir do
     @moduledoc false
-    # Real file sync and rename; the directory sync after the rename fails
-    # (a new slot_NN directory, synced before the rename, still syncs).
+    # Real file sync and rename; the sync of exactly the chosen directory fails,
+    # so the directories above it and a new slot_NN directory still sync.
     @behaviour LatticeCarrierServer.Durability
     alias LatticeCarrierServer.Durability.Posix
 
@@ -1681,13 +1807,12 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
     def rename(temp, path), do: Posix.rename(temp, path)
     @impl true
     def sync_directory(dir) do
-      if :persistent_term.get({__MODULE__, :fail}, false) and
-           not String.starts_with?(Path.basename(dir), "slot_"),
-         do: {:error, :injected_directory_sync_failure},
-         else: Posix.sync_directory(dir)
+      if dir == :persistent_term.get({__MODULE__, :fail}, nil),
+        do: {:error, :injected_directory_sync_failure},
+        else: Posix.sync_directory(dir)
     end
 
-    def fail(on?), do: :persistent_term.put({__MODULE__, :fail}, on?)
+    def fail(failing), do: :persistent_term.put({__MODULE__, :fail}, failing)
   end
 
   defmodule CrashingClaimsSync do
@@ -2047,10 +2172,82 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
 
   # --- deployment fixture ----------------------------------------------------------------
 
+  # A public-origin boot with slot 1 claimed, and its supervision pids.
+  defp claim_public_slot!(manifest, slots_dir) do
+    boot!(
+      manifest,
+      admission_config(),
+      slots_config(slots_dir,
+        base_port: free_base_port(),
+        slots: 2,
+        public_origin: "https://demo.example"
+      )
+    )
+
+    a = disposable()
+    assert {200, _, _} = post_admit(a.pub)
+    prepared = space_genesis(a)
+    assert {200, first, _} = post_claim(prepared.genesis)
+    holder = GenServer.whereis(Holder.via({:demo_slot, 1}))
+
+    [instance] =
+      for {_, pid, _, _} <- DynamicSupervisor.which_children(DemoSlots.Instances),
+          Enum.any?(Supervisor.which_children(pid), &(elem(&1, 1) == holder)),
+          do: pid
+
+    [{listener, listener_pid}] =
+      for {id, pid, _, _} <- Supervisor.which_children(instance), pid != holder, do: {id, pid}
+
+    %{
+      prepared: prepared,
+      first: first,
+      holder: holder,
+      instance: instance,
+      listener: listener,
+      listener_pid: listener_pid
+    }
+  end
+
+  # The socket closes with its owner, which a loaded host may finish late.
+  defp refused?(port, tries) do
+    case :gen_tcp.connect({127, 0, 0, 1}, port, [], 1_000) do
+      {:error, :econnrefused} ->
+        true
+
+      other ->
+        with {:ok, socket} <- other, do: :gen_tcp.close(socket)
+
+        tries > 0 and
+          (
+            Process.sleep(50)
+            refused?(port, tries - 1)
+          )
+    end
+  end
+
   defp admission_config(instances \\ ["space", "thread"], overrides \\ []),
     do: [instances: instances, port: 0] ++ overrides
 
   defp slots_config(dir, overrides \\ []), do: Keyword.merge([dir: dir, base_port: 0], overrides)
+
+  # A base whose first two slot ports were free just now, drawn below the Linux
+  # and macOS ephemeral ranges so the boot's own port-0 listeners cannot take them.
+  defp free_base_port(attempts \\ 20) do
+    base = 10_000 + :rand.uniform(20_000)
+
+    cond do
+      Enum.all?([base + 1, base + 2], &port_free?/1) -> base
+      attempts > 1 -> free_base_port(attempts - 1)
+      true -> flunk("no free slot port range")
+    end
+  end
+
+  defp port_free?(port) do
+    case :gen_tcp.listen(port, [:binary, ip: {127, 0, 0, 1}]) do
+      {:ok, socket} -> :gen_tcp.close(socket) == :ok
+      {:error, _reason} -> false
+    end
+  end
 
   defp instance_fixture(tmp_dir, name, replica) do
     author = Identity.from_seed("author", "demo-slot-author-#{name}")
