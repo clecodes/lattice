@@ -4,7 +4,7 @@ import type { LocalStore, SavedGroup } from "../local/local_store";
 import { carryOverLegacyProfiles } from "../session/carry_over";
 import type { CarryOverResult } from "../session/carry_over";
 import type { Clock, HeldProfile, KeyCustody, RelayLink, RouteConfig, TreehouseProduct } from "../session/ports";
-import { createFeedRelayLink, createTreehouseSession } from "../session/session";
+import { createFeedRelayLink, createTreehouseSession, waitingIds } from "../session/session";
 import type { FeedRelayLinkOptions, TreehouseSession } from "../session/session";
 import { sessionRouteValidators, SPACE_PREFIX, THREAD_PREFIX } from "../session/route_validators";
 import type { MobileIdentity } from "./custody";
@@ -93,6 +93,11 @@ export interface AppSession {
    * pointer, which then names a store that opened with verified history.
    */
   resync(current?: () => boolean): Promise<AppSession>;
+  /**
+   * The commands this store holds that the relay has not acknowledged, counted from the store, not the read models
+   * (which are empty when history fails). What an unreadable replica holds cannot be counted.
+   */
+  unsentCount(): number;
   /** Closes the session, then the replica database handle once its queued writes have settled. */
   close(): Promise<void>;
 }
@@ -151,6 +156,30 @@ function checkRoutes(routes: readonly AppRoute[]): void {
   );
   for (const { replica, product } of routes)
     if (!replica.startsWith(product === "Treehouse.Space" ? SPACE_PREFIX : THREAD_PREFIX)) throw new Error("replica_product_mismatch");
+}
+
+/** How many epochs above the current one are tried for a store holding no replica. */
+const FRESH_STORE_TRIES = 32;
+
+/**
+ * The first store epoch above this key's current one whose store opens and holds no replica (rows 666, 635): a
+ * discard moves there, so the Group left behind is neither rewritten nor read again. A failed re-sync can leave
+ * rows one above the current epoch, which is why each is looked into.
+ */
+export async function freshStoreEpoch(deps: AppSessionDeps, publicKeyBase64: string): Promise<number> {
+  const current = epochFor(deps.local, publicKeyBase64);
+  for (let epoch = current + 1; epoch <= current + FRESH_STORE_TRIES; epoch++) {
+    const store = new SqliteReplicaStore(() => deps.openReplicaDb(replicaStoreName(publicKeyBase64, epoch)), deps.clock);
+    try {
+      await store.open();
+      if (store.replicas().length === 0) return epoch;
+    } catch {
+      // A store that cannot open is not an empty one.
+    } finally {
+      await store.close().catch(() => undefined);
+    }
+  }
+  throw new Error("no_fresh_store");
 }
 
 export async function openAppSession(deps: AppSessionDeps, config: AppSessionConfig, atEpoch?: number): Promise<AppSession> {
@@ -302,6 +331,7 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
       run.then(settle, settle);
       return run;
     },
+    unsentCount: () => store.replicas().reduce((n, r) => n + waitingIds(store.profile(r.replica), null).length, 0),
     async close() {
       closed = true;
       await closeAll();

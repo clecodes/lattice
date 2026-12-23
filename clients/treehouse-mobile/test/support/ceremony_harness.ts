@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import {
   carrierDelegationsFromFrames,
@@ -108,10 +109,13 @@ export function faultyLocal(disk: MemoryLocalDisk, fault: FaultPlan): LocalStore
     putPetname: (...a) => fault.guard(null, () => inner.putPetname(...a)),
     putDraft: (...a) => fault.guard(null, () => inner.putDraft(...a)),
     addRead: (...a) => fault.guard(null, () => inner.addRead(...a)),
-    putSetting: (...a) => fault.guard(null, () => inner.putSetting(...a)),
+    // Rows 666 and 635: the store pointer is one of a discard's writes.
+    putSetting: (key, value) => fault.guard(key === "replicaStoreEpochs" ? "epoch" : null, () => inner.putSetting(key, value)),
     // A record deletion (Cancel, Revoke) is tagged "deleted", so a crash can be placed right before it.
-    putCeremony: (id: string, record: CeremonyRecord | null) => fault.guard(record?.step ?? "deleted", () => inner.putCeremony(id, record)),
-    putGroup: (...a) => fault.guard(null, () => inner.putGroup(...a)),
+    // The record write that starts a discard is tagged "discarding", not with the step it still carries.
+    putCeremony: (id: string, record: CeremonyRecord | null) =>
+      fault.guard(record?.discardTo !== undefined ? "discarding" : (record?.step ?? "deleted"), () => inner.putCeremony(id, record)),
+    putGroup: (...a) => fault.guard("group", () => inner.putGroup(...a)),
     // Row 641: the demo start record, tagged with its step ("deleted" for null), so a crash lands at a real save.
     putProvision: (record: ProvisionRecord | null) => fault.guard(record?.step ?? "deleted", () => inner.putProvision(record)),
   };
@@ -184,6 +188,9 @@ export async function launchJoiner(disks: PhoneDisks, seed: Uint8Array, fault = 
     async openGroup(group: SavedGroup) {
       return (await openSession({ custody, local, replicas, localRealm: group.localRealm, routes: group.routes })).session;
     },
+    // Memory disks have no store epochs: a discard is tested over real files (join_discard.test.mts).
+    freshStoreEpoch: async () => assert.fail("this harness cannot discard a Group"),
+    unsentCount: () => 0,
   });
   await ceremony.resume();
   return { ceremony, local, fault, close: () => ceremony.close() };

@@ -376,8 +376,9 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   judged against the frames held after custody signed, `admissionFacts` counts only honored admits and treats
   pulled frames as on the relay, and the admin saga asks about the invitation id it saved. Lifecycle targets
   the installed app session, else the ceremony's session before Open, and reconciles when the ceremony opens
-  one. Not changed: an unverified Group from a wrong offer cannot be replaced by another Group's offer
-  (`wrong_replica`), because the replica store is per key and epoch, not per Group (follow-up).
+  one. An unverified Group from a wrong offer is still not replaced in place by another Group's offer,
+  because the replica store is per key and epoch, not per Group; since rows 666 and 635 the joiner leaves it
+  first (Leaving an unjoined invitation, under As built).
 - **Review round 2 (row 624).** Key creation is exclusive per key store (every custody over it), so a second
   overlapping Create key reads the first key and refuses `key_exists` instead of overwriting it. The provider
   watches the ceremony's session with `watchCeremonySession`, which also reconciles a session already open
@@ -574,8 +575,21 @@ The phone side of the G-2 demo shortcut. It ships in no release build: only the 
   touches the failed one.
 - **Carry-over.** The M0 snapshot outbox is carried into the epoch-0 store only. A carry-over that
   fails its check blocks the session as `history_invalid` through `SessionPorts.blockedHistory`,
-  with reason `carry_over: ...`. Replicas that fail adoption are listed in
-  `AppSession.adoptFailed` and shown as a notice.
+  with reason `carry_over: ...`.
+- **Route check and adoption (rows 661, 733).** `openAppSession` refuses, before it opens the store, a route
+  set the link would refuse (`validateRoutes`) and a route whose product disagrees with its replica name
+  prefix. A Thread whose adopt fails is listed in `AppSession.adoptFailed`, shown as a notice and not
+  configured; a Space whose adopt fails rejects the open (`route_adopt_failed`). Both replica stores take a
+  Treehouse replica's product from its name, so a stored row that contradicts it is read as the name says.
+- **Leaving an unjoined invitation (rows 666, 635, 661).** `JoinerCeremony.discardGroup()` serves a key that
+  was never admitted: a record at `routes_saved`, `invitation_verified` or `acceptance_shown` without
+  `wasMember`, which `save()` sets from `admitted` on. It opens and syncs once, best effort, and refuses
+  `not_open` when the held frames show this key `member` or `removed`, or when the open store holds commands
+  the relay has not acknowledged. Then it writes, in order: the record with `discardTo` (the first later epoch
+  whose store holds no replica), `replicaStoreEpochs`, no saved Group, and the record at `request_shown`. A
+  relaunch finishes a record that has `discardTo` before anything opens. No replica row, frame or key is
+  deleted or rewritten; the old store file stays and the app has no way back to it. Both fields are in the
+  device-local record only, never in a signed op.
 - **Lifecycle.** `session.foreground()` and `background()` start and stop the feed and never write
   the person's `syncEnabled` setting. Installing a new session calls the lifecycle `reconcile()`,
   so a session that opened while the app was in the background does not keep its sockets.

@@ -98,6 +98,9 @@ otherwise the page shows the error with Retry. New thread is not offered anywher
   admin to check relay access."), invitation not found, wrong recipient ("This offer was made
   for a different phone."), revoked, stale scope.
 - Step 6 has no timeout. It says what it waits for and who acts next.
+- Steps 4 to 6, for a phone that was never admitted: "Leave this invitation" (last, secondary) asks once
+  ("This phone stops showing this group and you can join another. Your key stays on this phone and nothing is
+  erased."), then returns to step 1 with the same key. With unsent posts it refuses and says so.
 
 ## Invite ceremony (admin)
 

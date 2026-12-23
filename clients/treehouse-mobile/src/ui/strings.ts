@@ -523,6 +523,11 @@ export const joinFlow = {
   startOver: "Start over",
   unknownStepBody: "This phone saved an invitation state that this version of the app does not recognise. Discard it to start the join again.",
   discardSaved: "Discard saved invitation",
+  discardGroup: "Leave this invitation",
+  discardGroupConfirm:
+    "Leave this invitation? This phone stops showing this group and you can join another. Your key stays on this phone and nothing is erased.",
+  discardGroupAction: "Leave",
+  discardBlocked: "This phone has posts that were not sent, so it cannot leave this group yet.",
 } as const;
 
 /** The admin's Invite ceremony (04 Invite ceremony, M2.4), text hand-offs (Paste, Share, Copy). */

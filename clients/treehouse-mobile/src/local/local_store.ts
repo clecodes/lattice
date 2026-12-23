@@ -20,7 +20,8 @@ export interface Settings {
   syncEnabled: boolean;
   /**
    * Which replica store each key opens, by public key (M1a.7): 0 is the first; a re-sync after history_invalid
-   * moves one key to a fresh store and never touches the old one. Device-local, never part of a signed op.
+   * moves one key to a fresh store and never touches the old one, and so does leaving an unjoined invitation
+   * (rows 666, 635). Device-local, never part of a signed op.
    */
   replicaStoreEpochs: Readonly<Record<string, number>>;
 }
@@ -69,6 +70,10 @@ export interface CeremonyRecord {
   grantIds?: string[];
   /** The last refusal, kept so a relaunch can say why the ceremony stopped. */
   refusal?: string;
+  /** Joiner: this key reached `admitted` once, so its Group is never discarded (rows 666, 635). */
+  wasMember?: true;
+  /** Joiner: a discard is under way, to this replica store epoch; a relaunch finishes it. */
+  discardTo?: number;
 }
 
 /**

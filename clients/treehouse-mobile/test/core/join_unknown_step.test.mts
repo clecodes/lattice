@@ -14,7 +14,7 @@ import { launchJoiner, PhoneDisks } from "../support/ceremony_harness";
 // harness, so join.tsx's wiring of these functions is not exercised here.
 
 const seed = () => new Uint8Array(randomBytes(32));
-const view = (step: string, publicKey: string | null = "k"): JoinerView => ({ step: step as JoinerView["step"], publicKey, review: null, acceptance: null, refusal: null, busy: false });
+const view = (step: string, publicKey: string | null = "k"): JoinerView => ({ step: step as JoinerView["step"], publicKey, review: null, acceptance: null, refusal: null, busy: false, canDiscard: false, discardBlocked: false });
 
 /** A phone whose saved joiner record, for its own key, is at `step`. */
 async function phoneAt(step: string, group = false) {
@@ -105,6 +105,7 @@ test("the same discard dispatched twice deletes the record once, reconnects once
   try {
     let calls = 0;
     const screen = screenPorts({
+      discardGroup: async () => assert.fail("not the Group discard"),
       discardUnrecognized: () => {
         calls++;
         return phone.ceremony.discardUnrecognized();
@@ -128,7 +129,7 @@ test("the reconnect action calls the provider's retry with no joiner, and only w
   const idle = screenPorts(null);
   assert.equal(await runDiscardAction(JOIN_RECONNECT_ACTION, idle.ports), true);
   assert.equal(idle.seen.retries, 0, "no discard under way: nothing to reconnect for");
-  const failed = screenPorts({ discardUnrecognized: async () => ({ ok: true }) });
+  const failed = screenPorts({ discardUnrecognized: async () => ({ ok: true }), discardGroup: async () => assert.fail("not the Group discard") });
   assert.equal(await runDiscardAction(JOIN_DISCARD_ACTION, failed.ports), true);
   assert.equal(failed.seen.retries, 1);
   failed.ports.joiner = null; // the failed reconnect cleared the joiner
@@ -139,7 +140,7 @@ test("the reconnect action calls the provider's retry with no joiner, and only w
 
 test("a discard that is refused or throws returns to idle and does not reconnect", async () => {
   for (const discardUnrecognized of [async () => ({ ok: false }), async () => Promise.reject(new Error("disk"))]) {
-    const screen = screenPorts({ discardUnrecognized });
+    const screen = screenPorts({ discardUnrecognized, discardGroup: async () => assert.fail("not the Group discard") });
     assert.equal(await runDiscardAction(JOIN_DISCARD_ACTION, screen.ports), true);
     assert.equal(screen.phase(), "idle");
     assert.equal(screen.seen.retries, 0);

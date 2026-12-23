@@ -1,20 +1,32 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, AppState } from "react-native";
+import { AccessibilityInfo, AppState, Modal, StyleSheet, View } from "react-native";
 import { Redirect, router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { copyText, pasteText, shareText } from "../ui/handoff";
-import { afterDiscard, discardingScreen, joinScreen, nextDiscardPhase, reconnectFailedScreen, runDiscardAction } from "../ui/join_view";
+import {
+  afterDiscard,
+  discardingScreen,
+  JOIN_CONFIRM_DISCARD_GROUP_ACTION,
+  JOIN_DISCARD_GROUP_ACTION,
+  joinScreen,
+  nextDiscardPhase,
+  reconnectFailedScreen,
+  runDiscardAction,
+} from "../ui/join_view";
 import type { DiscardEvent, DiscardPhase } from "../ui/join_view";
 import { ArtifactBox, Body, Button, ErrorLine, Page } from "../ui/OnboardingParts";
 import { useSession } from "../ui/SessionProvider";
 import type { JoinerCeremony, JoinerView } from "../session/ceremony/joiner_saga";
 import { joinFlow } from "../ui/strings";
+import { usePalette } from "../ui/theme";
 
 // The joiner's ceremony (04 Join ceremony, M2.1 and M2.2), one screen that renders the saved step: Show your
 // join request (Share, Copy), Paste the offer, Review (Confirm, Cancel), Checking, Show your acceptance (Share,
 // Copy) and Waiting (Sync now), then You're in (Open). Text hand-offs only; QR is M2.3. Closing the app at any
 // step resumes there; Review holds the offer in memory only.
 
-const IDLE: JoinerView = { step: "no_key", publicKey: null, review: null, acceptance: null, refusal: null, busy: false };
+const IDLE: JoinerView = { step: "no_key", publicKey: null, review: null, acceptance: null, refusal: null, busy: false, canDiscard: false, discardBlocked: false };
 const WAIT_MS = 5_000;
 
 export default function Join(): React.JSX.Element {
@@ -25,6 +37,10 @@ export default function Join(): React.JSX.Element {
   );
   const [request, setRequest] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // The confirmation before leaving an unjoined invitation (rows 666, 635).
+  const [leaving, setLeaving] = useState(false);
+  const colors = usePalette();
+  const bottom = useSafeAreaInsets().bottom;
   // The discard of a saved record this build does not know (join_view's DiscardPhase). The ref is read and written
   // synchronously, so a second press dispatched in the same batch is ignored; the state renders it. While not "idle",
   // no effect acts on the stale ceremony (its view shows key_ready once the record is gone).
@@ -83,7 +99,8 @@ export default function Join(): React.JSX.Element {
       if (await runDiscardAction(id, { phase: () => phaseRef.current, advance, joiner, retry })) return;
       if (!joiner) return;
       setNotice(null);
-      if (id === "share" && artifact) await shareText(artifact).catch(() => undefined);
+      if (id === JOIN_DISCARD_GROUP_ACTION) setLeaving(true);
+      else if (id === "share" && artifact) await shareText(artifact).catch(() => undefined);
       else if (id === "copy" && artifact) {
         await copyText(artifact);
         setNotice(joinFlow.copied);
@@ -120,6 +137,30 @@ export default function Join(): React.JSX.Element {
       {screen.actions.map((a, i) => (
         <Button key={a.id} testID={`join-${a.id}`} primary={i === 0} label={a.label} disabled={a.disabled} onPress={() => void act(a.id)} />
       ))}
+      <Modal visible={leaving} transparent animationType="fade" onRequestClose={() => setLeaving(false)}>
+        <View style={styles.modalRoot} accessibilityViewIsModal onAccessibilityEscape={() => setLeaving(false)}>
+          <View style={styles.backdrop} accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden />
+          <View style={[styles.holder, { paddingBottom: 12 + bottom }]}>
+            <ConfirmDialog
+              sentence={joinFlow.discardGroupConfirm}
+              confirm={joinFlow.discardGroupAction}
+              busy={view.busy}
+              colors={colors}
+              onCancel={() => setLeaving(false)}
+              onConfirm={() => {
+                setLeaving(false);
+                void act(JOIN_CONFIRM_DISCARD_GROUP_ACTION);
+              }}
+            />
+          </View>
+        </View>
+      </Modal>
     </Page>
   );
 }
+
+const styles = StyleSheet.create({
+  modalRoot: { flex: 1, justifyContent: "flex-end" },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.4)" },
+  holder: { paddingHorizontal: 12 },
+});

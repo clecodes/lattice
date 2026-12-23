@@ -1,7 +1,7 @@
 import React, { useSyncExternalStore } from "react";
 import { ExpoSecureStoreKeyStore } from "./native/custody";
 import { keychainCustody } from "./native/keychain_custody";
-import { forgetOnReject, openAppSession, openSavedGroup } from "./native/app_session";
+import { forgetOnReject, freshStoreEpoch, openAppSession, openSavedGroup } from "./native/app_session";
 import type { AppRoute, AppSession, AppSessionDeps } from "./native/app_session";
 import type { MobileIdentity } from "./native/custody";
 import { openExpoLegacyDb, readLegacyProfiles } from "./native/legacy_snapshot";
@@ -179,6 +179,8 @@ async function connectJoiner(
       opened = await openGroup(identity, group);
       return opened.session;
     },
+    freshStoreEpoch: (publicKey) => freshStoreEpoch(appDeps(store), publicKey),
+    unsentCount: () => opened?.unsentCount() ?? 0,
   });
   // Resume opens the saved Group's session when the ceremony is at routes_saved or later.
   await ceremony.resume();
