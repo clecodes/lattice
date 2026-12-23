@@ -9,6 +9,13 @@ defmodule LatticeCarrierServer.Holder do
   startup and refuses to serve on a platform that cannot prove it. The
   supported pilot platform is Linux; macOS `F_FULLFSYNC` is not requested,
   so macOS remains a development-only substrate.
+
+  A persistence effect with an unknown outcome, or a file that no longer
+  matches the served log, fences the holder: reads stay served and every write
+  is refused. The holder then retries, on a backing-off timer, to prove its
+  storage again, and accepts writes only once the file equals the served log or
+  the one unresolved write and those bytes have been durably rewritten. A
+  release that is no longer accepting is never unfenced.
   """
 
   use GenServer
@@ -22,6 +29,8 @@ defmodule LatticeCarrierServer.Holder do
   @frontier_limit 64
   @default_persistence_timeout_ms 4_000
   @orphan_cleanup_timeout_ms 250
+  @default_fence_recovery_initial_ms 1_000
+  @default_fence_recovery_max_ms 60_000
   alias LatticeCarrierServer.Operator.ReleaseGate
 
   @relay_call_slack_ms 750
@@ -64,7 +73,8 @@ defmodule LatticeCarrierServer.Holder do
   @doc """
   Readiness probe: a reply proves the identity is loaded and the source
   restore completed, because `init/1` refuses otherwise. A holder fenced after an
-  ambiguous persistence effect refuses readiness until the release is restarted.
+  ambiguous persistence effect, or a diverged file, refuses readiness until it
+  has proven its storage again.
   """
   @spec ready?(GenServer.server(), timeout()) :: :ok | {:error, :persistence_ambiguous}
   def ready?(holder, timeout \\ 5_000), do: GenServer.call(holder, :ready?, timeout)
@@ -183,6 +193,9 @@ defmodule LatticeCarrierServer.Holder do
          source: source,
          durability: durability,
          persistence_fenced: false,
+         # The one write whose outcome is unknown, and the delay before the next proof.
+         unresolved: nil,
+         recovery_delay_ms: nil,
          relay_blocked: stored_op_report(log, relay_realms, Keyword.get(opts, :release_route)),
          # The running total the wire-bytes cap is checked against, measured once here.
          wire_bytes: RelayBounds.wire_bytes(log),
@@ -291,7 +304,7 @@ defmodule LatticeCarrierServer.Holder do
       {:reply, :ok, %{state | courier_durability_proven: true}}
     else
       {:error, :persistence_ambiguous} ->
-        {:reply, {:error, :persistence_ambiguous}, %{state | persistence_fenced: true}}
+        {:reply, {:error, :persistence_ambiguous}, fence(state)}
 
       {:error, reason} ->
         {:reply, {:error, reason}, state}
@@ -632,6 +645,10 @@ defmodule LatticeCarrierServer.Holder do
           DemoAdmission.telemetry(:relay, relay_outcome(report))
           persisted
 
+        {:reply, reply, %{unresolved: %{} = unresolved} = next} when not manifest? ->
+          charge = {peer_realm, admission, before}
+          {:reply, reply, %{next | unresolved: %{unresolved | charge: charge}}}
+
         result ->
           result
       end
@@ -702,6 +719,116 @@ defmodule LatticeCarrierServer.Holder do
       end
 
     {:noreply, %{state | subscribers: subscribers}}
+  end
+
+  def handle_info(:recover_fence, %{persistence_fenced: true, source: {:path, path}} = state) do
+    # A closed or invalid release stays fenced, and the retries end with it.
+    if state.release_owner == nil or ReleaseGate.accepting?(state.release_owner),
+      do: {:noreply, recover(state, path)},
+      else: {:noreply, state}
+  end
+
+  def handle_info(:recover_fence, state), do: {:noreply, state}
+
+  # The only way into the fenced state, and the only place a proof is first scheduled.
+  defp fence(%{persistence_fenced: true} = state), do: state
+
+  defp fence(state) do
+    _ = fence_write(write_context(state))
+
+    Logger.error(
+      "persistence fenced: instance #{inspect(elem(state.release_key, 1))} refuses writes " <>
+        "until it proves its storage again"
+    )
+
+    schedule_recovery(%{state | persistence_fenced: true}, recovery_initial_ms())
+  end
+
+  defp schedule_recovery(state, delay) do
+    Process.send_after(self(), :recover_fence, delay)
+    %{state | recovery_delay_ms: delay}
+  end
+
+  defp recover(state, path) do
+    with {:ok, held} <- prove_storage(state, path),
+         :ok <- unfence_write(state) do
+      recovered(state, held)
+    else
+      _refusal ->
+        schedule_recovery(state, min(state.recovery_delay_ms * 2, recovery_max_ms()))
+    end
+  end
+
+  # Orphans go first: unlinking a killed worker's temporary file means its
+  # rename, if it has not run yet, can no longer replace what is compared here.
+  defp prove_storage(%{log: served, unresolved: unresolved, durability: durability} = state, path) do
+    candidate = unresolved && unresolved.log
+
+    result =
+      bounded_persistence(
+        fn ->
+          with :ok <- Durability.cleanup_orphaned_temps(path),
+               {:ok, held, log} <- disk_holds(path, served, candidate),
+               :ok <- Durability.rehearse_target(durability, path),
+               :ok <- compare_disk(path, log) do
+            {:ok, held}
+          end
+        end,
+        path,
+        %{write_context(state) | lease: :holder_recovery}
+      )
+
+    case result do
+      {:ok, held} -> {:ok, held}
+      _refusal -> :error
+    end
+  end
+
+  defp disk_holds(path, served, candidate) do
+    cond do
+      compare_disk(path, served) == :ok -> {:ok, :served, served}
+      candidate != nil and compare_disk(path, candidate) == :ok -> {:ok, :candidate, candidate}
+      true -> {:error, :disk_history_diverged}
+    end
+  end
+
+  # The gate is asked by the holder itself: only its recorded identity may unfence.
+  defp unfence_write(%{release_owner: nil}), do: :ok
+
+  defp unfence_write(state),
+    do: ReleaseGate.unfence_writes(state.release_owner, state.release_key)
+
+  defp recovered(state, held) do
+    Logger.info(
+      "persistence recovered: instance #{inspect(elem(state.release_key, 1))} accepts writes"
+    )
+
+    state = adopt(state, held)
+    %{state | persistence_fenced: false, unresolved: nil, courier_durability_proven: true}
+  end
+
+  # The unresolved write is on disk, durably now: serve it, tell subscribers and
+  # charge the admitted key that asked for it.
+  defp adopt(%{unresolved: %{log: log, charge: charge}} = state, :candidate) do
+    state = serve(state, log)
+
+    case charge do
+      {peer_realm, admission, before} ->
+        charge_growth(peer_realm, admission, before, state.source)
+
+      nil ->
+        :ok
+    end
+
+    state
+  end
+
+  defp adopt(state, :served), do: state
+
+  defp serve(state, log) do
+    subscribers = notify_subscribers(state.subscribers, availability(log))
+    wire_bytes = RelayBounds.wire_bytes_after(state.log, log, state.wire_bytes)
+    %{state | log: log, wire_bytes: wire_bytes, subscribers: subscribers}
   end
 
   defp build_read_page(log, kind, have_ids, cursor) do
@@ -847,30 +974,29 @@ defmodule LatticeCarrierServer.Holder do
   defp persist_relay(log, report, %{source: {:path, path}} = state) do
     case bounded_atomic_dump(log, path, state) do
       :ok ->
-        availability = availability(log)
-        subscribers = notify_subscribers(state.subscribers, availability)
-
-        wire_bytes = RelayBounds.wire_bytes_after(state.log, log, state.wire_bytes)
-        state = %{state | log: log, wire_bytes: wire_bytes, subscribers: subscribers}
-        {:reply, {:ok, report}, state}
+        {:reply, {:ok, report}, %{serve(state, log) | unresolved: nil}}
 
       {:error, reason, disposition} ->
-        persistence_refusal(reason, disposition, state)
+        persistence_refusal(reason, disposition, log, state)
 
       {:error, reason} ->
-        persistence_refusal(reason, :ambiguous, state)
+        persistence_refusal(reason, :ambiguous, log, state)
     end
   end
 
-  defp persistence_refusal(:persistence_ambiguous, :unchanged, state),
-    do: persistence_refusal(:persistence_ambiguous, :ambiguous, state)
+  # Nothing was written, but no later write can succeed: the gate has fenced this
+  # key, or the file is not the served log. Health must say so, and no candidate
+  # is recorded for recovery to adopt.
+  defp persistence_refusal(reason, :unchanged, _log, state)
+       when reason in [:persistence_ambiguous, :disk_history_diverged],
+       do: {:reply, {:error, {:persistence_failed, reason}}, fence(state)}
 
-  defp persistence_refusal(reason, :unchanged, state),
+  defp persistence_refusal(reason, :unchanged, _log, state),
     do: {:reply, {:error, {:persistence_failed, reason}}, state}
 
-  defp persistence_refusal(reason, _disposition, state) do
-    _ = fence_write(write_context(state))
-    {:reply, {:error, {:persistence_failed, reason}}, %{state | persistence_fenced: true}}
+  defp persistence_refusal(reason, _disposition, log, state) do
+    state = fence(%{state | unresolved: %{log: log, charge: nil}})
+    {:reply, {:error, {:persistence_failed, reason}}, state}
   end
 
   defp bounded_atomic_dump(log, path, %{durability: durability} = state) do
@@ -963,7 +1089,12 @@ defmodule LatticeCarrierServer.Holder do
   end
 
   defp write_context(state),
-    do: %{owner: state.release_owner, key: state.release_key, holder: self()}
+    do: %{
+      owner: state.release_owner,
+      key: state.release_key,
+      holder: self(),
+      lease: :holder_write
+    }
 
   defp fence_write(%{owner: nil}), do: :ok
   defp fence_write(context), do: ReleaseGate.fence_writes(context.owner, context.key)
@@ -971,7 +1102,7 @@ defmodule LatticeCarrierServer.Holder do
   defp begin_write(%{owner: nil}), do: {:ok, nil}
 
   defp begin_write(context),
-    do: ReleaseGate.acquire(context.owner, {:holder_write, context.key, context.holder})
+    do: ReleaseGate.acquire(context.owner, {context.lease, context.key, context.holder})
 
   defp authorize_write(context, lease) do
     cond do
@@ -1128,6 +1259,19 @@ defmodule LatticeCarrierServer.Holder do
          ) do
       timeout when is_integer(timeout) and timeout > 0 -> timeout
       _invalid -> @default_persistence_timeout_ms
+    end
+  end
+
+  defp recovery_initial_ms,
+    do: positive_env(:fence_recovery_initial_ms, @default_fence_recovery_initial_ms)
+
+  defp recovery_max_ms,
+    do: positive_env(:fence_recovery_max_ms, @default_fence_recovery_max_ms)
+
+  defp positive_env(key, default) do
+    case Application.get_env(:lattice_carrier_server, key, default) do
+      value when is_integer(value) and value > 0 -> value
+      _invalid -> default
     end
   end
 
