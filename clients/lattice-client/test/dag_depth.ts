@@ -13,6 +13,7 @@ import {
   decodeCarrierOpFrame,
   index,
   materialize,
+  orSet,
 } from "../src/index";
 import type { CarrierOpFrame, Op, ReplicaSchema } from "../src/index";
 
@@ -383,6 +384,88 @@ function trackAncestorCaches<T>(ids: ReadonlySet<string>, firstKey: string, run:
   assert.ok(run.firstCacheCleared, "materialize released its judging ancestor cache");
   assert.equal(run.peakMaps, 1, `${run.peakMaps} ancestor caches were live at once`);
 }
+
+// The OR-set tags materialize returns equal public orSet over the live effects with a fresh index,
+// and a naive reference: an add survives unless some live remove of its value has it in a
+// recursively computed closure. Random acyclic DAGs; beacon ops make the judge fill its cache, and
+// some rounds materialize a dependency-closed subset.
+{
+  let seed = 718;
+  const rand = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const schema: ReplicaSchema = { name: "Depth.RandomOrSet", fields: { tags: { merge: "or_set" } } };
+  let removedSomewhere = false;
+  let survivedConcurrentRemove = false;
+  for (let round = 0; round < 25; round++) {
+    const n = 15 + Math.floor(rand() * 45);
+    const ops: Op[] = [];
+    for (let i = 0; i < n; i++) {
+      const id = `s${String(i).padStart(3, "0")}`;
+      const deps: string[] = [];
+      const k = i === 0 ? 0 : 1 + Math.floor(rand() * 2);
+      for (let j = 0; j < k; j++) {
+        const d = `s${String(Math.max(0, i - 1 - Math.floor(rand() * 6))).padStart(3, "0")}`;
+        if (!deps.includes(d)) deps.push(d);
+      }
+      const base = { id, hash: id, deps, author: "alice" };
+      const roll = rand();
+      if (roll < 0.12) {
+        ops.push({ ...base, kind: "authority", field: "beacon", mutation: "write", value: 1, authority: { type: "beacon", epoch: 1 } } as unknown as Op);
+      } else {
+        ops.push({ ...base, kind: "command", field: "tags", mutation: roll < 0.65 ? "add" : "remove", value: ["x", "y", "z"][Math.floor(rand() * 3)] } as Op);
+      }
+    }
+    let included: Set<string> | undefined;
+    if (round % 3 === 2) {
+      included = new Set();
+      for (const op of ops) if (op.deps.every((d) => included!.has(d)) && rand() < 0.92) included.add(op.id);
+    }
+
+    const result = materialize(schema, ops, included);
+
+    const quarantined = new Set(result.quarantine);
+    const live = result.order.filter((id) => !quarantined.has(id)).map((id) => index(ops).get(id)!);
+    const effects = live.filter((op) => op.field === "tags");
+    assert.deepEqual(result.state.tags, orSet(effects, index(ops)), `round ${round}: public orSet`);
+
+    const byId = index(ops);
+    const adds = effects.filter((op) => op.mutation === "add");
+    const removes = effects.filter((op) => op.mutation === "remove");
+    const surviving = new Set<unknown>();
+    for (const add of adds) {
+      const sameValue = removes.filter((remove) => remove.value === add.value);
+      if (sameValue.some((remove) => reference(remove.id, byId).has(add.id))) {
+        removedSomewhere = true;
+        continue;
+      }
+      if (sameValue.some((remove) => !reference(add.id, byId).has(remove.id))) survivedConcurrentRemove = true;
+      surviving.add(add.value);
+    }
+    assert.deepEqual(result.state.tags, [...surviving].sort(), `round ${round}: naive reference`);
+  }
+  assert.ok(removedSomewhere, "no round removed a tag");
+  assert.ok(survivedConcurrentRemove, "no round kept an add concurrent with a remove of its value");
+}
+
+// Two op sets that reuse the same ids with different ancestry, one after the other: no ancestry
+// carries over from the first.
+{
+  const schema: ReplicaSchema = { name: "Depth.ReusedIds", fields: { tags: { merge: "or_set" } } };
+  const opsWith = (removeDeps: string[]): Op[] => [
+    { id: "a", hash: "a", deps: [], kind: "command", author: "alice", field: "tags", mutation: "add", value: "x" } as Op,
+    { id: "b", hash: "b", deps: removeDeps, kind: "command", author: "alice", field: "tags", mutation: "remove", value: "x" } as Op,
+  ];
+  assert.deepEqual(materialize(schema, opsWith(["a"])).state.tags, []);
+  assert.deepEqual(materialize(schema, opsWith([])).state.tags, ["x"]);
+  assert.deepEqual(materialize(schema, opsWith(["a"])).state.tags, []);
+}
+
+// The cache-bound OR-set entry point stays internal: a caller could pair a cache with another op set.
+assert.equal("orSetWith" in (await import("../src/index")), false);
 
 // analyzeAuthority fills a caller-supplied ancestor cache (beacon and transfer paths) and decides
 // exactly what a default-cache run decides.
