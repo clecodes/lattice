@@ -36,6 +36,15 @@ defmodule LatticeCarrierServer.Operator.ReleaseGate do
   @spec fence_writes(owner(), term()) :: :ok | {:error, atom()}
   def fence_writes({pid, incarnation}, key), do: call(pid, {:fence_writes, incarnation, key})
 
+  @doc """
+  Lift a key's write fence after its recorded holder proved storage again. Only
+  that holder may ask, while the release is accepting, with no write or proof
+  for the key still leased.
+  """
+  @spec unfence_writes(owner(), term()) :: :ok | {:error, atom()}
+  def unfence_writes({pid, incarnation}, key),
+    do: call(pid, {:unfence_writes, incarnation, key})
+
   @spec complete(owner(), reference(), term(), pid()) :: :ok | {:error, atom()}
   def complete({pid, incarnation}, lease, key, target),
     do: call(pid, {:complete, incarnation, lease, key, target})
@@ -130,11 +139,31 @@ defmodule LatticeCarrierServer.Operator.ReleaseGate do
             do: :ok,
             else: {:error, :persistence_ambiguous}
 
+        {^caller, _, {:holder_recovery, _key, holder}}
+        when incarnation == state.incarnation and state.phase == :accepting ->
+          if Process.alive?(holder), do: :ok, else: {:error, :persistence_ambiguous}
+
         _ ->
           {:error, :release_closed}
       end
 
     {:reply, result, state}
+  end
+
+  def handle_call({:unfence_writes, incarnation, key}, {caller, _}, state) do
+    with true <- incarnation == state.incarnation and state.phase == :accepting,
+         {^caller, _} <- state.identities[key],
+         false <- leased?(state, key, [:holder_write, :holder_recovery]) do
+      if MapSet.member?(state.write_fences, key) do
+        fences = MapSet.delete(state.write_fences, key)
+        {:reply, :ok, %{state | write_fences: fences, epoch: state.epoch + 1}}
+      else
+        {:reply, :ok, state}
+      end
+    else
+      # A refusal leaves the gate as it was: the key simply stays fenced.
+      _ -> {:reply, {:error, :persistence_ambiguous}, state}
+    end
   end
 
   def handle_call({:fence_writes, incarnation, key}, _from, state) do
@@ -326,27 +355,20 @@ defmodule LatticeCarrierServer.Operator.ReleaseGate do
   def handle_info(_message, state), do: {:noreply, state}
 
   defp write_admission(state, {:holder_write, key, holder}) do
-    cond do
-      MapSet.member?(state.write_fences, key) ->
-        {:error, :persistence_ambiguous}
+    if MapSet.member?(state.write_fences, key),
+      do: {:error, :persistence_ambiguous},
+      else: recorded_holder(state, key, holder)
+  end
 
-      not Process.alive?(holder) ->
-        {:error, :release_identity_changed}
-
-      true ->
-        case state.identities[key] do
-          {^holder, _} -> :ok
-          _ -> {:error, :release_identity_changed}
-        end
-    end
+  # Storage proof by a fenced holder: admitted through the fence, alone.
+  defp write_admission(state, {:holder_recovery, key, holder}) do
+    if leased?(state, key, [:holder_write, :holder_recovery]),
+      do: {:error, :persistence_ambiguous},
+      else: recorded_holder(state, key, holder)
   end
 
   defp write_admission(state, {:holder, _} = key) do
-    pending =
-      Enum.any?(state.leases, fn
-        {_, {_, _, {:holder_write, ^key, _}}} -> true
-        _ -> false
-      end)
+    pending = leased?(state, key, [:holder_write])
 
     if MapSet.member?(state.write_fences, key) or pending,
       do: {:error, :persistence_ambiguous},
@@ -354,6 +376,22 @@ defmodule LatticeCarrierServer.Operator.ReleaseGate do
   end
 
   defp write_admission(_state, _key), do: :ok
+
+  defp recorded_holder(state, key, holder) do
+    with true <- Process.alive?(holder),
+         {^holder, _} <- state.identities[key] do
+      :ok
+    else
+      _ -> {:error, :release_identity_changed}
+    end
+  end
+
+  defp leased?(state, key, kinds) do
+    Enum.any?(state.leases, fn
+      {_, {_, _, {kind, ^key, _}}} -> kind in kinds
+      _ -> false
+    end)
+  end
 
   defp fence_key(state, key) do
     if MapSet.member?(state.write_fences, key),
@@ -421,7 +459,7 @@ defmodule LatticeCarrierServer.Operator.ReleaseGate do
 
   # Public snapshots describe startup/identity stability. In-flight writes are
   # serialized by Holder's drain call, and commit separately requires ALL leases
-  # empty. Keeping volatile write leases out of this view preserves that barrier.
+  # empty. Keeping volatile write and proof leases out of this view preserves that barrier.
   defp view(state) do
     state
     |> Map.take([
@@ -436,7 +474,7 @@ defmodule LatticeCarrierServer.Operator.ReleaseGate do
     ])
     |> Map.update!(:leases, fn leases ->
       Map.reject(leases, fn
-        {_, {_, _, {:holder_write, _, _}}} -> true
+        {_, {_, _, {kind, _, _}}} -> kind in [:holder_write, :holder_recovery]
         _ -> false
       end)
     end)
