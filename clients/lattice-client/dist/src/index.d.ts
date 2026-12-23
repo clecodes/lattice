@@ -7,7 +7,7 @@ export * from "./consent";
 export * from "./policy";
 export { resolveContinuationProfileFromFrames, resolveContinuationPinsFromFrames, analyzeAuthority, continuationFamily, deriveContinuationReview, deriveWitnessedSuccessionReview, assembleWitnessedSuccessionArtifact, exportWitnessedSuccessionArtifactJson, witnessedRecoveryPolicyId, verifyWitnessedSuccessionCertificate, witnessedBeaconHorizon, } from "./authority";
 export type { ContinuationProfileObservation, ContinuationPinsObservation, HonoredAcquire, DelegationValidation, AuthorityDelegationRecord, AuthorityRootEvidence, EffectiveBeaconEvidence, EffectiveRevokeEvidence, AuthoritySecurityProjection, RecoveryPolicyProjection, AuthorityAnalysis, WitnessedSuccessionReviewSelector, WitnessedSuccessionReview, WitnessedSuccessionReviewRefusal, WitnessedSuccessionReviewResult, ContinuationFamily, WitnessedSuccessionVerificationReason, WitnessedSuccessionVerification, } from "./authority";
-export * from "./crdt/reducers";
+export { lww, orSet, causalList, causalListEntries } from "./crdt/reducers";
 export * from "./materialize";
 export * from "./sync";
 export * from "./carrier";

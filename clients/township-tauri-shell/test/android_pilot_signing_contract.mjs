@@ -526,10 +526,10 @@ test("distribution provenance and refusal gates precede artifact upload", () => 
   assert.doesNotMatch(ephemeralRefusal.run, /> pilot-refusal\.log/);
 });
 
-test("flagship serializes runs per ref without canceling an in-flight distribution", () => {
+test("flagship cancels only superseded pull request runs", () => {
   assert.deepEqual(workflowDocument.concurrency, {
-    group: "flagship-${{ github.ref }}",
-    "cancel-in-progress": false,
+    group: "flagship-${{ github.event_name == 'pull_request' && github.run_attempt == 1 && github.ref || github.run_id }}",
+    "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
   });
   assert.deepEqual(workflowDocument.on.push.branches, ["main"]);
 });

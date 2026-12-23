@@ -18,7 +18,8 @@ export * from "./consent";
 export * from "./policy";
 // Keep the unauthenticating application predicate internal to the module graph.
 export { resolveContinuationProfileFromFrames, resolveContinuationPinsFromFrames, analyzeAuthority, continuationFamily, deriveContinuationReview, deriveWitnessedSuccessionReview, assembleWitnessedSuccessionArtifact, exportWitnessedSuccessionArtifactJson, witnessedRecoveryPolicyId, verifyWitnessedSuccessionCertificate, witnessedBeaconHorizon, } from "./authority";
-export * from "./crdt/reducers";
+// orSetWith stays internal: it trusts its caller to pair the ancestry lookup with the op set.
+export { lww, orSet, causalList, causalListEntries } from "./crdt/reducers";
 export * from "./materialize";
 export * from "./sync";
 export * from "./carrier";

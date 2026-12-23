@@ -40,18 +40,22 @@ export declare function decodeTreehouseAcceptance(text: string): TreehouseAccept
  * The delegation naming `publicKey` as audience in `replica`'s frames, optionally one that carries `command`.
  * This generalizes the issuer-root lookup: a joiner's capability is an exact-audience grant, not the root.
  * `product` is required: only usable delegations qualify, so a quarantined, revoked or lapsed grant is never
- * offered. With `command`, the delegation must also grant that operation and every role the command needs.
+ * offered. With `command`, the delegation must also grant that operation and every role the command needs, and
+ * a grant a succession introduced is offered for a role-gated command only to the role's current holder, since
+ * the judge refuses the command from anyone else. Without `command` no role is checked.
  */
 export declare function memberCapability(frames: readonly CarrierOpFrame[], publicKey: string | Uint8Array, replica: string, options: {
     product: TreehouseProduct;
     command?: string;
 }): CarrierDelegation | null;
+/** `memberCapability` over one authority pass, for a caller that asks about several keys or commands. */
+export declare function treehouseCapabilityLookup(product: TreehouseProduct, frames: readonly CarrierOpFrame[], replica: string): (publicKey: string | Uint8Array, command?: string) => CarrierDelegation | null;
 /** Delegations an op authored at the current frontier of `replica` can cite: honored, unrevoked and unexpired. */
 export declare function liveTreehouseDelegations(product: TreehouseProduct, frames: readonly CarrierOpFrame[], replica: string): CarrierDelegation[];
 /**
- * Every delegation the judge honors in `replica` (validated and introduced by an honored frame), each once,
- * with the reason an op authored now could not cite it, or null when it is usable. A delegation absent from
- * this list was never honored (invalid, or introduced only by a quarantined frame). `liveTreehouseDelegations`
+ * Every delegation the judge honors in `replica` (introduced by an honored frame, and validated or the grant of
+ * an honored succession), each once, with the reason an op authored now could not cite it, or null when no
+ * revoke or lapsed lease stops it; who holds a role is not considered. A delegation absent from this list was never honored (invalid, or introduced only by a quarantined frame). `liveTreehouseDelegations`
  * is the null-refusal subset.
  */
 export declare function treehouseDelegationStates(product: TreehouseProduct, frames: readonly CarrierOpFrame[], replica: string): {
