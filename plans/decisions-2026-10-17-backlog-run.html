@@ -5215,6 +5215,13 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Consequence</dt><dd>Two Android pilot jobs may overlap and finish out of order. Version codes follow the commit count.</dd>
 <dt>Status</dt><dd>Operator approved the frozen test change (2026-12-23); the rest is assumed under delegation.</dd>
 </dl></section>
+<section id="d1029"><h2><span>D-1029</span> Handing on a role and revoking an invitation also keep working in an ended log</h2><dl>
+<dt>When</dt><dd>2026-12-23, row 805</dd>
+<dt>Decision</dt><dd>D-1027 covers every action that takes access away: removing a member, revoking an invitation, changing the moderator and handing on admin work in an ended log as in a live one, and cover every held thread.</dd>
+<dt>Reason</dt><dd>A role left behind in an ended log still counts, and someone who holds a role cannot be removed. Refusing the handover would have made their removal impossible.</dd>
+<dt>Not changed</dt><dd>If a thread ends in the middle of signing one grant, the second of its two signatures is still made and the grant is then dropped: never saved, never sent. A reviewer asked for a check between the two; it would protect nothing more.</dd>
+<dt>Status</dt><dd>Assumed under delegation; reversible.</dd>
+</dl></section>
 </main>
 </body>
 </html>
