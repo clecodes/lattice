@@ -201,6 +201,14 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-23 · fix(treehouse-mobile): check the route set before adopting (row 661)
+
+- `openAppSession` now refuses, before it opens the replica store, a route set that fails the set check or
+  whose product disagrees with its replica name prefix. A route whose adopt failed has no row and is not
+  configured or listed; a Space that cannot be adopted rejects the open with `route_adopt_failed`.
+- Ran: the new `app_session.test.mts` cases failed first (4 of 29), then passed; the Core suite (567/567);
+  `tsc --noEmit` clean. Tier: Core. Not run: Simulator, device.
+
 ### 2026-12-23 · feat(treehouse): an admin passes on its own General access (row 758)
 
 Every build now does what only the demo's own-key composition did: when an admin admits someone who needs a new grant in

@@ -347,7 +347,7 @@ test("a re-sync that cannot persist its pointer leaves the failed session open a
   assert.equal(app.epochFor(second.local, identity.publicKeyBase64), 0);
 });
 
-test("a route whose product conflicts with the held replica is reported, not swallowed", async (t) => {
+test("a route whose product contradicts its replica name is refused before the store is opened (row 661)", async (t) => {
   const app = await load();
   const group = await buildGroup({ members: 1 });
   const relay = await startLocalRelay(group, [group.admin]);
@@ -360,13 +360,15 @@ test("a route whose product conflicts with the held replica is reported, not swa
   const a = await app.openAppSession(first, { identity, routes: routesOf(group, relay) });
   assert.deepEqual(a.adoptFailed, []);
   await a.close();
+  const file = join(root, app.replicaStoreName(identity.publicKeyBase64, 0));
+  const before = await dumpReplicaFile(file);
   const swapped = routesOf(group, relay).map((r) =>
     r.replica === group.thread.replica ? { ...r, product: "Treehouse.Space" as const } : r,
   );
-  const { deps: second } = await deps(root, null, localDisk);
-  const b = await app.openAppSession(second, { identity, routes: swapped });
-  t.after(() => b.close());
-  assert.deepEqual(b.adoptFailed, [{ replica: group.thread.replica, reason: "replica_product_mismatch" }]);
+  const second = await deps(root, null, localDisk);
+  await assert.rejects(app.openAppSession(second.deps, { identity, routes: swapped }), /replica_product_mismatch/);
+  assert.equal(second.opened.length, 0, "no database was opened");
+  assert.equal(await dumpReplicaFile(file), before, "the held rows are unchanged");
 });
 
 test("export of a Space genesis frame without deps is a typed export_failed, not a throw", async () => {
@@ -633,15 +635,76 @@ async function invalidOffline(t: { after(fn: () => void): void }) {
   return { app, group, identity, a, ...harness };
 }
 
-test("a route set the link refuses closes the opened session and its database handle (CodeRabbit)", async (t) => {
+test("a route set that fails the set check is refused before the store is opened (row 661)", async (t) => {
+  const app = await load();
+  const group = await buildGroup({ members: 1 });
+  const [space, thread] = offlineRoutes(group) as [ReturnType<typeof offlineRoutes>[number], ReturnType<typeof offlineRoutes>[number]];
+  const other = (await buildGroup({ members: 0 })).space.replica;
+  const many = Array.from({ length: 16 }, (_, i) => ({ ...thread, replica: `replica:treehouse:thread:extra-${i}` }));
+  const sets: [string, typeof many, RegExp][] = [
+    ["two Spaces", [space, thread, { ...space, replica: other }], /route_set_needs_one_space/],
+    ["no Space", [thread], /route_set_needs_one_space/],
+    ["a duplicate", [space, thread, thread], /duplicate_route/],
+    ["over MAX_ROUTES", [space, ...many], /too_many_routes/],
+  ];
+  for (const [what, routes, reason] of sets) {
+    const { deps: d, opens } = await closingDeps(dir(t), null);
+    await assert.rejects(app.openAppSession(d, { identity: mobile(group.admin), routes }), reason, what);
+    assert.deepEqual(opens, [], `${what}: no database was opened`);
+  }
+});
+
+test("a configure that fails closes the opened session and its database handle (CodeRabbit)", async (t) => {
   // Review: configure() threw after session.open(), so the session and its SQLite handle leaked, and a retry
   // opened a second handle on the same file.
   const app = await load();
   const group = await buildGroup({ members: 1 });
   const { deps: d, closes, opens } = await closingDeps(dir(t), null);
-  await assert.rejects(app.openAppSession(d, { identity: mobile(group.admin), routes: offlineRoutes(group, { space: false }) }), /space/);
+  await assert.rejects(app.openAppSession(d, { identity: mobile(group.admin), routes: offlineRoutes(group), transportRealm: "" }), /realm/);
   assert.equal(opens.length, 1);
   assert.deepEqual(closes, opens, "the one handle it opened was closed");
+});
+
+/** Fails the replica row insert of one replica, on every handle `d` opens. */
+function failAdopt(d: { openReplicaDb(name: string): Promise<unknown> }, replica: string): void {
+  const open = d.openReplicaDb as (name: string) => Promise<NodeSqliteDb>;
+  d.openReplicaDb = async (name: string) => {
+    const db = await open(name);
+    return {
+      ...db,
+      runAsync: async (sql: string, ...params: (string | number | null)[]) => {
+        if (sql.startsWith("INSERT INTO replica") && params[0] === replica) throw new Error("disk_full");
+        return db.runAsync(sql, ...params);
+      },
+    };
+  };
+}
+
+test("a route whose adopt failed has no row and is not configured (row 661)", async (t) => {
+  const app = await load();
+  const group = await buildGroup({ members: 1 });
+  const root = dir(t);
+  const identity = mobile(group.admin);
+  const { deps: d } = await closingDeps(root, null);
+  failAdopt(d, group.thread.replica);
+  const a = await app.openAppSession(d, { identity, routes: offlineRoutes(group) });
+  t.after(() => a.close());
+  assert.deepEqual(a.adoptFailed, [{ replica: group.thread.replica, reason: "disk_full" }]);
+  assert.deepEqual(a.routeConfig.routes.map((r) => r.replica), [group.space.replica]);
+  assert.deepEqual(a.relayAddresses, ["ws://127.0.0.1:9"]);
+  assert.deepEqual(a.session.read().link.routes.map((r) => r.replica), [group.space.replica]);
+  const rows = JSON.parse(await dumpReplicaFile(join(root, a.storeName))) as { replicas: { replica: string }[] };
+  assert.deepEqual(rows.replicas.map((r) => r.replica), [group.space.replica]);
+});
+
+test("a Space that cannot be adopted rejects the open and closes the session (row 661)", async (t) => {
+  const app = await load();
+  const group = await buildGroup({ members: 1 });
+  const { deps: d, closes, opens } = await closingDeps(dir(t), null);
+  failAdopt(d, group.space.replica);
+  await assert.rejects(app.openAppSession(d, { identity: mobile(group.admin), routes: offlineRoutes(group) }), /route_adopt_failed: disk_full/);
+  assert.equal(opens.length, 1);
+  assert.deepEqual(closes, opens);
 });
 
 test("closing an app session closes its replica database handle once (Codex)", async (t) => {

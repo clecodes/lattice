@@ -6,6 +6,7 @@ import type { CarryOverResult } from "../session/carry_over";
 import type { Clock, HeldProfile, KeyCustody, RelayLink, RouteConfig, TreehouseProduct } from "../session/ports";
 import { createFeedRelayLink, createTreehouseSession } from "../session/session";
 import type { FeedRelayLinkOptions, TreehouseSession } from "../session/session";
+import { sessionRouteValidators, SPACE_PREFIX, THREAD_PREFIX } from "../session/route_validators";
 import type { MobileIdentity } from "./custody";
 import { legacyNamespaceOf } from "./legacy_snapshot";
 import { replicaDbName, SqliteReplicaStore } from "./sqlite_replica_store";
@@ -63,7 +64,7 @@ export type CarryOverReport = CarryOverResult | { ok: false; replica: null; reas
 export interface AppSession {
   session: TreehouseSession;
   carryOver: CarryOverReport;
-  /** Routes whose replica could not be adopted (for example a product that conflicts with the held one). */
+  /** Thread routes whose replica could not be adopted; they are not configured. A Space that cannot rejects the open. */
   adoptFailed: { replica: string; reason: string }[];
   /** Which store this key opened: 0 first, one more after each re-sync. */
   epoch: number;
@@ -139,8 +140,22 @@ export function epochFor(local: LocalStore, publicKeyBase64: string): number {
   return typeof epoch === "number" && Number.isSafeInteger(epoch) && epoch >= 0 ? epoch : 0;
 }
 
+/**
+ * Refuses, before any store is opened, a route set the link would refuse, and a route whose product disagrees with
+ * its replica name (row 661): the link counts Spaces by name and the store by product, so both are checked. A
+ * refused set leaves no row behind.
+ */
+function checkRoutes(routes: readonly AppRoute[]): void {
+  sessionRouteValidators().validateRoutes(
+    routes.map(({ replica, url, expectedPeerRealm, expectedPeerPubkey }) => ({ replica, url, expectedPeerRealm, expectedPeerPubkey })),
+  );
+  for (const { replica, product } of routes)
+    if (!replica.startsWith(product === "Treehouse.Space" ? SPACE_PREFIX : THREAD_PREFIX)) throw new Error("replica_product_mismatch");
+}
+
 export async function openAppSession(deps: AppSessionDeps, config: AppSessionConfig, atEpoch?: number): Promise<AppSession> {
   const { identity } = config;
+  checkRoutes(config.routes);
   // A re-sync opens its fresh store by epoch before the pointer names it (closing review, Codex).
   const epoch = atEpoch ?? epochFor(deps.local, identity.publicKeyBase64);
   const storeName = replicaStoreName(identity.publicKeyBase64, epoch);
@@ -192,9 +207,11 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     link: (host) => (link = createFeedRelayLink(host, deps.link)),
     blockedHistory: blocked,
   });
+  // A route whose replica could not be adopted has no row to sync into, so it is not dialled.
+  const routes = config.routes.filter((route) => !adoptFailed.some((failed) => failed.replica === route.replica));
   const routeConfig: RouteConfig = {
     localRealm: config.transportRealm ?? identity.realm,
-    routes: config.routes.map(({ replica, url, expectedPeerRealm, expectedPeerPubkey }) => ({
+    routes: routes.map(({ replica, url, expectedPeerRealm, expectedPeerPubkey }) => ({
       replica,
       url,
       expectedPeerRealm,
@@ -216,6 +233,9 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     // without them. Refuse the session instead (closed below); the caller's next connect opens the store again
     // and runs both. A store that still cannot open is history_invalid as before, not this.
     if (!storeOpened && session.read().history.ok) throw new Error("replica_store_open_interrupted");
+    // Without its Space the Group cannot be read or checked: no session, so the next connect adopts again.
+    const space = adoptFailed.find((failed) => failed.replica.startsWith(SPACE_PREFIX));
+    if (space) throw new Error(`route_adopt_failed: ${space.reason}`);
     await link!.configure(routeConfig);
     // History that failed its check never goes online (04); nor does a key that does not match it, nor a phone
     // whose person turned sync off (the saved setting, read before goOnline would set it).
@@ -237,7 +257,7 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     adoptFailed,
     epoch,
     storeName,
-    relayAddresses: relayOrigins(config.routes),
+    relayAddresses: relayOrigins(routes),
     routeConfig,
     resync(current) {
       if (closed) return Promise.reject(new Error("session_closed"));
