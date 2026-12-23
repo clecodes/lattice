@@ -32,7 +32,10 @@ defmodule LatticeCarrierServer.Operator.ReleaseGate do
   def authorize_write({pid, incarnation}, lease),
     do: call(pid, {:authorize_write, incarnation, lease})
 
-  @doc "Fence a holder's mutations for this entire release incarnation."
+  @doc """
+  Fence a holder's mutations for this release incarnation. Only `unfence_writes/2`
+  lifts the fence.
+  """
   @spec fence_writes(owner(), term()) :: :ok | {:error, atom()}
   def fence_writes({pid, incarnation}, key), do: call(pid, {:fence_writes, incarnation, key})
 
