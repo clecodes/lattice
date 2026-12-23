@@ -1,5 +1,7 @@
 # Lattice 2.0 — Threat Model (delta from v1)
 
+> Covers the v2 signed op-log engine only. For the relay, the public demo, the clients and Treehouse groups as they run today, see [threat_model_current.md](threat_model_current.md).
+
 This is a falsifiable POC, not a production system. This document states plainly what
 the 2.0 model defends against, what it explicitly does **not**, and the trust
 assumptions on each realm. Read it before drawing any security conclusion.
@@ -55,13 +57,18 @@ v2 adds a **durable, signed, content-addressed op-log** as the unit of identity 
 
 ### What Keyhive-style E2EE would add
 
-Keyhive/BeeKEM would layer **confidentiality** on top of this integrity substrate:
-op bodies encrypted under group keys, with capability changes (grant/transfer/revoke)
-driving key rotation so that a removed member cannot read subsequent ops. The op-log,
-authority semantics, and convergence designed here are intended to be the layer
-*beneath* such a scheme — encryption would wrap `body` and the delegation payloads
-without changing the DAG, reduction, or quarantine logic. It is deliberately not built
-here.
+Keyhive/BeeKEM would layer **confidentiality** on top of this integrity substrate. One way
+leaves the existing DAG, reduction and quarantine logic unchanged: encrypt only command fields
+whose value no reducer, command rule or other protocol code uses for identity, equality,
+ordering or lookup. (Tried with mock sealing and the Elixir judge only; the ciphertext must be
+stored as valid UTF-8 text.) In Treehouse today that is post and edit text; thread
+titles do not qualify. The existing judge reads the bodies of `:authority` ops, command names,
+target ids and membership values, so those stay readable in this design. If they were encrypted,
+a replica missing an old key could reach different verdicts, including honoring a revoked author.
+(Tombstone bodies are not read and could be opaque.) So this layer would hide content from the
+relay, not who acts, when, or on what. Rotating keys so that a removed member cannot read later
+text needs new signed records and judge rules. Evidence and options:
+`docs/research/encryption_claim.md`. It is deliberately not built here.
 
 ## Trust assumptions per realm
 

@@ -7,7 +7,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import {
   prepareTreehouseBoundedSpaceCreation, prepareTreehouseSpaceCreation, treehouseSpaceFamily,
   treehouseContinuationPin, authorTreehouseContinuationPin, reviewTreehouseCatalogBindingPayload,
-  authorTreehouseCatalogBootstrap, resolveContinuationProfileFromFrames, resolveContinuationPinsFromFrames, treehouseCatalogBootstrapsFromFrames,
+  authorTreehouseCatalogBootstrap, authorTreehouseCommand, verifyCarrierOp, resolveContinuationProfileFromFrames, resolveContinuationPinsFromFrames, treehouseCatalogBootstrapsFromFrames,
 } from "../src/index";
 import { authorCarrierDelegation, authorCarrierOp, canonicalBytesForCarrierTerm } from "../src/codec";
 import { carrierDelegationsFromFrames } from "../src/carrier";
@@ -199,6 +199,29 @@ for (const retained of [withPin, [...withPin, bootstrap]]) {
 const rival = await authorTownshipGenesis({ replica: vector.replica, signer: root, ops: ["create_space"], roles: ["admin"], policies: {} });
 await rejects(() => prepareTreehouseBoundedSpaceCreation({ replica: vector.nonce_replica, name: vector.name, signer: root,
   retained: [...withPin, rival] }), "different_initialization");
+// Plan 717: a rival create_space whose stored deps repeat the genesis id is the same op (same id,
+// still valid) and is still a competing creation.
+{
+  const rivalCreate = await authorTreehouseCommand({ product: "Treehouse.Space", replica: creation.pending[0]!.replica, deps: [creation.pending[0]!.id],
+    signer: root, capId: carrierDelegationsFromFrames([creation.pending[0]!])[0]!.id, command: { command: "create_space", name: "Other" } });
+  const repeated = { ...rivalCreate, deps: [...rivalCreate.deps, rivalCreate.deps[0]!] };
+  assert.equal(repeated.id, rivalCreate.id);
+  assert.equal((await verifyCarrierOp(repeated, { verify: async (pub, bytes, sig) => ed25519.verify(sig, bytes, Buffer.from(pub, "base64")) })).valid, true);
+  for (const copy of [rivalCreate, repeated]) {
+    await rejects(() => prepareTreehouseBoundedSpaceCreation({ replica: vector.nonce_replica, name: vector.name, signer: root,
+      retained: [...withPin, copy] }), "different_initialization");
+  }
+  // A create_space of another arity is not a rival creation, on either copy, as in the BEAM.
+  const noArgument = await authorCarrierOp({ replica: rivalCreate.replica, deps: rivalCreate.deps, signer: root, kind: "command", cap: rivalCreate.cap,
+    body: ["tuple", [["atom", "create_space"], ["list", []]]] });
+  const without = await prepareTreehouseBoundedSpaceCreation({ replica: vector.nonce_replica, name: vector.name, signer: root, retained: withPin });
+  for (const copy of [noArgument, { ...noArgument, deps: [...noArgument.deps, noArgument.deps[0]!] }]) {
+    assert.equal(copy.id, noArgument.id);
+    const again = await prepareTreehouseBoundedSpaceCreation({ replica: vector.nonce_replica, name: vector.name, signer: root, retained: [...withPin, copy] });
+    assert.equal(again.status, without.status);
+    assert.deepEqual(again.pending.map((frame) => frame.id), without.pending.map((frame) => frame.id));
+  }
+}
 // PR review: a revoked root capability yields no bootstrap; an op that would quarantine never leaves.
 const revocation = await authorTownshipRevocation({ replica: vector.replica, deps: [pin.id], signer: root, delegationId: carrierDelegationsFromFrames([creation.pending[0]!])[0]!.id });
 await rejects(() => authorTreehouseCatalogBootstrap({ ...bootstrapInput, frames: [...withPin, revocation] }), "bootstrap_not_honored");
@@ -371,17 +394,16 @@ const pinShaped = (delegation: Awaited<ReturnType<typeof authorCarrierDelegation
   }
   assert.ok(decoyFirst, "a qualifying decoy genesis sorts ahead of the creation genesis");
 }
-// Row 212 residual, fail-closed: a pin re-signed with an extra uint64 policy entry is a history the TS judge cannot
-// read. BEAM names a genuine one and resumes; TS refuses rather than ignore an unreadable genesis (a forged one,
-// with a flipped delegation signature, must never resume). The structural genesis match refuses it even if decoded.
+// Rows 212 and 769: a pin re-signed with an extra uint64 policy entry is a history the TS judge reads as BEAM does. A
+// genuine one is named and resumes; a forged one, with a flipped delegation signature, must never resume.
 {
   const body = structuredClone(pin.body);
   assert.ok(body[0] === "tuple" && body[1][2]?.[0] === "map");
   body[1][2][1].push([["atom", "admin"], ["int", "9007199254740992"]]);
   const wide = await authorCarrierOp({ replica: vector.replica, deps: pin.deps, kind: "authority", signer: root, cap: pin.cap, body });
-  assert.equal(await pinsOf(vector.replica, [...creation.pending, wide]), "invalid_verified_history");
-  await rejects(() => prepareTreehouseBoundedSpaceCreation({ replica: vector.nonce_replica, name: vector.name, signer: root,
-    retained: [...creation.pending, wide] }), "invalid_retained_log");
+  assert.deepEqual(await pinsOf(vector.replica, [...creation.pending, wide]), [wide.id]);
+  assert.deepEqual((await prepareTreehouseBoundedSpaceCreation({ replica: vector.nonce_replica, name: vector.name, signer: root,
+    retained: [...creation.pending, wide] })).pending, []);
   const d = carrierDelegationsFromFrames([pin])[0]!;
   const sig = Buffer.from(d.sig, "base64");
   sig[0]! ^= 1;
@@ -390,7 +412,7 @@ const pinShaped = (delegation: Awaited<ReturnType<typeof authorCarrierDelegation
   forgedBody[1][1] = ["delegation", { ...d, sig: sig.toString("base64") }];
   const forgedWide = await authorCarrierOp({ replica: vector.replica, deps: pin.deps, kind: "authority", signer: root, cap: pin.cap, body: forgedBody });
   await rejects(() => prepareTreehouseBoundedSpaceCreation({ replica: vector.nonce_replica, name: vector.name, signer: root,
-    retained: [...creation.pending, forgedWide] }), "invalid_retained_log");
+    retained: [...creation.pending, forgedWide] }), "different_initialization");
 }
 console.log("PASS retained pins come from the judge: forged and foreign pin shapes refuse, genuine pins resume, decoy caps are tried");
 

@@ -1,5 +1,7 @@
 # Threat Model
 
+> Covers the v1 capability gateway and its browser-tab demos only. For the relay, the public demo, the clients and Treehouse groups, see [threat_model_current.md](threat_model_current.md).
+
 ## Assets
 
 - Server OTP process state.

@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   authorCarrierDelegation,
   authorCarrierOp,
   authorTownshipCommand,
   authorTownshipGenesis,
+  materialize,
   type CarrierOpFrame,
+  type CarrierTerm,
 } from "@treetopdevs/lattice-client";
 import type { FeedState, ShellHost } from "@treetopdevs/lattice-shell-kit/sync";
-import { BrowserEcosystemHost, type DemoEndpoint } from "../src/lib/browser_host";
+import { BrowserEcosystemHost, demoRoleFromQuery, type DemoEndpoint } from "../src/lib/browser_host";
 import {
   createIdentityFromSeedHex,
   MemoryDemoStorage,
@@ -24,8 +27,11 @@ import {
   authorToolshedRequest,
   authorToolshedShedCommand,
   authorToolshedToolCommand,
+  decodersForProduct,
+  framesToOps,
   frontierIds,
   inspectReplicaLog,
+  isReplicaRoot,
   nextBeaconEpoch,
   observeToolshedShed,
   observeToolshedTool,
@@ -34,11 +40,13 @@ import {
   pickRootDelegationId,
   quarantineReasonFor,
   signToolshedCustodyConsent,
+  toolshedToolSchema,
   validLeaseDueEpoch,
 } from "../src/lib/products";
 
 const FOUNDER_SEED = "11".repeat(32);
 const NEIGHBOR_SEED = "22".repeat(32);
+const STEWARD_SEED = "33".repeat(32);
 
 async function testCustodyAndStorage() {
   const founder = createIdentityFromSeedHex("demo-founder", FOUNDER_SEED);
@@ -278,6 +286,25 @@ async function testShedAndTownshipQuarantine() {
   assert.equal(shedView.name, "Oak Block Shed");
   assert.equal(shedView.bulletin, "");
   assert.equal(shedView.quarantinedCount, 1);
+
+  // An integer above 2^53-1, at any depth of any argument, refuses its op as the built-in tables do.
+  const high: CarrierTerm = ["int", "9007199254740992"];
+  for (const product of ["Township.Matter", "Toolshed.Shed", "Toolshed.Tool"] as const) {
+    for (const [command, { arity }] of decodersForProduct(product)) {
+      for (let position = 0; position < arity; position++) {
+        for (const term of [high, ["list", [high]], ["tuple", [["nil"], high]], ["map", [[high, ["nil"]]]], ["map", [[["nil"], ["mapset", [high]]]]]] as CarrierTerm[]) {
+          const args = Array.from({ length: arity }, (_, i): CarrierTerm => i === position ? term : ["bin", "eA=="]);
+          const [op] = framesToOps(product, [{ ...shedFrames[1]!, body: ["tuple", [["atom", command], ["list", args]]] }], realmByPubkey);
+          assert.equal(op!.structuralError, "malformed_term", `${product} ${command} ${position} ${JSON.stringify(term)}`);
+          assert.equal(op!.value, null);
+        }
+      }
+    }
+  }
+  const highName = await observeToolshedShed([...shedFrames.slice(0, 1),
+    { ...shedFrames[1]!, body: ["tuple", [["atom", "set_name"], ["list", [high]]]] }], realmByPubkey);
+  assert.equal(highName.name, "");
+  assert.equal(highName.quarantinedCount, 1);
 
   // Township Matter unauthorized close quarantines
   const matterReplica = "replica:township:unit-matter";
@@ -1072,10 +1099,44 @@ async function testBorrowHandoff() {
   assert.equal(quarantineReasonFor("Toolshed.Tool", after, lease.id, realmByPubkey), null);
   assert.equal(observeToolshedTool(after, realmByPubkey).loan?.dueEpoch, 4);
 
-  // A root without note_condition can transfer custody but cannot attenuate to the lease: the lease
-  // alone would be quarantined, so the handoff is refused before anything is stored.
+  // A bounded grant of the same command that lapses before the due epoch is not a usable parent:
+  // the handoff keeps the unbounded root delegation instead of aborting.
+  const rootId = pickRootDelegationId("Toolshed.Tool", full.frames, founder.publicKeyBase64, realmByPubkey);
+  assert.ok(rootId);
+  const shortGrant = await authorCarrierDelegation({
+    replica,
+    audiencePubkey: founder.publicKeyBase64,
+    parentId: rootId,
+    ops: ["note_condition"],
+    roles: [],
+    live: false,
+    expiresEpoch: 2,
+    signer: founder.signer,
+  });
+  const withShort = {
+    ...full,
+    frames: [
+      ...full.frames,
+      await authorCarrierOp({
+        replica,
+        deps: frontierIds(full.frames),
+        signer: founder.signer,
+        kind: "authority",
+        cap: ["nil"],
+        body: ["tuple", [["atom", "grant"], ["delegation", shortGrant]]],
+      }),
+    ],
+  };
+  const [, shortLease] = await handoff(withShort, 4);
+  assert.equal(
+    quarantineReasonFor("Toolshed.Tool", [...withShort.frames, shortLease], shortLease.id, realmByPubkey),
+    null,
+  );
+
+  // A root without note_condition can transfer custody but holds nothing to hang the lease from, so
+  // the handoff is refused before anything is stored.
   const narrow = await logWithRequest(["describe", "custody_transfer"]);
-  await assert.rejects(handoff(narrow, 4), /borrow lease would be quarantined \(not_attenuated\)/);
+  await assert.rejects(handoff(narrow, 4), /No capability carrying note_condition/);
 
   // A consent for another request refuses the handoff itself.
   await assert.rejects(handoff({ ...full, consent: narrow.consent }, 4), /handoff would be quarantined/);
@@ -1096,6 +1157,158 @@ async function testBorrowHandoff() {
   await assert.rejects(handoff({ ...full, frames: high }, 4), /already passed/);
 }
 
+/** A tool log whose custody role the root handed to the steward, and a neighbor's borrow request. */
+async function transferredCustodyLog() {
+  const root = createIdentityFromSeedHex("demo-root", FOUNDER_SEED);
+  const steward = createIdentityFromSeedHex("demo-steward", STEWARD_SEED);
+  const neighbor = createIdentityFromSeedHex("demo-neighbor", NEIGHBOR_SEED);
+  const realmByPubkey = {
+    [root.publicKeyBase64]: root.realm,
+    [steward.publicKeyBase64]: steward.realm,
+    [neighbor.publicKeyBase64]: neighbor.realm,
+  };
+  const replica = TOOL_REPLICA;
+  const ops = ["describe", "note_condition", "custody_transfer"];
+  const genesisDel = await authorCarrierDelegation({
+    replica,
+    audiencePubkey: root.publicKeyBase64,
+    parentId: null,
+    ops,
+    roles: ["custody"],
+    live: true,
+    signer: root.signer,
+  });
+  const frames: CarrierOpFrame[] = [
+    await authorCarrierOp({
+      replica,
+      deps: [],
+      signer: root.signer,
+      kind: "authority",
+      cap: ["nil"],
+      body: ["tuple", [["atom", "genesis"], ["delegation", genesisDel], ["map", []]]],
+    }),
+  ];
+  const handed = await authorCarrierDelegation({
+    replica,
+    audiencePubkey: steward.publicKeyBase64,
+    parentId: genesisDel.id,
+    ops,
+    roles: ["custody"],
+    live: false,
+    signer: root.signer,
+  });
+  frames.push(
+    await authorCarrierOp({
+      replica,
+      deps: frontierIds(frames),
+      signer: root.signer,
+      kind: "authority",
+      cap: ["nil"],
+      body: ["tuple", [["atom", "transfer"], ["atom", "custody"], ["delegation", handed], ["int", 0]]],
+    }),
+  );
+  const request = await authorToolshedRequest({
+    replica,
+    deps: frontierIds(frames),
+    signer: neighbor.signer,
+    requestKind: "borrow",
+  });
+  frames.push(request);
+  return { root, steward, neighbor, realmByPubkey, frames, request, handed, replica };
+}
+
+async function testTransferredCustodyHandoff() {
+  const { steward, neighbor, realmByPubkey, frames, request, handed, replica } =
+    await transferredCustodyLog();
+  assert.equal(
+    pickCapabilityForCommand("Toolshed.Tool", frames, steward.publicKeyBase64, "note_condition", realmByPubkey),
+    handed.id,
+    "the steward's own delegation carries note_condition",
+  );
+  assert.equal(
+    pickRootDelegationId("Toolshed.Tool", frames, steward.publicKeyBase64, realmByPubkey),
+    null,
+    "the steward holds no parent-less root delegation",
+  );
+  const [transfer, lease] = await authorToolshedBorrowHandoff({
+    replica,
+    frames,
+    signer: steward.signer,
+    publicKeyBase64: steward.publicKeyBase64,
+    realmByPubkey,
+    requestOpId: request.id,
+    borrowerPubkeyBase64: neighbor.publicKeyBase64,
+    consentSigBase64: await signToolshedCustodyConsent({
+      replica,
+      requestOpId: request.id,
+      fromPubkeyBase64: steward.publicKeyBase64,
+      recipientSigner: neighbor.signer,
+    }),
+    dueEpoch: 4,
+  });
+  const after = [...frames, transfer, lease];
+  assert.equal(quarantineReasonFor("Toolshed.Tool", after, transfer.id, realmByPubkey), null);
+  assert.equal(quarantineReasonFor("Toolshed.Tool", after, lease.id, realmByPubkey), null);
+  const view = observeToolshedTool(after, realmByPubkey);
+  assert.equal(view.loan?.dueEpoch, 4);
+  assert.equal(view.loan?.borrowerPubkey, neighbor.publicKeyBase64);
+}
+
+async function testBeaconOfferedOnlyToRoot() {
+  const { root, steward, neighbor, realmByPubkey, frames } = await transferredCustodyLog();
+  assert.equal(isReplicaRoot("Toolshed.Tool", frames, root.publicKeyBase64, realmByPubkey), true);
+  assert.equal(isReplicaRoot("Toolshed.Tool", frames, steward.publicKeyBase64, realmByPubkey), false);
+  assert.equal(isReplicaRoot("Toolshed.Tool", frames, neighbor.publicKeyBase64, realmByPubkey), false);
+}
+
+// As in Toolshed.ReadModel, the home holder is the holder of the custody role and nothing else.
+async function testHomeHolderNeedsTheCustodyRole() {
+  const founder = createIdentityFromSeedHex("demo-founder", FOUNDER_SEED);
+  const neighbor = createIdentityFromSeedHex("demo-neighbor", NEIGHBOR_SEED);
+  const replica = "replica:tool:unit-home-holder";
+  const frames: CarrierOpFrame[] = [];
+  const append = async (by: DemoIdentity, ...body: CarrierTerm[]) => {
+    frames.push(await authorCarrierOp({ replica, deps: frontierIds(frames), signer: by.signer, kind: "authority",
+      cap: ["nil"], body: ["tuple", body] }));
+  };
+  const delegate = (by: DemoIdentity, parentId: string | null, roles: string[]) => authorCarrierDelegation({
+    replica, signer: by.signer, audiencePubkey: neighbor.publicKeyBase64, parentId, ops: [], roles });
+
+  const root = await authorCarrierDelegation({ replica, signer: founder.signer, audiencePubkey: founder.publicKeyBase64,
+    parentId: null, ops: ["describe"], roles: [] });
+  await append(founder, ["atom", "genesis"], ["delegation", root], ["map", []]);
+  const claim = await delegate(neighbor, null, ["custody"]);
+  await append(neighbor, ["atom", "succeed"], ["atom", "ghost"], ["delegation", claim], ["int", 0]);
+  await append(neighbor, ["atom", "transfer"], ["atom", "ghost"],
+    ["delegation", await delegate(neighbor, claim.id, ["custody"])], ["int", 0]);
+
+  const view = observeToolshedTool(frames, {});
+  assert.equal(view.quarantinedCount, 0);
+  assert.equal(view.custody.homeHolder, null);
+  assert.equal(view.custody.homeHolderPubkey, null);
+}
+
+/** Request ids are compared as bytes, as BEAM does: a byte-order mark or invalid UTF-8 is not dropped or replaced. */
+function testConsentRequestIdBytes() {
+  const vector = JSON.parse(readFileSync(new URL(
+    "../../lattice-client/test/vectors/toolshed_consent_request_id_bytes.json", import.meta.url), "utf8"));
+  const ops = framesToOps("Toolshed.Tool", vector.oracleCarrierOps, vector.realmByPubkey);
+  const actual = materialize(toolshedToolSchema, ops);
+  const expected = vector.expectAtFullFrontier;
+  assert.deepEqual([...actual.quarantineReasons].sort(), [...expected.authorityQuarantine].sort());
+  assert.equal(actual.state.holder, expected.state.holder);
+}
+
+/** Only a missing `?role=` means the default; a name that is not served is refused, never opened as the steward. */
+function testDemoRoleFromQuery() {
+  assert.equal(demoRoleFromQuery(""), "steward");
+  for (const role of ["steward", "neighbor", "observer"]) assert.equal(demoRoleFromQuery(`?role=${role}`), role);
+  for (const role of ["founder", "root", ""]) {
+    assert.throws(() => demoRoleFromQuery(`?role=${role}`), new RegExp(`^Error: No demo identity is named "${role}"`));
+  }
+}
+
+testDemoRoleFromQuery();
 await testCustodyAndStorage();
 await testToolshedDualSignedCustodyAndOverdue();
 await testShedAndTownshipQuarantine();
@@ -1107,4 +1320,8 @@ await testStoredFramesAreVerified();
 await testCapabilityAndLeaseSelection();
 await testRevokedParentAndHandoffChecks();
 await testBorrowHandoff();
+await testTransferredCustodyHandoff();
+await testBeaconOfferedOnlyToRoot();
+await testHomeHolderNeedsTheCustodyRole();
+testConsentRequestIdBytes();
 console.log("PASS: custody_and_products unit checks green.");

@@ -8,16 +8,16 @@ defmodule LatticeServer.FederatedWorkersHTTPTest do
     Lattice.reset!()
     LatticeServer.DemoHub.reset()
     listener = :"lattice_federated_workers_test_#{System.unique_integer([:positive])}"
-    port = HTTP.free_port()
 
     {:ok, _pid} =
       LatticeServer.start_http(
         listener: listener,
-        port: port,
+        port: 0,
         auto_story?: false,
         grant_targets: %{}
       )
 
+    port = :ranch.get_port(listener)
     on_exit(fn -> LatticeServer.stop_http(listener) end)
 
     {:ok, port: port}

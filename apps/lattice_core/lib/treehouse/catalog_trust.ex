@@ -1794,10 +1794,32 @@ defmodule Treehouse.CatalogTrust do
       else: refuse(:invalid_verified_history, [id])
   end
 
+  # Two copies of one frame are the same op when their closed decodes agree, or, for a spelling
+  # that op-mode admission refuses (row 214, e.g. an explicit `expires_epoch: null`), when id,
+  # signature and the observation-mode signed payload agree, as the TS fingerprint compares.
+  # The later closed decode still decides that frame's fate.
   defp equivalent_frame?(left, right) do
-    with {:ok, left_op} <- CatalogRawJson.decode_frame(left),
-         {:ok, right_op} <- CatalogRawJson.decode_frame(right) do
+    with {:ok, left_view} <- CatalogRawJson.frame_view(left),
+         {:ok, right_view} <- CatalogRawJson.frame_view(right) do
+      decoded_equivalent?(left_view, right_view) or observed_equivalent?(left_view, right_view)
+    else
+      _ -> false
+    end
+  end
+
+  defp decoded_equivalent?(left, right) do
+    with {:ok, left_op} <- Wire.decode_op(left),
+         {:ok, right_op} <- Wire.decode_op(right) do
       equivalent_op?(left_op, right_op)
+    else
+      _ -> false
+    end
+  end
+
+  defp observed_equivalent?(left, right) do
+    with {:ok, left_payload} <- Wire.observation_payload(left),
+         {:ok, right_payload} <- Wire.observation_payload(right) do
+      left["id"] == right["id"] and left["sig"] == right["sig"] and left_payload == right_payload
     else
       _ -> false
     end

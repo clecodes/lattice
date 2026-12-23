@@ -1,4 +1,4 @@
-import { parseCanonicalUint64 } from "./uint64";
+import { canonicalHighUint64Text, parseCanonicalUint64 } from "./uint64";
 import type { CarrierDelegation, CarrierOpFrame, CarrierTerm } from "./carrier";
 import type { Verifier } from "./identity";
 import { isWireVocabularyName } from "./wire_vocabulary";
@@ -200,10 +200,37 @@ function assertWireVocabularyName(name: unknown): void {
   }
 }
 
+/**
+ * Row 769 (D-1004): a carrier admits no new operation with an integer above 2^53-1 in a command's
+ * argument list or in a cap, BEAM `Wire.portable_integers?/3`. Ticks keep the uint64 range.
+ */
+function assertPortableIntegers(input: AuthorCarrierOpInput): void {
+  const args = input.kind === "command" && input.body[0] === "tuple" && input.body[1].length === 2 ? input.body[1][1]! : null;
+  if (hasHighInteger(input.cap) || (args?.[0] === "list" && hasHighInteger(args))) {
+    throw new Error("unportable integer in a command argument or cap");
+  }
+}
+
+function hasHighInteger(term: CarrierTerm): boolean {
+  switch (term[0]) {
+    case "int":
+      return canonicalHighUint64Text(term[1]);
+    case "list":
+    case "tuple":
+    case "mapset":
+      return term[1].some(hasHighInteger);
+    case "map":
+      return term[1].some((pair) => pair.some(hasHighInteger));
+    default:
+      return false;
+  }
+}
+
 export async function authorCarrierOp(input: AuthorCarrierOpInput): Promise<CarrierOpFrame> {
   // Refuse before anything is hashed or signed: every peer would refuse an off-list name.
   assertWireVocabularyTerm(input.body);
   assertWireVocabularyTerm(input.cap);
+  assertPortableIntegers(input);
   const unsignedFrame: CarrierOpFrame = {
     v: 1,
     id: "",

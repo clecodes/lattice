@@ -58,7 +58,9 @@ pub fn project(dag: &AuthenticDag) -> Result<SpaceProjection, &'static str> {
         match command.name() {
             "create_space" => {
                 latest(&mut name, stamp, arg(0));
-                if op.supplied_deps().len() == 1 && roots.contains(op.supplied_deps()[0].as_str()) {
+                // The dependency set, as both source owners judge it (row 717): a relay that
+                // repeats the one entry does not change whether the Space is initialized.
+                if op.deps().len() == 1 && roots.contains(op.deps()[0].as_str()) {
                     ready = true;
                 }
             }

@@ -1,8 +1,8 @@
 import { verifyEd25519 } from "./signature";
 import { authorCarrierDelegation, authorCarrierOp, verifyCarrierOp } from "./codec";
-import { base64ToBytes, canonicalTerm, carrierDelegationsFromFrames, carrierOpsToSemanticOps, decodeCarrierCommandJudgeFrame } from "./carrier";
-import { compareUtf8, effectViews } from "./op";
-import { gatedBy } from "./schema";
+import { base64ToBytes, canonicalTerm, carrierDelegationsFromFrames, carrierOpsToSemanticOps, decodeCarrierOpFrame } from "./carrier";
+import { compareUtf8, normalizeDeps } from "./op";
+import { fieldEffects, gatedBy } from "./schema";
 import { authorTownshipGenesis, authorTownshipRevocation, townshipCapTerm } from "./township";
 import { materialize } from "./materialize";
 import { canonicalOrder, depth, index } from "./dag";
@@ -89,7 +89,7 @@ export function observeTreehouse(product, ops) {
     const byId = index(ops);
     const depthCache = new Map();
     const live = [...byId.values()].filter((op) => !projection.quarantineReasons.has(op.id));
-    const posts = product === "Treehouse.Thread" ? causalListEntries(live.flatMap(effectViews).filter((op) => op.field === "posts"), (id) => depth(id, byId, depthCache)).map((entry) => {
+    const posts = product === "Treehouse.Thread" ? causalListEntries(live.flatMap((op) => fieldEffects(schema, op)).filter((op) => op.field === "posts"), (id) => depth(id, byId, depthCache)).map((entry) => {
         const original = byId.get(entry.opId);
         return { id: entry.id, author: original.authorPubkey ?? original.author, text: entry.value };
     }) : [];
@@ -104,8 +104,8 @@ export async function treehouseCatalogBootstrapsFromFrames(input) {
     const invalid = { ok: false, reason: "invalid_verified_history" };
     try {
         const snapshot = structuredClone(input);
-        // Row 336: the command-judge reader, so one high-uint64 argument quarantines only its op.
-        const frames = snapshot.frames.map(decodeCarrierCommandJudgeFrame);
+        // Rows 336 and 769: a high uint64 quarantines only the op that holds it.
+        const frames = snapshot.frames.map(decodeCarrierOpFrame);
         const ids = new Set(frames.map((frame) => frame.id));
         if (ids.size !== frames.length || frames.some((frame) => frame.replica !== snapshot.replica ||
             frame.deps.some((dep) => !ids.has(dep))))
@@ -136,12 +136,32 @@ export async function treehouseCatalogBootstrapsFromFrames(input) {
         return invalid;
     }
 }
+function sameSingleDep(deps, id) {
+    const normalized = normalizeDeps(deps);
+    return normalized.length === 1 && normalized[0] === id;
+}
+/**
+ * A rival creation for the creation helpers: the frame's structure matches the BEAM pattern
+ * `%Op{kind: :command, body: {:create_space, [_]}}` on this genesis. It is matched on the frame,
+ * not on the decoded command, so a term the semantic decoder reads differently (another arity, a
+ * binary command name, an unreadable cap) is classified as the BEAM classifies it.
+ */
+export function rivalSpaceCreation(frame, genesisId) {
+    // Exact term shapes only: a tag with an extra element is not a term the BEAM decodes.
+    const body = frame.body;
+    if (frame.kind !== "command" || body.length !== 2 || body[0] !== "tuple" || !Array.isArray(body[1]) || body[1].length !== 2)
+        return false;
+    const [head, args] = body[1];
+    return Array.isArray(head) && head.length === 2 && head[0] === "atom" && head[1] === "create_space" &&
+        Array.isArray(args) && args.length === 2 && args[0] === "list" && Array.isArray(args[1]) && args[1].length === 1 &&
+        sameSingleDep(frame.deps, genesisId);
+}
 /** Observe retained semantic history; decoding must have used the Space product. */
 export function treehouseSpaceInitialization(ops) {
     const projection = materialize(treehouseSpaceSchema, ops);
     const honored = ops.filter((op) => !projection.quarantineReasons.has(op.id));
     const roots = new Set(honored.filter((op) => op.kind === "authority" && op.authority?.type === "genesis").map((op) => op.id));
-    if (honored.some((op) => op.kind === "command" && op.command === "create_space" && op.deps.length === 1 && roots.has(op.deps[0])))
+    if (honored.some((op) => op.kind === "command" && op.command === "create_space" && normalizeDeps(op.deps).length === 1 && roots.has(normalizeDeps(op.deps)[0])))
         return "ready";
     return roots.size === 0 ? "uninitialized" : "incomplete";
 }
@@ -165,8 +185,8 @@ export async function prepareTreehouseSpaceCreation(input) {
     if (retained.some((frame) => frame.deps.some((id) => !ids.has(id))))
         throw new Error("incomplete_retained_history");
     const ops = carrierOpsToSemanticOps(retained, {}, treehouseCommandDecoders("Treehouse.Space"));
-    if (ops.some((op) => (op.kind === "authority" && op.authority?.type === "genesis" && op.id !== genesis.id) ||
-        (op.kind === "command" && op.command === "create_space" && op.deps.length === 1 && op.deps[0] === genesis.id && op.id !== name.id)))
+    if (ops.some((op) => op.kind === "authority" && op.authority?.type === "genesis" && op.id !== genesis.id) ||
+        retained.some((frame) => rivalSpaceCreation(frame, genesis.id) && frame.id !== name.id))
         throw new Error("different_initialization");
     return { replica: genesis.replica, profile: "legacy_root_only", status: treehouseSpaceInitialization(ops), pending: [genesis, name].filter((frame) => !ids.has(frame.id)) };
 }
@@ -308,8 +328,8 @@ export function treehouseCommandDecoders(product) {
                             [certificate.claim, certificate.possession, certificate.vouches] };
                 } }],
         // Never throws: a malformed claim or possession is `application_invalid_catalog`, not `malformed_command`.
-        // Row 336: every argument of every command in this map may carry an opaque_high_integer sentinel
-        // (decodeCarrierBody); value() and each codec reader refuse it like any other wrongly typed value.
+        // Row 336: every argument of every command in this map may carry an opaque_high_integer term;
+        // value() and each codec reader refuse it like any other wrongly typed value.
         ["replace_catalog_v1", { arity: 3, decode: (raw) => {
                     const marker = admin("replace_catalog_v1");
                     const possession = (term) => term !== null && typeof term === "object" && term.type === "bin" && term.bytes instanceof Uint8Array ? bytesBase64(term.bytes) : null;

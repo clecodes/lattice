@@ -27,7 +27,8 @@ defmodule LatticeNodeSpike.MixProject do
       {:lattice_core, in_umbrella: true},
       {:lattice_web_socket, in_umbrella: true},
       {:township_web, in_umbrella: true, only: :test, runtime: false},
-      {:cowboy, "~> 2.12"},
+      {:cowboy, "~> 2.22"},
+      {:cowlib, "~> 2.23"},
       {:jason, "~> 1.4"}
     ]
   end

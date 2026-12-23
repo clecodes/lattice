@@ -41,14 +41,14 @@ defmodule Treehouse.MemberContinuityPrecedenceTest do
     assert possession != <<0::512>>
   end
 
-  test "outer dependency duplicates refuse despite valid legacy canonical signature" do
+  test "outer dependency duplicates judge like the author's list under the legacy canonical signature" do
     {sim, claim} = Fixture.founded()
     {_, op} = Fixture.attest(sim, claim)
     duplicated = %{op | deps: op.deps ++ op.deps}
     assert Op.valid?(duplicated)
     log = Log.append!(Sim.log(sim, "root"), duplicated)
     assert :ok = Log.verify_authenticity(log)
-    assert Authority.analyze(Space, log).reasons[op.id] == :application_invalid_continuity
+    assert Authority.analyze(Space, log).reasons[op.id] == nil
   end
 
   test "missing target wins over another quarantined target in either voucher order" do

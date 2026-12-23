@@ -39,8 +39,10 @@ defmodule Lattice.Registry do
 
   Every op this module authors goes through `Lattice.Op.authored/6`, so a payload, query or
   result naming an atom outside the closed wire vocabulary is refused with
-  `{:error, :unknown_atom}` before anything is signed (a peer would refuse the frame and
-  strand its descendants).
+  `{:error, :unknown_atom}` (or an integer above 2^53-1 with `{:error, :unportable_integer}`,
+  or a delegation with a key or signature of the wrong width with
+  `{:error, :unportable_delegation}`) before anything is signed (a peer would refuse the frame
+  and strand its descendants).
   """
 
   use GenServer
@@ -66,7 +68,8 @@ defmodule Lattice.Registry do
 
   @doc """
   Permanently tombstone `{realm, replica}` (an op; blocks rematerialization). Returns
-  `{:error, :unknown_atom}` if the op would name an atom outside the wire vocabulary.
+  `{:error, :unknown_atom}` if the op would name an atom outside the wire vocabulary
+  (`{:error, :unportable_integer}` for an integer above 2^53-1).
   """
   def tombstone(realm, replica), do: GenServer.call(@name, {:tombstone, {realm, replica}})
 
@@ -88,7 +91,8 @@ defmodule Lattice.Registry do
   @doc """
   Durably send `payload` from one realm to another (delivered on materialize). Returns
   `{:error, :unknown_atom}`, appending nothing, if `payload` names an atom outside the wire
-  vocabulary.
+  vocabulary (`{:error, :unportable_integer}` for an integer above 2^53-1,
+  `{:error, :unportable_delegation}` for a delegation with a key or signature of the wrong width).
   """
   def deliver(from_realm, to_realm, replica, payload) do
     GenServer.call(@name, {:deliver, from_realm, to_realm, replica, payload})
@@ -101,7 +105,9 @@ defmodule Lattice.Registry do
 
   @doc """
   Issue a durable call; returns a `Lattice.Promise`, or `{:error, :unknown_atom}` (nothing
-  appended) if `query` names an atom outside the wire vocabulary.
+  appended) if `query` names an atom outside the wire vocabulary
+  (`{:error, :unportable_integer}` for an integer above 2^53-1,
+  `{:error, :unportable_delegation}` for a delegation with a key or signature of the wrong width).
   """
   def call(from_realm, to_realm, replica, query) do
     GenServer.call(@name, {:call, from_realm, to_realm, replica, query})
@@ -199,7 +205,8 @@ defmodule Lattice.Registry do
               notify(entry, {:lattice_lifecycle, key, :tombstoned})
               {:reply, :ok, put_entry(st, key, entry)}
 
-            {:error, :unknown_atom} = refused ->
+            {:error, reason} = refused
+            when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
               {:reply, refused, st}
           end
         else
@@ -252,7 +259,8 @@ defmodule Lattice.Registry do
           st = do_sync(st, from_key, to_key)
           {:reply, :ok, st}
 
-        {:error, :unknown_atom} = refused ->
+        {:error, reason} = refused
+        when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
           {:reply, refused, st}
       end
     else
@@ -279,7 +287,8 @@ defmodule Lattice.Registry do
           promise = %Promise{ref: ref, replica: replica, target: to_realm, from: from_realm}
           {:reply, {:ok, promise}, st}
 
-        {:error, :unknown_atom} = refused ->
+        {:error, reason} = refused
+        when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
           {:reply, refused, st}
       end
     else
@@ -448,8 +457,12 @@ defmodule Lattice.Registry do
     # A refused ack (never, for the fixed `:delivered` tag) leaves the message undelivered, so
     # the next materialization retries it.
     case ack do
-      {:ok, ack} -> {Log.append!(log, ack), [{id, payload} | delivered]}
-      {:error, :unknown_atom} -> {log, delivered}
+      {:ok, ack} ->
+        {Log.append!(log, ack), [{id, payload} | delivered]}
+
+      {:error, reason}
+      when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
+        {log, delivered}
     end
   end
 
@@ -476,13 +489,18 @@ defmodule Lattice.Registry do
         {:ok, resp} ->
           {:ok, resp}
 
-        {:error, :unknown_atom} ->
+        {:error, reason}
+        when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
           Op.authored(entry.identity, entry.replica, Log.frontier(log), :inbox, {:response, ref})
       end
 
     case resp do
-      {:ok, resp} -> {Log.append!(log, resp), delivered}
-      {:error, :unknown_atom} -> {log, delivered}
+      {:ok, resp} ->
+        {Log.append!(log, resp), delivered}
+
+      {:error, reason}
+      when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
+        {log, delivered}
     end
   end
 

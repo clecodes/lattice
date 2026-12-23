@@ -394,7 +394,7 @@ function trackAncestorCaches<T>(ids: ReadonlySet<string>, firstKey: string, run:
     quarantined: [...a.quarantinedWrites].sort(),
     reasons: [...a.quarantineReasons].sort(),
     acquires: [...a.acquiresByRole].sort(),
-  });
+  }, (_key, item: unknown) => typeof item === "bigint" ? { bigint: item.toString() } : item);
   const cases: Array<[string, "beacon" | "transfer"]> = [
     ["township_beacon_unauthorized.json", "beacon"],
     ["township_authority_double_transfer.json", "transfer"],

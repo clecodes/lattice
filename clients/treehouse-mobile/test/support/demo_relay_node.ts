@@ -11,6 +11,7 @@ import type { PilotRelay } from "@treetopdevs/lattice-shell-kit/testing/relay";
 const DEMO_SCRIPT = "scripts/demo_relay_node.exs";
 
 export interface DemoRelayNode extends PilotRelay {
+  /** The bound admit port. */
   admitPort: number;
   /** Row 641: the `DEMO_SLOTS_READY <claimed>/<total>` line, when slots are on. */
   slotsReady: string | null;
@@ -23,6 +24,7 @@ export interface DemoSlotsOptions {
   slotBasePort?: number;
 }
 
+/** `admitPort` 0 lets the relay bind a free port and report it (`admitPort` on the result); any other port is required. */
 export async function spawnDemoRelayNode(
   manifestPath: string,
   admitPort: number,
@@ -47,7 +49,7 @@ export async function spawnDemoRelayNode(
       const settle = () => {
         if (pilotReady && admitReady !== null && (slots === null || slotsReady !== null) && instances.every((name) => found[name])) {
           clearTimeout(timeout);
-          if (admitReady !== admitPort) reject(new Error(`admit endpoint bound ${admitReady}, not ${admitPort}`));
+          if (admitPort !== 0 && admitReady !== admitPort) reject(new Error(`admit endpoint bound ${admitReady}, not ${admitPort}`));
           else resolve();
         }
       };
@@ -69,7 +71,8 @@ export async function spawnDemoRelayNode(
           settle();
         }
       });
-      child.once("exit", (code) => {
+      // Not "exit": that can come before the last of the output, which says why the relay stopped.
+      child.once("close", (code) => {
         clearTimeout(timeout);
         reject(new Error(`demo relay exited (${code}) before ready:\n${output.join("")}`));
       });
@@ -85,7 +88,7 @@ export async function spawnDemoRelayNode(
     pid: child.pid!,
     instances: found,
     output,
-    admitPort,
+    admitPort: admitReady!,
     slotsReady,
     async stop() {
       if (child.exitCode !== null || child.signalCode !== null) return;

@@ -44,7 +44,7 @@ interface Manifest {
 }
 
 const manifest = (await (await fetch(`${origin}/demo-endpoints.json`, { cache: "no-store" })).json()) as Manifest;
-const seed = (await (await fetch(`${origin}/demo-seed/founder`, { cache: "no-store" })).json()) as {
+const seed = (await (await fetch(`${origin}/demo-seed/observer`, { cache: "no-store" })).json()) as {
   realm: string;
   seedHex: string;
 };
@@ -109,7 +109,7 @@ for (const name of ["treehouse_space", "treehouse_thread"]) {
     }
     console.log(`full post ids:`);
     observed.posts.forEach((p, i) => console.log(`  ${i + 1}. ${p.id}`));
-    for (const role of ["founder", "neighbor"]) {
+    for (const role of ["steward", "neighbor"]) {
       const info = manifest.participants[role];
       if (!info) continue;
       for (const command of ["post", "author_edit", "author_tombstone"]) {

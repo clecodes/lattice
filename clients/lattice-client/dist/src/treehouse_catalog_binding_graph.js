@@ -10,7 +10,8 @@
 // Union classification only reclassifies. The decision is derived on every call from the union and the persisted
 // watermark; advanceCatalogBindingState is the merge rule over {accepted, frozen} (row 383). This module persists nothing.
 import { analyzeAuthority } from "./authority";
-import { base64ToBytes, carrierOpsToSemanticOps, decodeCarrierOpFrame } from "./carrier";
+import { base64ToBytes, carrierOpsToSemanticOps } from "./carrier";
+import { decodeCatalogCarrierOpFrame } from "./treehouse_catalog_frame_reader";
 import { canonicalBase64Bytes, verifyCarrierOp } from "./codec";
 import { ancestors, canonicalOrder, index } from "./dag";
 import { materialize } from "./materialize";
@@ -82,7 +83,7 @@ async function contextOf(input) {
     const replica = input.bootstrap.record.space;
     const frames = new Map();
     for (const value of structuredClone([...input.frames])) {
-        const frame = decodeCarrierOpFrame(value);
+        const frame = decodeCatalogCarrierOpFrame(value);
         if (frame.replica !== replica || frames.has(frame.id))
             return null;
         const checked = await verifyCarrierOp(frame, { verify: async (pub, bytes, sig) => verifyEd25519(sig, bytes, base64ToBytes(pub)) });
@@ -96,7 +97,7 @@ async function contextOf(input) {
             return null;
         const held = new Map();
         for (const value of structuredClone([...values])) {
-            const frame = decodeCarrierOpFrame(value);
+            const frame = decodeCatalogCarrierOpFrame(value);
             if (frame.replica !== threadReplica || held.has(frame.id))
                 return null;
             const checked = await verifyCarrierOp(frame, { verify: async (pub, bytes, sig) => verifyEd25519(sig, bytes, base64ToBytes(pub)) });

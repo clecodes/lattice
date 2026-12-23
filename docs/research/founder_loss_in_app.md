@@ -135,7 +135,7 @@ Read from `clients/lattice-client/src`; the plan's TS commands (`npm run continu
 |---|---|---|---|---|
 | Space genesis and `create_space` | `Sim.create_replica`, `Sim.command` | `prepareTreehouseBoundedSpaceCreation` (`treehouse_bounded.ts:55`); empty policy map | `analyzeAuthority` (`authority.ts:263`) | root identity key |
 | Pin with `__continuation__` only | `Sim.append` `{:genesis, empty, policies}` | `authorTreehouseContinuationPin` (`:204`); refuses a second pin (`continuation_already_pinned`) | `treehouseContinuationPin` (`:181`), `resolveContinuationPinsFromFrames` | root identity key |
-| Pin with `__continuation__` **and** `__beacon__` (the founder-loss pin) | same | **No Space helper.** Raw `authorCarrierOp` only: the Thread helper does it inline (`treehouse_bounded.ts:127-141`) and `test/support/export_member_continuity_semantics.ts:60` does it for a Space | policy read by private `normalizeBeaconPolicy` in `analyzeAuthority` | root identity key |
+| Pin with `__continuation__` **and** `__beacon__` (the founder-loss pin) | same | `authorTreehouseContinuationAndBeaconPin` (`treehouse_bounded.ts`), added 2026-12-22 by PR #324; refuses a Space that already names either policy | policy read by private `normalizeBeaconPolicy` in `analyzeAuthority` | root identity key |
 | Root beacon, epoch 0 | `Sim.beacon/3` | raw `authorCarrierOp` with body `("beacon", int)` (`test/continuation_authoring.ts:52`); no helper | private `collectBeacons` (`authority.ts:1795`) | root identity key |
 | Leased transfer to a holder | `Sim.transfer expires_epoch:` | `authorCarrierDelegation({expiresEpoch})` plus a raw op; `authorTreehouseRoleTransfer` (`treehouse.ts:185`) only copies the **parent's** lease, and the Space genesis is unleased | `analyzeAuthority` | current holder identity key |
 | Witnessed beacon | `Sim.beacon/4` | `createWitnessedBeaconClaim` and `canonicalBytesForWitnessedBeaconClaim` (`codec.ts:275,285`). The op body builder exists only inside a test (`test/township_authoring.ts:1021`, `beaconClaimBody`): **missing in `src`** | private `verifyBeaconCertificate`, `collectBeacons` | witness keys (threshold of them), none of which the author's phone holds |
@@ -434,7 +434,7 @@ root's, or the witnesses' own) and a nominee plus a witness quorum are enough (s
 does not even need the beacon policy; witnessed clock advancement after loss does, so without it a lease can lapse
 after loss only by a beacon the root signed before the loss (probe C). The TypeScript judge already accepts the handoff and the nominee's commands, and the client can author it from
 primitives. The gap to the app is not engine work, but it is wider than one helper:
-(i) the beacon policy has no Space helper, so the combined pin needs raw authoring;
+(i) the beacon policy had no Space helper (resolved 2026-12-22 by PR #324; the app does not call it yet);
 (ii) a creation-time flow that picks a nominee and witnesses;
 (iii) a channel to collect witness signatures and beacons, which the app has no precedent for;
 (iv) the app's grant lookup (`honoredDelegations` in `lattice-client`, behind `memberCapability` and the mobile

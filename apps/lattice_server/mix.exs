@@ -28,7 +28,8 @@ defmodule LatticeServer.MixProject do
     [
       {:lattice_core, in_umbrella: true},
       {:lattice_web_socket, in_umbrella: true},
-      {:cowboy, "~> 2.12"},
+      {:cowboy, "~> 2.22"},
+      {:cowlib, "~> 2.23"},
       {:jason, "~> 1.4"},
       # Sobelow scans one Mix project at a time; umbrella-root deps are not visible
       # as tasks inside child apps, so the security linter is declared here too.

@@ -58,7 +58,7 @@ export interface LegacySuccessionPolicyEvidence {
   mode: "legacy";
   successorRealm: string;
   successor: string;
-  dormantTicks: number;
+  dormantTicks: bigint;
 }
 
 /** Genesis-pinned governance keys whose signatures may authorize recovery. */
@@ -82,7 +82,7 @@ export interface InvalidSuccessionPolicyEvidence {
   successorRealm: string;
   successor: string;
   /** Which keys made it invalid; selects the reason Elixir `decide_succeed/9` gives. */
-  shape: "conflicting" | "unarmed" | "malformed_recovery" | "malformed_dormant";
+  shape: "successorless" | "conflicting" | "unarmed" | "malformed_recovery" | "malformed_dormant";
 }
 
 /** Succession policy conferred by a valid genesis. */
@@ -120,7 +120,7 @@ export interface WitnessedSuccessionCertificateEvidence {
 }
 
 export type SuccessionProofEvidence =
-  | { mode: "legacy"; atTick: number }
+  | { mode: "legacy"; atTick: bigint }
   | { mode: "witnessed"; certificate: WitnessedSuccessionCertificateEvidence | null }
   | { mode: "continuation"; certificate: ContinuationCertificate | null }
   | { mode: "invalid" };
@@ -159,7 +159,7 @@ export type AuthorityEvidence =
       type: "transfer";
       role: string;
       delegation: AuthorityDelegationEvidence;
-      atTick: number;
+      atTick: bigint;
     }
   | {
       type: "succeed";
@@ -168,7 +168,7 @@ export type AuthorityEvidence =
       proof: SuccessionProofEvidence;
     }
   | { type: "revoke"; delegationId: string }
-  | { type: "heartbeat"; role: string; atTick: number }
+  | { type: "heartbeat"; role: string; atTick: bigint }
   | { type: "beacon"; epoch: number | string | null; certificate?: WitnessedBeaconCertificateEvidence | null; authorPubkey?: string };
 
 export interface Op {
@@ -239,6 +239,11 @@ export interface CustodyConsentEvidence {
 /** Compare two opaque ordering keys. Returns >0 if a>b. */
 export function cmpHash(a: string, b: string): number {
   return a > b ? 1 : a < b ? -1 : 0;
+}
+
+/** Sorted, de-duplicated dependency list: the form an op id and signature commit to. */
+export function normalizeDeps(deps: readonly string[]): string[] {
+  return [...new Set(deps)].sort(compareUtf8);
 }
 
 /** BEAM binary order for product values; opaque legacy ordering stays unchanged. */

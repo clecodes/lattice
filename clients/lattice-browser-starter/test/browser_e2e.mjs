@@ -92,14 +92,14 @@ try {
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext();
 
-  const founderPage = await context.newPage();
+  const stewardPage = await context.newPage();
   const neighborPage = await context.newPage();
   const liveViewPage = await context.newPage();
 
   const pageErrors = [];
   const consoleErrors = [];
   for (const [label, page] of [
-    ["founder", founderPage],
+    ["steward", stewardPage],
     ["neighbor", neighborPage],
     ["liveview", liveViewPage],
   ]) {
@@ -111,19 +111,52 @@ try {
     });
   }
 
-  await founderPage.goto(`http://127.0.0.1:${WEB_PORT}/?role=founder`, { waitUntil: "networkidle" });
+  await stewardPage.goto(`http://127.0.0.1:${WEB_PORT}/?role=steward`, { waitUntil: "networkidle" });
   await neighborPage.goto(`http://127.0.0.1:${WEB_PORT}/?role=neighbor`, { waitUntil: "networkidle" });
   await liveViewPage.goto(`http://localhost:${LIVEVIEW_PORT}/township`, { waitUntil: "networkidle" });
 
   // Wait for both browser tabs to connect and pull initial Treehouse thread post
-  await founderPage.getByText("Welcome to the unified Lattice demo relay!").waitFor({ timeout: 20_000 });
+  await stewardPage.getByText("Welcome to the unified Lattice demo relay!").waitFor({ timeout: 20_000 });
   await neighborPage.getByText("Welcome to the unified Lattice demo relay!").waitFor({ timeout: 20_000 });
+
+  // A role the relay does not serve is refused, and choosing one that it serves then connects.
+  // Its own context: one browser profile opens an identity in one tab only.
+  const refusedPage = await (await browser.newContext()).newPage();
+  refusedPage.on("pageerror", (err) => pageErrors.push(`refused: ${err.message}`));
+  await refusedPage.goto(`http://127.0.0.1:${WEB_PORT}/?role=founder`, { waitUntil: "networkidle" });
+  await refusedPage.getByTestId("boot-error").getByText("No demo identity is named \"founder\"").waitFor({ timeout: 10_000 });
+  assert.equal(await refusedPage.getByTestId("role-select").inputValue(), "");
+  assert.equal(await refusedPage.getByText("Welcome to the unified Lattice demo relay!").count(), 0);
+  // A first choice that fails leaves the selector blank, so the same role can be chosen again.
+  await refusedPage.route("**/demo-seed/steward", (route) => route.fulfill({ status: 503, body: "{}" }), { times: 1 });
+  await refusedPage.getByTestId("role-select").selectOption("steward");
+  await refusedPage.getByTestId("boot-error").getByText("Could not load local dev seed").waitFor({ timeout: 10_000 });
+  assert.equal(await refusedPage.getByTestId("role-select").inputValue(), "");
+  await refusedPage.getByTestId("role-select").selectOption("steward");
+  await refusedPage.getByText("Welcome to the unified Lattice demo relay!").waitFor({ timeout: 20_000 });
+  assert.equal(await refusedPage.getByTestId("boot-error").count(), 0);
+  // While a switch is loading, the panels of the identity being left take no input.
+  let releaseSeed = () => {};
+  const seedHeld = new Promise((resolve) => (releaseSeed = resolve));
+  await refusedPage.route("**/demo-seed/neighbor", async (route) => {
+    await seedHeld;
+    await route.continue();
+  });
+  const postInput = refusedPage.getByTestId("treehouse-post-input");
+  const inert = () => postInput.evaluate((el) => el.closest("[inert]") !== null);
+  assert.equal(await inert(), false);
+  await refusedPage.getByTestId("role-select").selectOption("neighbor");
+  assert.equal(await inert(), true);
+  releaseSeed();
+  await refusedPage.getByTestId("active-identity").getByText("demo-neighbor").waitFor({ timeout: 20_000 });
+  await refusedPage.waitForFunction(() => document.querySelector("[inert]") === null, null, { timeout: 20_000 });
+  await refusedPage.close();
 
   // Confirm Phoenix LiveView connected over LiveView WebSocket and rendered our seeded relay matter
   await liveViewPage.getByText("Maple Creek Footbridge Repair").first().waitFor({ timeout: 20_000 });
   await liveViewPage.getByText("Timber deck keeps maintenance local and within budget.").first().waitFor({ timeout: 20_000 });
 
-  // 1. Treehouse: Neighbor goes offline, posts, comes back online -> Founder converges live!
+  // 1. Treehouse: Neighbor goes offline, posts, comes back online -> Steward converges live!
   await neighborPage.getByTestId("online-toggle").click();
   await neighborPage.getByText("Offline (Local Outbox)").waitFor({ timeout: 10_000 });
 
@@ -135,13 +168,13 @@ try {
 
   await neighborPage.getByTestId("online-toggle").click();
   try {
-    await founderPage.getByText(offlineMsg).first().waitFor({ timeout: 15_000 });
+    await stewardPage.getByText(offlineMsg).first().waitFor({ timeout: 15_000 });
   } catch (err) {
-    const fBar = await founderPage.getByTestId("route-status-bar").textContent().catch(() => "");
+    const fBar = await stewardPage.getByTestId("route-status-bar").textContent().catch(() => "");
     const nBar = await neighborPage.getByTestId("route-status-bar").textContent().catch(() => "");
-    const fErr = await founderPage.getByTestId("boot-error").textContent().catch(() => "");
+    const fErr = await stewardPage.getByTestId("boot-error").textContent().catch(() => "");
     const nErr = await neighborPage.getByTestId("boot-error").textContent().catch(() => "");
-    console.error("DIAG founder routes:", fBar, "bootErr:", fErr);
+    console.error("DIAG steward routes:", fBar, "bootErr:", fErr);
     console.error("DIAG neighbor routes:", nBar, "bootErr:", nErr);
     console.error("DIAG pageErrors:", pageErrors, "consoleErrors:", consoleErrors);
     throw err;
@@ -154,9 +187,9 @@ try {
   await neighborPage.getByTestId("township-post-submit").click();
   await liveViewPage.getByText(civicMsg).first().waitFor({ timeout: 20_000 });
 
-  // 3. Toolshed: Neighbor requests borrow & signs ADR 0007 consent; Founder tests unconsented quarantine + completes handoff!
+  // 3. Toolshed: Neighbor requests borrow & signs ADR 0007 consent; Steward tests unconsented quarantine + completes handoff!
   await neighborPage.getByTestId("tab-toolshed").click();
-  await founderPage.getByTestId("tab-toolshed").click();
+  await stewardPage.getByTestId("tab-toolshed").click();
 
   await neighborPage.getByTestId("toolshed-request-borrow-btn").click();
   await neighborPage.getByTestId("toolshed-sign-consent-btn").waitFor({ timeout: 15_000 });
@@ -164,20 +197,25 @@ try {
   const consentSig = (await neighborPage.getByTestId("toolshed-consent-sig").textContent())?.trim();
   assert.ok(consentSig && consentSig.length > 40, "expected signed base64 ADR 0007 consent");
 
-  // Founder observes borrow request, tries unconsented transfer -> sees quarantine, then completes dual-signed handoff
-  await founderPage.getByTestId("toolshed-unconsented-btn").waitFor({ timeout: 15_000 });
-  await founderPage.getByTestId("toolshed-unconsented-btn").click();
-  await founderPage.getByText("quarantined: 1").first().waitFor({ timeout: 15_000 });
+  // Steward observes borrow request, tries unconsented transfer -> sees quarantine, then completes dual-signed handoff
+  await stewardPage.getByTestId("toolshed-unconsented-btn").waitFor({ timeout: 15_000 });
+  await stewardPage.getByTestId("toolshed-unconsented-btn").click();
+  // The inspector opens on the Space log; the unconsented transfer is quarantined on the tool's log.
+  await stewardPage
+    .getByTestId("dag-inspector")
+    .locator("select")
+    .selectOption({ label: "Toolshed.Tool (toolshed_tool)" });
+  await stewardPage.getByText("quarantined: 1").first().waitFor({ timeout: 15_000 });
 
-  await founderPage.getByTestId("toolshed-consent-input").fill(consentSig);
-  await founderPage.getByTestId("toolshed-complete-handoff-btn").click();
+  await stewardPage.getByTestId("toolshed-consent-input").fill(consentSig);
+  await stewardPage.getByTestId("toolshed-complete-handoff-btn").click();
 
-  await founderPage.getByText("Checked Out").waitFor({ timeout: 15_000 });
+  await stewardPage.getByText("Checked Out").waitFor({ timeout: 15_000 });
   await neighborPage.getByText("Checked Out").waitFor({ timeout: 15_000 });
   await neighborPage.getByText("borrower: demo-neighbor").waitFor({ timeout: 15_000 });
 
   assert.deepEqual(pageErrors, [], `Unexpected page errors: ${pageErrors.join("; ")}`);
-  console.log("PASS: browser_e2e green across Founder tab + Neighbor tab + live Phoenix LiveView!");
+  console.log("PASS: browser_e2e green across Steward tab + Neighbor tab + live Phoenix LiveView!");
 } finally {
   if (browser) await browser.close();
   webProc?.child.kill("SIGTERM");

@@ -48,7 +48,8 @@ server_realm = township_ep["peer_realm"]
 server_pubkey = Base.decode64!(township_ep["peer_pubkey"])
 replica = township_ep["replica"]
 
-observer_seed_hex = observer_meta["seed_file"] |> File.read!() |> String.trim()
+observer_seed_hex =
+  [demo_dir, "identities", "participant_observer.seed"] |> Path.join() |> File.read!() |> String.trim()
 observer_seed = Base.decode16!(observer_seed_hex, case: :mixed)
 {pub, priv} = :crypto.generate_key(:eddsa, :ed25519, observer_seed)
 observer = %Identity{realm_id: observer_meta["realm"], pub: pub, priv: priv}

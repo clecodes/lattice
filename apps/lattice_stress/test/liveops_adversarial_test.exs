@@ -132,16 +132,16 @@ defmodule LatticeStress.LiveOpsAdversarialTest do
 
   test "websocket target override and malformed envelopes fail closed" do
     listener = :"lattice_liveops_attack_#{System.unique_integer([:positive])}"
-    port = free_port()
 
     {:ok, _pid} =
       LatticeServer.start_http(
         listener: listener,
-        port: port,
+        port: 0,
         auto_story?: false,
         static_dir: Path.expand("../../../examples/liveops_demo", __DIR__)
       )
 
+    port = :ranch.get_port(listener)
     on_exit(fn -> LatticeServer.stop_http(listener) end)
 
     {:ok, client} = Client.connect(port: port)
@@ -241,13 +241,6 @@ defmodule LatticeStress.LiveOpsAdversarialTest do
       {:ok, _other} -> do_recv_type(client, type, deadline)
       {:error, reason} -> {:error, reason}
     end
-  end
-
-  defp free_port do
-    {:ok, socket} = :gen_tcp.listen(0, [:binary, active: false])
-    {:ok, port} = :inet.port(socket)
-    :gen_tcp.close(socket)
-    port
   end
 
   defp assert_audit(type, filters) do

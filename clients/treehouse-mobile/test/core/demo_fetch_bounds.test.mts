@@ -49,8 +49,8 @@ test("a manifest reply that never resolves rejects after the timeout", async (t)
 test("a seed reply that never resolves rejects after the timeout", async (t) => {
   const { fetchDemoSeed } = await import("../../src/demo/identities");
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const pending = fetchDemoSeed("https://demo.example", "founder", () => new Promise<FetchReply>(() => undefined));
-  const settled = assert.rejects(pending, /^Error: demo_seed_fetch_failed:founder:timeout$/);
+  const pending = fetchDemoSeed("https://demo.example", "steward", () => new Promise<FetchReply>(() => undefined));
+  const settled = assert.rejects(pending, /^Error: demo_seed_fetch_failed:steward:timeout$/);
   t.mock.timers.tick(10_000);
   await settled;
 });
@@ -61,7 +61,7 @@ test("an oversized manifest or seed body rejects", async () => {
   const big = JSON.stringify({ endpoints: [], pad: "x".repeat(MAX_MANIFEST_BYTES) });
   await assert.rejects(fetchDemoEndpoints("https://demo.example", serving(big)), /demo_endpoints_fetch_failed:too_large/);
   const bigSeed = JSON.stringify({ realm: "r", seedHex: "a".repeat(64), pad: "x".repeat(MAX_SEED_BYTES) });
-  await assert.rejects(fetchDemoSeed("https://demo.example", "founder", serving(bigSeed)), /demo_seed_fetch_failed:founder:too_large/);
+  await assert.rejects(fetchDemoSeed("https://demo.example", "steward", serving(bigSeed)), /demo_seed_fetch_failed:steward:too_large/);
 });
 
 /** A reply with no body stream (React Native's fetch), and no content-length (a chunked reply), or the one given. */
@@ -78,9 +78,9 @@ test("without a body stream, a chunked reply with no length is read and then bou
   const own = manifest("wss://demo.example/carrier");
   assert.deepEqual(await fetchDemoEndpoints("https://demo.example", native(JSON.stringify(own))), own);
   const hex = "cd".repeat(32);
-  assert.deepEqual(await fetchDemoSeed("https://demo.example", "founder", native(JSON.stringify({ realm: "r", seedHex: hex }))), { realm: "r", seedHex: hex });
+  assert.deepEqual(await fetchDemoSeed("https://demo.example", "steward", native(JSON.stringify({ realm: "r", seedHex: hex }))), { realm: "r", seedHex: hex });
   await assert.rejects(fetchDemoEndpoints("https://demo.example", native(JSON.stringify({ ...own, pad: "x".repeat(MAX_MANIFEST_BYTES) }))), /demo_endpoints_fetch_failed:too_large/);
-  await assert.rejects(fetchDemoSeed("https://demo.example", "founder", native(JSON.stringify({ realm: "r", seedHex: hex, pad: "x".repeat(MAX_SEED_BYTES) }))), /too_large/);
+  await assert.rejects(fetchDemoSeed("https://demo.example", "steward", native(JSON.stringify({ realm: "r", seedHex: hex, pad: "x".repeat(MAX_SEED_BYTES) }))), /too_large/);
 });
 
 test("text read without a stream is bounded in UTF-8 bytes, not UTF-16 code units, whatever length was announced", async () => {
@@ -89,8 +89,8 @@ test("text read without a stream is bounded in UTF-8 bytes, not UTF-16 code unit
   // 3,000 two-byte characters: about 6,100 bytes, but only about 3,100 code units, under a small (compressed) length.
   const body = JSON.stringify({ realm: "r", seedHex: "ab".repeat(32), pad: "\u00e9".repeat(3_000) });
   assert.ok(body.length < MAX_SEED_BYTES && Buffer.byteLength(body) > MAX_SEED_BYTES);
-  await assert.rejects(fetchDemoSeed("https://demo.example", "founder", native(body, "85")), /demo_seed_fetch_failed:founder:too_large/);
-  await assert.rejects(fetchDemoSeed("https://demo.example", "founder", native(body)), /too_large/);
+  await assert.rejects(fetchDemoSeed("https://demo.example", "steward", native(body, "85")), /demo_seed_fetch_failed:steward:too_large/);
+  await assert.rejects(fetchDemoSeed("https://demo.example", "steward", native(body)), /too_large/);
 });
 
 test("the admit reply keeps failing closed on a reply with no length and no stream", async () => {
@@ -161,9 +161,9 @@ test("an HTTP-served manifest accepts ws and wss routes, an HTTPS one still need
 test("a seed reply needs a string realm and a 64-character hex seed", async () => {
   const { fetchDemoSeed } = await import("../../src/demo/identities");
   const hex = "ab".repeat(32);
-  assert.deepEqual(await fetchDemoSeed("https://demo.example", "founder", serving({ realm: "r", seedHex: hex })), { realm: "r", seedHex: hex });
+  assert.deepEqual(await fetchDemoSeed("https://demo.example", "steward", serving({ realm: "r", seedHex: hex })), { realm: "r", seedHex: hex });
   for (const bad of [{ realm: "r" }, { realm: 1, seedHex: hex }, { realm: "r", seedHex: "abc" }, { realm: "r", seedHex: "zz".repeat(32) }, null, []]) {
-    await assert.rejects(fetchDemoSeed("https://demo.example", "founder", serving(bad as never)), /demo_seed_fetch_failed:founder:invalid_shape/);
+    await assert.rejects(fetchDemoSeed("https://demo.example", "steward", serving(bad as never)), /demo_seed_fetch_failed:steward:invalid_shape/);
   }
 });
 
@@ -226,10 +226,10 @@ test("an early rejection releases the body stream and aborts the request", async
   const { fetchDemoSeed } = await import("../../src/demo/identities");
   const { MAX_SEED_BYTES } = await import("../../src/demo/manifest");
   const large = streamed(200, String(MAX_SEED_BYTES + 1));
-  await assert.rejects(fetchDemoSeed("https://demo.example", "founder", large.fetchImpl), /too_large/);
+  await assert.rejects(fetchDemoSeed("https://demo.example", "steward", large.fetchImpl), /too_large/);
   assert.deepEqual([large.seen.reads, large.seen.cancels, large.seen.signal?.aborted], [0, 1, true]);
   const failed = streamed(503, null);
-  await assert.rejects(fetchDemoSeed("https://demo.example", "founder", failed.fetchImpl), /demo_seed_fetch_failed:founder:503/);
+  await assert.rejects(fetchDemoSeed("https://demo.example", "steward", failed.fetchImpl), /demo_seed_fetch_failed:steward:503/);
   assert.deepEqual([failed.seen.reads, failed.seen.cancels, failed.seen.signal?.aborted], [0, 1, true]);
 });
 
@@ -244,7 +244,7 @@ test("an @ after the authority (in the path or query) is accepted", async () => 
 test("a seed with surrounding whitespace is accepted, as the identity loader trims it", async () => {
   const { fetchDemoSeed } = await import("../../src/demo/identities");
   const hex = "ab".repeat(32);
-  assert.deepEqual(await fetchDemoSeed("https://demo.example", "founder", serving({ realm: "r", seedHex: ` ${hex}\n` })), { realm: "r", seedHex: hex });
+  assert.deepEqual(await fetchDemoSeed("https://demo.example", "steward", serving({ realm: "r", seedHex: ` ${hex}\n` })), { realm: "r", seedHex: hex });
 });
 
 test("a streamed seed reply with no length one byte over the seed bound rejects as too_large", async () => {
@@ -271,7 +271,7 @@ test("a streamed seed reply with no length one byte over the seed bound rejects 
       }),
     },
   });
-  await assert.rejects(fetchDemoSeed("https://demo.example", "founder", fetchImpl), /demo_seed_fetch_failed:founder:too_large/);
+  await assert.rejects(fetchDemoSeed("https://demo.example", "steward", fetchImpl), /demo_seed_fetch_failed:steward:too_large/);
 });
 
 test("the admit reply keeps its UTF-16 code-unit bound: a compressed reply within it is still admitted", async () => {
@@ -322,8 +322,55 @@ test("a stream whose cancel never settles still reports its HTTP status or too_l
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const failed = await settles(fetchDemoEndpoints("https://demo.example", stuckCancel(503, null)));
   assert.match(String((failed?.error as Error | undefined)?.message), /^demo_endpoints_fetch_failed:503$/);
-  const announced = await settles(fetchDemoSeed("https://demo.example", "founder", stuckCancel(200, String(MAX_SEED_BYTES + 1))));
-  assert.match(String((announced?.error as Error | undefined)?.message), /^demo_seed_fetch_failed:founder:too_large$/);
-  const streamedOver = await settles(fetchDemoSeed("https://demo.example", "founder", stuckCancel(200, null, MAX_SEED_BYTES + 1)));
-  assert.match(String((streamedOver?.error as Error | undefined)?.message), /^demo_seed_fetch_failed:founder:too_large$/);
+  const announced = await settles(fetchDemoSeed("https://demo.example", "steward", stuckCancel(200, String(MAX_SEED_BYTES + 1))));
+  assert.match(String((announced?.error as Error | undefined)?.message), /^demo_seed_fetch_failed:steward:too_large$/);
+  const streamedOver = await settles(fetchDemoSeed("https://demo.example", "steward", stuckCancel(200, null, MAX_SEED_BYTES + 1)));
+  assert.match(String((streamedOver?.error as Error | undefined)?.message), /^demo_seed_fetch_failed:steward:too_large$/);
+});
+
+test("a steward seed that is not served is an error: the retired founder seed is never requested", async (t) => {
+  const { createServer } = await import("node:http");
+  const { randomBytes } = await import("node:crypto");
+  const { ed25519 } = await import("@noble/curves/ed25519.js");
+  const { loadDemoIdentity } = await import("../../src/demo/identities");
+  // A loopback server of this test's own (never a public host): the two seeds are random and disposable, and only
+  // public keys are compared.
+  const seeds = { steward: randomBytes(32), founder: randomBytes(32) };
+  const publicKey = (seed: Uint8Array) => Buffer.from(ed25519.getPublicKey(seed)).toString("base64");
+  let stewardReply: { status: number; body: string } = { status: 404, body: "{}" };
+  const requested: string[] = [];
+  const server = createServer((req, res) => {
+    const path = (req.url ?? "").split("?")[0]!;
+    requested.push(path);
+    const send = (status: number, body: string) => {
+      res.writeHead(status, { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) });
+      res.end(body);
+    };
+    if (path === "/demo-seed/steward") return send(stewardReply.status, stewardReply.body);
+    if (path === "/demo-seed/founder") return send(200, JSON.stringify({ realm: "demo-founder", seedHex: seeds.founder.toString("hex") }));
+    send(404, "{}");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const load = async () => (await loadDemoIdentity(origin, "steward")).publicKeyBase64;
+
+  // A valid reply is the steward.
+  stewardReply = { status: 200, body: JSON.stringify({ realm: "demo-steward", seedHex: seeds.steward.toString("hex") }) };
+  requested.length = 0;
+  assert.equal(await load(), publicKey(seeds.steward));
+  assert.deepEqual(requested, ["/demo-seed/steward"]);
+  // Anything else fails naming the steward seed and the reason, although this host would serve a founder seed.
+  for (const [reply, reason] of [
+    [{ status: 404, body: "{}" }, "404"],
+    [{ status: 200, body: "<html>app shell</html>" }, "invalid_json"],
+    [{ status: 503, body: "{}" }, "503"],
+    [{ status: 200, body: JSON.stringify({ realm: "demo-steward", seedHex: "not hex" }) }, "invalid_shape"],
+    [{ status: 200, body: JSON.stringify({ pad: "x".repeat(8_192) }) }, "too_large"],
+  ] as const) {
+    stewardReply = reply;
+    requested.length = 0;
+    await assert.rejects(load(), new RegExp(`^Error: demo_seed_fetch_failed:steward:${reason}$`));
+    assert.deepEqual(requested, ["/demo-seed/steward"], reason);
+  }
 });

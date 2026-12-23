@@ -146,8 +146,10 @@ defmodule Treehouse.CatalogIncomingOrderTest do
 
       if String.starts_with?(c["name"], "padbits-") do
         alias_frame = List.last(c["history"]["frames"])
-        assert {:ok, decoded} = Lattice.Carrier.Wire.decode_op(alias_frame)
-        canonical_frame = Lattice.Carrier.Wire.encode_op(decoded)
+        # Row 214: ordinary op decoding refuses pad-bit aliases too, like TypeScript.
+        assert {:error, :malformed_op} = Lattice.Carrier.Wire.decode_op(alias_frame)
+        canonical_frame = canonical_base64(alias_frame)
+        assert {:ok, _} = Lattice.Carrier.Wire.decode_op(canonical_frame)
         refute canonical_frame == alias_frame
         assert {:ok, _} = Lattice.Carrier.Wire.authenticate_observation(canonical_frame)
 
@@ -428,4 +430,29 @@ defmodule Treehouse.CatalogIncomingOrderTest do
   end
 
   defp decode_rejected(record), do: record
+
+  # Re-spell every base64 field of an op frame canonically: same bytes, zero pad bits.
+  defp canonical_base64(["bin", text]), do: ["bin", respell(text)]
+
+  defp canonical_base64(["delegation", %{} = d]) do
+    [
+      "delegation",
+      Enum.reduce(~w(issuer audience sig), d, &Map.update!(&2, &1, fn t -> respell(t) end))
+    ]
+  end
+
+  defp canonical_base64(%{"author" => _, "sig" => _, "body" => body, "cap" => cap} = frame) do
+    %{
+      frame
+      | "author" => respell(frame["author"]),
+        "sig" => respell(frame["sig"]),
+        "body" => canonical_base64(body),
+        "cap" => canonical_base64(cap)
+    }
+  end
+
+  defp canonical_base64(list) when is_list(list), do: Enum.map(list, &canonical_base64/1)
+  defp canonical_base64(other), do: other
+
+  defp respell(text), do: text |> Base.decode64!() |> Base.encode64()
 end

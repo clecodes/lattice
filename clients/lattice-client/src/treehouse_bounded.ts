@@ -16,7 +16,7 @@ import { bindTownshipReplica, authorTownshipGenesis } from "./township";
 import { continuationFamily, continuationProfileBindingMatches, resolveContinuationPinsFromFrames, resolveContinuationProfileFromFrames } from "./authority";
 import { continuationProfileId, continuationProfileToCarrierTerm, normalizeContinuationProfile } from "./continuation";
 import type { ContinuationProfile } from "./continuation";
-import { authorTreehouseCommand, treehouseCatalogBootstrapsFromFrames, treehouseCommandDecoders, treehouseSpaceInitialization, treehouseSpaceSchema } from "./treehouse";
+import { authorTreehouseCommand, rivalSpaceCreation, treehouseCatalogBootstrapsFromFrames, treehouseCommandDecoders, treehouseSpaceInitialization, treehouseSpaceSchema } from "./treehouse";
 import type { TreehouseInitialization } from "./treehouse";
 import { catalogBootstrapToCarrierTerm, normalizeCatalogBootstrap } from "./treehouse_catalog_codec";
 import type { CatalogBootstrap } from "./treehouse_catalog_codec";
@@ -82,11 +82,20 @@ export async function prepareTreehouseBoundedSpaceCreation(input: {
       body[1][0]![0] === "atom" && body[1][0]![1] === "genesis";
   };
   if (retained.some((frame) => structuralGenesis(frame) && frame.id !== genesis.id && !pins.has(frame.id)) ||
-    ops.some((op) => op.kind === "command" && op.command === "create_space" && op.deps.length === 1 && op.deps[0] === genesis.id && op.id !== created.id)) {
+    retained.some((frame) => rivalSpaceCreation(frame, genesis.id) && frame.id !== created.id)) {
     throw new Error("different_initialization");
   }
   return { replica: genesis.replica, profile: "bounded_root_only", status: treehouseSpaceInitialization(ops),
     pending: [genesis, created].filter((frame) => !ids.has(frame.id)) };
+}
+
+/** The `__beacon__` policy for a continuation profile: its witnesses and threshold, never a second list. */
+function witnessedBeaconPolicyTerm(profile: ContinuationProfile): CarrierTerm {
+  return ["map", [
+    [["atom", "mode"], ["atom", "witnessed"]], [["atom", "version"], ["int", 1]],
+    [["atom", "witnesses"], ["list", profile.witnesses.map((key): CarrierTerm => ["bin", key])]],
+    [["atom", "threshold"], ["int", profile.threshold]], [["atom", "max_epoch_step"], ["int", 1]],
+  ]];
 }
 
 /** Prepare a bounded Thread with an independent root and reviewed continuation/beacon pin.
@@ -128,13 +137,8 @@ export async function prepareTreehouseBoundedThreadCreation(input: {
   });
   const empty = await authorCarrierDelegation({ replica: genesis.replica, audiencePubkey: input.signer.publicKey,
     parentId: null, ops: [], roles: [], live: false, signer: input.signer });
-  const beacon: CarrierTerm = ["map", [
-    [["atom", "mode"], ["atom", "witnessed"]], [["atom", "version"], ["int", 1]],
-    [["atom", "witnesses"], ["list", profile.witnesses.map((key): CarrierTerm => ["bin", key])]],
-    [["atom", "threshold"], ["int", profile.threshold]], [["atom", "max_epoch_step"], ["int", 1]],
-  ]];
   const policies: CarrierTerm = ["map", [
-    [["atom", "__continuation__"], term], [["atom", "__beacon__"], beacon],
+    [["atom", "__continuation__"], term], [["atom", "__beacon__"], witnessedBeaconPolicyTerm(profile)],
   ]];
   const pin = await authorCarrierOp({ replica: genesis.replica, deps: [created.id], kind: "authority",
     signer: input.signer, cap: ["nil"],
@@ -200,30 +204,68 @@ export function treehouseContinuationPin(frames: CarrierOpFrame[]): TreehouseCon
   } catch { return none; }
 }
 
-/** One root-signed pin: an empty, non-live delegation carrying the `__continuation__` profile. */
-export async function authorTreehouseContinuationPin(input: {
+export interface TreehouseContinuationPinInput {
   frames: CarrierOpFrame[]; signer: CarrierOpSigner; nominee: string | Uint8Array;
   witnesses: (string | Uint8Array)[]; threshold: number; maxLeaseEpochs: number;
-}): Promise<CarrierOpFrame> {
+}
+
+/** One root-signed pin: an empty, non-live delegation carrying the `__continuation__` profile. */
+export async function authorTreehouseContinuationPin(input: TreehouseContinuationPinInput): Promise<CarrierOpFrame> {
+  return authorSpacePin(input, false);
+}
+
+/**
+ * One root-signed pin carrying the `__continuation__` profile and a `__beacon__` policy with the same
+ * witnesses and threshold. A witnessed beacon then advances one epoch at a time; the root can still
+ * advance further with its own beacon, and without `__beacon__` only the root can advance at all. Only
+ * the root can author either policy. This names a nominee and witnesses; it hands nothing over.
+ *
+ * Refused when `frames` already names either policy, even a malformed one. That covers only the history
+ * supplied: two pins signed from the same unpinned history are both valid, and the judges pick one by
+ * canonical order after a merge. The caller must persist the first pin before authoring anything else.
+ */
+export async function authorTreehouseContinuationAndBeaconPin(input: TreehouseContinuationPinInput): Promise<CarrierOpFrame> {
+  return authorSpacePin(input, true);
+}
+
+/** Whether a root-signed genesis names `policy`, read from the signed term and not from
+ * the decoded op, so nothing the decoder leaves out is missed. Validity is not checked. */
+function rootPinsPolicy(frames: readonly CarrierOpFrame[], root: string, policy: string): boolean {
+  return frames.some(({ kind, author, body }) => {
+    if (kind !== "authority" || author !== root || body[0] !== "tuple") return false;
+    const [tag, , policies] = body[1];
+    return tag?.[0] === "atom" && tag[1] === "genesis" && policies?.[0] === "map" &&
+      policies[1].some(([key]) => key[0] === "atom" && key[1] === policy);
+  });
+}
+
+async function authorSpacePin(input: TreehouseContinuationPinInput, withBeacon: boolean): Promise<CarrierOpFrame> {
   const replica = replicaOf(input.frames);
   if (treehouseSpaceFamily(replica) !== "bounded") throw new Error("not_bounded_space");
   const history = await verifiedHistory(replica, input.frames);
   if (treehouseSpaceInitialization(history.ops) !== "ready") throw new Error("space_not_ready");
   if (!(await signerIsRoot(replica, input.signer))) throw new Error("not_root");
   if (treehouseContinuationPin(history.frames).configured) throw new Error("continuation_already_pinned");
+  const root = bytesToB64(input.signer.publicKey);
+  if (withBeacon) {
+    // The judge follows the latest root-signed policy, so a second pin would replace the first.
+    if (rootPinsPolicy(history.frames, root, "__continuation__")) throw new Error("continuation_already_pinned");
+    if (rootPinsPolicy(history.frames, root, "__beacon__")) throw new Error("beacon_policy_already_pinned");
+  }
   const profile = normalizeContinuationProfile({ mode: "bounded_continuation", version: 1, product: "treehouse",
     kind: "space", role: "admin", nominee: keyB64(input.nominee), witnesses: input.witnesses.map(keyB64),
     threshold: input.threshold, maxLeaseEpochs: input.maxLeaseEpochs });
   const term = profile === null ? null : continuationProfileToCarrierTerm(profile);
   if (profile === null || term === null) throw new Error("invalid_continuation_profile");
-  const root = bytesToB64(input.signer.publicKey);
   if (profile.nominee === root) throw new Error("nominee_is_root");
   if (profile.witnesses.includes(root)) throw new Error("witness_is_root");
   if (profile.witnesses.includes(profile.nominee)) throw new Error("witness_is_nominee");
+  const policies: [CarrierTerm, CarrierTerm][] = [[["atom", "__continuation__"], term]];
+  if (withBeacon) policies.push([["atom", "__beacon__"], witnessedBeaconPolicyTerm(profile)]);
   const delegation = await authorCarrierDelegation({ replica, audiencePubkey: input.signer.publicKey, parentId: null,
     ops: [], roles: [], live: false, signer: input.signer });
   return authorCarrierOp({ replica, deps: history.frontier, kind: "authority", signer: input.signer, cap: ["nil"],
-    body: ["tuple", [["atom", "genesis"], ["delegation", delegation], ["map", [[["atom", "__continuation__"], term]]]]] as CarrierTerm });
+    body: ["tuple", [["atom", "genesis"], ["delegation", delegation], ["map", policies]]] });
 }
 
 const FIELDS = ["version", "product", "space", "space_root", "profile_genesis", "profile_id", "replacement_rule",

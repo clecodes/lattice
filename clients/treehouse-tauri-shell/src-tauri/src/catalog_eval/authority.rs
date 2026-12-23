@@ -280,9 +280,7 @@ impl<'a> AuthorityEvidence<'a> {
             if body.len() >= 4
                 && atom(&body[0]) == Some("succeed")
                 && proof_head(&body[3])
-                && (body.len() != 4
-                    || atom(&body[1]).is_none()
-                    || Delegation::decode(&body[2]).is_none())
+                && (body.len() != 4 || Delegation::decode(&body[2]).is_none())
             {
                 result.reasons.insert(id.clone(), "malformed_term");
             }

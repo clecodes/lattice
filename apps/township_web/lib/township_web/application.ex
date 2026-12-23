@@ -10,6 +10,7 @@ defmodule TownshipWeb.Application do
     children =
       [{Phoenix.PubSub, name: TownshipWeb.PubSub}] ++
         projection_children() ++
+        [TownshipWeb.InstrumentSource.Cache] ++
         [TownshipWeb.Endpoint]
 
     opts = [strategy: :one_for_one, name: TownshipWeb.Supervisor]

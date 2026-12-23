@@ -60,7 +60,7 @@ defmodule LatticeCarrierServer.DemoSlotSmokeScriptTest do
              "JOINED",
              "POSTED accepted " <> _id,
              "VERDICT honored",
-             "FOUNDER unauthenticated",
+             "STEWARD unauthenticated",
              "DEMO_SLOT_SMOKE_OK"
            ] = lines
 

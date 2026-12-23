@@ -272,6 +272,14 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       township_authority_malformed_heartbeat(),
       township_authority_malformed_transfer(),
       township_authority_undeclared_role_tick(),
+      township_authority_tuple_arity(),
+      township_authority_id_bytes(),
+      township_authority_cap_on_non_command(),
+      township_authority_non_atom_role(),
+      township_authority_repeated_genesis_policy(),
+      township_authority_repeated_genesis_successorless(),
+      township_authority_repeated_genesis_wide_policy(),
+      township_authority_repeated_genesis_non_map(),
       township_foreign_replica_injection(),
       township_authority_cross_replica_replay(),
       township_link_election(),
@@ -300,8 +308,16 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       township_beacon_witnessed_certificate_metadata(),
       township_beacon_witnessed_high_integer_metadata(),
       township_wire_malformed_atom_refusal(),
+      township_wire_delegation_shape_refusal(),
       township_wire_noncanonical_integer_refusal(),
       township_wire_depth_refusal(),
+      township_wire_high_ticks(),
+      township_wire_high_dormant_ticks(),
+      township_wire_high_integer_positions(),
+      township_wire_high_recovery_claims(),
+      township_wire_high_recovery_policies(),
+      township_delegation_chain(),
+      township_wire_number_spelling_refusal(),
       township_beacon_witnessed_high_legacy(),
       township_beacon_witnessed_high_nonroot(),
       township_beacon_witnessed_raw_duplicate_deps(),
@@ -314,12 +330,18 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       township_causal_list_partition(),
       township_partial_log_lww(),
       toolshed_custody_consent(),
+      toolshed_consent_request_id_bytes(),
       treehouse_space_membership(),
       treehouse_space_roles(),
       treehouse_space_succession(),
       treehouse_thread_archive(),
       treehouse_thread_conflicts(),
       treehouse_space_map_order(),
+      treehouse_thread_role_names(),
+      treehouse_space_role_names(),
+      treehouse_space_role_names_bounded(),
+      township_role_names(),
+      toolshed_role_names(),
       township_carrier_w1()
     ]
 
@@ -552,6 +574,193 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       %{name: "before partition", log: base}
     ])
   end
+
+  # A transfer or succession moves a declared role. One that names anything else, such as a state
+  # field, moves no holder, writes no field and has no reason of its own.
+  defp treehouse_thread_role_names do
+    treehouse_role_names("treehouse_thread_role_names", Treehouse.Thread, fn sim ->
+      {sim, _} = Sim.command(sim, "root", :create_thread, ["Canopy"])
+      {sim, {:post, ["cited"]}, :none}
+    end)
+  end
+
+  defp treehouse_space_role_names do
+    treehouse_role_names("treehouse_space_role_names", Treehouse.Space, &space_role_names_setup/1)
+  end
+
+  # The bounded family judges every succession, whatever its role names.
+  defp treehouse_space_role_names_bounded do
+    nonce = :crypto.hash(:sha256, "role-names") |> Base.url_encode64(padding: false)
+
+    treehouse_role_names(
+      "treehouse_space_role_names_bounded",
+      Treehouse.Space,
+      &space_role_names_setup/1,
+      "replica:treehouse:space:#{nonce}#authority:bounded-continuation-v1"
+    )
+  end
+
+  defp space_role_names_setup(sim) do
+    {sim, _} = Sim.command(sim, "root", :create_space, ["Grove"])
+    # Every Space command needs a role, so the cited delegation is found and then lacks it.
+    {sim, {:create_thread, ["thread:cited", "Cited"]}, :role_not_granted}
+  end
+
+  defp treehouse_role_names(name, module, setup, replica \\ nil) do
+    ["treehouse", kind, suffix] = String.split(name, "_", parts: 3)
+    replica = replica || "treehouse:#{kind}:#{suffix}"
+
+    {sim, log, before} =
+      role_names_log(module, replica, "treehouse-#{kind}:#{suffix}", setup)
+
+    treehouse_scenario(name, sim, log, [%{name: "before role ops", log: before}])
+  end
+
+  defp township_role_names do
+    role_names_scenario("township_role_names", Matter, "replica:matter:role-names", fn sim ->
+      {sim, _} = Sim.command(sim, "root", :set_title, ["Agenda"])
+      {sim, {:post, ["cited"]}, :none}
+    end)
+  end
+
+  defp toolshed_role_names do
+    role_names_scenario("toolshed_role_names", Tool, "replica:tool:role-names", fn sim ->
+      {sim, _} = Sim.command(sim, "root", :describe, ["6ft ladder"])
+      {sim, {:note_condition, ["cited"]}, :none}
+    end)
+  end
+
+  defp role_names_scenario(name, module, replica, setup) do
+    {sim, log, before} = role_names_log(module, replica, name, setup)
+    realms = realm_index(sim)
+
+    %{
+      name: name,
+      kind: "adversarial",
+      module: module,
+      log: log,
+      realms: realms,
+      perspectives: [%{name: "before role ops", log: before}],
+      replica: log.replica,
+      realmByPubkey: carrier_realm_by_pubkey(realms),
+      oracleCarrierOps: carrier_ops(log),
+      authorityQuarantine: authority_quarantine(module, log)
+    }
+  end
+
+  defp role_names_log(module, replica, seed, setup) do
+    sim = Sim.new(module, replica, ["root", "member", "outsider"], seed: seed)
+    {sim, genesis} = Sim.create_replica(sim, "root")
+    {:genesis, root_cap, _policies} = genesis.body
+    {sim, {command, args}, cited_reason} = setup.(sim)
+    {sim, member_cap} = Sim.grant(sim, "root", "member", ops: [command])
+    sim = Sim.sync_all(sim)
+    before = Sim.log(sim, "root")
+    [root, member, outsider] = Enum.map(["root", "member", "outsider"], &Sim.identity(sim, &1))
+
+    passed_on =
+      Delegation.new(member, sim.replica, outsider.pub, ops: [command], parent_id: member_cap.id)
+
+    from_holder =
+      Delegation.new(root, sim.replica, member.pub, ops: [command], parent_id: root_cap.id)
+
+    claim = Delegation.new(outsider, sim.replica, outsider.pub, ops: [command])
+    unrooted = Delegation.new(outsider, sim.replica, outsider.pub, ops: [])
+
+    fields = module.__lattice_fields__() |> Enum.map(&elem(&1, 0)) |> Enum.sort()
+    first = hd(fields)
+
+    # `:none` is an op with no reason. Only the bounded family gives an undeclared role one.
+    {tick_reason, continuation_reason} =
+      if String.contains?(sim.replica, "#authority:"),
+        do: {:continuation_required, :malformed_term},
+        else: {:none, :unauthorized_continuation}
+
+    # `:post` is a wire name that is no field here, and any VM that loads the modules knows it.
+    undeclared =
+      Enum.flat_map(fields ++ [:post], fn name ->
+        [
+          {"member", {:transfer, name, passed_on, 0}, :none},
+          {"root", {:transfer, name, from_holder, 0}, :none},
+          {"outsider", {:succeed, name, claim, 3}, tick_reason}
+        ]
+      end) ++
+        [
+          {"outsider", {:transfer, first, unrooted, 0}, :unrooted_delegation},
+          {"outsider", {:succeed, first, claim, {:witnessed, %{}}}, tick_reason},
+          {"outsider", {:succeed, first, claim, {:continuation_v1, %{}}}, continuation_reason},
+          {"root",
+           {:genesis, Delegation.genesis(root, sim.replica, ops: [command], roles: [first]), %{}},
+           :none}
+        ]
+
+    {sim, undeclared_reasons} = append_role_ops(sim, undeclared)
+    log = Sim.log(sim, "root")
+
+    unless Lattice.state(module, log) == Lattice.state(module, before) and
+             Authority.analyze(module, log).holders == Authority.analyze(module, before).holders do
+      raise "expected an undeclared role to move no state and no holder"
+    end
+
+    role = module |> authority_roles() |> Enum.min()
+
+    held =
+      Delegation.new(root, sim.replica, member.pub,
+        ops: [command],
+        roles: [role],
+        parent_id: root_cap.id
+      )
+
+    claimed = Delegation.new(outsider, sim.replica, outsider.pub, ops: [command], roles: [role])
+
+    real_claim_reason =
+      if tick_reason == :none, do: :unauthorized_succession, else: :continuation_required
+
+    {sim, role_reasons} =
+      append_role_ops(sim, [
+        {"member", {:transfer, role, passed_on, 0}, :invalid_transfer},
+        {"outsider", {:succeed, role, claimed, 3}, real_claim_reason},
+        {"root", {:transfer, role, held, 0}, :none}
+      ])
+
+    # The delegation each role op carries is judged on its own, whatever the role names.
+    {sim, cited} = Sim.command(sim, "outsider", command, args, cap: passed_on.id)
+    {sim, refused} = Sim.command(sim, "outsider", command, args, cap: claim.id)
+    sim = Sim.sync_all(sim)
+    log = Sim.log(sim, "root")
+
+    command_reasons =
+      role_reason(cited, cited_reason) ++ role_reason(refused, :invalid_capability)
+
+    expected = Enum.sort(undeclared_reasons ++ role_reasons ++ command_reasons)
+
+    actual = authority_quarantine(module, log)
+
+    unless actual == expected,
+      do:
+        raise(
+          "unexpected role-name reasons: #{inspect(actual -- expected)} instead of #{inspect(expected -- actual)}"
+        )
+
+    unless Authority.holder(module, log, role) == member.pub,
+      do: raise("expected the declared role to move")
+
+    {sim, log, before}
+  end
+
+  # One causal chain, so each op is the latest writer when it is appended.
+  defp append_role_ops(sim, entries) do
+    {reasons, sim} =
+      Enum.flat_map_reduce(entries, sim, fn {realm, body, reason}, acc ->
+        {acc, op} = Sim.append(acc, realm, :authority, body)
+        {role_reason(op, reason), Sim.sync_all(acc)}
+      end)
+
+    {sim, reasons}
+  end
+
+  defp role_reason(_op, :none), do: []
+  defp role_reason(op, reason), do: [[op.id, Atom.to_string(reason)]]
 
   defp treehouse_scenario(name, sim, log, perspectives) do
     realms = realm_index(sim)
@@ -3091,6 +3300,314 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     })
   end
 
+  # Row 768: `Lattice.Authority` matches authority bodies by exact tuple shape. A body with a
+  # missing or an additional element introduces no delegation, moves no holder, carries no
+  # policy and has no reason of its own, so a command citing its delegation has no capability.
+  # A `:continuation_v1` proof is the exception: its body is refused by name at any arity.
+  defp township_authority_tuple_arity do
+    {sim, root} = authority_shape_sim("tuple-arity")
+    clerk = Sim.identity(sim, "clerk")
+    resident = Sim.identity(sim, "resident")
+    [d1, d2, d3, d4, d5, d6] = shape_delegations(sim, root, "clerk", "resident", 6)
+    claim = Delegation.new(resident, sim.replica, resident.pub, ops: [:post], roles: [:clerk])
+
+    second_root =
+      Delegation.genesis(clerk, sim.replica, ops: [:post], roles: [:clerk], live: true)
+
+    policies = %{clerk: %{successor: resident.pub, dormant_ticks: 0}}
+
+    {sim, live} = Sim.grant(sim, "clerk", "resident", ops: [:post, :set_title])
+
+    {sim, _bodies} =
+      append_all(sim, "clerk", :authority, [
+        {:genesis, second_root},
+        {:genesis, second_root, policies, :extra},
+        {},
+        {:grant},
+        {:grant, d1, :extra},
+        {:transfer, :clerk, d2},
+        {:transfer, :clerk, d3, 1, :extra},
+        {:heartbeat, :clerk},
+        {:heartbeat, :clerk, "9", :extra},
+        {:revoke},
+        {:revoke, live.id, :extra}
+      ])
+
+    sim = Sim.sync_all(sim)
+
+    {sim, [_short, _long, continuation, exact_claim]} =
+      append_all(sim, "resident", :authority, [
+        {:succeed, :clerk, d4},
+        {:succeed, :clerk, d5, 3, :extra},
+        {:succeed, :clerk, d6, {:continuation_v1, %{}}, :extra},
+        {:succeed, :clerk, claim, 3}
+      ])
+
+    {sim, cited} = post_with_caps(sim, "resident", Enum.map([d1, d2, d3, d4, d5, d6], & &1.id))
+    {sim, [_honored]} = post_with_caps(sim, "resident", [live.id])
+
+    authority_shape_scenario(
+      "township_authority_tuple_arity",
+      sim,
+      [{continuation, :unauthorized_continuation}, {exact_claim, :unauthorized_succession}] ++
+        Enum.map(cited, &{&1, :no_capability})
+    )
+  end
+
+  # Row 768: a cited or revoked delegation id is compared as the exact bytes on the op. An id
+  # that differs by one byte, is not text, or is not a binary names no delegation.
+  defp township_authority_id_bytes do
+    {sim, root} = authority_shape_sim("id-bytes")
+    [delegation] = shape_delegations(sim, root, "clerk", "resident", 1)
+    {sim, _grant} = Sim.append(sim, "clerk", :authority, {:grant, delegation})
+
+    other_ids = [
+      <<0xEF, 0xBB, 0xBF>> <> delegation.id,
+      <<0xFF>> <> delegation.id,
+      delegation.id <> <<0>>,
+      "",
+      7,
+      :extra,
+      [delegation.id]
+    ]
+
+    {sim, revokes} = append_all(sim, "clerk", :authority, Enum.map(other_ids, &{:revoke, &1}))
+    sim = Sim.sync_all(sim)
+    {sim, refused} = post_with_caps(sim, "resident", other_ids)
+    {sim, [_honored]} = post_with_caps(sim, "resident", [delegation.id])
+
+    # Argument text keeps the same bytes, since a command may carry an id as an argument.
+    marked = <<0xEF, 0xBB, 0xBF>> <> "resident: marked post"
+    {sim, _honored} = Sim.command(sim, "resident", :post, [marked], cap: delegation.id)
+
+    authority_shape_scenario(
+      "township_authority_id_bytes",
+      sim,
+      Enum.map(revokes, &{&1, :unauthorized_revoke}) ++ Enum.map(refused, &{&1, :no_capability})
+    )
+  end
+
+  # Row 768: only a command cites a capability. The `cap` of any other kind is signed but never
+  # read, so its value changes neither the op's effect nor its reason.
+  defp township_authority_cap_on_non_command do
+    {sim, root} = authority_shape_sim("cap-on-non-command")
+    unread = ["unknown", <<0xFF, 0xFE>>, 7, :extra, [], %{}]
+    delegations = shape_delegations(sim, root, "clerk", "resident", length(unread) + 1)
+    {revoked, granted} = List.pop_at(delegations, -1)
+
+    sim =
+      Enum.zip(granted, unread)
+      |> Enum.reduce(sim, fn {delegation, cap}, acc ->
+        {acc, _} = Sim.append(acc, "clerk", :authority, {:grant, delegation}, cap: cap)
+        acc
+      end)
+
+    {sim, _} = Sim.append(sim, "clerk", :authority, {:grant, revoked})
+    {sim, _} = Sim.append(sim, "clerk", :authority, {:revoke, revoked.id}, cap: 7)
+    sim = Sim.sync_all(sim)
+
+    {sim, _request} =
+      Sim.append(sim, "resident", :inbox, {:request, "minutes", {:post, []}}, cap: 7)
+
+    {sim, tombstone} = Sim.append(sim, "resident", :tombstone, {:extra}, cap: 7)
+    {sim, _honored} = post_with_caps(sim, "resident", Enum.map(granted, & &1.id))
+    {sim, [after_revoke]} = post_with_caps(sim, "resident", [revoked.id])
+
+    authority_shape_scenario("township_authority_cap_on_non_command", sim, [
+      {tombstone, :unauthorized_tombstone},
+      {after_revoke, :revoked_capability}
+    ])
+  end
+
+  # Row 768: a role that is not an atom names no declared role. The op moves no holder and has
+  # no reason of its own, but the delegation it carries is still introduced. Tick shape is
+  # checked for every role, and a `:continuation_v1` proof is judged for every role.
+  defp township_authority_non_atom_role do
+    {sim, root} = authority_shape_sim("non-atom-role")
+    roles = ["clerk", 7, nil, [:clerk]]
+    transfers = shape_delegations(sim, root, "clerk", "resident", 5)
+    claims = shape_delegations(sim, root, "clerk", "mallory", 5)
+    {bad_tick, transfers} = List.pop_at(transfers, -1)
+    {continued, claims} = List.pop_at(claims, -1)
+
+    {sim, _} =
+      append_all(
+        sim,
+        "clerk",
+        :authority,
+        Enum.map(roles, &{:heartbeat, &1, 9}) ++
+          Enum.map(Enum.zip(roles, transfers), fn {role, d} -> {:transfer, role, d, 1} end) ++
+          Enum.map(Enum.zip(roles, claims), fn {role, d} -> {:succeed, role, d, 3} end)
+      )
+
+    {sim, malformed} =
+      append_all(sim, "clerk", :authority, [
+        {:heartbeat, "clerk", "9"},
+        {:transfer, "clerk", bad_tick, "9"}
+      ])
+
+    {sim, continuation} =
+      Sim.append(
+        sim,
+        "clerk",
+        :authority,
+        {:succeed, "clerk", continued, {:continuation_v1, %{}}}
+      )
+
+    sim = Sim.sync_all(sim)
+    {sim, _honored} = post_with_caps(sim, "resident", Enum.map(transfers, & &1.id))
+    {sim, _honored} = post_with_caps(sim, "mallory", Enum.map(claims, & &1.id))
+    {sim, [uncited]} = post_with_caps(sim, "resident", [bad_tick.id])
+
+    authority_shape_scenario(
+      "township_authority_non_atom_role",
+      sim,
+      [{continuation, :unauthorized_continuation}, {uncited, :no_capability}] ++
+        Enum.map(malformed, &{&1, :malformed_term})
+    )
+  end
+
+  # Row 768: every valid root genesis merges its policy map over the earlier ones, so the last
+  # value for a role is the one a succession is judged by, including a value that names no
+  # usable successor. A `policies` term that is not a map carries nothing to merge.
+  defp township_authority_repeated_genesis_policy do
+    repeated_genesis_policy_vector(
+      "township_authority_repeated_genesis_policy",
+      fn _resident -> %{clerk: "x"} end,
+      :unauthorized_succession
+    )
+  end
+
+  defp township_authority_repeated_genesis_successorless do
+    repeated_genesis_policy_vector(
+      "township_authority_repeated_genesis_successorless",
+      fn _resident -> %{clerk: %{dormant_ticks: 0}} end,
+      :unauthorized_succession
+    )
+  end
+
+  defp township_authority_repeated_genesis_wide_policy do
+    repeated_genesis_policy_vector(
+      "township_authority_repeated_genesis_wide_policy",
+      fn resident ->
+        %{clerk: %{:successor => resident.pub, "note" => 1, :dormant_ticks => 9}}
+      end,
+      :premature_succession
+    )
+  end
+
+  defp township_authority_repeated_genesis_non_map do
+    repeated_genesis_policy_vector(
+      "township_authority_repeated_genesis_non_map",
+      fn _resident -> "x" end,
+      nil
+    )
+  end
+
+  defp repeated_genesis_policy_vector(name, later_policies, reason) do
+    sim =
+      Sim.new(
+        Matter,
+        "replica:matter:" <> String.replace_prefix(name, "township_", ""),
+        ["clerk", "resident"],
+        seed: "township:" <> name
+      )
+
+    {sim, _genesis} =
+      Sim.create_replica(sim, "clerk",
+        policies: %{clerk: %{successor: "resident", dormant_ticks: 3}}
+      )
+
+    clerk = Sim.identity(sim, "clerk")
+    resident = Sim.identity(sim, "resident")
+
+    repeated =
+      Delegation.genesis(clerk, sim.replica, ops: [:post], roles: [:clerk], live: true)
+
+    {sim, _} =
+      Sim.append(sim, "clerk", :authority, {:genesis, repeated, later_policies.(resident)})
+
+    sim = Sim.sync_all(sim)
+    {sim, succession} = Sim.succeed(sim, "resident", :clerk, at_tick: 3, ops: [:close_matter])
+    authority_shape_scenario(name, sim, [{succession, reason}])
+  end
+
+  defp authority_shape_sim(label) do
+    sim =
+      Sim.new(Matter, "replica:matter:" <> label, ["clerk", "resident", "mallory"],
+        seed: "township:" <> label
+      )
+
+    {sim, genesis} = Sim.create_replica(sim, "clerk")
+    {:genesis, root, _policies} = genesis.body
+    {Sim.sync_all(sim), root}
+  end
+
+  # Distinct delegations under the root, each of which allows `:post`.
+  defp shape_delegations(sim, root, issuer, audience, count) do
+    others = [:set_title, :set_summary, :admit, :remove_member, :close_matter, :reopen_matter]
+
+    [[] | Enum.map(others, &[&1])]
+    |> Enum.take(count)
+    |> Enum.map(fn ops ->
+      Delegation.new(
+        Sim.identity(sim, issuer),
+        sim.replica,
+        Sim.identity(sim, audience).pub,
+        ops: [:post | ops],
+        roles: [:clerk],
+        parent_id: root.id
+      )
+    end)
+  end
+
+  defp append_all(sim, realm, kind, bodies) do
+    {ops, sim} =
+      Enum.map_reduce(bodies, sim, fn body, acc ->
+        {acc, op} = Sim.append(acc, realm, kind, body)
+        {op, acc}
+      end)
+
+    {sim, ops}
+  end
+
+  defp post_with_caps(sim, realm, caps) do
+    {ops, sim} =
+      caps
+      |> Enum.with_index()
+      |> Enum.map_reduce(sim, fn {cap, index}, acc ->
+        {acc, op} = Sim.command(acc, realm, :post, ["#{realm}: post #{index}"], cap: cap)
+        {op, acc}
+      end)
+
+    {sim, ops}
+  end
+
+  # The whole reason map is pinned, so an op that should be honored cannot gain one unseen.
+  defp authority_shape_scenario(name, sim, expected) do
+    sim = Sim.sync_all(sim)
+    log = Sim.log(sim, "clerk")
+    realms = realm_index(sim)
+    reasons = authority_quarantine(log)
+
+    unless reasons ==
+             Enum.sort(for {op, reason} <- expected, reason, do: [op.id, Atom.to_string(reason)]) do
+      raise "expected #{name} to have exactly the pinned reasons, got #{inspect(reasons)}"
+    end
+
+    %{
+      name: name,
+      kind: "adversarial",
+      log: log,
+      realms: realms,
+      perspectives: [],
+      replica: Sim.replica(sim),
+      realmByPubkey: carrier_realm_by_pubkey(realms),
+      oracleCarrierOps: carrier_ops(log),
+      authorityQuarantine: reasons
+    }
+  end
+
   defp township_link_election do
     sim =
       Sim.new(
@@ -3942,6 +4459,82 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     )
   end
 
+  # Row 214: a delegation crosses the wire only in the shape TypeScript admits, and every
+  # base64 field of an op frame is canonical. Each defect refuses the whole batch.
+  defp township_wire_delegation_shape_refusal do
+    sim =
+      Sim.new(Matter, "replica:matter:wire-delegation-shape", ["clerk", "resident"],
+        seed: "township:wire-delegation-shape"
+      )
+
+    {sim, _} = Sim.create_replica(sim, "clerk")
+    {sim, grant} = Sim.grant(sim, "clerk", "resident", ops: [:post], expires_epoch: 3)
+    sim = Sim.sync_all(sim)
+    {sim, post} = Sim.command(sim, "resident", :post, ["on"], cap: grant.id)
+    sim = Sim.sync_all(sim)
+    log = Sim.log(sim, "clerk")
+    assert_authority_honored!(log, post.id)
+
+    grant_frame =
+      log |> Log.topo_ops() |> Enum.find(&match?({:grant, _}, &1.body)) |> carrier_frame()
+
+    good = carrier_frame(post)
+    ["tuple", [grant_tag, ["delegation", d]]] = grant_frame["body"]
+    with_d = fn d -> Map.put(grant_frame, "body", ["tuple", [grant_tag, ["delegation", d]]]) end
+    ["tuple", [post_tag, ["list", [["bin", text]]]]] = good["body"]
+    noncanonical_bin = ["tuple", [post_tag, ["list", [["bin", noncanonical_base64(text)]]]]]
+
+    refusals =
+      [
+        {"delegation expires_epoch null", with_d.(Map.put(d, "expires_epoch", nil))},
+        {"delegation expires_epoch -1", with_d.(Map.put(d, "expires_epoch", -1))},
+        {"delegation expires_epoch text", with_d.(Map.put(d, "expires_epoch", "3"))},
+        {"delegation expires_epoch 2^53",
+         with_d.(Map.put(d, "expires_epoch", 9_007_199_254_740_992))},
+        {"delegation parent_id omitted", with_d.(Map.delete(d, "parent_id"))},
+        {"delegation parent_id integer", with_d.(Map.put(d, "parent_id", 5))}
+      ] ++
+        for key <- ["issuer", "audience", "sig"] do
+          {"delegation #{key} non-canonical base64",
+           with_d.(Map.update!(d, key, &noncanonical_base64/1))}
+        end ++
+        for key <- ["author", "sig"] do
+          {"op #{key} non-canonical base64", Map.update!(good, key, &noncanonical_base64/1)}
+        end ++
+        [{"bin term non-canonical base64", Map.put(good, "body", noncanonical_bin)}]
+
+    cases =
+      for {position, frame} <- refusals do
+        wire_case(position, position, "malformed_op", nil, [frame, good])
+      end
+
+    controls = [
+      wire_case("grant as authored", "control", "admit", nil, [grant_frame, good]),
+      wire_case("delegation without a lease", "control", "admit", nil, [
+        with_d.(Map.delete(d, "expires_epoch"))
+      ])
+    ]
+
+    capability_scenario_with_canonical_ops("township_wire_delegation_shape_refusal", sim, log, %{
+      "case" => "wire_delegation_shape_refusal",
+      "honoredOperationId" => post.id,
+      "wireCases" => cases ++ controls
+    })
+  end
+
+  # The same bytes under a non-canonical spelling: flip the lowest bit of the last data
+  # character before the padding, which only touches unused bits. Every value here is padded.
+  defp noncanonical_base64(b64) do
+    trimmed = String.trim_trailing(b64, "=")
+    padding = binary_part(b64, byte_size(trimmed), byte_size(b64) - byte_size(trimmed))
+    {stem, <<last>>} = String.split_at(trimmed, -1)
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    {index, 1} = :binary.match(alphabet, <<last>>)
+    result = stem <> binary_part(alphabet, Bitwise.bxor(index, 1), 1) <> padding
+    true = padding != "" and Base.decode64!(result) == Base.decode64!(b64)
+    result
+  end
+
   defp wire_posted_sim(replica_suffix) do
     sim =
       Sim.new(Matter, "replica:matter:#{replica_suffix}", ["clerk", "resident"],
@@ -3960,7 +4553,7 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
   end
 
   # Row 211: a non-canonical decimal integer string refuses the batch on the BEAM. Canonical
-  # values above 2^53-1 are deliberately absent (row 212: the TS side refuses them).
+  # values above 2^53-1 are covered by `township_wire_high_integer_positions` (row 769).
   defp township_wire_noncanonical_integer_refusal do
     {sim, log, post2, good1, good2} = wire_posted_sim("wire-noncanonical-integer")
     arg = fn term -> ["tuple", [["atom", "post"], ["list", [term]]]] end
@@ -4102,6 +4695,477 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
             cap_refused ++ controls ++ genesis_refused ++ genesis_controls ++ mapset_cases
       }
     )
+  end
+
+  # Row 769: ticks and `dormant_ticks` cover the whole uint64 range. Every sum here is off by
+  # one from a value that a double cannot tell apart, so a rounded comparison gives another verdict.
+  @high_dormant_ticks 9_007_199_254_740_993
+  @high_heartbeat_tick 9_007_199_254_740_995
+
+  defp township_wire_high_ticks do
+    sim =
+      Sim.new(Matter, "replica:matter:wire-high-ticks", ["clerk", "resident", "neighbor"],
+        seed: "township:wire-high-ticks"
+      )
+
+    ops = [:close_matter, :reopen_matter]
+    earliest = @high_heartbeat_tick + @high_dormant_ticks
+    max = Canonical.max_integer()
+
+    {sim, _genesis} =
+      Sim.create_replica(sim, "clerk",
+        policies: %{clerk: %{successor: "resident", dormant_ticks: @high_dormant_ticks}}
+      )
+
+    {sim, _} = Sim.heartbeat(sim, "clerk", :clerk, @high_heartbeat_tick)
+    sim = Sim.sync_all(sim)
+    {sim, early} = Sim.succeed(sim, "resident", :clerk, at_tick: earliest - 1, ops: ops)
+    {sim, honored} = Sim.succeed(sim, "resident", :clerk, at_tick: earliest, ops: ops)
+    sim = Sim.sync_all(sim)
+    {sim, _back} = Sim.transfer(sim, "resident", "clerk", :clerk, at_tick: max, ops: ops)
+    sim = Sim.sync_all(sim)
+    # The next claim would need a tick past the uint64 range.
+    {sim, unreachable} = Sim.succeed(sim, "resident", :clerk, at_tick: max, ops: ops)
+    sim = Sim.sync_all(sim)
+    {sim, closed} = Sim.command(sim, "clerk", :close_matter, [])
+    sim = Sim.sync_all(sim)
+
+    log = Sim.log(sim, "clerk")
+    assert_authority_honored!(log, honored.id)
+    assert_authority_reason!(log, early.id, :premature_succession)
+    assert_authority_reason!(log, unreachable.id, :premature_succession)
+
+    judged_scenario("township_wire_high_ticks", sim, log, %{
+      "case" => "wire_high_ticks",
+      "honoredOperationId" => closed.id
+    })
+  end
+
+  defp township_wire_high_dormant_ticks do
+    sim =
+      Sim.new(Matter, "replica:matter:wire-high-dormant", ["clerk", "resident"],
+        seed: "township:wire-high-dormant"
+      )
+
+    ops = [:close_matter, :reopen_matter]
+    max = Canonical.max_integer()
+
+    {sim, _genesis} =
+      Sim.create_replica(sim, "clerk",
+        policies: %{clerk: %{successor: "resident", dormant_ticks: max}}
+      )
+
+    sim = Sim.sync_all(sim)
+    {sim, early} = Sim.succeed(sim, "resident", :clerk, at_tick: max - 1, ops: ops)
+    {sim, honored} = Sim.succeed(sim, "resident", :clerk, at_tick: max, ops: ops)
+    sim = Sim.sync_all(sim)
+    log = Sim.log(sim, "clerk")
+    assert_authority_reason!(log, early.id, :premature_succession)
+    assert_authority_honored!(log, honored.id)
+
+    judged_scenario("township_wire_high_dormant_ticks", sim, log, %{
+      "case" => "wire_high_dormant_ticks",
+      "honoredOperationId" => honored.id
+    })
+  end
+
+  # Rows 212, 609 and 769: a uint64 above 2^53-1 at any position a signed op can carry it is
+  # judged on its own op. No position refuses the history. A built-in command that takes the
+  # value as an argument is absent: admission refuses a new one (D-1004).
+  defp township_wire_high_integer_positions do
+    {sim, _log, _post2, _good1, _good2} = wire_posted_sim("wire-high-positions")
+    clerk = Sim.identity(sim, "clerk")
+    replica = Sim.replica(sim)
+
+    {:genesis, root, _policies} =
+      sim |> Sim.log("clerk") |> Log.topo_ops() |> hd() |> Map.fetch!(:body)
+
+    lateral =
+      Delegation.new(clerk, replica, clerk.pub,
+        ops: [:close_matter],
+        roles: [:clerk],
+        parent_id: root.id
+      )
+
+    bodies =
+      for high <- [@high_dormant_ticks, Canonical.max_integer()],
+          {name, kind, body, cap} <- [
+            {"command extra tuple element", :command, {:post, ["x"], high}, root.id},
+            {"command integer argument", :command, {:post, high}, root.id},
+            {"command tuple argument", :command, {:post, {high}}, root.id},
+            {"command map argument", :command, {:post, %{"k" => high}}, root.id},
+            {"command one-element tuple", :command, {high}, root.id},
+            {"command list body", :command, [:post, [high]], root.id},
+            {"command map body", :command, %{post: [high]}, root.id},
+            {"command mapset body", :command, MapSet.new([high]), root.id},
+            {"command integer body", :command, high, root.id},
+            {"command integer name", :command, {high, ["x"]}, root.id},
+            {"command nil name", :command, {nil, [high]}, root.id},
+            {"command binary name", :command, {"post", [high]}, root.id},
+            {"command unknown name", :command, {:genesis, [high]}, root.id},
+            {"command arity", :command, {:post, [high, 1]}, root.id},
+            {"command integer cap", :command, {:post, ["x"]}, high},
+            {"command list cap", :command, {:post, ["x"]}, [high]},
+            {"revoke integer id", :authority, {:revoke, high}, nil},
+            {"heartbeat integer role", :authority, {:heartbeat, high, 1}, nil},
+            {"heartbeat undeclared role", :authority, {:heartbeat, :moderator, high}, nil},
+            {"heartbeat cap", :authority, {:heartbeat, :clerk, 1}, high},
+            {"heartbeat extra element", :authority, {:heartbeat, :clerk, 1, high}, nil},
+            {"transfer integer role", :authority, {:transfer, high, lateral, 1}, nil},
+            {"succeed tuple proof", :authority, {:succeed, :clerk, lateral, {high}}, nil},
+            {"grant integer", :authority, {:grant, high}, nil},
+            {"transfer integer delegation", :authority, {:transfer, :clerk, high, 1}, nil},
+            {"succeed integer delegation", :authority, {:succeed, :clerk, high, high}, nil},
+            {"genesis integer delegation", :authority, {:genesis, high, %{}}, nil},
+            {"genesis policy value", :authority, {:genesis, root, %{clerk: high}}, nil},
+            {"genesis policy key", :authority, {:genesis, root, %{high => 1}}, nil},
+            {"genesis policies integer", :authority, {:genesis, root, high}, nil},
+            {"authority integer", :authority, high, nil},
+            {"authority integer head", :authority, {high, 1}, nil},
+            {"beacon body epoch", :authority, {:beacon, high, %{}}, nil},
+            {"beacon claim epoch", :authority, {:beacon, 1, %{claim: %{epoch: high}}}, nil},
+            {"beacon claim integer", :authority, {:beacon, 1, %{claim: high}}, nil},
+            {"tombstone", :tombstone, {:tombstone, high}, nil},
+            {"tombstone cap", :tombstone, {:tombstone, "x"}, high},
+            {"inbox", :inbox, {:request, high}, nil}
+          ] do
+        {"#{name} #{high}", kind, body, cap}
+      end
+
+    {sim, named} =
+      Enum.reduce(bodies, {sim, []}, fn {name, kind, body, cap}, {acc, named} ->
+        {acc, op} = Sim.append(acc, "clerk", kind, body, cap: cap)
+        {acc, [%{"name" => name, "operationId" => op.id} | named]}
+      end)
+
+    sim = Sim.sync_all(sim)
+    {sim, last} = Sim.command(sim, "resident", :post, ["after every one of them"])
+    sim = Sim.sync_all(sim)
+    log = Sim.log(sim, "clerk")
+    assert_authority_honored!(log, last.id)
+
+    unless "after every one of them" in Lattice.state(Matter, log).posts do
+      raise "expected the later post to be honored"
+    end
+
+    judged_scenario("township_wire_high_integer_positions", sim, log, %{
+      "case" => "wire_high_integer_positions",
+      "honoredOperationId" => last.id,
+      "positions" => Enum.reverse(named)
+    })
+  end
+
+  # Row 769: a recovery claim and a recovery policy keep their own reasons for a high integer.
+  defp township_wire_high_recovery_claims do
+    {sim, _root, _policies, claim, signers} = high_recovery_sim("claims")
+    max = Canonical.max_integer()
+
+    {sim, ids} =
+      Enum.reduce(
+        [
+          {:unsupported_recovery_version,
+           SuccessionCertificate.new(%{claim | version: max}, signers)},
+          {:malformed_recovery_certificate,
+           %{SuccessionCertificate.new(claim, signers) | signatures: [max]}},
+          {:malformed_recovery_certificate, %{claim: max, signatures: []}}
+        ],
+        {sim, []},
+        fn {reason, certificate}, {acc, ids} ->
+          {acc, op} = Sim.succeed(acc, "resident", :clerk, certificate: certificate)
+          {acc, [{op.id, reason} | ids]}
+        end
+      )
+
+    {sim, honored} =
+      Sim.succeed(sim, "resident", :clerk, certificate: SuccessionCertificate.new(claim, signers))
+
+    sim = Sim.sync_all(sim)
+    log = Sim.log(sim, "clerk")
+    for {id, reason} <- ids, do: assert_authority_reason!(log, id, reason)
+    assert_authority_honored!(log, honored.id)
+
+    judged_scenario("township_wire_high_recovery_claims", sim, log, %{
+      "case" => "wire_high_recovery_claims",
+      "honoredOperationId" => honored.id
+    })
+  end
+
+  defp township_wire_high_recovery_policies do
+    {sim, root, policies, claim, signers} = high_recovery_sim("policies")
+    max = Canonical.max_integer()
+
+    # The last valid genesis decides the policy, so the claims are judged under the threshold.
+    sim =
+      Enum.reduce([:version, :threshold], sim, fn field, acc ->
+        policy = put_in(policies, [:clerk, :recovery, field], max)
+        {acc, _op} = Sim.append(acc, "clerk", :authority, {:genesis, root, policy})
+        acc
+      end)
+
+    sim = Sim.sync_all(sim)
+    certificate = SuccessionCertificate.new(claim, signers)
+    {sim, witnessed} = Sim.succeed(sim, "resident", :clerk, certificate: certificate)
+    {sim, dormant} = Sim.succeed(sim, "resident", :clerk, at_tick: max)
+    sim = Sim.sync_all(sim)
+    {sim, last} = Sim.command(sim, "clerk", :close_matter, [])
+    sim = Sim.sync_all(sim)
+    log = Sim.log(sim, "clerk")
+
+    for op <- [witnessed, dormant],
+        do: assert_authority_reason!(log, op.id, :invalid_recovery_policy)
+
+    assert_authority_honored!(log, last.id)
+
+    judged_scenario("township_wire_high_recovery_policies", sim, log, %{
+      "case" => "wire_high_recovery_policies",
+      "honoredOperationId" => last.id
+    })
+  end
+
+  defp high_recovery_sim(suffix) do
+    sim =
+      Sim.new(
+        Matter,
+        "replica:matter:wire-high-recovery-#{suffix}",
+        ["clerk", "resident", "w0", "w1"],
+        seed: "township:wire-high-recovery-#{suffix}"
+      )
+
+    witnesses = ["w0", "w1"]
+    recovery = %{mode: :witnessed, version: 1, witnesses: witnesses, threshold: 2}
+
+    {sim, genesis} =
+      Sim.create_replica(sim, "clerk",
+        policies: %{clerk: %{successor: "resident", recovery: recovery}}
+      )
+
+    {:genesis, root, policies} = genesis.body
+
+    {:ok, claim} =
+      SuccessionCertificate.claim(
+        Sim.replica(sim),
+        :clerk,
+        Sim.identity(sim, "clerk").pub,
+        genesis.id,
+        Sim.identity(sim, "resident").pub,
+        policies.clerk.recovery
+      )
+
+    {Sim.sync_all(sim), root, policies, claim, Enum.map(witnesses, &Sim.identity(sim, &1))}
+  end
+
+  # Row 769: a chain is judged from its root down, whatever its length. The widened, the
+  # orphaned and the self-rooted link each decide the reason of everything below them.
+  @chain_links 48
+
+  defp township_delegation_chain do
+    sim =
+      Sim.new(Matter, "replica:matter:delegation-chain", ["clerk", "resident"],
+        seed: "township:delegation-chain"
+      )
+
+    {sim, _genesis} = Sim.create_replica(sim, "clerk")
+    sim = Sim.sync_all(sim)
+
+    {:genesis, root, _policies} =
+      sim |> Sim.log("clerk") |> Log.topo_ops() |> hd() |> Map.fetch!(:body)
+
+    {sim, links} = extend_chain(sim, root, @chain_links, [:post])
+    tip = List.last(links)
+    middle = Enum.at(links, div(@chain_links, 2) - 1)
+    orphan = %{root | id: String.duplicate("A", 43)}
+
+    {sim, [widened | _] = below_widened} = extend_chain(sim, middle, 3, [:post, :admit])
+    {sim, [_missing | _] = below_missing} = extend_chain(sim, orphan, 3, [:post])
+    clerk = Sim.identity(sim, "clerk")
+
+    unrooted = Delegation.genesis(clerk, Sim.replica(sim), ops: [:post], roles: [])
+    {sim, _op} = Sim.append(sim, "clerk", :authority, {:grant, unrooted})
+    {sim, below_unrooted} = extend_chain(sim, unrooted, 2, [:post])
+
+    foreign = Delegation.genesis(clerk, "replica:matter:elsewhere", ops: [:post], roles: [])
+    {sim, _op} = Sim.append(sim, "clerk", :authority, {:grant, foreign})
+    {sim, below_foreign} = extend_chain(sim, foreign, 2, [:post])
+    sim = Sim.sync_all(sim)
+
+    {sim, cited} =
+      Enum.reduce(
+        [tip, middle, widened] ++
+          Enum.map([below_widened, below_missing, below_unrooted, below_foreign], &List.last/1),
+        {sim, []},
+        fn delegation, {acc, cited} ->
+          realm = if delegation.audience == clerk.pub, do: "clerk", else: "resident"
+
+          {acc, op} =
+            Sim.append(acc, realm, :command, {:post, ["cites #{length(cited)}"]},
+              cap: delegation.id
+            )
+
+          {Sim.sync_all(acc), [op.id | cited]}
+        end
+      )
+
+    log = Sim.log(sim, "clerk")
+    [tip_post | _] = Enum.reverse(cited)
+    assert_authority_honored!(log, tip_post)
+
+    unless "cites 0" in Lattice.state(Matter, log).posts do
+      raise "expected a command citing the last link to be honored"
+    end
+
+    judged_scenario("township_delegation_chain", sim, log, %{
+      "case" => "delegation_chain",
+      "honoredOperationId" => tip_post
+    })
+  end
+
+  # Each link is issued by the audience of the one above it, alternating between two realms.
+  defp extend_chain(sim, parent, count, ops) do
+    keys = Map.new(["clerk", "resident"], &{Sim.identity(sim, &1).pub, &1})
+
+    Enum.reduce(1..count, {sim, parent, []}, fn _n, {acc, above, links} ->
+      issuer = Map.fetch!(keys, above.audience)
+      audience = if issuer == "clerk", do: "resident", else: "clerk"
+
+      link =
+        Delegation.new(
+          Sim.identity(acc, issuer),
+          Sim.replica(acc),
+          Sim.identity(acc, audience).pub,
+          ops: ops,
+          parent_id: above.id
+        )
+
+      acc = Sim.sync_all(acc)
+      {acc, _op} = Sim.append(acc, issuer, :authority, {:grant, link})
+      {acc, link, [link | links]}
+    end)
+    |> then(fn {acc, _tip, links} -> {acc, Enum.reverse(links)} end)
+  end
+
+  # Row 214 residual: a JSON number written with a fraction or an exponent is a float to the
+  # BEAM, so no integer position takes it. The cases are whole message texts: a parsed value no
+  # longer shows how a number was written.
+  defp township_wire_number_spelling_refusal do
+    {sim, log, post2, good1, good2} = wire_posted_sim("wire-number-spelling")
+
+    grant =
+      log |> Log.topo_ops() |> Enum.find(&match?({:grant, _}, &1.body)) |> CarrierWire.encode_op()
+
+    slot = 12_345_678
+    ["tuple", [tag, ["delegation", d]]] = grant["body"]
+    arg = fn term -> Map.put(good1, "body", ["tuple", [["atom", "post"], ["list", [term]]]]) end
+
+    positions = [
+      {"argument", arg.(["int", slot])},
+      {"cap", Map.put(good1, "cap", ["int", slot])},
+      {"tick", Map.put(good1, "body", ["tuple", [["atom", "heartbeat"], ["int", slot]]])},
+      {"lease",
+       Map.put(grant, "body", [
+         "tuple",
+         [tag, ["delegation", Map.put(d, "expires_epoch", slot)]]
+       ])}
+    ]
+
+    spelled = fn frame, token ->
+      text = Jason.encode!(%{"type" => "ops", "ops" => [frame, good2]})
+      [before, rest] = String.split(text, Integer.to_string(slot))
+      before <> token <> rest
+    end
+
+    floats = ["3.0", "3.000", "3e0", "3E0", "3e+0", "30e-1", "0.3e1", "-0.0", "0e5", "3.5"]
+
+    rounded = [
+      "2.99999999999999999999",
+      "9007199254740993",
+      "1e2",
+      "1e22",
+      "99999999999999999999"
+    ]
+
+    refused =
+      for {position, frame} <- positions, token <- floats ++ rounded do
+        wire_text_case("#{position} #{token}", "malformed_op", spelled.(frame, token))
+      end ++
+        [
+          wire_text_case(
+            "version 1.0",
+            "malformed_op",
+            String.replace(spelled.(arg.(["int", slot]), "3"), ~s("v":1), ~s("v":1.0))
+          )
+        ]
+
+    digits = &String.duplicate("9", &1)
+
+    # In a field no reader looks at, so only the message parser decides.
+    extremes =
+      ~w(1e400 -1e400 1E+400 1.5e400 1e308 1.8e308 1.7976931348623157e308 1.7976931348623158e308
+         1.7976931348623159e308 1e-400 -1e-400 5e-324 2e-324 2.4703282292062328e-324 0e400 -0e400
+         0e-400 1e00000000000000000001 1e+0000000000000000000400 1e-99999999999999999999
+         1e99999999999999999999 0e99999999999999999999 1.0 -0 -0.0 01 1. .5 1e) ++
+        for(n <- [308, 309, 400, 1023, 1024, 1025], sign <- ["", "-"], do: sign <> digits.(n)) ++
+        for(n <- [308, 309, 400], tail <- [".0", ".5", "e0"], do: digits.(n) <> tail) ++
+        [
+          digits.(400) <> "e-390",
+          digits.(2000) <> "e-1990",
+          "0." <> String.duplicate("0", 400) <> "1",
+          "0." <> String.duplicate("0", 400) <> "1e401",
+          "1." <> String.duplicate("0", 2000) <> "1"
+        ]
+
+    extreme_number_cases =
+      for token <- extremes, type <- ["ops", "other"] do
+        text = ~s({"type":"#{type}","ops":[],"ignored":["1e400",#{token}]})
+
+        %{
+          "name" => "#{type} #{String.slice(token, 0, 30)} (#{byte_size(token)})",
+          "textBase64" => Base.encode64(text),
+          "decode" => if(match?({:ok, _}, Jason.decode(text)), do: "read", else: "refuse")
+        }
+      end
+
+    quoted = arg.(["bin", Base.encode64("3.0")]) |> Map.put("note", ~s(a \\" 3.0 "1e2" \\\\))
+
+    admitted = [
+      wire_text_case("argument 3", "admit", spelled.(arg.(["int", slot]), "3")),
+      wire_text_case("argument -0", "admit", spelled.(arg.(["int", slot]), "-0")),
+      wire_text_case(
+        "argument text 2^64-1",
+        "admit",
+        spelled.(arg.(["int", slot]), ~s("18446744073709551615"))
+      ),
+      wire_text_case(
+        "quoted spellings",
+        "admit",
+        Jason.encode!(%{"type" => "ops", "ops" => [quoted, good2]})
+      ),
+      wire_text_case(
+        "a member no reader uses",
+        "admit",
+        spelled.(Map.put(good1, "extra", slot), "3.0")
+      )
+    ]
+
+    capability_scenario_with_canonical_ops("township_wire_number_spelling_refusal", sim, log, %{
+      "case" => "wire_number_spelling_refusal",
+      "honoredOperationId" => post2.id,
+      "wireTextCases" => refused ++ admitted,
+      "extremeNumberCases" => extreme_number_cases
+    })
+  end
+
+  defp wire_text_case(name, decode, text) do
+    with {:ok, %{"ops" => frames}} <- Jason.decode(text) do
+      case {decode, CarrierWire.decode_ops(frames)} do
+        {"admit", {:ok, _}} -> :ok
+        {"malformed_op", {:error, :malformed_op}} -> :ok
+        other -> raise "wire text case #{name} disagrees with BEAM: #{inspect(other)}"
+      end
+    else
+      other -> raise "wire text case #{name} is not JSON: #{inspect(other)}"
+    end
+
+    %{"name" => name, "decode" => decode, "textBase64" => Base.encode64(text)}
   end
 
   defp wrap_depth(:list, inner), do: ["list", [inner]]
@@ -5225,6 +6289,23 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     |> Map.put(:canonicalOps, canonical_ops(log))
   end
 
+  # The same scenario with BEAM's reason for every refused operation, commands included.
+  defp judged_scenario(name, sim, log, evidence) do
+    reasons =
+      Matter
+      |> Authority.analyze(log)
+      |> Map.fetch!(:reasons)
+      |> Enum.map(fn {id, reason} -> [id, Atom.to_string(reason)] end)
+      |> Enum.sort()
+
+    capability_scenario_with_canonical_ops(
+      name,
+      sim,
+      log,
+      Map.put(evidence, "quarantineReasons", reasons)
+    )
+  end
+
   defp assert_authority_reason!(log, op_id, expected_reason) do
     actual_reason = Authority.analyze(Matter, log).reasons[op_id]
 
@@ -5460,6 +6541,57 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
         Enum.map(Tool.__lattice_commands__(), fn {name, arity, _args} ->
           [Atom.to_string(name), arity]
         end)
+    }
+  end
+
+  # Row 768: the cited request id is compared as the exact bytes on the op. An id that differs
+  # from the request op's id, or is not text, names no op in the causal past.
+  defp toolshed_consent_request_id_bytes do
+    sim =
+      Sim.new(Tool, "replica:tool:consent-request-id-bytes", ["owner", "borrower"],
+        seed: "toolshed:consent-request-id-bytes"
+      )
+
+    {sim, _genesis} = Sim.create_replica(sim, "owner")
+    sim = Sim.sync_all(sim)
+    {sim, request} = Sim.request(sim, "borrower", "custody", {:custody_transfer, []})
+    sim = Sim.sync_all(sim)
+    owner = Sim.identity(sim, "owner")
+    borrower = Sim.identity(sim, "borrower")
+    replica = Sim.replica(sim)
+    consent = Consent.sign_custody(borrower, replica, request.id, owner.pub)
+
+    {refused, sim} =
+      Enum.map_reduce(
+        [<<0xEF, 0xBB, 0xBF>> <> request.id, <<0xFF>> <> request.id],
+        sim,
+        fn cited, acc ->
+          {acc, op} =
+            Sim.command(acc, "owner", :custody_transfer, [borrower.pub, cited, consent])
+
+          {op, acc}
+        end
+      )
+
+    sim = Sim.sync_all(sim)
+    log = Sim.log(sim, "owner")
+    realms = realm_index(sim)
+    reasons = authority_quarantine(Tool, log)
+
+    unless reasons == Enum.sort(Enum.map(refused, &[&1.id, "invalid_consent"])) do
+      raise "expected each inexact request id to be refused, got #{inspect(reasons)}"
+    end
+
+    %{
+      name: "toolshed_consent_request_id_bytes",
+      module: Tool,
+      log: log,
+      realms: realms,
+      perspectives: [],
+      replica: replica,
+      realmByPubkey: carrier_realm_by_pubkey(realms),
+      oracleCarrierOps: carrier_ops(log),
+      authorityQuarantine: reasons
     }
   end
 
@@ -5734,6 +6866,9 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     case CarrierWire.encode_op_checked(op) do
       {:ok, frame} ->
         frame
+
+      {:error, :unportable_integer} ->
+        raise ArgumentError, "carrier frame #{op.id} carries a lease above 2^53-1"
 
       {:error, _reason} ->
         frame = CarrierWire.encode_op(op)
@@ -6231,7 +7366,8 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
          _module,
          %Lattice.Op{kind: :authority, body: {:transfer, role, %Delegation{} = deleg, _tick}},
          realms
-       ) do
+       )
+       when is_atom(role) do
     %{
       field: Atom.to_string(role),
       mutation: "write",
@@ -6244,7 +7380,8 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
          _module,
          %Lattice.Op{kind: :authority, body: {:succeed, role, %Delegation{} = deleg, _tick}},
          realms
-       ) do
+       )
+       when is_atom(role) do
     %{
       field: Atom.to_string(role),
       mutation: "write",
@@ -6262,11 +7399,13 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
   end
 
   defp payload_json(_module, %Lattice.Op{kind: :authority, body: {:revoke, id}}, _realms) do
-    neutral_payload("revoke #{id}")
+    neutral_payload(if(printable_id?(id), do: "revoke #{id}", else: "revoke"))
   end
 
   defp payload_json(_module, %Lattice.Op{kind: kind}, _realms),
     do: neutral_payload(Atom.to_string(kind))
+
+  defp printable_id?(id), do: is_binary(id) and String.valid?(id)
 
   defp authority_roles(module) do
     for {_field, %{kind: :authority, role: role}} <- module.__lattice_fields__(), do: role
@@ -6391,10 +7530,16 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
         end
       end)
 
+    fields = schema_json(module)["fields"]
+
     for field <- winner_fields(module), into: %{} do
       winner =
         effect_ops
-        |> Enum.reject(&MapSet.member?(quarantine, &1["id"]))
+        # As in `Lattice.Reduce`, an authority op moves a role holder and writes no other field.
+        |> Enum.reject(
+          &(MapSet.member?(quarantine, &1["id"]) or
+              (&1["kind"] == "authority" and not is_map_key(fields[field], "authority")))
+        )
         |> Enum.filter(&(&1["field"] == field and &1["mutation"] == "write"))
         |> Enum.max_by(&{depth(&1["id"], by_id, %{}), &1["id"]}, fn -> nil end)
 

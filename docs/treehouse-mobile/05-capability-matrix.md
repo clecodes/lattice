@@ -58,7 +58,7 @@ Legend: ✅ exists · ◐ partial · ❌ missing · n/a not needed
 ### G-1 Relay access for a self-made key (blocks M2 and any real use)
 
 The relay authenticates `trusted_peers` and lets `relay_realms` submit, both read from a
-static manifest at start. The demo manifest lets `demo-founder` and `demo-neighbor` submit
+static manifest at start. Since the row 763 deploy (2026-12-22) the demo manifest lets `demo-steward` (a delegated admin; the group's root key is not published) and `demo-neighbor` submit
 and lists `demo-observer` as a third participant. Tested 2026-11-25 from Node: a fresh device
 key (realm `mobile-device`) was refused on the Space and Thread routes with `carrier peer
 error: unauthenticated`, and held zero frames afterwards. So the M0 "Keychain" identity

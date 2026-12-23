@@ -9,8 +9,9 @@ import { copyCatalogInput, CatalogInputResourceError } from "./treehouse_catalog
 // to compare atomically with both trust and history generations.
 import { sha256 } from "@noble/hashes/sha2.js";
 import { canonicalBase64Bytes, canonicalBytesForCarrierOp, canonicalHash } from "./codec";
-import { carrierOpsToSemanticOps, decodeCarrierOpFrame } from "./carrier";
-import { analyzeAuthority, continuationFamily, resolveContinuationProfileFromFrames } from "./authority";
+import { carrierOpsToSemanticOps } from "./carrier";
+import { decodeCatalogCarrierOpFrame } from "./treehouse_catalog_frame_reader";
+import { analyzeAuthority, continuationFamily, resolveContinuationProfileFromCatalogFrames } from "./authority";
 import { canonicalOrder, index } from "./dag";
 import { compareUtf8 } from "./op";
 import { materialize } from "./materialize";
@@ -45,7 +46,7 @@ export async function prepareTreehouseCatalogInstallation(input) {
         const ids = sorted(observed.bootstraps.map((b) => b.id));
         if (!equal(ids, value.review.observedBootstrapIds))
             fail("catalog_fork", ids);
-        const profile = await resolveContinuationProfileFromFrames(history.raw);
+        const profile = await resolveContinuationProfileFromCatalogFrames(history.raw);
         if (!profile.ok || profile.root !== value.review.spaceRoot || profile.profileGenesis !== selected.record.profileGenesis ||
             profile.profileId !== selected.record.profileId)
             fail("wrong_catalog_scope");
@@ -141,7 +142,7 @@ async function evaluateSnapshot(value, originalOnly) {
         if (!query.ok)
             fail("invalid_verified_history");
         const bootstrapIds = sorted(query.bootstraps.map((b) => b.id));
-        const profile = await resolveContinuationProfileFromFrames(space.raw);
+        const profile = await resolveContinuationProfileFromCatalogFrames(space.raw);
         const replacement = profile.ok && profile.root === bootstrap.spaceRoot && profile.profileGenesis === bootstrap.profileGenesis && profile.profileId === bootstrap.profileId;
         // Reclassify accepted evidence before examining a candidate: an invalid new
         // artifact must not hide a security event established by the full raw union.
@@ -713,7 +714,7 @@ async function observeHistory(raw) {
         fail(cutoff.reason);
     let frames;
     try {
-        frames = raw.frames.map(decodeCarrierOpFrame);
+        frames = raw.frames.map(decodeCatalogCarrierOpFrame);
     }
     catch {
         fail("unsupported_cutoff");

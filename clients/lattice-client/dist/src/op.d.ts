@@ -33,7 +33,7 @@ export interface LegacySuccessionPolicyEvidence {
     mode: "legacy";
     successorRealm: string;
     successor: string;
-    dormantTicks: number;
+    dormantTicks: bigint;
 }
 /** Genesis-pinned governance keys whose signatures may authorize recovery. */
 export interface WitnessedRecoveryPolicyEvidence {
@@ -54,7 +54,7 @@ export interface InvalidSuccessionPolicyEvidence {
     successorRealm: string;
     successor: string;
     /** Which keys made it invalid; selects the reason Elixir `decide_succeed/9` gives. */
-    shape: "conflicting" | "unarmed" | "malformed_recovery" | "malformed_dormant";
+    shape: "successorless" | "conflicting" | "unarmed" | "malformed_recovery" | "malformed_dormant";
 }
 /** Succession policy conferred by a valid genesis. */
 export type SuccessionPolicyEvidence = LegacySuccessionPolicyEvidence | WitnessedSuccessionPolicyEvidence | InvalidSuccessionPolicyEvidence;
@@ -84,7 +84,7 @@ export interface WitnessedSuccessionCertificateEvidence {
 }
 export type SuccessionProofEvidence = {
     mode: "legacy";
-    atTick: number;
+    atTick: bigint;
 } | {
     mode: "witnessed";
     certificate: WitnessedSuccessionCertificateEvidence | null;
@@ -125,7 +125,7 @@ export type AuthorityEvidence = {
     type: "transfer";
     role: string;
     delegation: AuthorityDelegationEvidence;
-    atTick: number;
+    atTick: bigint;
 } | {
     type: "succeed";
     role: string;
@@ -137,7 +137,7 @@ export type AuthorityEvidence = {
 } | {
     type: "heartbeat";
     role: string;
-    atTick: number;
+    atTick: bigint;
 } | {
     type: "beacon";
     epoch: number | string | null;
@@ -209,5 +209,7 @@ export interface CustodyConsentEvidence {
 }
 /** Compare two opaque ordering keys. Returns >0 if a>b. */
 export declare function cmpHash(a: string, b: string): number;
+/** Sorted, de-duplicated dependency list: the form an op id and signature commit to. */
+export declare function normalizeDeps(deps: readonly string[]): string[];
 /** BEAM binary order for product values; opaque legacy ordering stays unchanged. */
 export declare function compareUtf8(a: string, b: string): number;

@@ -129,24 +129,25 @@ defmodule LatticeNodeSpike.WsHandler do
     ops
     |> Enum.reduce_while({:ok, []}, fn op, {:ok, acc} ->
       case CarrierWire.encode_op_checked(op) do
-        {:ok, frame} -> {:cont, {:ok, [frame | acc]}}
-        {:error, :unknown_atom} = error -> {:halt, error}
+        {:ok, frame} ->
+          {:cont, {:ok, [frame | acc]}}
+
+        {:error, reason} = error when reason in [:unknown_atom, :unportable_integer] ->
+          {:halt, error}
       end
     end)
     |> case do
       {:ok, frames} -> %{type: "ops", ops: Enum.reverse(frames)}
-      {:error, :unknown_atom} -> %{type: "error", reason: "unknown_atom"}
+      {:error, reason} -> %{type: "error", reason: Atom.to_string(reason)}
     end
   end
 
   defp handle_msg("push", %{"ops" => encoded}, %{peer: peer}) when is_list(encoded) do
-    case CarrierWire.decode_ops(encoded) do
-      {:ok, ops} ->
-        report = Peer.deliver(peer, ops)
-        CarrierWire.encode_push_result(report)
-
-      {:error, :malformed_op} ->
-        %{type: "error", reason: "malformed_op"}
+    with {:ok, ops} <- CarrierWire.decode_ops(encoded),
+         {:ok, report} <- Peer.push(peer, ops) do
+      CarrierWire.encode_push_result(report)
+    else
+      _refused -> %{type: "error", reason: "malformed_op"}
     end
   end
 

@@ -189,3 +189,48 @@ fn native_refuses_replace_catalog_v1_as_unknown_command_without_panicking() {
 fn id_of(frame: &Value) -> String {
     frame["id"].as_str().unwrap().to_string()
 }
+
+/// Row 768: the native judge reads the same BEAM-written bounded-continuation corpus as the
+/// TypeScript judge (`clients/lattice-client/test/bounded_continuation.ts`). The fixture's Space
+/// module declares `post`, which the native Space table does not, so Space histories compare
+/// every reason except that one command's.
+#[test]
+fn native_reasons_match_the_beam_written_continuation_corpus() {
+    let corpus: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../lattice-client/test/vectors/continuation/authority.json"
+    )))
+    .unwrap();
+    let mut compared = Vec::new();
+    let mut mismatches = Vec::new();
+    for vector in corpus.as_array().unwrap() {
+        let name = vector["name"].as_str().unwrap();
+        let replica = vector["replica"].as_str().unwrap();
+        let frames = vector["frames"].as_array().unwrap();
+        let dag = checked(replica, frames);
+        let preflight = match CommandPreflight::analyze(&dag) {
+            Ok(preflight) => preflight,
+            Err(reason) => {
+                assert_eq!(reason, "unsupported_authority_profile", "{name}");
+                continue;
+            }
+        };
+        let is_thread = replica.starts_with("replica:treehouse:thread:");
+        for frame in frames {
+            let id = id_of(frame);
+            let native = match preflight.decisions().get(&id) {
+                Some(_) if !is_thread => continue,
+                Some(PrePolicyDecision::Refused(reason)) => Some(*reason),
+                Some(PrePolicyDecision::ApplicationPolicyRequired) => None,
+                None => preflight.authority().reasons().get(&id).copied(),
+            };
+            let beam = vector["reasons"][&id].as_str();
+            if native != beam {
+                mismatches.push(format!("{name} {id}: native {native:?}, BEAM {beam:?}"));
+            }
+        }
+        compared.push(name);
+    }
+    assert_eq!(mismatches, Vec::<String>::new());
+    assert_eq!(compared.len(), 60, "{compared:?}");
+}

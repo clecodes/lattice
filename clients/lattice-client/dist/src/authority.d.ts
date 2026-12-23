@@ -18,11 +18,8 @@ export declare function resolveContinuationProfileFromFrames(input: {
     replica: string;
     frames: readonly unknown[];
 }): Promise<ContinuationProfileObservation>;
-/**
- * Row 336: the same observation over the command-judge frame reader, for a Space/Thread judge
- * entry point that admits high-uint64 command arguments. Not exported from the package index.
- */
-export declare function resolveContinuationProfileFromJudgedFrames(input: {
+/** The same observation over the catalog-trust frame reader. Not exported from the package index. */
+export declare function resolveContinuationProfileFromCatalogFrames(input: {
     replica: string;
     frames: readonly unknown[];
 }): Promise<ContinuationProfileObservation>;
@@ -48,7 +45,7 @@ export interface HonoredAcquire {
     opId: string;
     holder: string;
     holderPubkey?: string;
-    atTick?: number;
+    atTick?: bigint;
 }
 export type DelegationValidation = {
     valid: true;

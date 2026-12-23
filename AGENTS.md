@@ -81,10 +81,30 @@ All tests must pass and formatting must be clean before considering any change d
 - `docs/lattice2_design.md` — the Lattice 2.0 design (replicas on a capability-attested op log)
 - `docs/adr/` — architecture decision records (canonical encoding, hash-DAG causality, quarantine, succession)
 - `docs/threat_model_v2.md` — the v2 threat model
+- `docs/threat_model_current.md` — the threat model for the relay, demo testbed, clients and Treehouse groups
 - `docs/path_to_real.md` — POC-to-real gap analysis
 - `docs/lattice_poc_status.md` — requirement-by-requirement POC status
 - `plans/` — the advisor plan index (self-contained improvement plans; read `plans/README.md` first)
-- `CLAUDE.md` — working notes for the Township POC overlay (the application track on top of the 2.0 core)
+- `docs/township_agent_notes.md` — working notes for the Township POC overlay (the application track on top of the 2.0 core); formerly the root `CLAUDE.md`, so older plans that cite `CLAUDE.md` sections mean this file
+
+## Township POC boundaries (always apply)
+
+Before touching `Township.*`, `Lattice.Attestation`, or the carrier apps, read
+`docs/township_agent_notes.md` (acceptance gates, real API signatures, plan history). These
+rules hold everywhere:
+
+- Keep `Lattice.Attestation.Stub` frozen with `receipt_free? == false`; never implement
+  callbacks in `M4Placeholder`. M4 work goes only through `Township.Election` and the gates in
+  `docs/research/m4_interface_redesign_brief.md`.
+- Never put ballots or credentials on `Township.Matter`, and never let a voter author a public
+  ballot op with their ordinary Lattice identity.
+- Excluded from the POC (question the requirement, not the boundary): federation / cross-town
+  identity / universal tally (M6); key rotation, recovery, E2EE (M3); production compaction;
+  a real coercion-resistant election profile (M4).
+- Use the real `Lattice.Op` / Replica DSL / `Lattice.Sim` / `Lattice.Log` APIs listed in the
+  notes' "API reality check"; do not invent parallel APIs. `succession ... after:
+  {:dormant_ticks, n}` is an author-asserted tick, never dormancy detection.
+- G1 is the real-socket BEAM carrier run; don't replace it with a Sim-only claim.
 
 ## Safe vs. heavy commands
 

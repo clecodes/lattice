@@ -200,6 +200,67 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-22 · test: stop a leaked client and read all of a failed start (row 742 review)
+
+From the reviews of row 742. `spawnDemoRelayNode` reported a failed start on the child process `exit` event, which can
+come before the last of its output; it now waits for `close`, so the occupied-port test always sees the reason. Test
+support only. Ran: `tsc --noEmit` (exit 0), `demo_relay_ports` and `demo_start_group` (11 of 11 pass). Not run: the rest of
+`test:core` after this change, any smoke script, simulator or device. Tier: Core.
+
+### 2026-12-22 · test(treehouse-mobile): the local relay binds its own ports (row 742)
+
+The hosted Core suite failed once on PR #329 because the harness chose a free admission port, released it, and something
+else took it before the relay bound it (`eaddrinuse`). `startLocalRelay` now boots the relay on port 0 for the Space, the
+Thread and the admission endpoint and uses the ports the relay reports; a restart names those same ports, because the
+routes must not move. New `demo_relay_ports.test.mts`: a relay boots while every port the harness releases is taken at
+once (fails with `eaddrinuse` on the old helper), a restart keeps the reported ports, and an occupied fixed port still
+fails the start. A restart can still lose its port to another process; the existing five attempts are unchanged. Test
+support only: no app or relay code changed. Ran: `tsc --noEmit` (exit 0), `npm run test:core` (561 of 561 pass). Not run:
+any smoke script, simulator or device. Tier: Core.
+
+### 2026-12-22 · docs(treehouse-mobile): the Simulator scenario names the steward (row 763 Part D review)
+
+The scenario in 07 still told the reader to expect the retired Founder identity, which the loopback demo no longer
+serves. It now names the steward (Demo admin). Docs only: no mobile code changed and the scenario was not rerun.
+
+### 2026-12-22 · fix(treehouse-mobile): remove the founder seed fallback (row 763 Part D)
+
+The demo host was redeployed on 2026-12-22: it serves `/demo-seed/steward` and answers 404 for `/demo-seed/founder`
+(reported by the operator thread, not checked from here). `loadDemoIdentity` now asks only for the role it was given. A
+steward seed that is not served fails with `demo_seed_fetch_failed:steward:404` (or `:invalid_json` for an app-shell
+reply), and `/demo-seed/founder` is never requested. The fallback test became that test; it failed before the change
+(missing rejection). The other seed-bound tests name the steward, because `founder` is no longer a role `fetchDemoSeed`
+accepts. The README and 05 now describe the deploy as done. Ran: `tsc --noEmit` (exit 0), `npm run test:core` (558 of 558
+pass). Not run: any smoke or observer script, any simulator or device. Tier: Core.
+
+### 2026-12-22 · fix(lattice-client): only commands write state, in every Treehouse projection
+
+The thread timeline takes its post effects from lattice-client `fieldEffects`, the selector `materialize` and
+`observeTreehouse` use, instead of the raw effects of every honored op. Only a command contributes to posts, edits and
+placeholders, as on the BEAM. Nothing changes for the ops the carrier decoder produces. The rule is tested in lattice-client
+(`test/treehouse.ts`), not by a new mobile test. Ran: `tsc --noEmit` (exit 0) and the timeline tests (6 of 6 pass). Not run
+on this commit: the full Core suite, any simulator or device. Tier: Core.
+
+### 2026-12-10 · feat(763): mobile demo uses the steward and neighbor identities (row 763 Part B)
+
+The demo roles are now `steward` and `neighbor` (`DEMO_ROLES`; the default is the steward, labelled "Demo admin").
+`loadDemoIdentity` fetches `/demo-seed/<role>`; for the steward only it falls back to `/demo-seed/founder` when the
+steward seed is not served (a 404 or a reply that is not JSON), and fails on anything else (another status, a
+timeout, an oversized or malformed reply). The fallback exists until the demo host is redeployed and is removed in
+Part D. The loopback fixture (`test/support/loopback_demo.ts`, `group_fixture.ts`) builds its group from a separate
+root key that admits the steward and transfers the Space admin and moderator roles and the Thread moderator role to
+it; the root's seed is not served and the root is in no peer list; `/demo-seed/founder` answers 404. Manifest types
+allow a `root` entry and no `seed_file` or `manifest_path`. The observer and smoke scripts name the new roles
+(`m1_exit_observe` the observer, `m2_exit_observe` and `sim2_observe` the steward, `demo_relay` smoke the neighbor).
+Three new Core tests: the admin ceremony completes when the admin is a transferred, non-root holder; the loopback
+server serves steward and neighbor, answers 404 for founder and root, and its steward is not the Space root; the
+steward falls back only when its seed is not served (a 503, a malformed seed and an oversized reply do not fall
+back). Each failed before the change. `admin_app_ceremony.test.mts` and `demo_fence.test.mts` changed with the role
+rename. Ran: `tsc --noEmit` (exit 0), `npm test` (558 of 558 pass). Not run: any smoke or observer script (they take a relay origin), any
+simulator or device. Known limit, unchanged by this entry: a persona session cannot admit into a bounded Thread
+(`thread_key_unavailable`), whoever the admin is. Tier: Core.
+
+
 ### 2026-12-09 · fix(treehouse-mobile): rows 670-673 review: a closed admin saga runs nothing queued and writes nothing late
 
 From the Codex and CodeRabbit reviews of PR #285. A step queued before `close()` and started after it refuses

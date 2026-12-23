@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 // Row 624, the Core twin of the M2 exit run: the admin ceremony built exactly as the app builds it
-// (createAdminCeremony over an AppSession and its routeConfig) as the loopback demo's founder, against the
+// (createAdminCeremony over an AppSession and its routeConfig) as the loopback demo's steward, against the
 // loopback relay whose manifest admits the joiner's key read from its join request. A joiner saga verifies the
 // offer, is admitted and posts. Reference: the relay log pulled by the loopback server's own observer and
 // judged by lattice-client's observeTreehouse.
@@ -24,7 +24,7 @@ async function poll<T>(what: string, step: () => Promise<T | null>, ms = 60_000)
 }
 
 test(
-  "the admin ceremony built from an AppSession's routeConfig as the loopback founder issues an offer that a joiner saga verifies, is admitted, and posts, judged by the observer",
+  "the admin ceremony built from an AppSession's routeConfig as the loopback steward issues an offer that a joiner saga verifies, is admitted, and posts, judged by the observer",
   { timeout: 300_000 },
   async (t) => {
     const { startLoopbackDemo } = await import("../support/loopback_demo");
@@ -44,11 +44,11 @@ test(
     const server = await startLoopbackDemo({ port: 0, admit: [{ realm: defaultJoinerRealm(joinerKey), pubkey: joinerKey }], observer: true });
     t.after(() => server.stop());
 
-    // The admin phone: the app session over SQLite and a LocalStore, as composition.tsx opens the demo founder.
+    // The admin phone: the app session over SQLite and a LocalStore, as composition.tsx opens the demo steward.
     const root = mkdtempSync(join(tmpdir(), "treehouse-admin-app-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const manifest = await fetchDemoEndpoints(server.origin);
-    const founder = await loadDemoIdentity(server.origin, "founder");
+    const founder = await loadDemoIdentity(server.origin, "steward");
     const local = await openMemoryLocalStore();
     const routes = manifest.endpoints.map((ep) => ({
       replica: ep.replica,

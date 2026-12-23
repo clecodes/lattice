@@ -3,6 +3,7 @@ import { cmpHash } from "./op";
 import { assertWireVocabularyTerm, maxTermDepth, verifyCarrierOp } from "./codec";
 import { WIRE_REPORT_REASONS, isWireVocabularyName } from "./wire_vocabulary";
 import { continuationFamily } from "./authority";
+import { parseCarrierMessage } from "./wire_json";
 import { continuationProfileFromCarrierTerm, continuationCertificateFromCarrierTerm } from "./continuation";
 import { integrate } from "./sync";
 /**
@@ -91,13 +92,29 @@ function isStringArray(value) {
         value.every((item) => typeof item === "string"));
 }
 const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder();
-const strictTextDecoder = new TextDecoder("utf-8", { fatal: true });
+const envelopeDecoder = new TextDecoder();
+// BEAM compares binaries byte for byte, so a leading U+FEFF is part of a term's text.
+const termTextDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
+const strictTextDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const uint64Max = 18446744073709551615n;
 const atomTag = 60_000;
 const tupleTag = 60_001;
 const carrierOpWireVersion = 1;
 const carrierSessionVersion = 2;
+class HighIntegerRefusal extends Error {
+    constructor() {
+        super("unsupported integer precision");
+    }
+}
+/**
+ * Refuse an argument list that holds a wire integer above MAX_SAFE_INTEGER at any depth. Thrown
+ * from a `CommandDecoder` it makes the operation `malformed_term`, as in the built-in tables; any
+ * other error a decoder throws is `malformed_command`.
+ */
+export function refuseHighIntegers(args) {
+    if (args.some(containsHighInteger))
+        throw new HighIntegerRefusal();
+}
 function commandDecoder(arity, decode) {
     return { arity, decode };
 }
@@ -937,7 +954,7 @@ function canRelay(client) {
     return typeof client.relay === "function";
 }
 function stableCausalCarrierFrames(frames) {
-    const ops = frames.map((frame) => assertCarrierOpFrame(frame, null));
+    const ops = frames.map((frame) => assertCarrierOpFrame(frame, false));
     const firstIndexById = new Map();
     for (const [index, op] of ops.entries()) {
         if (!firstIndexById.has(op.id))
@@ -1001,37 +1018,31 @@ function maybeCarrierFrameId(frame) {
 export function carrierOpsToSemanticOps(frames, realmByPubkey = {}, commandDecoders) {
     return frames.map((frame) => carrierOpToSemanticOp(frame, realmByPubkey, commandDecoders));
 }
-export function decodeCarrierOpFrame(frame) {
-    return assertCarrierOpFrame(frame, "catalog");
-}
 /**
- * Frame admission for a Space/Thread command judge (row 336): like `decodeCarrierOpFrame`, but a
- * canonical wire uint64 above MAX_SAFE_INTEGER is admitted in every command's argument list, as
- * BEAM Wire.decode_ops does, so the injected decoder refuses that one op with BEAM's reason
- * instead of the whole history failing. Product and catalog-trust readers keep
- * `decodeCarrierOpFrame`, whose outcomes row 336 must not change.
+ * Read one op frame, or throw. It admits what BEAM `Wire.decode_op/1` admits: an integer up to
+ * 2^64-1 at any position is that operation's own evidence and never refuses the frame (row 769).
  */
-export function decodeCarrierCommandJudgeFrame(frame) {
-    return assertCarrierOpFrame(frame, "all");
+export function decodeCarrierOpFrame(frame) {
+    return assertCarrierOpFrame(frame, true);
 }
+/** The same reader. It differed while the generic one refused a high command argument (rows 336, 769). */
+export const decodeCarrierCommandJudgeFrame = decodeCarrierOpFrame;
 export function carrierOpToSemanticOp(frame, realmByPubkey = {}, commandDecoders) {
-    const op = assertCarrierOpFrame(frame, null);
+    const op = assertCarrierOpFrame(frame, false);
     let payload;
     let cap;
     let structuralError;
     let authorityInputReason;
     try {
-        const body = decodeCarrierBody(op, commandDecoders === undefined ? "none" : "all");
-        try {
-            payload = payloadFromBody(op.kind, body, realmByPubkey, op.body, op.replica, commandDecoders);
-        }
-        catch (error) {
-            if (!continuationWithoutDelegation(op.kind, op.body))
-                throw error;
+        const body = decodeCarrierTerm(op.body);
+        if (continuationOutsideSucceedShape(op.kind, op.body)) {
             const family = continuationFamily(op.replica);
             authorityInputReason = family === "legacy" ? "unauthorized_continuation" :
                 family === "unsupported" ? "unsupported_authority_profile" : "malformed_term";
             payload = neutralPayload("succeed");
+        }
+        else {
+            payload = payloadFromBody(op.kind, body, realmByPubkey, op.body, commandDecoders);
         }
         cap = capabilityId(decodeCarrierTerm(op.cap));
     }
@@ -1069,12 +1080,16 @@ export function carrierOpToSemanticOp(frame, realmByPubkey = {}, commandDecoders
             : { consent: { ...payload.consent, authorPub: op.author } }),
     };
 }
-function continuationWithoutDelegation(kind, body) {
+/**
+ * A `continuation_v1` proof whose body is not `{succeed, role, delegation, proof}`. BEAM refuses
+ * it by name in every family and introduces no delegation from it.
+ */
+function continuationOutsideSucceedShape(kind, body) {
     if (kind !== "authority" || body[0] !== "tuple")
         return false;
     const [command, , delegation, proof] = body[1];
-    if (command?.[0] !== "atom" || command[1] !== "succeed" || delegation?.[0] === "delegation" ||
-        proof?.[0] !== "tuple")
+    if (command?.[0] !== "atom" || command[1] !== "succeed" || proof?.[0] !== "tuple" ||
+        (body[1].length === 4 && delegation?.[0] === "delegation"))
         return false;
     const tag = proof[1][0];
     return tag?.[0] === "atom" && tag[1] === "continuation_v1";
@@ -1128,70 +1143,12 @@ function canonicalAtom(value) {
 function canonicalTuple(values) {
     return concat(major(6, BigInt(tupleTag)), canonicalTerm(values));
 }
-function decodeCarrierBody(op, opaqueCommandArguments) {
-    const body = op.body;
-    // This function splits the body tuple (and genesis policy map) by hand, so it spends the
-    // levels those containers would have spent in a recursive decode of the same body.
-    const inner = maxTermDepth - 1;
-    const innermost = maxTermDepth - 2;
-    if (op.kind === "authority" && body[0] === "tuple" && body.length === 2 &&
-        Array.isArray(body[1]) && body[1].length === 2 && body[1][0]?.[0] === "atom" &&
-        body[1][0][1] === "beacon") {
-        const epoch = body[1][1];
-        if (epoch[0] === "int" && epoch.length === 2 && typeof epoch[1] === "string" &&
-            canonicalHighUint64Text(epoch[1])) {
-            return { type: "tuple", values: [decodeCarrierTerm(body[1][0], "strict", inner),
-                    { type: "legacy_beacon_epoch", decimal: epoch[1] }] };
-        }
-    }
-    // Row 336: an injected product decoder map and the command-judge frame reader decode every
-    // command's `{name, [arguments]}` list in the opaque context, so a wire uint64 above
-    // MAX_SAFE_INTEGER is admitted like BEAM Wire.decode_ops and the product decoder refuses it with
-    // BEAM's Authority reason. Without a map the built-in tables decode strictly (`malformed_term`).
-    // The generic frame reader (`decodeCarrierOpFrame`) keeps its pre-row-336 rule, opaque only for
-    // replace_catalog_v1, because catalog trust and product readers depend on its outcomes.
-    // The command-judge reader admits any head, as BEAM does; the head itself decodes strictly.
-    // Non-list arguments, caps and other positions stay strict (row 212).
-    if (opaqueCommandArguments !== "none" && op.kind === "command" && body[0] === "tuple" && body.length === 2 &&
-        Array.isArray(body[1]) && body[1].length === 2 && body[1][1]?.[0] === "list" &&
-        (opaqueCommandArguments === "all" || (body[1][0]?.[0] === "atom" && body[1][0].length === 2 &&
-            body[1][0][1] === "replace_catalog_v1"))) {
-        return { type: "tuple", values: [decodeCarrierTerm(body[1][0], "strict", inner),
-                decodeCarrierTerm(body[1][1], "opaque_integer", inner)] };
-    }
-    if (op.kind !== "authority" || body[0] !== "tuple" || body.length !== 2 ||
-        !Array.isArray(body[1]) || body[1].length !== 3 || body[1][0]?.[0] !== "atom") {
-        return decodeCarrierTerm(body);
-    }
-    if (body[1][0][1] === "beacon") {
-        return { type: "tuple", values: [
-                decodeCarrierTerm(body[1][0], "strict", inner), decodeCarrierTerm(body[1][1], "strict", inner),
-                decodeCarrierTerm(body[1][2], "beacon_certificate", inner),
-            ] };
-    }
-    if (body[1][0][1] !== "genesis")
-        return decodeCarrierTerm(body);
-    const policies = body[1][2];
-    if (policies[0] !== "map" || policies.length !== 2 || !Array.isArray(policies[1]) ||
-        policies[1].some((pair) => !Array.isArray(pair) || pair.length !== 2)) {
-        return decodeCarrierTerm(body);
-    }
-    return { type: "tuple", values: [
-            decodeCarrierTerm(body[1][0], "strict", inner), decodeCarrierTerm(body[1][1], "strict", inner),
-            { type: "map", pairs: policies[1].map(([key, value]) => [
-                    decodeCarrierTerm(key, "strict", innermost),
-                    key[0] === "atom" && key.length === 2 && key[1] === "__beacon__"
-                        ? decodeCarrierTerm(value, "beacon_metadata", innermost) : decodeCarrierTerm(value, "strict", innermost),
-                ]) },
-        ] };
-}
-function decodeCarrierTerm(term, context = "strict", depth = maxTermDepth) {
+function decodeCarrierTerm(term, depth = maxTermDepth) {
     const [tag] = term;
     const expectedLength = tag === "nil" ? 1 : 2;
     if (term.length !== expectedLength) {
         throw new Error("malformed carrier term arity");
     }
-    const childContext = context === "strict" || context === "opaque_integer" ? context : "beacon_metadata";
     switch (tag) {
         case "nil":
             return null;
@@ -1199,21 +1156,13 @@ function decodeCarrierTerm(term, context = "strict", depth = maxTermDepth) {
             if (typeof term[1] !== "boolean")
                 throw new Error("malformed bool term");
             return term[1];
-        case "int": {
-            if (context === "opaque_integer" && typeof term[1] === "string" && canonicalHighUint64Text(term[1])) {
-                return { type: "opaque_high_integer" };
-            }
-            if (context !== "strict" && context !== "opaque_integer" && typeof term[1] === "string" && canonicalHighUint64Text(term[1])) {
-                // An opaque invalid value cannot satisfy a numeric, binary or nullable field.
-                return { type: "invalid_beacon_integer" };
-            }
+        case "int":
             return parseCarrierInteger(term[1]);
-        }
         case "bin": {
             if (typeof term[1] !== "string")
                 throw new Error("malformed binary term");
             const bytes = base64ToBytes(term[1]);
-            return { type: "bin", bytes, text: textDecoder.decode(bytes) };
+            return { type: "bin", bytes, text: termTextDecoder.decode(bytes) };
         }
         case "atom": {
             if (typeof term[1] !== "string")
@@ -1225,14 +1174,14 @@ function decodeCarrierTerm(term, context = "strict", depth = maxTermDepth) {
                 throw new Error("malformed carrier term depth");
             if (!Array.isArray(term[1]))
                 throw new Error("malformed list term");
-            return { type: "list", values: term[1].map((value) => decodeCarrierTerm(value, childContext, depth - 1)) };
+            return { type: "list", values: term[1].map((value) => decodeCarrierTerm(value, depth - 1)) };
         }
         case "tuple": {
             if (depth <= 0)
                 throw new Error("malformed carrier term depth");
             if (!Array.isArray(term[1]))
                 throw new Error("malformed tuple term");
-            return { type: "tuple", values: term[1].map((value) => decodeCarrierTerm(value, childContext, depth - 1)) };
+            return { type: "tuple", values: term[1].map((value) => decodeCarrierTerm(value, depth - 1)) };
         }
         case "map": {
             if (depth <= 0)
@@ -1245,18 +1194,7 @@ function decodeCarrierTerm(term, context = "strict", depth = maxTermDepth) {
                     if (!Array.isArray(pair) || pair.length !== 2) {
                         throw new Error("malformed map pair");
                     }
-                    const key = pair[0];
-                    let valueContext = childContext;
-                    if (key[0] === "atom" && key.length === 2) {
-                        if (context === "beacon_certificate" && key[1] === "claim")
-                            valueContext = "beacon_claim";
-                        if (context === "beacon_claim" && key[1] === "epoch" && pair[1][0] === "int")
-                            valueContext = "strict";
-                    }
-                    return [
-                        decodeCarrierTerm(key, childContext, depth - 1),
-                        decodeCarrierTerm(pair[1], valueContext, depth - 1),
-                    ];
+                    return [decodeCarrierTerm(pair[0], depth - 1), decodeCarrierTerm(pair[1], depth - 1)];
                 }),
             };
         }
@@ -1265,7 +1203,7 @@ function decodeCarrierTerm(term, context = "strict", depth = maxTermDepth) {
                 throw new Error("malformed carrier term depth");
             if (!Array.isArray(term[1]))
                 throw new Error("malformed mapset term");
-            return { type: "mapset", values: term[1].map((value) => decodeCarrierTerm(value, childContext, depth - 1)) };
+            return { type: "mapset", values: term[1].map((value) => decodeCarrierTerm(value, depth - 1)) };
         }
         case "delegation": {
             if (!isCarrierDelegation(term[1])) {
@@ -1279,7 +1217,13 @@ function decodeCarrierTerm(term, context = "strict", depth = maxTermDepth) {
     }
     throw new Error("malformed carrier term");
 }
-function payloadFromBody(kind, body, realmByPubkey, rawBody, replica, commandDecoders) {
+const authorityArity = new Map([
+    ["genesis", 3], ["grant", 2], ["transfer", 4], ["succeed", 4], ["revoke", 2], ["heartbeat", 3],
+]);
+const delegationPosition = new Map([
+    ["genesis", 1], ["grant", 1], ["transfer", 2], ["succeed", 2],
+]);
+function payloadFromBody(kind, body, realmByPubkey, rawBody, commandDecoders) {
     if (kind === "command") {
         if (!isTuple(body) || body.values.length !== 2) {
             return neutralPayload("command", "malformed_command");
@@ -1303,22 +1247,33 @@ function payloadFromBody(kind, body, realmByPubkey, rawBody, replica, commandDec
         if (args.length !== decoder.arity) {
             return neutralPayload(command, "bad_command_arity");
         }
+        // The built-in tables hold no high integer. A new command cannot carry one (row 769), so this
+        // is only an operation some log already stores.
+        if (commandDecoders === undefined)
+            refuseHighIntegers(args);
         try {
             return decoder.decode(args, realmByPubkey);
         }
-        catch {
+        catch (error) {
+            if (error instanceof HighIntegerRefusal)
+                throw error;
             return neutralPayload(command, "malformed_command");
         }
     }
     if (kind === "authority" && isTuple(body)) {
-        const command = atomName(body.values[0]);
-        // The versioned family uses BEAM's exact ordinary authority tuple shapes.
-        // Retain unsupported shapes as inert signed history, preserving legacy decode.
-        if (continuationFamily(replica) !== "legacy") {
-            const arity = { genesis: 3, transfer: 4, grant: 2, revoke: 2, heartbeat: 3 }[command];
-            if (arity !== undefined && body.values.length !== arity)
-                return neutralPayload(kind);
-        }
+        // BEAM matches no authority shape without an atom head, so `{}` is inert too.
+        const command = atomValue(body.values[0]);
+        if (command === null)
+            return neutralPayload(kind);
+        // Every family uses BEAM's exact authority tuple shapes; any other arity is retained as
+        // inert signed history. `beacon` has two shapes and is checked in its own case.
+        const arity = authorityArity.get(command);
+        if (arity !== undefined && body.values.length !== arity)
+            return neutralPayload(kind);
+        // So is a shape that names a delegation and holds another term in its place.
+        const introduced = delegationPosition.get(command);
+        if (introduced !== undefined && !isDelegation(body.values[introduced]))
+            return neutralPayload(kind);
         switch (command) {
             case "genesis": {
                 const delegation = delegationTerm(body.values[1]);
@@ -1355,45 +1310,32 @@ function payloadFromBody(kind, body, realmByPubkey, rawBody, replica, commandDec
                 return { ...neutralPayload("genesis"), authority };
             }
             case "heartbeat": {
-                const role = atomName(body.values[1]);
+                const role = authorityRole(body.values[1]);
                 return {
                     ...neutralPayload(`heartbeat ${role}`),
-                    authority: { type: "heartbeat", role, atTick: integerValue(body.values[2]) },
+                    authority: { type: "heartbeat", role, atTick: tickValue(body.values[2]) },
                 };
             }
             case "transfer": {
-                const role = atomName(body.values[1]);
+                const role = authorityRole(body.values[1]);
                 const delegation = delegationTerm(body.values[2]);
                 return {
-                    field: role,
-                    mutation: "write",
-                    value: realmForPubkey(delegation.audience, realmByPubkey),
-                    command: `transfer ${role}`,
+                    ...holderPayload("transfer", role, realmForPubkey(delegation.audience, realmByPubkey)),
                     authority: {
                         type: "transfer",
                         role,
                         delegation: delegationEvidence(delegation, realmByPubkey),
-                        atTick: integerValue(body.values[3]),
+                        atTick: tickValue(body.values[3]),
                     },
                 };
             }
             case "succeed": {
                 const rawProof = rawBody[0] === "tuple" ? rawBody[1][3] : undefined;
-                const continuationHead = rawProof?.[0] === "tuple" && rawProof[1][0]?.[0] === "atom" &&
-                    rawProof[1][0][1] === "continuation_v1";
-                if (continuationFamily(replica) !== "legacy" && body.values.length !== 4 && !continuationHead) {
-                    return neutralPayload(kind);
-                }
-                const role = atomName(body.values[1]);
+                const role = authorityRole(body.values[1]);
                 const delegation = delegationTerm(body.values[2]);
-                let proof = successionProof(body.values[3], rawProof);
-                if (proof.mode === "continuation" && body.values.length !== 4)
-                    proof = { mode: "continuation", certificate: null };
+                const proof = successionProof(body.values[3], rawProof);
                 return {
-                    field: role,
-                    mutation: "write",
-                    value: realmForPubkey(delegation.audience, realmByPubkey),
-                    command: `succeed ${role}`,
+                    ...holderPayload("succeed", role, realmForPubkey(delegation.audience, realmByPubkey)),
                     authority: {
                         type: "succeed",
                         role,
@@ -1413,7 +1355,9 @@ function payloadFromBody(kind, body, realmByPubkey, rawBody, replica, commandDec
                 };
             }
             case "revoke": {
-                const delegationId = binText(body.values[1]);
+                // An id that is not text names no delegation, and neither does "": every introduced id
+                // is a content hash. Reduction then refuses the revoke like any other unknown id.
+                const delegationId = binaryUtf8(body.values[1]) ?? "";
                 return {
                     ...neutralPayload(`revoke ${delegationId}`),
                     authority: { type: "revoke", delegationId },
@@ -1422,7 +1366,12 @@ function payloadFromBody(kind, body, realmByPubkey, rawBody, replica, commandDec
             case "beacon": {
                 // R03's witnessed branch must precede R09's exact legacy-shape guard.
                 if (body.values.length === 3) {
+                    // The witnessed horizon is MAX_SAFE_INTEGER, for the body epoch and the claimed one:
+                    // BEAM `malformed_tick_body?/1` makes the whole operation `malformed_term`.
                     const epochTerm = body.values[1];
+                    if (isHighInteger(epochTerm) || isHighInteger(claimedEpoch(body.values[2]))) {
+                        throw new Error("beacon epoch beyond the witnessed horizon");
+                    }
                     const epoch = typeof epochTerm === "number" && Number.isSafeInteger(epochTerm) ? epochTerm : null;
                     return {
                         ...neutralPayload(`beacon ${epoch ?? "malformed"}`),
@@ -1438,8 +1387,7 @@ function payloadFromBody(kind, body, realmByPubkey, rawBody, replica, commandDec
                 // decode must not throw before the reducer can reach that verdict.
                 const epochTerm = body.values[1];
                 const epoch = typeof epochTerm === "number" && Number.isSafeInteger(epochTerm) ? epochTerm :
-                    epochTerm !== null && typeof epochTerm === "object" && epochTerm.type === "legacy_beacon_epoch"
-                        ? epochTerm.decimal : null;
+                    isHighInteger(epochTerm) ? epochTerm.value.toString() : null;
                 return {
                     ...neutralPayload(`beacon ${epoch ?? "malformed"}`),
                     authority: { type: "beacon", epoch },
@@ -1448,6 +1396,19 @@ function payloadFromBody(kind, body, realmByPubkey, rawBody, replica, commandDec
         }
     }
     return neutralPayload(kind);
+}
+function claimedEpoch(certificate) {
+    return atomKeyedEntries(atomKeyedEntries(certificate)?.get("claim"))?.get("epoch");
+}
+/** A role that is not an atom names no declared role; "" matches none in any schema. */
+function authorityRole(term) {
+    return atomValue(term) ?? "";
+}
+/** The holder write a role op requests; without a role it writes nothing but keeps its evidence. */
+function holderPayload(command, role, value) {
+    if (role === "")
+        return neutralPayload(command);
+    return { field: role, mutation: "write", value, command: `${command} ${role}` };
 }
 function neutralPayload(command, commandError) {
     return {
@@ -1482,8 +1443,8 @@ function assertCarrierOpFrame(frame, validateTerms) {
     try {
         base64ToBytes(carrierFrame.author);
         base64ToBytes(carrierFrame.sig);
-        if (validateTerms !== null) {
-            decodeCarrierBody(carrierFrame, validateTerms);
+        if (validateTerms) {
+            decodeCarrierTerm(carrierFrame.body);
             decodeCarrierTerm(carrierFrame.cap);
         }
     }
@@ -1508,20 +1469,10 @@ function isOpKind(value) {
 function isTuple(term) {
     return typeof term === "object" && term !== null && "type" in term && term.type === "tuple";
 }
-function atomName(term) {
-    if (typeof term === "object" && term !== null && "type" in term && term.type === "atom")
-        return term.value;
-    throw new Error("expected atom term");
-}
 function listValues(term) {
     if (typeof term === "object" && term !== null && "type" in term && term.type === "list")
         return term.values;
     throw new Error("expected list term");
-}
-function binText(term) {
-    if (typeof term === "object" && term !== null && "type" in term && term.type === "bin")
-        return term.text;
-    throw new Error("expected bin term");
 }
 function commandValue(term) {
     if (term === undefined)
@@ -1549,6 +1500,19 @@ function commandValue(term) {
         const { type: _type, ...delegation } = term;
         return delegation;
     }
+    throw new Error("unsupported integer precision");
+}
+function isHighInteger(term) {
+    return typeof term === "object" && term !== null && term.type === "opaque_high_integer";
+}
+function containsHighInteger(term) {
+    if (typeof term !== "object" || term === null)
+        return false;
+    if (term.type === "list" || term.type === "tuple" || term.type === "mapset")
+        return term.values.some(containsHighInteger);
+    if (term.type === "map")
+        return term.pairs.some((pair) => pair.some(containsHighInteger));
+    return isHighInteger(term);
 }
 function commandAuditLabel(term) {
     try {
@@ -1563,23 +1527,33 @@ function binBytes(term) {
         return term.bytes;
     throw new Error("expected bin term");
 }
+/**
+ * `cap` may hold any signable term. One that is not text cites no delegation: a command then has
+ * no capability, and no other kind of op reads its `cap`.
+ */
 function capabilityId(term) {
-    if (term === null)
-        return null;
-    const value = binaryUtf8(term);
-    if (value === null)
-        throw new Error("expected capability id");
-    return value;
+    return binaryUtf8(term);
 }
 function delegationTerm(term) {
-    if (typeof term === "object" && term !== null && "type" in term && term.type === "delegation")
+    if (isDelegation(term))
         return term;
     throw new Error("expected delegation term");
 }
-function integerValue(term) {
-    if (typeof term === "number" && Number.isSafeInteger(term))
-        return term;
-    throw new Error("expected integer term");
+function isDelegation(term) {
+    return typeof term === "object" && term !== null && term.type === "delegation";
+}
+/** A logical tick, BEAM `Authority.valid_tick?/1`: any integer from 0 to 2^64-1. */
+function tickOrNull(term) {
+    if (isHighInteger(term))
+        return term.value;
+    const value = nonNegativeInteger(term);
+    return value === null ? null : BigInt(value);
+}
+function tickValue(term) {
+    const tick = tickOrNull(term);
+    if (tick === null)
+        throw new Error("expected integer term");
+    return tick;
 }
 function delegationEvidence(delegation, realmByPubkey) {
     return {
@@ -1668,10 +1642,17 @@ function successionPolicies(term, realmByPubkey) {
     const policies = {};
     for (const [roleTerm, policyTerm] of term.pairs) {
         const role = atomValue(roleTerm);
-        const policy = atomMap(policyTerm);
-        const successorBytes = binaryBytes(policy?.get("successor"), 32);
-        if (role === null || policy === null || successorBytes === null)
+        // `__beacon__` and `__continuation__` are read by their own decoders, not as role policies.
+        if (role === null || role === "__beacon__" || role === "__continuation__")
             continue;
+        const policy = atomKeyedEntries(policyTerm);
+        const successorBytes = binaryBytes(policy?.get("successor"), 32);
+        // The last valid genesis decides a role's policy even when the value names no usable
+        // successor, so retain it: skipping it would leave an earlier genesis's policy in force.
+        if (policy === null || successorBytes === null) {
+            policies[role] = { mode: "invalid", successorRealm: "", successor: "", shape: "successorless" };
+            continue;
+        }
         const successor = bytesToBase64(successorBytes);
         const successorRealm = realmForPubkey(successor, realmByPubkey);
         const hasDormantTicks = policy.has("dormant_ticks");
@@ -1685,7 +1666,7 @@ function successionPolicies(term, realmByPubkey) {
             continue;
         }
         if (hasDormantTicks) {
-            const dormantTicks = nonNegativeInteger(policy.get("dormant_ticks"));
+            const dormantTicks = tickOrNull(policy.get("dormant_ticks"));
             policies[role] =
                 dormantTicks === null
                     ? { mode: "invalid", successorRealm, successor, shape: "malformed_dormant" }
@@ -1710,7 +1691,7 @@ function successionProof(term, raw) {
     if (raw?.[0] === "tuple" && raw[1][0]?.[0] === "atom" && raw[1][0][1] === "continuation_v1") {
         return { mode: "continuation", certificate: raw[1].length === 2 ? continuationCertificateFromCarrierTerm(raw[1][1]) : null };
     }
-    const atTick = nonNegativeInteger(term);
+    const atTick = tickOrNull(term);
     if (atTick !== null)
         return { mode: "legacy", atTick };
     if (term !== undefined &&
@@ -1764,7 +1745,9 @@ function witnessedClaim(term) {
         "successor",
         "policy_id",
     ]);
-    const version = nonNegativeInteger(claim?.get("version"));
+    // Any version but 1 is unsupported, so the exact value of a high one decides nothing.
+    const claimed = claim?.get("version");
+    const version = isHighInteger(claimed) ? Number.MAX_SAFE_INTEGER : nonNegativeInteger(claimed);
     const replica = binaryUtf8(claim?.get("replica"));
     const role = atomValue(claim?.get("role"));
     const holderBytes = binaryBytes(claim?.get("holder"), 32);
@@ -1819,6 +1802,12 @@ function atomMap(term) {
         entries.set(key, valueTerm);
     }
     return entries;
+}
+/** The atom-keyed entries of a map, for readers that look keys up and ignore the others. */
+function atomKeyedEntries(term) {
+    if (typeof term !== "object" || term === null || !("type" in term) || term.type !== "map")
+        return null;
+    return atomMap({ type: "map", pairs: term.pairs.filter(([key]) => atomValue(key) !== null) });
 }
 function atomValue(term) {
     return typeof term === "object" &&
@@ -1889,13 +1878,13 @@ function waitForOpen(socket) {
 }
 function decodeEnvelope(data) {
     if (typeof data === "string")
-        return JSON.parse(data);
+        return parseCarrierMessage(data);
     if (data instanceof Uint8Array)
-        return JSON.parse(textDecoder.decode(data));
+        return parseCarrierMessage(envelopeDecoder.decode(data));
     if (data instanceof ArrayBuffer)
-        return JSON.parse(textDecoder.decode(new Uint8Array(data)));
+        return parseCarrierMessage(envelopeDecoder.decode(new Uint8Array(data)));
     if (typeof Buffer !== "undefined" && Buffer.isBuffer(data))
-        return JSON.parse(data.toString("utf8"));
+        return parseCarrierMessage(data.toString("utf8"));
     throw new Error("unsupported carrier frame data");
 }
 function decodeCarrierNonce(value, expectedWireVersion, expectedSessionVersion) {
@@ -2062,9 +2051,8 @@ function parseCarrierInteger(value) {
         throw new Error("malformed integer term");
     }
     const parsed = BigInt(value);
-    if (parsed > BigInt(Number.MAX_SAFE_INTEGER)) {
-        throw new Error("unsupported integer precision");
-    }
+    if (parsed > BigInt(Number.MAX_SAFE_INTEGER))
+        return { type: "opaque_high_integer", value: parsed };
     return Number(parsed);
 }
 function base64UrlToBytes(value) {

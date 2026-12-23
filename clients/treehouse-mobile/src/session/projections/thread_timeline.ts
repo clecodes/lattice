@@ -1,4 +1,4 @@
-import { causalListEntries, depth, effectViews, lww } from "@treetopdevs/lattice-client";
+import { causalListEntries, depth, fieldEffects, lww, treehouseThreadSchema } from "@treetopdevs/lattice-client";
 import type { Op } from "@treetopdevs/lattice-client";
 import type { HeldProfile, RouteFeedState } from "@treetopdevs/lattice-shell-kit/sync";
 import { quarantineReason } from "../outcomes";
@@ -128,7 +128,7 @@ export function projectThreadTimeline(inputs: ThreadTimelineInputs): ThreadTimel
   // Placeholder positions: the same reducer over the honored "posts" effects, without the deletes.
   const postEffects = view.ops
     .filter((op) => !view.quarantine.has(op.id))
-    .flatMap(effectViews)
+    .flatMap((op) => fieldEffects(treehouseThreadSchema, op))
     .filter((op) => op.field === "posts");
   const withRemoved = causalListEntries(postEffects.filter((op) => op.mutation !== "delete"), depthOf);
   const visible = new Map(view.posts.map((post) => [post.id, post]));

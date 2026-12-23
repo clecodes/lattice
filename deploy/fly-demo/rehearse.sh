@@ -11,16 +11,23 @@
 #   --live-logs <dir>  a directory holding the five live logs (treehouse_space.log,
 #                      treehouse_thread.log, township_matter.log, toolshed_shed.log,
 #                      toolshed_tool.log), fetched by the operator with `fly ssh sftp get`.
-#                      R3 then restores those logs with the new core. Never fetch identities/.
+#                      R3 puts them on the old image's volume and prints their op counts; the
+#                      new image refuses that volume, and the token boot then replaces them.
+#                      Never fetch identities/.
 #
 # Scenarios, in order, each printing `REHEARSAL PASS <name>` or `REHEARSAL FAIL <name>: <why>`
 # (the first failure exits 1; a clean run ends with `REHEARSAL OK`):
 #   C1 caddy_only_admit_route_added      R1 fresh_volume_admission_on
-#   R2 restart_keeps_logs_forgets_keys   R3 premarker_volume_adopted
+#   R2 restart_keeps_logs_forgets_keys   R3 old_volume_refused_then_reset_under_token
 #   R4 admission_unset_is_absent         R5 bad_value_fails_off
 #   R7 slots_on_claim_join_post          R8 slots_unset_is_absent
-#   R6 rollback_old_image_on_new_volume
-# (R7 and R8 run before R6, so the rollback boots the old image on a volume holding slots/.)
+#   R9 fixture_check_and_publication_refresh
+#   R6 old_image_on_new_volume_serves_no_founder_seed
+# (R7, R8 and R9 run before R6, so the old image boots on a volume holding slots/.)
+# R1 and R3 also check row 763: the founder seed is a 404, steward, neighbor and observer are
+# served, the marker records random keys, a volume from the old image is refused without a reset
+# token and regenerated under one, and R9 runs the fixture check and a publication refresh (the
+# entrypoint's prepare run, MIX_ENV=prod, mix run --no-compile) in the image.
 # R7 also checks the row-642 `DEMO_SLOT_LIMITS` line: the per-slot ceiling and admitted cutoff.
 #
 # Evidence tier: these are local containers (arm64 on a Mac, amd64 on Fly). They prove the
@@ -36,7 +43,7 @@ while [[ $# -gt 0 ]]; do
     --keep) KEEP=1; shift ;;
     --old-ref) OLD_REF="${2:?--old-ref needs a git ref}"; shift 2 ;;
     --live-logs) LIVE_LOGS="${2:?--live-logs needs a directory}"; shift 2 ;;
-    -h | --help) sed -n '2,29p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,34p' "$0"; exit 0 ;;
     *) echo "usage: $0 [--keep] [--old-ref <ref>] [--live-logs <dir>]" >&2; exit 64 ;;
   esac
 done
@@ -183,6 +190,19 @@ wait_boot() { # <name>: /livez 200 through Caddy, which the entrypoint starts la
   fail "container ${name} not ready within ${BOOT_TIMEOUT}s"
 }
 
+wait_exit() { # <name>: print the container's exit code once it has stopped; return 1 at the boot timeout
+  local name="$1" deadline=$((SECONDS + BOOT_TIMEOUT)) state=""
+  while ((SECONDS < deadline)); do
+    state="$(bounded 15 docker inspect -f '{{.State.Running}} {{.State.ExitCode}}' "$name" 2>/dev/null)" || state=""
+    if [[ "$state" == "false "* ]]; then
+      printf '%s' "${state#false }"
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
 # The log is captured first: `docker logs | grep -q` fails under pipefail when grep exits early.
 logs_have() { # <name> <fixed string>
   grep -qF -- "$2" <<<"$(docker logs "$1" 2>&1)"
@@ -201,6 +221,10 @@ vol_sh() { # <volume> <shell command>: a throwaway root container on the volume 
 
 hashes() { # <volume>: sha256 of manifest, endpoints, every log, and any slot claims and logs
   vol_sh "$1" "cd ${FIXTURE} && sha256sum manifest.json demo-endpoints.json logs/*.log && if [ -d slots ]; then find slots -type f \\( -name log -o -name claims.json \\) | sort | xargs -r sha256sum; fi"
+}
+
+seed_hashes() { # <volume>: every entry under public_seeds with its type, and the sha256 of each file
+  vol_sh "$1" "cd ${FIXTURE} && if [ -L public_seeds ] || { [ -e public_seeds ] && [ ! -d public_seeds ]; }; then echo public-seeds-is-not-a-directory; elif [ -d public_seeds ]; then find public_seeds | sort | while IFS= read -r e; do if [ -L \"\$e\" ]; then echo \"link \$e\"; elif [ -d \"\$e\" ]; then echo \"dir \$e\"; elif [ -f \"\$e\" ]; then echo \"file \$e\"; else echo \"other \$e\"; fi; done; find public_seeds -type f | sort | xargs -r sha256sum; else echo no-public-seeds; fi"
 }
 
 slot_hashes() { # <volume>: sha256 of the slot claims and logs only
@@ -329,12 +353,24 @@ check "handlers on the /readyz route in the new config" "$(jq -c "$READYZ_HANDLE
 without_routes() { # <json file> <jq boolean over a path string>
   jq -S "walk(if type == \"array\" then map(select((type != \"object\") or (((.match // []) | map(.path // []) | flatten | map(select($2)) | length) == 0))) else . end) | $CANON_GROUPS" "$1"
 }
-without_routes "$WORK/old.json" '. == "/readyz"' >"$WORK/old-canon.json"
+# Row 763: the seed routes differ by design (steward replaces founder; any other seed path is 404),
+# so they are dropped from both configs and asserted on the new one below.
+without_routes "$WORK/old.json" '. == "/readyz" or startswith("/demo-seed/")' >"$WORK/old-canon.json"
 without_routes "$WORK/new.json" \
-  '. == "/readyz" or . == "/demo/admit" or . == "/demo/slots/claim" or startswith("/ws/slot/")' \
+  '. == "/readyz" or . == "/demo/admit" or . == "/demo/slots/claim" or startswith("/ws/slot/") or startswith("/demo-seed/")' \
   >"$WORK/new-without-admit.json"
 diff -q "$WORK/old-canon.json" "$WORK/new-without-admit.json" >/dev/null ||
-  fail "the adapted configs differ beyond the /readyz, /demo/admit, /demo/slots/claim and /ws/slot/NN routes: $(diff "$WORK/old-canon.json" "$WORK/new-without-admit.json" | head -20)"
+  fail "the adapted configs differ beyond the /readyz, /demo/admit, /demo/slots/claim, /ws/slot/NN and /demo-seed routes: $(diff "$WORK/old-canon.json" "$WORK/new-without-admit.json" | head -20)"
+seed_routes() { # <path>: how many routes of the new config match exactly that path
+  jq --arg p "$1" '[.. | objects | select(has("match")) | .match[] | (.path // [])[] | select(. == $p)] | length' "$WORK/new.json"
+}
+for ROLE in steward neighbor observer; do
+  check "routes matching /demo-seed/${ROLE} in the new config" "$(seed_routes "/demo-seed/${ROLE}")" "1"
+done
+check "routes matching /demo-seed/founder in the new config" "$(seed_routes /demo-seed/founder)" "0"
+check "routes matching /demo-seed/* in the new config" "$(seed_routes '/demo-seed/*')" "1"
+SEED_CATCHALL="$(jq -c '[.. | objects | select(has("match")) | select([.match[] | (.path // [])[]] | index("/demo-seed/*")) | .. | objects | select(has("handler") and .handler != "subroute") | if .handler == "static_response" then "static_response \(.status_code)" else .handler end] | unique' "$WORK/new.json")"
+check "handlers on the /demo-seed/* route" "$SEED_CATCHALL" '["headers","static_response 404"]'
 pass
 
 # --- R1 --------------------------------------------------------------------------------------
@@ -347,8 +383,20 @@ check "GET /readyz" "$(ready_code "$R1")" 204
 check "GET /readyz (public)" "$(code GET /readyz)" 404
 check "GET /demo-endpoints.json" "$(code GET /demo-endpoints.json)" 200
 check "endpoint count" "$(curl -s --max-time 15 "${BASE}/demo-endpoints.json" | jq '.endpoints | length')" 5
-check "GET /demo-seed/founder" "$(code GET /demo-seed/founder)" 200
-check "completion marker" "$(vol_sh "$VOL_A" "cat ${FIXTURE}/.prepared.json" | tr -d '[:space:]')" '{"base_port":4200}'
+# Row 763: no founder seed is served (an explicit 404, never the SPA's 200); the three personas are.
+check "GET /demo-seed/founder" "$(code GET /demo-seed/founder)" 404
+check "GET /demo-seed/anything" "$(code GET /demo-seed/anything)" 404
+for ROLE in steward neighbor observer; do
+  check "GET /demo-seed/${ROLE}" "$(code GET "/demo-seed/${ROLE}")" 200
+done
+check "endpoint file path fields" "$(curl -s --max-time 15 "${BASE}/demo-endpoints.json" |
+  jq '[.. | objects | keys[] | select(. == "manifest_path" or . == "seed_file")] | length')" 0
+check "endpoint file strings naming the fixture directory" "$(curl -s --max-time 15 "${BASE}/demo-endpoints.json" |
+  jq --arg d "$FIXTURE" '[.. | strings | select(contains($d))] | length')" 0
+check "completion marker (keys, reset token, base port)" \
+  "$(vol_sh "$VOL_A" "cat ${FIXTURE}/.prepared.json" | jq -c '[.keys, .reset_token, .base_port]')" '["random",null,4200]'
+check "founder seed files on the volume" \
+  "$(vol_sh "$VOL_A" "ls ${FIXTURE}/identities ${FIXTURE}/public_seeds" | grep -c founder || true)" 0
 logs_have "$R1" "Demo admission ON" || fail "container log lacks 'Demo admission ON'"
 logs_have "$R1" "Demo admit listener ready" || fail "container log lacks 'Demo admit listener ready'"
 check "GET /demo/admit" "$(code GET /demo/admit)" 405
@@ -401,14 +449,17 @@ grep -q '^RELAY' <<<"$OUT" && fail "the read-only smoke relayed an op"
 pass
 
 # --- R3 --------------------------------------------------------------------------------------
-CURRENT=premarker_volume_adopted
+# Row 763: the new image never serves the old image's fixture (its keys are derived from public
+# strings). Without a reset token it stops and leaves the volume as it found it; under a new token
+# it regenerates the fixture once, and a restart under the same token keeps it.
+CURRENT=old_volume_refused_then_reset_under_token
 R3_OLD=lattice-rehearsal-r3-old
 run_ctr "$R3_OLD" "$OLD_IMG" "$VOL_B"
 wait_boot "$R3_OLD"
 docker stop -t 20 "$R3_OLD" >/dev/null
 vol_sh "$VOL_B" "test ! -e ${FIXTURE}/.prepared.json" || fail "the old image wrote a completion marker"
 if [[ -n "$LIVE_LOGS" ]]; then
-  echo "  | restoring the operator-fetched live logs from ${LIVE_LOGS}"
+  echo "  | restoring the operator-fetched live logs from ${LIVE_LOGS} (the token boot below replaces them)"
   docker run --rm --entrypoint sh -v "${VOL_B}:/data" -v "${LIVE_LOGS}:/live:ro" \
     -e RETARGET_EXS="$RETARGET_EXS" "$NEW_IMG" -c \
     "cp /live/*.log ${FIXTURE}/logs/ && elixir -e \"\$RETARGET_EXS\" && chown -R 1000:1000 ${FIXTURE} && chmod 600 ${FIXTURE}/logs/*.log ${FIXTURE}/demo-endpoints.json" ||
@@ -416,17 +467,47 @@ if [[ -n "$LIVE_LOGS" ]]; then
   # shellcheck disable=SC2016 # expanded by the container's shell, not this one
   vol_sh "$VOL_B" 'elixir -e "$OPCOUNT_EXS"' | sed 's/^/  | live /'
 fi
+R3_OLD_KEYS="$(vol_sh "$VOL_B" "cat ${FIXTURE}/demo-endpoints.json" | jq -c '[.endpoints[].peer_pubkey]')"
 hashes "$VOL_B" >"$WORK/r3-before"
+# The old image exports its seeds, so the directory is already there: the refused boot must leave
+# it as it found it, file for file.
+seed_hashes "$VOL_B" >"$WORK/r3-seeds-before"
+
+# No token: the new image refuses the old fixture and changes nothing on the volume.
+R3_REFUSED=lattice-rehearsal-r3-refused
+run_ctr "$R3_REFUSED" "$NEW_IMG" "$VOL_B" -e DEMO_ADMISSION=1
+R3_EXIT="$(wait_exit "$R3_REFUSED")" || {
+  boot_logs "$R3_REFUSED"
+  fail "container ${R3_REFUSED} was still running after ${BOOT_TIMEOUT}s; it should have stopped"
+}
+[[ "$R3_EXIT" != "0" ]] || fail "the new image booted on the old image's volume without a reset token"
+logs_have "$R3_REFUSED" "no completion marker" || {
+  boot_logs "$R3_REFUSED"
+  fail "the refusal does not say the fixture has no completion marker"
+}
+hashes "$VOL_B" >"$WORK/r3-refused"
+diff -q "$WORK/r3-before" "$WORK/r3-refused" >/dev/null || fail "the refused boot changed a fixture file: $(diff "$WORK/r3-before" "$WORK/r3-refused")"
+seed_hashes "$VOL_B" >"$WORK/r3-seeds-refused"
+diff -q "$WORK/r3-seeds-before" "$WORK/r3-seeds-refused" >/dev/null || fail "the refused boot changed the exported seeds: $(diff "$WORK/r3-seeds-before" "$WORK/r3-seeds-refused" | sed 's/^\([<>]\) [0-9a-f]* /\1 /')"
+
+# A new token: the fixture is regenerated (new keys, a marker that records the token), then served.
 R3=lattice-rehearsal-r3
-run_ctr "$R3" "$NEW_IMG" "$VOL_B" -e DEMO_ADMISSION=1
+run_ctr "$R3" "$NEW_IMG" "$VOL_B" -e DEMO_ADMISSION=1 -e DEMO_FIXTURE_RESET_TOKEN=rehearsal-1
 wait_boot "$R3"
-logs_have "$R3" "Adopting the existing demo fixture" || fail "the new image did not adopt the fixture"
-logs_have "$R3" "already prepared" || fail "prepare did not accept the adopted fixture"
-check "completion marker" "$(vol_sh "$VOL_B" "cat ${FIXTURE}/.prepared.json" | tr -d '[:space:]')" '{"base_port":4200}'
-hashes "$VOL_B" >"$WORK/r3-after"
-diff -q "$WORK/r3-before" "$WORK/r3-after" >/dev/null || fail "boot changed a fixture file: $(diff "$WORK/r3-before" "$WORK/r3-after")"
+check "completion marker (keys, reset token)" \
+  "$(vol_sh "$VOL_B" "cat ${FIXTURE}/.prepared.json" | jq -c '[.keys, .reset_token]')" '["random","rehearsal-1"]'
+R3_NEW_KEYS="$(vol_sh "$VOL_B" "cat ${FIXTURE}/demo-endpoints.json" | jq -c '[.endpoints[].peer_pubkey]')"
+[[ "$R3_NEW_KEYS" != "$R3_OLD_KEYS" ]] || fail "the reset kept the old server keys"
 check "GET /demo-endpoints.json" "$(code GET /demo-endpoints.json)" 200
-check "GET /demo-seed/founder" "$(code GET /demo-seed/founder)" 200
+check "GET /demo-seed/founder" "$(code GET /demo-seed/founder)" 404
+check "GET /demo-seed/steward" "$(code GET /demo-seed/steward)" 200
+# The same token again keeps the fixture byte for byte.
+hashes "$VOL_B" >"$WORK/r3-after"
+docker stop -t 20 "$R3" >/dev/null
+docker start "$R3" >/dev/null
+wait_boot "$R3"
+hashes "$VOL_B" >"$WORK/r3-restart"
+diff -q "$WORK/r3-after" "$WORK/r3-restart" >/dev/null || fail "a restart under the same token changed a fixture file: $(diff "$WORK/r3-after" "$WORK/r3-restart")"
 R3_THREAD_BEFORE="$(op_count "$VOL_B" treehouse_thread)"
 OUT="$(smoke "$R3")" || { indent "$OUT"; fail "smoke exited non-zero"; }
 indent "$OUT"
@@ -489,7 +570,7 @@ hashes "$VOL_B" | grep -v ' slots/' >"$WORK/r7-before"
 OUT="$(slot_smoke "$R7")" || { indent "$OUT"; fail "slot smoke exited non-zero"; }
 indent "$OUT"
 expect_lines "$OUT" '^CLAIMED space 01$' '^CLAIMED thread 02$' '^JOINED$' '^POSTED accepted ' \
-  '^VERDICT honored$' '^FOUNDER unauthenticated$' '^DEMO_SLOT_SMOKE_OK$'
+  '^VERDICT honored$' '^STEWARD unauthenticated$' '^DEMO_SLOT_SMOKE_OK$'
 hashes "$VOL_B" | grep -v ' slots/' >"$WORK/r7-after"
 diff -q "$WORK/r7-before" "$WORK/r7-after" >/dev/null || fail "the slot smoke changed a main fixture file: $(diff "$WORK/r7-before" "$WORK/r7-after")"
 check "slot files on the volume" "$(vol_sh "$VOL_B" "cd ${FIXTURE}/slots && ls" | tr '\n' ' ')" "claims.json slot_01 slot_02 "
@@ -520,22 +601,74 @@ check "slot port inside the container" \
 check "GET /demo/admit" "$(code GET /demo/admit)" 405
 pass
 
+# --- R9 --------------------------------------------------------------------------------------
+# The fixture check passes on the running fixture, and the prepare script runs a publication refresh
+# in the image the way the entrypoint runs it: MIX_ENV=prod, `mix run --no-compile`, which loads
+# every lattice_core module before it restores a log. The refresh runs on a copy so the running
+# fixture is not republished; a new public origin makes it rewrite the endpoint files.
+# First-run watch: the refresh starts the apps (no --no-start) inside the running R8 container; if the
+# image sets PHX_SERVER the listeners could collide with the live ones.
+CURRENT=fixture_check_and_publication_refresh
+OUT="$(as_lattice "$R8" mix run --no-compile --no-start scripts/demo_fixture_check.exs --dir "$FIXTURE" --require-exports)" ||
+  { indent "$OUT"; fail "the fixture check failed on the running fixture"; }
+expect_lines "$OUT" '^DEMO_FIXTURE_CHECK OK$'
+as_lattice "$R8" sh -c 'rm -rf /tmp/refresh-fixture /tmp/refresh-fixture.prepare.lock && cp -a /data/demo_ecosystem /tmp/refresh-fixture' ||
+  fail "could not copy the fixture for the refresh"
+OUT="$(as_lattice "$R8" mix run --no-compile scripts/demo_ecosystem_prepare.exs --dir /tmp/refresh-fixture \
+  --export-demo-seeds --public-origin https://rehearsal.example 2>&1)" || { indent "$OUT"; fail "the publication refresh failed in the image"; }
+indent "$OUT"
+expect_lines "$OUT" 'Refreshed the endpoint and seed files'
+check "refreshed routes naming the rehearsal origin" \
+  "$(as_lattice "$R8" cat /tmp/refresh-fixture/demo-endpoints.json | jq '[.endpoints[].ws_url | select(startswith("wss://rehearsal.example/ws/"))] | length')" 5
+OUT="$(as_lattice "$R8" mix run --no-compile --no-start scripts/demo_fixture_check.exs --dir /tmp/refresh-fixture --require-exports)" ||
+  { indent "$OUT"; fail "the fixture check failed on the refreshed copy"; }
+expect_lines "$OUT" '^DEMO_FIXTURE_CHECK OK$'
+as_lattice "$R8" rm -rf /tmp/refresh-fixture /tmp/refresh-fixture.prepare.lock
+pass
+
 # --- R6 --------------------------------------------------------------------------------------
-CURRENT=rollback_old_image_on_new_volume
+# Row 763: the old image on the regenerated volume. Read from 91f68015a, not run: its prepare script
+# prints "already prepared" and does nothing when manifest.json and demo-endpoints.json exist, so it
+# probably starts on the new fixture (its Caddyfile then has no steward route, so the starter's
+# default persona does not load). Whether it starts or stops, it must not change a log, write a
+# founder seed or serve one. This scenario asserts only that.
+CURRENT=old_image_on_new_volume_serves_no_founder_seed
 stop_running
 vol_sh "$VOL_B" "test -f ${FIXTURE}/.prepared.json" || fail "volume B lost its marker"
-hashes "$VOL_B" >"$WORK/r6-before"
+hashes "$VOL_B" | grep ' logs/' >"$WORK/r6-before"
 R6=lattice-rehearsal-r6
 run_ctr "$R6" "$OLD_IMG" "$VOL_B" -e DEMO_ADMISSION=0
-wait_boot "$R6"
-check "GET /readyz" "$(ready_code "$R6")" 204
-check "GET /demo-endpoints.json" "$(code GET /demo-endpoints.json)" 200
-hashes "$VOL_B" >"$WORK/r6-after"
-diff -q "$WORK/r6-before" "$WORK/r6-after" >/dev/null || fail "the old image's boot changed a fixture file: $(diff "$WORK/r6-before" "$WORK/r6-after")"
-# The old image has no /demo/admit route: its SPA catch-all answers a POST with 405.
-check "POST /demo/admit" "$(code POST /demo/admit -H 'content-type: application/json' --data-binary "$ADMIT_BODY")" 405
-check "POST /demo/slots/claim" "$(code POST /demo/slots/claim -H 'content-type: application/json' --data-binary '{}')" 405
-vol_sh "$VOL_B" "test -f ${FIXTURE}/slots/claims.json" || fail "the rollback volume holds no slots/"
+R6_DEADLINE=$((SECONDS + BOOT_TIMEOUT))
+R6_STATE=""
+while ((SECONDS < R6_DEADLINE)); do
+  if [[ "$(code GET /livez)" == "200" ]]; then
+    R6_STATE=up
+    break
+  fi
+  R6_RUNNING="$(bounded 15 docker inspect -f '{{.State.Running}}' "$R6" 2>/dev/null)" || R6_RUNNING=""
+  if [[ "$R6_RUNNING" == "false" ]]; then
+    R6_STATE=stopped
+    break
+  fi
+  sleep 2
+done
+[[ -n "$R6_STATE" ]] || fail "the old image neither came up nor stopped within ${BOOT_TIMEOUT}s"
+echo "  | the old image ${R6_STATE} on the regenerated volume"
+if [[ "$R6_STATE" == up ]]; then
+  FOUNDER_BODY="$(curl -s --max-time 15 "${BASE}/demo-seed/founder" || true)"
+  grep -q seedHex <<<"$FOUNDER_BODY" && fail "the old image served a seed at /demo-seed/founder"
+fi
+hashes "$VOL_B" | grep ' logs/' >"$WORK/r6-after"
+diff -q "$WORK/r6-before" "$WORK/r6-after" >/dev/null || fail "the old image changed a log: $(diff "$WORK/r6-before" "$WORK/r6-after")"
+check "founder seed files on the volume after the old image" \
+  "$(vol_sh "$VOL_B" "ls ${FIXTURE}/identities ${FIXTURE}/public_seeds" | grep -c founder || true)" 0
+vol_sh "$VOL_B" "test -f ${FIXTURE}/slots/claims.json" || fail "the volume lost its slots/"
+# The new image still serves the volume afterwards.
+R6B=lattice-rehearsal-r6b
+run_ctr "$R6B" "$NEW_IMG" "$VOL_B" -e DEMO_ADMISSION=0
+wait_boot "$R6B"
+check "GET /demo-seed/founder" "$(code GET /demo-seed/founder)" 404
+check "GET /demo-seed/steward" "$(code GET /demo-seed/steward)" 200
 pass
 
 stop_running

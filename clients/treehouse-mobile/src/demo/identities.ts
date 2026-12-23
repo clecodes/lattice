@@ -7,11 +7,12 @@ import { fetchBoundedJson, MAX_SEED_BYTES } from "./manifest";
 // keys prove nothing about who posted; the demo bar says so. The Keychain device key is not a demo mode:
 // it is the app's own identity, used when the demo is off.
 
-export const DEMO_ROLES = ["founder", "neighbor"] as const;
+export const DEMO_ROLES = ["steward", "neighbor"] as const;
 export type DemoRole = (typeof DEMO_ROLES)[number];
 
 // 01: the genesis key is "Started this group", never "Founder" (and "Admin" would go stale after a transfer).
-export const DEMO_ROLE_LABEL: Record<DemoRole, string> = { founder: "Started this group", neighbor: "Neighbor" };
+// Row 763: the published steward is not the genesis key; it holds the admin and moderator roles by transfer.
+export const DEMO_ROLE_LABEL: Record<DemoRole, string> = { steward: "Demo admin", neighbor: "Neighbor" };
 
 /**
  * Row 632: the demo bar's choices are the public demo roles plus this phone's own key, which joins a Group

@@ -1,8 +1,7 @@
 import type { Op } from "./op";
 import { cmpHash } from "./op";
-import { effectsFor } from "./op";
 import { ancestors } from "./dag";
-import { gatedBy } from "./schema";
+import { fieldEffects, gatedBy } from "./schema";
 import type { ReplicaSchema } from "./schema";
 import type { AuthorityAnalysis } from "./authority";
 import { capabilityQuarantine } from "./capability";
@@ -71,7 +70,7 @@ export function isQuarantined(
   const capability = capabilityQuarantine(op, schema, byId, authority.security, ancCache);
   if (capability.quarantined) return capability;
 
-  const roles = new Set(effectsFor(op).map((effect) => gatedBy(schema, effect.field)));
+  const roles = new Set(fieldEffects(schema, op).map((effect) => gatedBy(schema, effect.field)));
   for (const role of roles) {
     if (role === null) continue;
     const acquires = authority.acquiresByRole.get(role) ?? [];
