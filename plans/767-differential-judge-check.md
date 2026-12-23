@@ -162,7 +162,7 @@ Report. Each runtime writes JSON Lines, one line per case variant, with sorted k
     {"case": "101/text/3", "variant": "base", "crash": null,
      "frames": [{"parse": true, "admit": true, "authentic": true, "id": "..."}],
      "ops": {"<op id>": {"verdict": "honoured", "reason": null}},
-     "state": {"digest": "<sha256 hex>", "fields": {"title": "<sha256 hex>"}}}
+     "state": {"field": {"title": ["b", "<hex>"]}, "holder": {"clerk": ["k", "<hex>"]}}}
 
 - `parse`: the JSON text parsed. `admit`: the admit function accepted the frame. `authentic`:
   id and signature verify (null when not admitted). No refusal message is compared, because
@@ -201,9 +201,9 @@ Allowlist. `apps/lattice_core/test/support/judge_differential/known.json` lists 
 An entry (placeholders shown) says: with the committed seed list, exactly `records` records of
 this class, kind and label exist, their documents have this combined digest, and ledger row
 `row` tracks them. It names no input and no reason. Another count or digest, an entry that
-matches nothing, and a disagreement with no entry all fail the run. A disagreement is pinned
-only when its cause is known and a row tracks it; until then it stays unpinned and the run stays
-at exit 1. Exit codes: 0 when every disagreement is pinned; 1 for a disagreement or count
+matches nothing, and a disagreement with no entry all fail the run. A disagreement is
+pinned only once its cause is established, to the row that owns or decided it; until then it
+stays unpinned and the run stays at exit 1. Exit codes: 0 when every disagreement is pinned; 1 for a disagreement or count
 outside the allowlist; 2 for a harness failure: a `baseline` disagreement, an incomplete report,
 an odd class with no reach, a corpus digest other than the one recorded in `seeds.json` (once
 one is recorded), or a peer that did not start.
@@ -347,8 +347,8 @@ typecheck and, once, the full `mix test` from the repository root (see `AGENTS.m
 
 - `(cd apps/lattice_core && ~/.asdf/shims/mix test test/lattice2/judge_differential_test.exs)`
   passes and contains the five assertions of Step 1.
-- `MIX_ENV=test ~/.asdf/shims/mix run --no-start scripts/judge_differential.exs` exits 0,
-  prints one summary line per class and dimension, and prints the corpus digests recorded in
+- `MIX_ENV=test ~/.asdf/shims/mix run --no-start scripts/judge_differential.exs` exits 0 (1 while a disagreement is unpinned),
+  prints one summary line per class, kind and label, and prints the corpus digests recorded in
   `seeds.json`. A second run prints the same summary.
 - The same command with `--known none` exits 1 and lists at least one disagreement. With
   `--peer planted --known none` it exits 1 and lists six.

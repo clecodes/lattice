@@ -4,7 +4,7 @@ name: Judge differential
 # change, and is not a required check. It asks the BEAM judge and the TypeScript judge to judge
 # the same signed histories and fails when the disagreements differ from the pinned list in
 # known.json.
-# Frames and values go to a detail file inside the runner and are never uploaded; the log
+# Frames and values stay in the run's output directory and are never uploaded; the log
 # holds only class labels, parts that differ, counts, digests and case ids.
 
 on:
