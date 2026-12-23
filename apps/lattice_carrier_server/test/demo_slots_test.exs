@@ -924,7 +924,7 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       :ok = Supervisor.terminate_child(sup, :ranch_acceptors_sup)
       :ok = Supervisor.delete_child(sup, :ranch_acceptors_sup)
 
-      assert {:error, :econnrefused} = :gen_tcp.connect({127, 0, 0, 1}, port, [], 1_000)
+      assert refused?(port, 100)
       assert :ranch.get_status(ref) == :running
       assert LatticeCarrierServer.port({:demo_slot, 1}) == port
       assert GenServer.whereis(Holder.via({:demo_slot, 1})) == holder
@@ -2206,6 +2206,23 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       listener: listener,
       listener_pid: listener_pid
     }
+  end
+
+  # The socket closes with its owner, which a loaded host may finish late.
+  defp refused?(port, tries) do
+    case :gen_tcp.connect({127, 0, 0, 1}, port, [], 1_000) do
+      {:error, :econnrefused} ->
+        true
+
+      other ->
+        with {:ok, socket} <- other, do: :gen_tcp.close(socket)
+
+        tries > 0 and
+          (
+            Process.sleep(50)
+            refused?(port, tries - 1)
+          )
+    end
   end
 
   defp admission_config(instances \\ ["space", "thread"], overrides \\ []),

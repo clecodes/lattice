@@ -47,4 +47,22 @@ defmodule LatticeCarrierServer.DemoSlotFixtureTest do
     assert_received {:signal, "STOP"}
     assert_received {:signal, "CONT"}
   end
+
+  test "a failed second read leaves the process running, not stopped" do
+    {:ok, reads} = Agent.start_link(fn -> 0 end)
+
+    read = fn _os_pid ->
+      case Agent.get_and_update(reads, &{&1, &1 + 1}) do
+        0 -> {:ok, :mine}
+        _ -> raise "token read failed"
+      end
+    end
+
+    signal = fn name, _os_pid -> send(self(), {:signal, name}) end
+
+    assert Slots.terminate(4_242, :mine, read: read, signal: signal) == :ok
+    assert_received {:signal, "STOP"}
+    assert_received {:signal, "CONT"}
+    refute_received {:signal, "KILL"}
+  end
 end

@@ -255,9 +255,9 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
   @doc """
   Kills `os_pid` only while its start token is still `token`. The process is
   stopped and verified again first: a stopped process does not exit by itself,
-  so its pid cannot pass to another between that check and the kill. Anything
-  else the second read finds is continued. `opts` replace the token read and the
-  signal for tests.
+  which closes the window where it ends and its pid is reused before the kill.
+  Anything else the second read finds, or a read that fails, is continued.
+  `opts` replace the token read and the signal for tests.
   """
   def terminate(os_pid, token, opts \\ []) do
     read = Keyword.get(opts, :read, &process_token/1)
@@ -265,7 +265,16 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
 
     if read.(os_pid) == {:ok, token} do
       signal.("STOP", os_pid)
-      signal.(if(read.(os_pid) == {:ok, token}, do: "KILL", else: "CONT"), os_pid)
+      # CONT unless verified, also when the read raises: a node left stopped
+      # never reads the stdin EOF that would halt it.
+      verified =
+        try do
+          read.(os_pid) == {:ok, token}
+        catch
+          _kind, _reason -> false
+        end
+
+      signal.(if(verified, do: "KILL", else: "CONT"), os_pid)
     end
 
     :ok
