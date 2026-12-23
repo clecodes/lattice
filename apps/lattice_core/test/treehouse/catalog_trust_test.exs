@@ -1,5 +1,8 @@
 defmodule Treehouse.CatalogTrustTest do
-  use ExUnit.Case, async: true
+  # Not async: the three overflow tests evaluate about 1,023 retained artifacts several times each.
+  # Beside the other async modules one call took over 10 s on a hosted runner, and a test hit its
+  # limit (backlog row 742). The rest of the module takes about 4 s.
+  use ExUnit.Case, async: false
 
   alias Lattice.{Authority, Canonical, Identity, Log, Op}
   alias Lattice.Authority.Delegation
@@ -70,56 +73,44 @@ defmodule Treehouse.CatalogTrustTest do
     assert Enum.any?(observed, &(&1.id == unseen.id))
     raw = CatalogTrustVectors.raw_history(fork_log)
 
-    for frames <- [raw.frames, Enum.reverse(raw.frames)] do
-      assert %{kind: :retain_blocked, reason: :control_history_limit, next: retained, routes: []} =
-               decision = evaluate(frozen, fixture, histories: [%{raw | frames: frames}])
-
-      assert unseen.id in decision.observed.bootstrap_ids
-      assert retained.histories != frozen.histories
-      assert retained.histories == [raw]
-      assert retained.blocked == frozen.blocked
-      assert retained.catalogs == frozen.catalogs
-      assert retained.rotations == frozen.rotations
-      assert retained.accepted == frozen.accepted
-
-      assert %{kind: :retain_blocked, reason: :control_history_limit, next: reopened, routes: []} =
-               evaluate(retained, fixture)
-
-      assert reopened == retained
-    end
-  end
-
-  @tag timeout: 120_000
-  test "overflow witnesses survive incoming and already retained three-head graphs" do
-    for retained_count <- [1, 3] do
-      {fixture, frozen, incoming} = overflow_rotation_fixture(retained_count)
-
-      for rotations <- [incoming, Enum.reverse(incoming)] do
+    snapshots =
+      for frames <- [raw.frames, Enum.reverse(raw.frames)] do
         assert %{
                  kind: :retain_blocked,
                  reason: :control_history_limit,
                  next: retained,
                  routes: []
                } =
-                 evaluate(frozen, fixture, rotations: rotations)
+                 decision = evaluate(frozen, fixture, histories: [%{raw | frames: frames}])
 
+        assert unseen.id in decision.observed.bootstrap_ids
+        assert retained.histories != frozen.histories
+        assert retained.histories == [raw]
+        assert retained.blocked == frozen.blocked
         assert retained.catalogs == frozen.catalogs
         assert retained.rotations == frozen.rotations
-        assert retained.cutoff_proofs == frozen.cutoff_proofs
         assert retained.accepted == frozen.accepted
-
-        assert %{
-                 kind: :retain_blocked,
-                 reason: :control_history_limit,
-                 next: reopened,
-                 routes: []
-               } =
-                 evaluate(retained, fixture)
-
-        assert reopened == retained
-        assert retained.blocked == frozen.blocked
+        retained
       end
-    end
+
+    assert_overflow_reopens(snapshots, fixture)
+  end
+
+  @tag timeout: 120_000
+  test "overflow witnesses survive an incoming three-head graph in either order" do
+    {fixture, frozen, incoming} = overflow_rotation_fixture(1)
+    assert length(incoming) == 2
+
+    [incoming, Enum.reverse(incoming)]
+    |> Enum.map(&assert_overflow_retained(frozen, fixture, &1))
+    |> assert_overflow_reopens(fixture)
+  end
+
+  # All three heads are already retained, so nothing is incoming and there is one order to try.
+  @tag timeout: 120_000
+  test "overflow witnesses survive an already retained three-head graph" do
+    {fixture, frozen, []} = overflow_rotation_fixture(3)
+    assert_overflow_reopens([assert_overflow_retained(frozen, fixture, [])], fixture)
   end
 
   test "two rotation heads escalate to a retained three-head limit and survive reopen" do
@@ -1028,6 +1019,28 @@ defmodule Treehouse.CatalogTrustTest do
     assert frozen.rotations == with_rotations.rotations
     assert frozen.catalogs == records
     {fixture, frozen, Enum.drop(rotations, retained_count)}
+  end
+
+  defp assert_overflow_retained(frozen, fixture, rotations) do
+    assert %{kind: :retain_blocked, reason: :control_history_limit, next: retained, routes: []} =
+             evaluate(frozen, fixture, rotations: rotations)
+
+    assert retained.catalogs == frozen.catalogs
+    assert retained.rotations == frozen.rotations
+    assert retained.cutoff_proofs == frozen.cutoff_proofs
+    assert retained.accepted == frozen.accepted
+    assert retained.blocked == frozen.blocked
+    retained
+  end
+
+  # `evaluate/1` is pure, so equal snapshots reopen equally: each distinct one is reopened once.
+  defp assert_overflow_reopens(snapshots, fixture) do
+    for retained <- Enum.uniq(snapshots) do
+      assert %{kind: :retain_blocked, reason: :control_history_limit, next: reopened, routes: []} =
+               evaluate(retained, fixture)
+
+      assert reopened == retained
+    end
   end
 
   defp evaluate(state, _fixture, incoming \\ []) do

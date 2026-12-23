@@ -6,37 +6,45 @@ defmodule Treehouse.CatalogValidCapacityTest do
   @client Path.expand("../../../../clients/lattice-client", __DIR__)
   @expected %{trust_revision: 0, history_generation: 0}
 
+  # Each test is one maximum-size (64 MiB) history judged by both runtimes, and almost all of the
+  # time is production work: pure-JS Ed25519 and SHA-256 over about 1,140 frames per pass in the
+  # client. The two judgements share only the bundle file, so they run side by side.
+  @tag :tmp_dir
   @tag timeout: 300_000
-  test "genuine portable evidence distinguishes exact saved and proposed envelope capacity" do
-    {json, 0} =
-      System.cmd("node", ["--import", "tsx", "test/support/catalog_valid_capacity_peer.ts"],
-        cd: @client
-      )
-
-    assert_bundle(Jason.decode!(json))
+  test "genuine portable evidence distinguishes exact saved and proposed envelope capacity", %{
+    tmp_dir: directory
+  } do
+    path = Path.join(directory, "client.json")
+    assert client(["produce", path]) == %{"produced" => true}
+    assert_both_runtimes(path)
   end
 
+  @tag :tmp_dir
   @tag timeout: 300_000
-  test "independent BEAM maximum with a matching saved proof agrees in the actual client" do
-    raw = beam_bundle() |> Jason.encode!() |> Jason.decode!()
-
-    directory =
-      Path.join(System.tmp_dir!(), "valid-capacity-#{System.unique_integer([:positive])}")
-
-    File.mkdir_p!(directory)
-    on_exit(fn -> File.rm_rf!(directory) end)
+  test "independent BEAM maximum with a matching saved proof agrees in the actual client", %{
+    tmp_dir: directory
+  } do
     path = Path.join(directory, "beam.json")
-    File.write!(path, Jason.encode!(raw))
+    File.write!(path, Jason.encode!(beam_bundle()))
+    assert_both_runtimes(path)
+  end
 
+  defp assert_both_runtimes(path) do
+    peer = Task.async(fn -> client(["consume", path]) end)
+    path |> File.read!() |> Jason.decode!() |> assert_bundle()
+    # The test limit bounds the wait.
+    assert Task.await(peer, :infinity) == %{"checked" => true}
+  end
+
+  defp client(args) do
     {reply, 0} =
       System.cmd(
         "node",
-        ["--import", "tsx", "test/support/catalog_valid_capacity_peer.ts", "consume", path],
+        ["--import", "tsx", "test/support/catalog_valid_capacity_peer.ts" | args],
         cd: @client
       )
 
-    assert Jason.decode!(reply) == %{"checked" => true}
-    assert_bundle(raw)
+    Jason.decode!(reply)
   end
 
   defp assert_bundle(raw) do
