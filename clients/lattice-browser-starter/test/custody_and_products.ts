@@ -1353,7 +1353,7 @@ async function testEndedLogIsReadOnly() {
     const { storage, host } = await open();
     const end = await tombstone(thread, [first.id], founder);
     await host.mergeSync(thread, [end], []);
-    assert.equal(logEnded("Treehouse.Thread", host.getFrames(thread)), true);
+    assert.equal(logEnded("Treehouse.Thread", thread, host.getFrames(thread)), true);
     const held = await storedIds(storage, "ns", thread);
     const after = await post(thread, [end.id], "after");
     await assert.rejects(host.appendLocalFrames(thread, [after]), /log_ended/);
@@ -1386,7 +1386,7 @@ async function testEndedLogIsReadOnly() {
     const { host } = await open();
     const forged = await tombstone(thread, [first.id], neighbor);
     await host.mergeSync(thread, [forged], []);
-    assert.equal(logEnded("Treehouse.Thread", host.getFrames(thread)), false);
+    assert.equal(logEnded("Treehouse.Thread", thread, host.getFrames(thread)), false);
     await host.appendLocalFrames(thread, [await post(thread, [forged.id], "still")]);
     assert.equal(host.getPendingCount(thread), 1);
     await host.dispose();

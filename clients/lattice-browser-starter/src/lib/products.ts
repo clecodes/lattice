@@ -599,9 +599,8 @@ export function framesToOps(
 }
 
 /** True when the replica whose verified frames these are has been ended by its root. */
-export function logEnded(product: DemoProduct, frames: CarrierOpFrame[]): boolean {
-  const replica = frames[0]?.replica;
-  return replica !== undefined && replicaTombstoned(schemaForProduct(product), framesToOps(product, frames, {}), replica);
+export function logEnded(product: DemoProduct, replica: string, frames: CarrierOpFrame[]): boolean {
+  return replicaTombstoned(schemaForProduct(product), framesToOps(product, frames, {}), replica);
 }
 
 export function frontierIds(frames: CarrierOpFrame[]): string[] {

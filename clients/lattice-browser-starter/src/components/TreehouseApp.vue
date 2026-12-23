@@ -53,8 +53,12 @@ const threadView = computed(() => {
 });
 
 // An ended log takes nothing new (the host refuses it); its history stays on screen.
-const spaceEnded = computed(() => logEnded("Treehouse.Space", props.spaceFrames));
-const threadEnded = computed(() => logEnded("Treehouse.Thread", props.threadFrames));
+const spaceEnded = computed(
+  () => !!props.spaceEndpoint && logEnded("Treehouse.Space", props.spaceEndpoint.replica, props.spaceFrames),
+);
+const threadEnded = computed(
+  () => !!props.threadEndpoint && logEnded("Treehouse.Thread", props.threadEndpoint.replica, props.threadFrames),
+);
 
 const postCap = computed(() =>
   props.identity && props.threadEndpoint

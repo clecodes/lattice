@@ -403,7 +403,7 @@ export class BrowserEcosystemHost implements ShellHost {
       const current = this.snapshot.profiles[replica] ?? { frames: [], outbox: [], acked: [] };
       // A Treehouse log its root has ended takes nothing new; judged on the frames held now.
       const product = this.endpoints.find((endpoint) => endpoint.replica === replica)?.product;
-      if (product?.startsWith("Treehouse.") && logEnded(product, current.frames)) throw new Error("log_ended");
+      if (product?.startsWith("Treehouse.") && logEnded(product, replica, current.frames)) throw new Error("log_ended");
       const held = new Set(current.frames.map((existing) => existing.id));
       const queued = new Set(current.outbox);
       const nextFrames = [...current.frames];
