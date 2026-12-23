@@ -1246,9 +1246,10 @@ export class TreehouseWorkflow {
           ["post", "author_edit", "author_tombstone"].every((op) => d.ops.includes(op)));
         const key = this.ownedThreadRoots.get(profile.replica);
         if (!key || !this.native.signThread) {
-          // Without the Thread's root key, the grant is chained from this key's own live, unleased one (row 758).
+          // Without the Thread's root key, the grant is chained from this key's own live, unleased one (row 758). A root
+          // key this device holds but cannot use still refuses.
           if (!covering.some((d) => d.audience === acceptance.recipient ||
-            (d.audience === this.state.publicKey && d.expires_epoch === undefined))) throw new Error("thread_key_unavailable");
+            (!key && d.audience === this.state.publicKey && d.expires_epoch === undefined))) throw new Error("thread_key_unavailable");
           continue;
         }
         const nonce = profile.replica.split(":")[3]!.split("#")[0]!;

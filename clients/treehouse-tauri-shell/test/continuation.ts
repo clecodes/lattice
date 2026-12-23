@@ -405,7 +405,7 @@ console.log("PASS legacy Spaces still load and are refused for pin and binding")
 console.log("PASS a continued admin is offered admin commands only while it holds the role");
 
 // ---- 8. row 758: an admin without a bounded Thread's root key passes on its own access there ----------------
-for (const own of ["unleased", "leased", "none"] as const) {
+for (const own of ["unleased", "leased", "none", "unusable_root"] as const) {
   const client = await import("@treetopdevs/lattice-client");
   type Frame = (typeof app.state.profiles)[number]["frames"][number];
   const signerOf = (seed: Uint8Array) => ({ publicKey: ed25519.getPublicKey(seed), sign: async (b: Uint8Array) => ed25519.sign(b, seed) });
@@ -447,6 +447,8 @@ for (const own of ["unleased", "leased", "none"] as const) {
     { product: "Treehouse.Thread", replica: threadReplica, frames: thread, outbox: [], acked: [] }];
   state.revision += 1;
   phone.record = JSON.stringify(state);
+  // The device lists the Thread's root key but has no way to sign with it.
+  if (own === "unusable_root") (phone as PreviewNative).threadIdentity = async () => b64(threadRoot.publicKey);
 
   const admin = await fresh(phone);
   if (own !== "unleased") {

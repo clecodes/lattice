@@ -80,7 +80,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Row 625: own-key demo budget | under "This phone's key" the 32 KiB budget per admitted key stops a larger reseed part way (`read_only` after some accepted); honest, but not a full reseed | row 625 |
 | Row 625: a stale copy reseeds a smaller set | a phone that missed ops sends what it holds and cannot know it is not the whole history; the copy says so and never claims completeness | Plan 177 AF-1 |
 | Row 758: someone who admitted others can't be removed | a newcomer's General grant is chained from the admin who admitted them, so removing that admin later is refused `grant_has_dependents`; and an admin whose own General access is missing or leased is refused `thread_key_unavailable` for a recipient that needs a new grant | row 814 |
-| Mobile custody holds one key | cannot create bounded Threads or grant them to new members, except that the demo start group (row 641) chains members' grants from the founder's own Thread delegation | M1a.1, O-11 |
+| Mobile custody holds one key | cannot create bounded Threads; a new member's grant in one is always chained from the admin's own live, unleased grant there (rows 641 and 758) | M1a.1, O-11 |
 | Row 641: the demo start group's Thread has no living root | T signs once and is gone, so the founder's Thread grant can never be revoked and the Thread can never be pinned, rolled over or given a successor; New thread and rollover are not offered (05) | 05 G-2, O-11 |
 | Row 641: the founder dials its own slots in the admitted class | under its `demo-key-` realm (one transport realm per RouteConfig), so its own group's root gets the 32 KiB per-row budget, the 24 h row and `read_only`; a per-route transport realm would fix it | row 641 follow-up |
 | Row 641: a Space slot can be spent for good | if the pool fills between the two claims the Space stays reserved with no Thread (`full_after_space`); slots are never given back; the operator reset is removing `<dir>/slots` | row 623, row 641 |
@@ -216,7 +216,7 @@ access too (known gaps, row 814).
 
 Ran: typecheck 0; Core 565/565 (the test of the refusal without the option is gone; unleased, leased and missing own
 grants are now three cases of one test); founder-loss probe E `PROBE_OK`; desktop shell `npm test` 0, with the same three
-cases. Tier: Core. Not run: Simulator, device.
+cases and one where the device holds the root key but cannot sign with it, which still refuses (review round 1). Tier: Core. Not run: Simulator, device.
 
 ### 2026-12-23 · fix(treehouse): select honored continuation grants (row 757)
 
