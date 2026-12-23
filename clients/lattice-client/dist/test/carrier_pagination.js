@@ -211,6 +211,17 @@ const until = async (ready) => {
     client.close();
 }
 {
+    // Every page is refused once, so the smallest delays add up to exactly the 10 s one call may sleep.
+    const delays = [];
+    let sends = 0;
+    const socket = new ScriptedPageSocket(() => sends++ % 2 === 0 ? limited
+        : { type: "ops", ops: [{ id: id(sends / 2) }], next_cursor: cursor(sends / 2) });
+    const client = new CarrierWebSocketClient(socket, immediateBackoff(delays));
+    await assert.rejects(client.pull([]), isRateLimited);
+    assert.deepEqual(delays, Array(40).fill(250));
+    client.close();
+}
+{
     const { held, options } = heldBackoff();
     const socket = new ScriptedPageSocket(() => limited);
     const client = new CarrierWebSocketClient(socket, options);

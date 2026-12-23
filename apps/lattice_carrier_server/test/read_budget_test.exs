@@ -60,9 +60,10 @@ defmodule LatticeCarrierServer.ReadBudgetTest do
     {reply, state} = handle(emptied, %{type: "frontier"})
 
     assert %{"type" => "frontier_result"} = reply
-    # One second of refill less the token this read took; a slow host only adds refill.
-    assert state.read_token_units >= 199_000
-    assert state.read_token_units < 1_000_000
+    # The refill for exactly the time that passed, less the token this read took.
+    elapsed_ms = state.read_refilled_at_ms - emptied.read_refilled_at_ms
+    assert elapsed_ms >= 1_000
+    assert state.read_token_units == elapsed_ms * 200 - 1_000
   end
 
   test "an idle connection never holds more than the burst" do

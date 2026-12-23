@@ -13,8 +13,7 @@ defmodule LatticeCarrierServer.WebSocket do
   Each connection has a read budget: a burst of 4,096 Holder-backed reads
   (`frontier`, `pull`, `state`), refilled at 200 a second. A read past it
   answers `rate_limited` without a Holder call, and the same message succeeds
-  once the bucket refills. It is not a peer-level or IP-level cap: another
-  connection has its own bucket.
+  once the bucket refills.
   """
 
   @behaviour :cowboy_websocket
