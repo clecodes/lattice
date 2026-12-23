@@ -22,7 +22,9 @@ Held in memory and reset on every machine restart (admitted keys too):
   before it is written; relays on different scoped logs at once may each spend up to the
   budget, so one key can add at most 64 KiB in all across the two Treehouse logs, and at most
   32 KiB x 18 = 576 KiB with demo slots on (two Treehouse logs plus 16 slot logs; see
-  "Demo slots (row 623)" below);
+  "Demo slots (row 623)" below). The 576 KiB is the budget of one demo-key row: it does not
+  cover a claimant relaying as `demo-slot-root` on its own slot, which is bounded by that slot's
+  ceiling (512 KiB or 500 entries);
 - a 1,024-row admission table;
 - 10 new keys per minute, burst 10;
 - 24 h per key.
@@ -426,6 +428,12 @@ this reset procedure: remove `/data/demo_ecosystem` (step 3) or deploy with a ne
 `--reset` on a partly written directory also works from a shell: it accepts a directory whose every
 entry is one the fixture writes, and refuses one that holds anything else.
 
+With demo slots on, turn them off between step 2 and step 3: run steps 3 and 4 of the slot-only
+reset under "Demo slots (row 623)" below, then use the machine id read there in steps 3 and 4
+here. Never remove the directory while the slot owner and slot listeners run. Turn slots back on
+only after the fixture is back: once step 4 answers 204, run steps 6 and 7 of that reset. This
+slots-off form is not rehearsed.
+
 1. Take a snapshot (step 1). Ops relayed after it are lost with the wipe, as intended.
 2. Fence the machine from public routing before touching its state, so no new client reaches a
    relay whose fixture is being removed, and an interruption before step 4 leaves nothing public
@@ -665,21 +673,48 @@ temps (`DEMO_SLOT_DOWN NN slot_dir_unsynced`). If the directory sync fails after
 stays claimed and down (`DEMO_SLOTS_FENCED NN <reason>`), and every new claim answers 503 until
 the next boot.
 
-**Slot-only reset** (operator only, not rehearsed on Fly). It leaves the main demo logs alone:
+**Slot-only reset** (operator only, not rehearsed on Fly). It leaves the main demo logs alone.
+The slot files are removed only while the machine runs with slots off, so no slot owner or
+listener holds them. This also recovers a boot refused with `demo_slots_refused`.
 
 1. Take a snapshot (step 1).
-2. Fence the machine from public routing first (as in the wipe above), so no claim races the
-   delete and no client is handed a route to a slot about to vanish:
-   `fly machine cordon 85762e9f022508 -a lattice-demo-wss`
-3. Remove the slots and restart at once, on the cordoned machine (`85762e9f022508`, or the new
-   id after a restore):
-   `fly ssh console -a lattice-demo-wss --machine 85762e9f022508 -C 'rm -rf /data/demo_ecosystem/slots'`, then
-   `fly machine restart 85762e9f022508 -a lattice-demo-wss`; the log then shows
-   `DEMO_SLOTS_READY 0/16`. Claims or slot writes accepted between the cordon and the restart
-   are discarded with the slots.
-4. Only after the section 4 in-VM readiness probe (with `--machine 85762e9f022508`) prints 204,
+2. Fence the machine from public routing first (as in the wipe above), so no client is handed a
+   route to a slot about to vanish, and note the image it runs (the Image line of the status):
+
+   ```sh
+   fly machine cordon 85762e9f022508 -a lattice-demo-wss
+   fly machine status 85762e9f022508 -a lattice-demo-wss
+   ```
+
+3. Deploy that same image with slots off. `<current ref>` is
+   `registry.fly.io/lattice-demo-wss:deployment-...`, the image noted in step 2. A deploy drops
+   the `-e` overrides of earlier deploys, so add any that must stay.
+
+   ```sh
+   fly deploy -a lattice-demo-wss --image <current ref> -e DEMO_SLOTS=0
+   ```
+
+4. Whether a deploy keeps the cordon or the machine id is not known. Read the machine id again
+   (`fly status -a lattice-demo-wss`), cordon it again and confirm, and check that
+   `fly logs -a lattice-demo-wss` shows `Demo slots off.` for this boot. If it does not, stop.
+   Claims or slot writes accepted before this boot are discarded with the slots.
+5. Remove the slots on that machine:
+
+   ```sh
+   fly ssh console -a lattice-demo-wss --machine <machine id> -C 'rm -rf /data/demo_ecosystem/slots'
+   ```
+
+6. Deploy the same image with slots on, then read the machine id again and cordon it again as
+   in step 4:
+
+   ```sh
+   fly deploy -a lattice-demo-wss --image <current ref> -e DEMO_SLOTS=1
+   ```
+
+   The log must show `DEMO_SLOTS_READY 0/16`.
+7. Only after the section 4 in-VM readiness probe (with `--machine <machine id>`) prints 204,
    return the machine to public routing; any other status keeps it cordoned:
-   `fly machine uncordon 85762e9f022508 -a lattice-demo-wss`.
+   `fly machine uncordon <machine id> -a lattice-demo-wss`.
 
 **In-VM smoke** (uses 2 slots and 2 hourly claim tokens; through the loopback Caddy only, on the
 serving machine `85762e9f022508`, or the new id after a restore):
