@@ -1460,6 +1460,8 @@ jobs:
           npm --prefix clients/lattice-client ci
           npm --prefix clients/lattice-client run build
           npm --prefix clients/treehouse-tauri-shell ci
+      - name: Retry Gradle repository requests
+        run: .github/scripts/gradle_download_retries.sh
       - name: Build debug Treehouse APK
         shell: bash
         working-directory: clients/treehouse-tauri-shell
@@ -1557,6 +1559,8 @@ jobs:
           npm --prefix clients/lattice-client ci
           npm --prefix clients/lattice-client run build
           npm --prefix clients/treehouse-tauri-shell ci
+      - name: Retry Gradle repository requests
+        run: .github/scripts/gradle_download_retries.sh
       - name: Build debug Treehouse APK for the emulator
         shell: bash
         working-directory: clients/treehouse-tauri-shell
@@ -1690,6 +1694,9 @@ jobs:
           EPHEMERAL_SHA=$(openssl x509 -in "$RUNNER_TEMP/ephemeral-cert.pem" -outform DER | sha256sum | cut -d' ' -f1)
           echo "EPHEMERAL_CERT_SHA256=$EPHEMERAL_SHA" >> "$GITHUB_ENV"
           echo "TOWNSHIP_PILOT_KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
+
+      - name: Retry Gradle repository requests
+        run: .github/scripts/gradle_download_retries.sh
 
       - name: Build signed release APK (ephemeral verification path)
         working-directory: clients/township-tauri-shell
@@ -1879,6 +1886,10 @@ jobs:
           KS="$RUNNER_TEMP/township-signing.jks"
           (umask 077; printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS")
           echo "TOWNSHIP_PILOT_KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
+
+      - name: Retry Gradle repository requests
+        if: steps.pilot.outputs.present == 'true'
+        run: .github/scripts/gradle_download_retries.sh
 
       - name: Build signed release APK (pilot path)
         if: steps.pilot.outputs.present == 'true'

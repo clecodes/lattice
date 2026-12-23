@@ -300,3 +300,65 @@ test("workflow: the apt caches that restore Tauri archives are keyed on the pack
     }
   }
 });
+
+const GRADLE_PROPERTIES = [
+  "systemProp.org.gradle.internal.repository.max.tentatives=6",
+  "systemProp.org.gradle.internal.repository.initial.backoff=2000",
+  "systemProp.org.gradle.internal.network.retry.max.attempts=6",
+  "systemProp.org.gradle.internal.network.retry.initial.backOff=2000",
+  "systemProp.org.gradle.internal.http.connectionTimeout=30000",
+  "systemProp.org.gradle.internal.http.socketTimeout=30000",
+];
+
+test("gradle: appends the retry properties to the user home, keeping what is there", (t) => {
+  for (const before of [null, "org.gradle.jvmargs=-Xmx2g\n", "no.final.newline=true"]) {
+    const box = sandbox(t);
+    const home = join(box.dir, "gradle-home");
+    if (before !== null) {
+      mkdirSync(home);
+      writeFileSync(join(home, "gradle.properties"), before);
+    }
+    const run = box.run("gradle_download_retries.sh", [], { GRADLE_USER_HOME: home });
+    assert.equal(run.status, 0, run.stderr);
+    const written = readFileSync(join(home, "gradle.properties"), "utf8").split("\n").filter(Boolean);
+    assert.deepEqual(written, [...(before ? [before.trimEnd()] : []), ...GRADLE_PROPERTIES]);
+  }
+});
+
+test("gradle: uses ~/.gradle when GRADLE_USER_HOME is unset", (t) => {
+  const box = sandbox(t);
+  const run = box.run("gradle_download_retries.sh", [], { GRADLE_USER_HOME: "", HOME: box.dir });
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(existsSync(join(box.dir, ".gradle/gradle.properties")));
+});
+
+// Gradle, directly or through the Tauri Android build.
+const RUNS_GRADLE = /\bgradlew\b|tauri (-- )?android|tauri:android/;
+
+test("workflow: a Gradle command is recognised in each spelling the workflows use", () => {
+  for (const run of ["./gradlew check", "npm run tauri -- android build", "npm run tauri:android:build:release"]) {
+    assert.match(run, RUNS_GRADLE);
+  }
+  assert.doesNotMatch(".github/scripts/gradle_download_retries.sh", RUNS_GRADLE);
+});
+
+test("workflow: every job that runs Gradle writes the retry properties first", () => {
+  const gradle = runsOf(RUNS_GRADLE);
+  const jobs = [...new Set(gradle.map(({ file, job }) => `${file} ${job}`))].sort();
+  assert.deepEqual(jobs, [
+    "flagship.yml android_pilot",
+    "flagship.yml android_pilot_verify",
+    "flagship.yml treehouse_android_launch",
+    "flagship.yml treehouse_android_preview",
+  ]);
+  for (const name of jobs) {
+    const own = (list) => list.filter(({ file, job }) => `${file} ${job}` === name);
+    const [setup] = own(runsOf(/gradle_download_retries\.sh/));
+    assert.ok(setup, `${name} never writes the properties`);
+    for (const later of own(gradle)) {
+      assert.ok(setup.index < later.index, `${name}: ${later.step.name} runs Gradle before the properties exist`);
+      // A condition on the setup step must not be able to skip it while Gradle still runs.
+      if (setup.step.if !== undefined) assert.equal(setup.step.if, later.step.if, `${name}: ${later.step.name}`);
+    }
+  }
+});
