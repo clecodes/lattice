@@ -9,16 +9,16 @@ defmodule LatticeServer.LiveOpsWebSocketTest do
     LatticeServer.DemoHub.reset()
 
     listener = :"lattice_liveops_ws_#{System.unique_integer([:positive])}"
-    port = HTTP.free_port()
 
     {:ok, _pid} =
       LatticeServer.start_http(
         listener: listener,
-        port: port,
+        port: 0,
         auto_story?: false,
         static_dir: Path.expand("../../../examples/liveops_demo", __DIR__)
       )
 
+    port = :ranch.get_port(listener)
     on_exit(fn -> LatticeServer.stop_http(listener) end)
 
     {:ok, port: port}
