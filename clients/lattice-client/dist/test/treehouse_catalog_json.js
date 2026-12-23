@@ -13,7 +13,7 @@ test("quoted numbers and escapes remain opaque to numeric preflight", () => {
     for (const value of ['[1,]', '["unterminated', '[true false]'])
         assert.equal(parse(value).ok, false);
 });
-test("catalog text holds no unpaired surrogate", () => {
+test("catalog text follows the frame readers' rule for text escapes", () => {
     for (const value of ["\u{1F600}", "\\ud800"])
         assert.deepEqual(parse(JSON.stringify([value])), { ok: true, value: [value] });
     for (const text of [String.raw `["\ud800"]`, String.raw `["\uDC00"]`, String.raw `{"\ud800":1}`, String.raw `{"a":"\ud800","a":1}`, '["\ud800"]'])

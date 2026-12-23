@@ -130,7 +130,7 @@ function hasHighInteger(term) {
             return false;
     }
 }
-/** Row 807: the readers refuse an unpaired surrogate, so none is signed. */
+/** Row 807: authoring follows the frame readers' rule for text escapes. */
 function refuseUnpairedText(signed) {
     refuseUnpairedSurrogates(JSON.stringify(signed));
 }

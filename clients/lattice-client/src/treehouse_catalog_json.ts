@@ -1,5 +1,5 @@
 import {canonicalUint64Text, canonicalHighUint64Text} from "./uint64";
-import {refuseUnpairedSurrogates} from "./wire_json";
+import {parseOutsideJson} from "./wire_json";
 
 export const CATALOG_ARTIFACT_BYTES = 128 * 1024;
 type ParsedArtifact = {ok: true; value: unknown} |
@@ -39,9 +39,7 @@ export function parseCatalogArtifactJson(json: unknown): ParsedArtifact {
     return {ok: false, reason: "control_history_limit"};
   if (!integerTokens(json)) return {ok: false, reason: "malformed_catalog"};
   try {
-    const value: unknown = JSON.parse(json);
-    refuseUnpairedSurrogates(json);
-    return {ok: true, value};
+    return {ok: true, value: parseOutsideJson(json)};
   }
   catch { return {ok: false, reason: "malformed_catalog"}; }
 }

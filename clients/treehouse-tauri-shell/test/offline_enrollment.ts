@@ -57,7 +57,7 @@ for (const changed of [
   { ...doc, profiles: [{ ...doc.profiles[0], frames: doc.profiles[0].frames.filter((f: CarrierOpFrame) => f.id !== reference.id) }] },
   { ...doc, profiles: [{ ...doc.profiles[0], frames: doc.profiles[0].frames.map((f: CarrierOpFrame) => f.id === issued.frame.id ? { ...f, sig: Buffer.alloc(64).toString("base64") } : f) }] },
 ]) await invalid(json(changed));
-// Row 807: no string or key of an imported invitation holds an unpaired surrogate.
+// Row 807: imported invitations follow the frame readers' rule for text escapes.
 const spliced = (quoted: string, escape: string) => new TextEncoder().encode(quoted.slice(0, -1) + escape + '"');
 for (const match of [...text.matchAll(/"(?:[^"\\]|\\.)*"/g)]) {
   for (const escape of ["\\ud800", "\\udc00"]) {

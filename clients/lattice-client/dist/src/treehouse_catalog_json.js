@@ -1,5 +1,5 @@
 import { canonicalUint64Text, canonicalHighUint64Text } from "./uint64";
-import { refuseUnpairedSurrogates } from "./wire_json";
+import { parseOutsideJson } from "./wire_json";
 export const CATALOG_ARTIFACT_BYTES = 128 * 1024;
 /** Check only numeric spelling before conversion; JSON.parse owns syntax.
  * Quoted content, including escaped quotes and numeric-looking text, is opaque.
@@ -45,9 +45,7 @@ export function parseCatalogArtifactJson(json) {
     if (!integerTokens(json))
         return { ok: false, reason: "malformed_catalog" };
     try {
-        const value = JSON.parse(json);
-        refuseUnpairedSurrogates(json);
-        return { ok: true, value };
+        return { ok: true, value: parseOutsideJson(json) };
     }
     catch {
         return { ok: false, reason: "malformed_catalog" };

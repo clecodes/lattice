@@ -190,8 +190,8 @@ test("repeated entries and text escapes are read or refused as on the BEAM", () 
     });
     assert.deepEqual(disagreements, []);
 });
-// Row 807: the reader compares entries by value, as the canonical encoder orders them.
-test("the reader refuses a repeated entry exactly when the canonical encoder does", () => {
+// Row 807: one rule for repeated entries.
+test("the reader and the canonical encoder apply one rule for repeated entries", () => {
     const delegation = (ops, roles, extra = {}) => ["delegation", {
             id: "d", replica: "r", issuer: Buffer.alloc(32, 1).toString("base64"), audience: Buffer.alloc(32, 2).toString("base64"),
             parent_id: null, ops, roles, live: false, sig: Buffer.alloc(64, 3).toString("base64"), ...extra,
@@ -239,8 +239,8 @@ test("the reader refuses a repeated entry exactly when the canonical encoder doe
         }
     assert.ok(repeated > terms.length * 2);
 });
-// Row 807: the authoring side applies the readers' text rule before anything is signed.
-test("authoring refuses an unpaired surrogate before signing", async () => {
+// Row 807: authoring follows the frame readers' rule for text escapes.
+test("authoring follows the frame readers' rule for text escapes", async () => {
     let signed = 0;
     const signer = { publicKey: new Uint8Array(32).fill(1), sign: () => { signed++; return new Uint8Array(64); } };
     const replica = "replica:matter:refuse", cap = ["nil"];

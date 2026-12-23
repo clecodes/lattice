@@ -1218,7 +1218,7 @@ function decodeCarrierTerm(term, depth = maxTermDepth) {
     }
     throw new Error("malformed carrier term");
 }
-/** Row 807: a map names each key once and a mapset each element once, compared by value. */
+/** Row 807: one rule for repeated entries. */
 function refuseRepeated(terms) {
     if (new Set(terms.map(termIdentity)).size !== terms.length)
         throw new Error("repeated map key or mapset element");

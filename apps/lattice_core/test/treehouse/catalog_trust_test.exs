@@ -370,7 +370,7 @@ defmodule Treehouse.CatalogTrustTest do
              evaluate(state, fixture, histories: [%{history | frames: [changed_frame]}])
   end
 
-  test "an incoming copy of a retained frame that repeats a map entry is refused" do
+  test "an incoming copy of a retained frame follows the frame reader rule" do
     fixture = CatalogTrustVectors.fixture(0)
     state = prepared(fixture)
     [history] = state.histories

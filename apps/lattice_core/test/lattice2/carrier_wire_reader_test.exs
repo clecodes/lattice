@@ -1,6 +1,5 @@
 defmodule Lattice.CarrierWireReaderTest do
-  # Row 807: in an op frame a map names each key once and a mapset each element once,
-  # compared by value.
+  # Row 807: one rule for repeated entries in op frames.
   use ExUnit.Case, async: true
 
   alias Lattice.Carrier.Wire
@@ -43,18 +42,18 @@ defmodule Lattice.CarrierWireReaderTest do
   end
 
   @repeated [
-    {"a map entry written twice", ["map", [[@post, @one], [@post, @one]]]},
-    {"a map key with two values", ["map", [[@post, @one], [@post, @two]]]},
-    {"a map key in two integer spellings", ["map", [[@one, @post], [@one_text, @title]]]},
-    {"a repeated key inside a list", ["list", [["map", [[@post, @one], [@post, @two]]]]]},
-    {"a repeated key inside a map key", ["map", [[["map", [[@one, @one], [@one, @one]]], @two]]]},
-    {"a mapset element written twice", ["mapset", [@one, @one]]},
-    {"a mapset element in two integer spellings", ["mapset", [@one, @one_text]]},
-    {"a repeated element inside a tuple", ["tuple", [["mapset", [@post, @post]]]]}
+    ["map", [[@post, @one], [@post, @one]]],
+    ["map", [[@post, @one], [@post, @two]]],
+    ["map", [[@one, @post], [@one_text, @title]]],
+    ["list", [["map", [[@post, @one], [@post, @two]]]]],
+    ["map", [[["map", [[@one, @one], [@one, @one]]], @two]]],
+    ["mapset", [@one, @one]],
+    ["mapset", [@one, @one_text]],
+    ["tuple", [["mapset", [@post, @post]]]]
   ]
 
-  for {name, term} <- @repeated, position <- [:body, :cap] do
-    test "#{name} refuses the frame (#{position})" do
+  for {term, index} <- Enum.with_index(@repeated), position <- [:body, :cap] do
+    test "one rule for repeated entries: case #{index} (#{position})" do
       term = unquote(Macro.escape(term))
 
       frame =
@@ -67,7 +66,7 @@ defmodule Lattice.CarrierWireReaderTest do
     end
   end
 
-  test "delegations that differ only in the order of their names are one element" do
+  test "one rule for repeated entries: delegations" do
     set = ["mapset", [delegation(["post", "admit"], []), delegation(["admit", "post"], [])]]
     assert {:error, :malformed_op} = Wire.decode_op(frame(set))
   end
@@ -85,7 +84,7 @@ defmodule Lattice.CarrierWireReaderTest do
     end
   end
 
-  test "a delegation's own name lists are still read as sets" do
+  test "a delegation's own name lists are read as before" do
     term = delegation(["post", "post"], ["moderator", "moderator"])
     assert {:ok, op} = Wire.decode_op(frame(term))
     assert MapSet.to_list(op.body.ops) == [:post]

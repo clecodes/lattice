@@ -5282,7 +5282,6 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       ops.(parent),
       ops.(Map.put(good1, "unused", slot)),
       ops.(Map.put(good1, slot, 1)),
-      # A member a later one of the same name replaces.
       String.replace(ops.(good1), ~s("replica":), ~s("replica":"#{slot}","replica":),
         global: false
       ),
