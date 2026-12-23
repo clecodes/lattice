@@ -44,13 +44,18 @@ export function personActions(input: PersonActionsInput): PersonAction[] {
     out.push({ id: "remove", label: people.removeMember, confirm: people.confirmRemoveMember(input.name), confirmLabel: people.removeMemberConfirm });
   // One Group moderator (03): the replicas whose moderator is not yet theirs (the Space, and each held Thread), each of
   // which this key must be allowed to hand on. None left means they already hold it everywhere.
+  // Row 805: an ended Thread takes no handover, and an ended Group offers none at all.
+  const ended = (replica: string, reason: "group ended" | "thread ended") => {
+    const ability = abilities.replicas[replica]?.change_moderator;
+    return ability?.allowed === false && ability.reason === reason;
+  };
   const pending = [
     ...(entry.roles.includes("moderator") ? [] : [space]),
     ...Object.entries(input.threadModerators)
-      .filter(([, holder]) => holder !== entry.pubkey)
+      .filter(([replica, holder]) => holder !== entry.pubkey && !ended(replica, "thread ended"))
       .map(([replica]) => replica),
   ];
-  if (input.missingThreads.length === 0 && pending.length > 0 && pending.every((replica) => allowed(replica, "change_moderator")))
+  if (!ended(space, "group ended") && input.missingThreads.length === 0 && pending.length > 0 && pending.every((replica) => allowed(replica, "change_moderator")))
     out.push({ id: "make_moderator", label: people.makeModerator, confirm: people.confirmMakeModerator(input.name), confirmLabel: people.makeModeratorConfirm });
   if (allowed(space, "transfer_admin") && !entry.roles.includes("admin"))
     out.push({ id: "transfer_admin", label: people.transferAdmin, confirm: people.confirmTransferAdmin(input.name), confirmLabel: people.transferAdminConfirm });

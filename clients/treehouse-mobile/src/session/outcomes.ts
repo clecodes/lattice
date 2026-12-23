@@ -18,6 +18,12 @@ export const APPLICATION_DENIALS = {
 export type ApplicationDenial = (typeof APPLICATION_DENIALS)[keyof typeof APPLICATION_DENIALS];
 
 /**
+ * Row 805: the log an op would go into has been ended by its root (a verified tombstone), so nothing new is signed
+ * for it or saved. An ended Space refuses every Group action; a Thread command looks only at its Thread.
+ */
+export type EndedRefusal = "group ended" | "thread ended";
+
+/**
  * Capability and authority reasons the lattice-client judge gives a command op. Upstream exports no
  * closed type for them; this list is the app's, read from lattice-client's capability and quarantine
  * modules (2026-11-25). Any other judge reason maps to `quarantined`, so the union stays closed.
@@ -64,6 +70,7 @@ export type PostRefusal =
   | "history_invalid"
   | "identity_mismatch"
   | "removed"
+  | EndedRefusal
   | QuarantineReason;
 
 /** Text checks shared by post and edit, made before anything is signed. */
@@ -81,6 +88,7 @@ export type ThreadCommandRefusal =
   | "identity_mismatch"
   /** Row 638: this key was removed from the group (SessionStatus phase removed); nothing is signed. */
   | "removed"
+  | EndedRefusal
   | QuarantineReason;
 
 export type EditRefusal = ThreadCommandRefusal | TextRefusal;
@@ -223,6 +231,8 @@ export const CEREMONY_REFUSALS = [
   // Row 638: a former role holder is refused before anything is signed; a removed key signs nothing.
   "not_holder",
   "removed",
+  "group ended",
+  "thread ended",
   "identity_unavailable",
   "identity_mismatch",
   "history_invalid",

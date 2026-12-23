@@ -13,6 +13,10 @@ import type { Delivery, PostRefusalReason, Removed } from "../session/projection
 // "password", or a send time; and none of Plan 178's prohibited phrases. strings.test.mts enforces both.
 
 /** The one approved hosting sentence, short form for cards (01, "Hosting sentence"). */
+/** Row 805: a log its root has ended. Each says which one, and that nothing on this phone is lost. */
+export const THREAD_ENDED = "This thread has ended. Its history stays on this phone.";
+export const GROUP_ENDED = "This group has ended. Its history stays on this phone.";
+
 export const HOSTING_SENTENCE =
   "The relay keeps a readable copy of this group. Its operator can read it and can take the relay offline. " +
   "The relay cannot write messages in your name or change who is a member, and it cannot erase what is already on your phone.";
@@ -390,6 +394,8 @@ export const identityMismatchCopy: Record<IdentityMismatchReason, string> = {
  * One line per reason the timeline gives for `post`; a reason without a line fails `tsc`.
  */
 export const cannotPostCopy: Record<PostRefusalReason, string> = {
+  "thread ended": THREAD_ENDED,
+  "group ended": GROUP_ENDED,
   revoked_capability: "The admin took back posting in this thread from you. Only the admin can give it back.",
   lease_expired: "Your posting in this thread didn't renew in time. Ask the admin to renew it.",
   no_capability: "You were not given posting in this thread. Ask the admin.",
@@ -442,6 +448,8 @@ export const refusalCopy: Record<AllRefusalReasons, string> = {
   quarantined: "The group's rules would not count this.",
   // Row 638: a removed key, member actions and role handovers.
   removed: "You were removed from this group, so this phone signs nothing in it.",
+  "thread ended": THREAD_ENDED,
+  "group ended": GROUP_ENDED,
   transfer_not_holder: "That role had already moved to someone else.",
   double_transfer: "That role was handed on twice at once. Only one handover counts.",
   invalid_transfer: "That role handover is not valid.",
@@ -615,6 +623,8 @@ export const ceremonyRefusalCopy: Record<CeremonyRefusal, string> = {
   no_capability: "This phone can't do this in this group.",
   not_holder: "Only the current admin can do this. That role has moved to someone else.",
   removed: "You were removed from this group, so this phone signs nothing in it.",
+  "thread ended": THREAD_ENDED,
+  "group ended": GROUP_ENDED,
   identity_unavailable: "This phone's key is not available right now.",
   identity_mismatch: "The key on this phone doesn't match the saved group. Nothing was signed.",
   history_invalid: HISTORY_INVALID,

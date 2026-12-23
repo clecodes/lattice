@@ -20,6 +20,7 @@ import {
 import type { CarrierOpFrame, CarrierOpSigner, TreehouseOfferThread, TreehouseProduct } from "@treetopdevs/lattice-client";
 import { ceremonyRefusal, ok, quarantineReason, refuse } from "../outcomes";
 import type { CeremonyRefusal, Outcome } from "../outcomes";
+import { endedRefusal } from "../projections/replica_view";
 import { holderRefusal } from "./pipeline";
 import type { CommandContext } from "./pipeline";
 
@@ -50,6 +51,7 @@ export interface InvitationReview {
 /** What the held frames say about one recipient's admission (admin side; found again on resume). */
 export interface AdmissionFacts {
   invitationId: string;
+  /** The invitation's scoped Threads that have not ended (row 805): the ones an admission can still grant in. */
   threads: string[];
   invitationOnRelay: boolean;
   admitId: string | null;
@@ -73,6 +75,11 @@ function threadFrames(ctx: CommandContext): Record<string, CarrierOpFrame[]> {
       .filter((r) => r.product === "Treehouse.Thread")
       .map((r) => [r.replica, [...(ctx.store.profile(r.replica)?.frames ?? [])]]),
   );
+}
+
+/** Row 805: a held Thread its root has ended takes no grant. */
+function threadEnded(replica: string, frames: readonly CarrierOpFrame[]): boolean {
+  return endedRefusal(replica, "Treehouse.Thread", frames) !== null;
 }
 
 function archived(frames: readonly CarrierOpFrame[] | undefined): boolean {
@@ -128,8 +135,14 @@ const schemaOf = (product: TreehouseProduct) => (product === SPACE ? treehouseSp
  * candidate is judged before any is saved.
  */
 function judgeNow(ctx: CommandContext, candidates: readonly { product: TreehouseProduct; frame: CarrierOpFrame }[]): CeremonyRefusal | null {
+  // Row 805: every step judged here is a Group action, even one whose only frames are Thread grants.
+  const space = spaceOf(ctx);
+  const groupEnded = space === null ? null : endedRefusal(space.replica, SPACE, space.frames);
+  if (groupEnded !== null) return groupEnded;
   for (const { product, frame } of candidates) {
     const held = ctx.store.profile(frame.replica)?.frames ?? [];
+    const ended = endedRefusal(frame.replica, product, held);
+    if (ended !== null) return ended;
     const ops = carrierOpsToSemanticOps([...held, ...candidates.filter((c) => c.frame.replica === frame.replica).map((c) => c.frame)], {}, treehouseCommandDecoders(product));
     const verdict = materialize(schemaOf(product), ops).quarantineReasons.get(frame.id);
     if (verdict !== undefined) return ceremonyRefusal(quarantineReason(verdict));
@@ -161,6 +174,9 @@ export async function issueInvitation(
   if (signer === null) return refuse("identity_unavailable");
   const space = spaceOf(ctx);
   if (space === null) return refuse("no_capability");
+  // Row 805: before the reuse below, so an ended Group hands no invitation out.
+  const ended = endedRefusal(space.replica, SPACE, space.frames);
+  if (ended !== null) return refuse(ended);
   if (!routed.includes(space.replica)) return refuse("routes_not_configured");
   // Row 638: a former admin is refused before the reuse below, so it is never told an invitation was reused.
   if (holderRefusal(ctx, space.replica, "issue_invitation") !== null) return refuse("not_holder");
@@ -225,6 +241,8 @@ export async function admitAndGrant(
   if (signer === null) return refuse("identity_unavailable");
   const space = spaceOf(ctx);
   if (space === null) return refuse("no_capability");
+  const ended = endedRefusal(space.replica, SPACE, space.frames);
+  if (ended !== null) return refuse(ended);
   if (holderRefusal(ctx, space.replica, "admit_member") !== null) return refuse("not_holder");
   if (memberCapability(space.frames, ctx.myKey()!, space.replica, { product: SPACE, command: "admit_member" }) === null)
     return refuse("no_capability");
@@ -241,6 +259,9 @@ export async function admitAndGrant(
     const live = liveTreehouseDelegations("Treehouse.Thread", threads[replica] ?? [], replica);
     const covers = (audience: string) => live.some((d) => d.audience === audience && MEMBER_OPS.every((op) => d.ops.includes(op)));
     if (covers(acceptance.recipient)) continue;
+    // Row 805: an ended Thread's grant is dropped below, so it needs no key policy while lattice-client can still
+    // author one to drop (it refuses the whole admit otherwise).
+    if (covers(me) && threadEnded(replica, threads[replica] ?? [])) continue;
     // Row 641 (demo composition only): this key's own live delegation there lets lattice-client chain the grant.
     if (ctx.chainedThreadGrants === true && covers(me)) continue;
     return refuse("thread_key_unavailable");
@@ -251,17 +272,20 @@ export async function admitAndGrant(
   } catch (error) {
     return refuse(ceremonyRefusal(error));
   }
-  const frames = [...(authored.admit ? [authored.admit] : []), ...authored.grants.map((g) => g.frame)];
+  // Row 805: a grant for a Thread that has ended (before this step or while custody signed) is discarded here:
+  // never stored, never sent. The check and the save run on the frames held now.
+  const grants = authored.grants.filter((g) => !threadEnded(g.replica, ctx.store.profile(g.replica)?.frames ?? []));
+  const frames = [...(authored.admit ? [authored.admit] : []), ...grants.map((g) => g.frame)];
   if (frames.length === 0) return ok({ admit: null, grants: [] });
   const judged = judgeNow(ctx, [
     ...(authored.admit ? [{ product: SPACE as TreehouseProduct, frame: authored.admit }] : []),
-    ...authored.grants.map((g) => ({ product: "Treehouse.Thread" as TreehouseProduct, frame: g.frame })),
+    ...grants.map((g) => ({ product: "Treehouse.Thread" as TreehouseProduct, frame: g.frame })),
   ]);
   if (judged) return refuse(judged);
   const failed = await save(ctx, frames);
   if (failed) return refuse(failed);
   ctx.nudge();
-  return ok({ admit: authored.admit?.id ?? null, grants: authored.grants.map((g) => g.frame.id) });
+  return ok({ admit: authored.admit?.id ?? null, grants: grants.map((g) => g.frame.id) });
 }
 
 /** Joiner: review the invitation in the held Space frames (no signature). */
@@ -286,7 +310,8 @@ export function reviewInvitation(
     review.admitted &&
     review.threads.every((replica) => {
       const frames = ctx.store.profile(replica)?.frames ?? [];
-      return memberCapability(frames, key, replica, { product: "Treehouse.Thread", command: "post" }) !== null;
+      // Row 805: an ended Thread takes no post from anyone, so joining does not wait for one there.
+      return threadEnded(replica, frames) || memberCapability(frames, key, replica, { product: "Treehouse.Thread", command: "post" }) !== null;
     });
   return ok({ invitationId: review.invitationId, threads: review.threads, admitted: review.admitted, canPostEverywhere });
 }
@@ -299,6 +324,9 @@ export async function signAcceptance(
 ): Promise<Outcome<string, CeremonyRefusal>> {
   const reviewed = reviewInvitation(ctx, invitationId, offerThreads);
   if (!reviewed.ok) return reviewed;
+  const held = spaceOf(ctx)!;
+  const ended = endedRefusal(held.replica, SPACE, held.frames);
+  if (ended !== null) return refuse(ended);
   const signer = await signerOf(ctx);
   if (signer === null) return refuse("identity_unavailable");
   const space = spaceOf(ctx)!;
@@ -335,7 +363,8 @@ export function admissionFacts(ctx: CommandContext, recipient: string, invitatio
     (op) => op.kind === "command" && op.command === "admit_member" && op.commandArgs?.[0] === chosen.invitationId && op.commandArgs[1] === recipient,
   );
   const grants: { replica: string; id: string }[] = [];
-  for (const replica of chosen.threads) {
+  const scoped = chosen.threads.filter((replica) => !threadEnded(replica, ctx.store.profile(replica)?.frames ?? []));
+  for (const replica of scoped) {
     const frames = ctx.store.profile(replica)?.frames ?? [];
     const grant = liveTreehouseDelegations("Treehouse.Thread", frames, replica).find(
       (d) => d.audience === recipient && MEMBER_OPS.every((op) => d.ops.includes(op)),
@@ -345,14 +374,14 @@ export function admissionFacts(ctx: CommandContext, recipient: string, invitatio
   }
   return {
     invitationId: chosen.invitationId,
-    threads: chosen.threads,
+    threads: scoped,
     invitationOnRelay: onRelay(ctx, space.replica, chosen.invitationId),
     admitId: admit?.id ?? null,
     grantIds: grants.map((g) => g.id),
     admissionOnRelay:
       admit !== undefined &&
       onRelay(ctx, space.replica, admit.id) &&
-      grants.length === chosen.threads.length &&
+      grants.length === scoped.length &&
       grants.every((g) => onRelay(ctx, g.replica, g.id)),
   };
 }

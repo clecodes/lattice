@@ -10,7 +10,7 @@ import { pubkeyFingerprint } from "../session/key_check";
 import { keyFromParam } from "../ui/route_param";
 import { ArtifactBox, Body, Button, ErrorLine, Page } from "../ui/OnboardingParts";
 import { useSession } from "../ui/SessionProvider";
-import { inviteFlow, NO_GROUP_YET, refusalCopy } from "../ui/strings";
+import { GROUP_ENDED, inviteFlow, NO_GROUP_YET, refusalCopy } from "../ui/strings";
 import { usePalette } from "../ui/theme";
 import { useReadModel } from "../ui/useReadModel";
 
@@ -34,6 +34,7 @@ export default function Invite(): React.JSX.Element {
   const pill = useReadModel((m) => m.linkStatus.pill);
   // The ceremony is offered only to a key that can issue an invitation in the held Space now (row 624 review).
   const canInvite = useReadModel((m) => (m.group ? m.abilities.replicas[m.group.replica]?.issue_invitation?.allowed === true : false));
+  const groupEnded = useReadModel((m) => m.group?.ended === true);
   // The offer is held with the saga and invitation it was handed out for, and shown only while both still match
   // the active view: a swapped saga (role or Space switch) or a replaced invitation never shows the old artifact,
   // not even for the one render before the reset effects below run.
@@ -173,7 +174,7 @@ export default function Invite(): React.JSX.Element {
   );
 
   if (!admin) return <Page title={inviteFlow.screenTitle}>{<Body>{NO_GROUP_YET}</Body>}</Page>;
-  if (!canInvite) return <Page title={inviteFlow.screenTitle}>{<Body>{refusalCopy.no_capability}</Body>}</Page>;
+  if (!canInvite) return <Page title={inviteFlow.screenTitle}>{<Body>{groupEnded ? GROUP_ENDED : refusalCopy.no_capability}</Body>}</Page>;
   return (
     <Page title={screen.title} testID={`invite-${screen.panel}`}>
       <Body>{screen.body}</Body>

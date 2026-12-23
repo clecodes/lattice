@@ -30,6 +30,8 @@ export interface GroupSummary {
   /** The invitation scope cap the shells enforce today (TREEHOUSE_LITE_THREAD_CAP); 03 records the gap. */
   inviteScopeCap: number;
   initialization: TreehouseInitialization;
+  /** Row 805: the Space's root has ended it: every Group action refuses, live Threads stay writable. */
+  ended: boolean;
 }
 
 export interface GroupSummaryInputs {
@@ -92,5 +94,6 @@ export function projectGroupSummary(inputs: GroupSummaryInputs): GroupSummary | 
     threads,
     inviteScopeCap: TREEHOUSE_LITE_THREAD_CAP,
     initialization: initializationOf(space),
+    ended: space.ended !== null,
   };
 }

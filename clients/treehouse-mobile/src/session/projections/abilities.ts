@@ -1,6 +1,7 @@
 import { authorityRole, treehouseCommandDecoders, treehouseCommandOpStatus, treehouseCommandRoles, treehouseSpaceSchema, treehouseThreadSchema } from "@treetopdevs/lattice-client";
 import type { CarrierDelegation, Op, ReplicaSchema } from "@treetopdevs/lattice-client";
 import type { ReplicaView } from "./replica_view";
+import type { EndedRefusal } from "../outcomes";
 
 // Abilities (03): per held replica, per command, whether this key could author it now. Composed only from
 // synchronous lattice-client outputs, the way the Tauri shell's snapshot composes them:
@@ -17,7 +18,7 @@ import type { ReplicaView } from "./replica_view";
 // to memberCapability for every key and command over the vectors. Target-dependent checks (wrong author,
 // already tombstoned, invitation scope) are not per-command; the pipeline's pre-judge still runs.
 
-export type AbilityRefusal = "identity_unavailable" | "no_capability" | "not_holder" | "archived thread" | "removed";
+export type AbilityRefusal = "identity_unavailable" | "no_capability" | "not_holder" | "archived thread" | "removed" | EndedRefusal;
 
 export type Ability = { allowed: true } | { allowed: false; reason: AbilityRefusal };
 
@@ -87,6 +88,8 @@ function holderField(schema: ReplicaSchema, role: string): string | null {
 }
 
 export function abilityOf(view: ReplicaView, myKey: string | null, command: string): Ability {
+  // Row 805: an ended log takes nothing from any key, so this is said before anything about the key.
+  if (view.ended !== null) return refused(view.ended);
   if (myKey === null) return refused("identity_unavailable");
   const roles = treehouseCommandRoles(view.product, command);
   const permits = view.live.some(
@@ -162,6 +165,7 @@ export function roleParent(view: ReplicaView, myKey: string | null, role: string
  * it is the command's own check.
  */
 export function roleTransferAbility(view: ReplicaView, myKey: string | null, action: RoleTransferAction): Ability {
+  if (view.ended !== null) return refused(view.ended);
   if (myKey === null) return refused("identity_unavailable");
   const role = ROLE_TRANSFERS[action];
   if (!view.live.some((d) => d.audience === myKey && d.roles.includes(role))) return refused("no_capability");

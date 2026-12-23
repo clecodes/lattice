@@ -65,6 +65,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | M2.3 QR | todo | - | |
 | M2.4 People tab, invite screens, revoke | doing (M2 exit run on two simulators ran its beats on 2026-11-30 with scaffolding: the admin was the demo-founder role and the joiner key reached the relay manifest through the relay script, so "through the app alone" was not met as written; open: QR is M2.3, Person Save and Clear not run on a device; the first-tap problem on Create invitation did not recur in simulator pass 2 (Known gaps)) | Simulator | M2 exit run (`docs/treehouse-mobile/evidence/m2_exit_record.md`, `m2_exit_01` to `m2_exit_25`, `m2_exit_observer.txt`): fresh joiner install on C6AA2B68, admin on 0CD290A4, local relay; People roster with the petname, an invitation in progress, Revoke of an unused invitation, Person screen, joiner relaunch at Show your acceptance (operator's account; the committed before, after and copied acceptance files are byte-identical, but no still shows the relaunch); observer (no app imports, shared judge) counts one `issue_invitation`, one `admit_member`, one Thread grant and the post for the joiner, and one `revoke_invitation` of the other key's invitation, 0 not counted. Earlier, Core: PR review round 1 (ceremony scope, spent invitations, Cancel signs nothing) and round 2 (stuck admitted ceremonies end or restart, stale Done copy, Invite screen guards): `admin_scope.test.mts` 11/11 (scripted session), see Log. `revoke_invitation.test.mts` 4/4, `invite_screen.test.mts` 7/7 (the Admit panel after a refusal now also offers Revoke), `people_tab.test.mts` 5/5, `admin_app_ceremony.test.mts` 1/1 (Core twin of the exit run over the loopback relay), `loopback_demo.test.mts` 3/3, `app_session.test.mts` 13/13, `ceremony_saga.test.mts` 6/6, `ceremony_crash.test.mts` 32/32 alone plus 3 new revoke and step-gap cases; the screens' Simulator evidence is the M2 exit run above (Person Save and Clear typecheck only) |
 | M2.5 Member management | doing (row 638: commands, Person actions with confirmations, removed-phase refusal and removal line, petnames read model, all at Core; nothing in this row was seen on a simulator, so the Simulator gate of 06 is not met) | Core | `people_commands.test.mts` 22/22, `person_screen.test.mts` 5/5 (with the petnames read model; review round 1 added the missing-Thread, grants-during-signing, roleParent-order and Person-action cases; round 2 a grant between the saves, `removal_incomplete`, a recipient removed and a Thread added while custody signs), `people_vectors.test.mts` 3/3 (Sim `treehouse_space_roles` and `treehouse_space_membership` at the two frontiers Sim publishes per vector, plus the causal past of the removal, whose expected members are replayed from Sim's full-frontier events, and the pre-sign holder gate against a really signed candidate), `started_group_people.test.mts` 2/2, `people_two_phones.test.mts` 5/5 (local BEAM relay, two admitted phones, observer pull judged by `observeTreehouse`); `npm run demo:people` prints PEOPLE_DEMO OK |
+| Row 805 ended log is read-only | done (Core; screens not rendered; no simulator or device run) | Core | `ended_log.test.mts` 7/7 |
 | M3 polish and first phones | todo | - | |
 | M4 Android | todo | - | |
 
@@ -85,6 +86,9 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Row 641: a Space slot can be spent for good | if the pool fills between the two claims the Space stays reserved with no Thread (`full_after_space`); slots are never given back; the operator reset is removing `<dir>/slots` | row 623, row 641 |
 | Row 641: BEAM reader not run on the chained grant | Elixir `Authority.analyze` has not judged root, founder and member over an unpinned bounded Thread; the TypeScript judge and the slot smoke (root to member) agree | row 641 follow-up |
 | Row 641: screens not rendered | Choose's Start, the Start screen and the reconnect into the Group ran only as typed code and pure views; no simulator run | row 641 follow-up |
+| Row 805: an ended Thread can still stop an admit | from reading lattice-client, not tested: its admit helper authors a grant for every scoped Thread before this app drops the ended ones, so a Thread where this key holds no grant to author from (or the joiner has a revoked or lapsed one) refuses the whole admit | row 805 follow-up |
+| Row 805: ops already in the outbox | an op signed before the tombstone arrived is still sent and judged as before; a tombstone landing between the last check and the queued store write is not seen | row 805 |
+| Row 805: screens not rendered | the thread footer, Group banner and Invite line ran only as typed code and pure helpers | row 805 |
 | G-2 no self-service replica provisioning | no Start a group, New thread or rollover | 05 |
 | Simulator evidence lives in a clearable scratchpad | the session scratchpad was emptied once between M1a.7 stages, losing every `m01_*`, `m1a2_*`, `m1a5_*` and `m1a7s1_*` screenshot; the M0 and M1a rows cite only `m1a7s3_*` files, which can be lost the same way; M1b rows cite durable copies in `docs/treehouse-mobile/evidence/` | M3 |
 | Carry-over never ran on a device | the loopback keys have no M0 snapshot; `carryOverLegacyProfiles` is Core only | M3 |
@@ -199,6 +203,20 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 ## Log
 
 Newest first.
+
+### 2026-12-23 · feat(treehouse-mobile): read-only ended log, and say which (row 805)
+
+A verified tombstone by a log root (lattice-client `replicaTombstoned`, the BEAM rule) now stops this app from signing
+or saving into that log. The command pipeline, the role-transfer and removal pre-judge and the enrollment save ask
+about the frames held just before saving; post, issue, admit and accept also refuse before custody signs. Abilities
+refuse `thread ended` or `group ended`. An ended Group refuses every Group action while its live Threads stay writable;
+an ended Thread is skipped by moderator change, removal, admit grants and the joined checks. History, sync, export and
+other logs are unchanged. The thread footer, the Group banner and the Invite screen say which one ended. One commit holds
+both the session and the copy steps: the copy maps are typed per refusal, so they could not be split.
+Known limits (see Known gaps): read from lattice-client and not exercised by a test, an ended Thread where this key
+holds no grant to author from still stops the whole admit; screens are checked only through their pure helpers.
+Ran: `tsc --noEmit` (exit 0), `npm test` in clients/treehouse-mobile (568 of 568 pass, 7 of them new in
+`ended_log.test.mts`, which failed before the change). Not run: any smoke script, Simulator or device. Tier: Core.
 
 ### 2026-12-22 · test: stop a leaked client and read all of a failed start (row 742 review)
 

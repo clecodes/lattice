@@ -4,7 +4,7 @@ import { useSession } from "./SessionProvider";
 import { usePalette } from "./theme";
 import { useReadModel } from "./useReadModel";
 import { problemTitle } from "./problem_copy";
-import { linkPillLabel, recovery, threadsTab, waitingSuffix } from "./strings";
+import { GROUP_ENDED, linkPillLabel, recovery, threadsTab, waitingSuffix } from "./strings";
 import { NO_GROUP_YET, NO_RELAY_ACCESS, relayAccess } from "./trust_card";
 
 // The banners every placeholder screen shows (M1a.7): the link pill, the connect error and notice, and the
@@ -48,6 +48,7 @@ export function SessionBanner({ compact = false }: { compact?: boolean }): React
       {/* Shown with the relay banner too: a refused route is never a command error (link_commands), so the error is another fact. */}
       {error ? <Text style={[styles.banner, { backgroundColor: c.error }]}>{error}</Text> : null}
       {notice ? <Text style={[styles.banner, { backgroundColor: c.warn }]}>{notice}</Text> : null}
+      {group?.ended ? <Text testID="group-ended" style={[styles.banner, { backgroundColor: c.warn }]}>{GROUP_ENDED}</Text> : null}
       {problem && status ? (
         <View testID="problem" style={[styles.card, { backgroundColor: c.surface, borderColor: c.error }]}>
           <Text style={[styles.title, { color: c.text }]}>{problemTitle(status)}</Text>
