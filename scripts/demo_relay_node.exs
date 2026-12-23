@@ -21,19 +21,21 @@
 # labelled pool of up to 16 demo slots, claimed through `POST /demo/slots/claim` on the same
 # loopback listener by a demo-admitted key holding a bounded Treehouse Space or Thread
 # genesis. Each claimed slot is its own loopback carrier instance (port base + slot number,
-# or an ephemeral port when the base is 0). Slot claims and logs live under the directory
-# and survive restarts. The relay operator can read every stored operation in every slot
-# and can withhold any of them; every admitted key (anyone can admit one) can read every
-# slot. Once the slot owner runs it prints `DEMO_SLOT_LIMITS ...` (row 642: the effective
-# per-slot ceiling and cutoff and the slot pool's volume bound), then
-# `DEMO_SLOTS_READY <claimed>/<total>`. `--slot-*` without `--slots-dir` is a usage error.
+# or an ephemeral port when the base is 0; --slot-public-origin needs a non-zero base).
+# Slot claims and logs live under the directory and survive restarts. The relay operator
+# can read every stored operation in every slot and can withhold any of them; every
+# admitted key (anyone can admit one) can read every slot. Once the slot owner runs it
+# prints `DEMO_SLOT_LIMITS ...` (row 642: the effective per-slot ceiling and cutoff and the
+# slot pool's volume bound), then `DEMO_SLOTS_READY <claimed>/<total>`. `--slot-*` without
+# `--slots-dir` is a usage error.
 
 usage = fn ->
   IO.puts(
     :stderr,
     "usage: demo_relay_node.exs <manifest.json> --admit-instances <name,name> " <>
       "--admit-port <0..65535> [--slots-dir <path> [--slot-base-port <0 or 1..65519>] " <>
-      "[--slot-public-origin <https origin>]] (demo scaffolding; loopback admit endpoint)"
+      "[--slot-public-origin <https origin>, needs a non-zero slot base port]] " <>
+      "(demo scaffolding; loopback admit endpoint)"
   )
 
   System.halt(64)
