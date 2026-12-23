@@ -1036,14 +1036,13 @@ defmodule LatticeCarrierServer.DemoSlots do
       with %{replica: replica, product: product} <- Map.get(state.claims, n),
            {:ok, pub} <- Map.fetch(state.pubs, n),
            pid when is_pid(pid) <- GenServer.whereis(Holder.via(DemoSlots.instance(n))),
-           true <- listening?(n),
-           {:ok, url} <- url(n, state) do
+           {:ok, port} <- listen_port(n) do
         %{
           scaffolding: "demo",
           slot: n,
           product: Atom.to_string(product),
           replica: replica,
-          url: url,
+          url: url(n, port, state),
           peer_realm: realm(n),
           peer_pubkey: Base.encode64(pub),
           root_realm: DemoSlots.root_realm()
@@ -1053,24 +1052,30 @@ defmodule LatticeCarrierServer.DemoSlots do
       end
     end
 
-    # The holder starts before its listener and can outlive it. Ranch keeps the
-    # stored port of a listener supervisor that died abnormally, so its status
-    # is asked too; both fail when the listener is gone.
-    defp listening?(n) do
-      :ranch.get_status(Listener.ref(DemoSlots.instance(n))) == :running and
-        is_integer(LatticeCarrierServer.port(DemoSlots.instance(n)))
-    catch
-      _kind, _reason -> false
-    end
+    # The holder starts before its listener and can outlive it. Ranch answers
+    # status and port from its own records, which can name a listener with no
+    # socket, so the socket itself is asked: the live acceptors supervisor
+    # holds it (ranch 2.2). Anything unexpected is down.
+    defp listen_port(n) do
+      sup = :ranch_server.get_listener_sup(Listener.ref(DemoSlots.instance(n)))
 
-    defp url(n, %{public_origin: "https://" <> host}),
-      do: {:ok, "wss://#{host}/ws/slot/#{DemoSlots.label(n)}"}
-
-    defp url(n, _state) do
-      {:ok, "ws://127.0.0.1:#{LatticeCarrierServer.port(DemoSlots.instance(n))}/carrier"}
+      with {_id, acceptors, _type, _modules} when is_pid(acceptors) <-
+             List.keyfind(:supervisor.which_children(sup), :ranch_acceptors_sup, 0),
+           {:dictionary, dictionary} <- Process.info(acceptors, :dictionary),
+           {:lsockets, [{_n, socket} | _]} <- List.keyfind(dictionary, :lsockets, 0),
+           {:ok, port} <- :inet.port(socket) do
+        {:ok, port}
+      else
+        _down -> :error
+      end
     catch
       _kind, _reason -> :error
     end
+
+    defp url(n, _port, %{public_origin: "https://" <> host}),
+      do: "wss://#{host}/ws/slot/#{DemoSlots.label(n)}"
+
+    defp url(_n, port, _state), do: "ws://127.0.0.1:#{port}/carrier"
 
     defp refill(%{limits: %{claims_per_hour: rate}} = state, now) do
       elapsed = max(now - state.refilled_at, 0)

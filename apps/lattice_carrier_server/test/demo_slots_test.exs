@@ -909,6 +909,51 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       end
     end
 
+    # Ranch calls a listener running whose acceptors child was deleted, and
+    # keeps its stored port.
+    test "a public-origin slot without a listen socket is not routed", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      %{prepared: prepared, holder: holder} = claim_public_slot!(manifest, slots_dir)
+
+      ref = LatticeCarrierServer.Listener.ref({:demo_slot, 1})
+      sup = :ranch_server.get_listener_sup(ref)
+      port = LatticeCarrierServer.port({:demo_slot, 1})
+
+      :ok = Supervisor.terminate_child(sup, :ranch_acceptors_sup)
+      :ok = Supervisor.delete_child(sup, :ranch_acceptors_sup)
+
+      assert {:error, :econnrefused} = :gen_tcp.connect({127, 0, 0, 1}, port, [], 1_000)
+      assert :ranch.get_status(ref) == :running
+      assert LatticeCarrierServer.port({:demo_slot, 1}) == port
+      assert GenServer.whereis(Holder.via({:demo_slot, 1})) == holder
+
+      assert {503, %{"error" => "unavailable"}, _} = post_claim(prepared.genesis)
+      assert DemoSlots.route(1) == nil
+    end
+
+    test "a loopback slot with a suspended listener is not routed until it resumes", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+      prepared = space_genesis(a)
+      assert {200, _, _} = post_claim(prepared.genesis)
+      ref = LatticeCarrierServer.Listener.ref({:demo_slot, 1})
+
+      :ok = :ranch.suspend_listener(ref)
+      assert {503, %{"error" => "unavailable"}, _} = post_claim(prepared.genesis)
+      assert DemoSlots.route(1) == nil
+
+      :ok = :ranch.resume_listener(ref)
+      port = LatticeCarrierServer.port({:demo_slot, 1})
+      assert {200, reply, _} = post_claim(prepared.genesis)
+      assert reply["url"] == "ws://127.0.0.1:#{port}/carrier"
+    end
+
     test "a failed directory sync after the claims rename answers 503 and fences new claims until the next boot",
          %{manifest: manifest, slots_dir: slots_dir} do
       Application.put_env(:lattice_carrier_server, :demo_slots_durability, __MODULE__.UnsyncedDir)
