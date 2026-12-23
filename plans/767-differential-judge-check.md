@@ -5,10 +5,12 @@ Security review 2026-12-08, finding M12 and the post-AI section.
 
 ## Status
 
-TODO. One pull request. It adds a tool and a nightly workflow and changes no judge, codec or
+BUILT. One pull request. It adds a tool and a nightly workflow and changes no judge, codec or
 carrier code. The run reports only: it has no `pull_request` trigger and is not a required
 check. Row 771 turns it into a bounded gating run after rows 768, 769, 770 and 717 land.
-It is built on a local branch and pushed only after row 769 has merged (decision D-1005).
+It was built on a local branch and is pushed after row 769, which has merged (decision D-1005).
+The sections from Current state to Steps describe `b15c7c6b` and the original order of work.
+Where the tool was built differently, the Design below says what it does now.
 
 ## Why this matters
 
@@ -104,9 +106,10 @@ Corpus file. One JSON file. A case is one small history and its variants:
                 "variants": [{"name": "base", "frames": ["<base64>", "<base64>"]}]}]}
 
 Each frame is the base64 of the exact JSON text of one frame. Each runtime decodes the base64
-and parses the text with the parser its product uses (`Jason.decode/1`, `JSON.parse`), so
-nothing crosses the boundary already decoded. A variant is a second copy of the same history
-that differs only on the wire. Only the classes `deps` and `map` have variants.
+and parses the text with the parser its product uses (`Jason.decode/1`; in TypeScript
+`parseCarrierMessage`, since row 769), so nothing crosses the boundary already decoded. A
+variant is a second copy of the same history that differs only on the wire. Only the classes
+`deps` and `map` have variants.
 
 Profiles. A profile is a replica module with the matching TypeScript schema and decoders.
 `matter` is `Township.Matter` on a replica id made by `Sim.create_replica/3` (the legacy id
@@ -162,59 +165,63 @@ Report. Each runtime writes JSON Lines, one line per case variant, with sorted k
      "state": {"digest": "<sha256 hex>", "fields": {"title": "<sha256 hex>"}}}
 
 - `parse`: the JSON text parsed. `admit`: the admit function accepted the frame. `authentic`:
-  id and signature verify (null when not admitted). Only accepted or refused is compared,
-  because the BEAM has one refusal reason and TypeScript throws messages.
+  id and signature verify (null when not admitted). No refusal message is compared, because
+  the BEAM has one refusal reason and TypeScript throws messages.
 - `verdict` is `honoured`, `quarantined`, `pending` (a dependency is missing) or `rejected`;
   `reason` is the quarantine reason name. Each runtime judges the frames it admitted. BEAM:
   `reasons` and `quarantine` from `Authority.analyze/2`, plus the report of `Sync.deliver/3`.
   TypeScript: `quarantine` and `quarantineReasons` from `materialize`; the peer marks an op
   `pending` when a dependency was not admitted and leaves it out through `included`.
 - `state` comes from a projection this tool owns. BEAM: each field of `__lattice_fields__/0`
-  and each holder in the analysis is encoded as a typed tree: a binary as `{"b": hex}`, an
-  integer as `{"i": decimal text}`, an atom as `{"a": name}`; lists, tuples, sets and maps
-  (pairs sorted by encoded key) as tagged nodes. Never pass a state binary through Jason as
+  and each holder in the analysis is encoded as a typed tree: a binary as `["b", hex]`, an
+  integer as `["i", decimal text]`, an atom as `["a", name]`; lists, tuples, sets and maps
+  (pairs sorted by encoded key) as tagged nodes. A value of any other kind is a crash in stage
+  `project` on both sides. Never pass a state binary through Jason as
   text. TypeScript: a string as the hex of its UTF-8 bytes, a number or bigint as decimal
   text. Holders are compared as public keys, so pass an empty `realmByPubkey`. `state_json/3`
   shows how each product names fields and holders. Do not weaken the projection to make the
   runtimes agree: if one of them cannot hold a value exactly, that is a result to report.
-- `crash` names the stage that raised or threw, or is `no_result` when the peer wrote no line
-  (the runner stops a peer after 10 minutes). Tell the coordinator privately of a BEAM crash.
+- `crash` names the stage that raised or threw; what the stages before it decided is kept. A
+  missing line, or a peer stopped after 10 minutes, is a harness failure. Tell the coordinator
+  privately of a BEAM crash.
 
-Comparison. For each case the runner compares these dimensions in order and reports only the
-first that differs: `crash`, `decode` (the `parse`, `admit` and `authentic` values of each
-frame), `verdict`, `reason`, `state`. It runs two comparisons: BEAM against TypeScript for
-every variant, and the base variant against each other variant inside one runtime, because a
-wire variant keeps every op id and so must not change a verdict or the state. The runner also
+Comparison. Two documents agree when their digests are equal; nothing else decides it. The
+runner compares the BEAM with TypeScript for every variant (`cross`), and the base variant with
+each other variant inside one runtime (`beam_variant`, `peer_variant`), because a wire variant
+keeps every op id and so must not change a verdict or the state. A record is one variant and one
+kind of comparison. Its label names every part that differs, of `crash`, `decode` (the `parse`,
+`admit` and `authentic` values of each frame), `verdict`, `reason` and `state`. The runner also
 counts, per odd class, the odd ops the BEAM refused at admission, quarantined and honoured:
 the reach counts. An odd class that reaches none of the outcomes it declares fails the harness.
 
 Allowlist. `apps/lattice_core/test/support/judge_differential/known.json` lists entries:
 
-    {"class": "LABEL", "dimension": "DIMENSION", "row": 0, "cases": 0}
+    {"class": "LABEL", "kind": "KIND", "label": "PARTS", "row": 0, "records": 0, "digest": "HEX"}
 
-An entry (placeholders shown) says: with the committed seed list, exactly `cases` cases of
-this class disagree in this dimension, and ledger row `row` tracks it. It names no input and
-no reason. A case counts once, under its earliest differing dimension over both comparisons.
-More or fewer cases than pinned, an entry that matches nothing, and a disagreement with no
-entry all fail the run. A disagreement that is not among the cases in the 2026-12-08 review
-gets `row` 767 until the coordinator files a row. Exit codes: 0 when every disagreement is
-pinned; 1 for a disagreement or count outside the allowlist; 2 for a harness failure: a
-`baseline` disagreement, an odd class with no reach, a corpus digest other than the one
-recorded in `seeds.json` (once one is recorded), or a peer that did not start.
+An entry (placeholders shown) says: with the committed seed list, exactly `records` records of
+this class, kind and label exist, their documents have this combined digest, and ledger row
+`row` tracks them. It names no input and no reason. Another count or digest, an entry that
+matches nothing, and a disagreement with no entry all fail the run. A disagreement is pinned
+only when its cause is known and a row tracks it; until then it stays unpinned and the run stays
+at exit 1. Exit codes: 0 when every disagreement is pinned; 1 for a disagreement or count
+outside the allowlist; 2 for a harness failure: a `baseline` disagreement, an incomplete report,
+an odd class with no reach, a corpus digest other than the one recorded in `seeds.json` (once
+one is recorded), or a peer that did not start.
 
-What is public. The repository, its workflow logs and its commit history are public. The
-summary on standard output holds only class labels, dimensions, counts and case ids. Frames,
-values and reasons go to a detail file in the output directory, which the workflow does not
-upload. Commit messages, test names, code comments, the pull request text and allowlist
-entries must not say which input makes the runtimes disagree. A case is reproduced from its id.
+What is public. The repository, its workflow logs and its commit history are public. The summary
+on standard output holds only class labels, kinds, parts, counts, digests and case ids. The
+frames and both reports stay in the output directory, which the workflow does not upload. Commit
+messages, test names, code comments, the pull request text and allowlist entries must not say
+which input makes the runtimes disagree. A case is reproduced from its id.
 
 Workflow. A new file `.github/workflows/judge-differential.yml` with a `schedule` trigger (one
 cron line in double quotes) and `workflow_dispatch`; no `pull_request` and no `push`. One job
 with `contents: read` permission and `timeout-minutes: 30`. Copy the steps, SHAs and versions
 from the `unit` job of `flagship.yml` (lines 222 to 285): checkout, set up BEAM, install Hex
 and Rebar, set up Node 22, cache, `mix deps.get`, `npm ci` in `clients/lattice-client`. The
-last step runs `MIX_ENV=test mix run --no-start scripts/judge_differential.exs`. The file reads
-no secret and names no environment.
+job then runs `MIX_ENV=test mix run --no-start scripts/judge_differential.exs`, and after it the
+tests that need the real TypeScript judge, also when the comparison reported a disagreement. The
+file reads no secret and names no environment.
 
 ## Commands you will need
 
@@ -236,7 +243,8 @@ Options of the script, given after its path: `--seeds 101,202`, `--class LABEL`,
 
 ## Scope
 
-In scope. All are new files; no existing file is edited:
+In scope. All are new files except `test_helper.exs`, which excludes the tag
+`judge_differential_node` by default:
 
 - `apps/lattice_core/test/support/judge_differential/corpus.ex`, `beam_judge.ex`, `runner.ex`,
   `planted_peer.ex`, `seeds.json`, `known.json`
@@ -251,7 +259,7 @@ Out of scope:
   `clients/lattice-client/src/authority.ts`, `codec.ts` and `carrier.ts`: these need a second
   review and this plan is a tool, not a fix. Likewise all else under `lib/` and `src/`.
 - Township and Toolshed code, and any `catalog_trust` or `treehouse_catalog_*` file.
-- `flagship.yml`, `apps/lattice_core/test/test_helper.exs`, `package.json`, and
+- `flagship.yml`, `package.json`, and
   `clients/lattice-client/test/vectors/` (no file added, none changed).
 - `plans/README.md` (the coordinator files ledger rows) and fixing any reported disagreement.
 
@@ -368,9 +376,10 @@ Stop and report to the coordinator, without working around it, when:
 
 ## Maintenance notes
 
-- Rows 768, 769, 770 and 717 each shrink or remove entries in `known.json`, in the same pull
-  request as the fix, after running the tool locally. If one does not, the nightly run goes
-  red the night after the fix lands. That is the signal to update the file, not a regression.
+- Rows 768, 769 and 717 merged before this tool did. Row 770 shrinks or removes entries in
+  `known.json`, in the same pull request as the fix, after running the tool locally. If one does
+  not, the nightly run goes red the night after the fix lands. That is the signal to update the
+  file, not a regression.
 - Row 771 makes the run gating once `known.json` is empty or nearly so: a `pull_request`
   trigger with a shorter seed list, and the job added to the `required` job.
 - Changing the generator or the seed list changes every count and digest. Regenerate
