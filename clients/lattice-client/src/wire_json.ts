@@ -29,15 +29,35 @@ function readableNumber(token: string): boolean {
   return /[.eE]/.test(token) ? Number.isFinite(Number(token)) : token.length <= maxIntegerSpelling;
 }
 
+const unpairedCharacter = /[\uD800-\uDFFF]/u;
+// Every escape of valid JSON text in order; a surrogate escape takes the low one that follows it.
+const stringEscape = /\\(?:u([dD][89a-fA-F][0-9a-fA-F]{2})(\\u[dD][c-fC-F][0-9a-fA-F]{2})?|[^])/g;
+
+/**
+ * Refuse JSON text that holds an unpaired surrogate, written as a character or as an escape, in any
+ * string or key, as the BEAM's JSON reader does (row 807). `text` must already have parsed, so that
+ * a backslash stands only inside a string. It reads the text, not the value, so a member that a
+ * later one of the same name replaces is covered.
+ */
+export function refuseUnpairedSurrogates(text: string): void {
+  const refuse = (): never => { throw new Error("unpaired surrogate in JSON text"); };
+  if (unpairedCharacter.test(text)) refuse();
+  for (const [, first, low] of text.matchAll(stringEscape)) {
+    if (first !== undefined && (low === undefined || !/^.[89abAB]/.test(first))) refuse();
+  }
+}
+
 /**
  * Parse one carrier message, refusing every number spelling the BEAM's JSON reader refuses,
  * wherever it stands. The BEAM reads a number written with a fraction or an exponent as a
  * float, which no integer position of an op frame admits; `JSON.parse` folds `3.0` or `1e2` to the
  * integer. In a message that carries op frames such a token is therefore read as a fraction, so
- * every integer position refuses it as the BEAM does. Other messages keep their numbers.
+ * every integer position refuses it as the BEAM does. Other messages keep their numbers. Text with
+ * an unpaired surrogate is refused whatever the message is.
  */
 export function parseCarrierMessage(text: string): unknown {
   const message: unknown = JSON.parse(text);
+  refuseUnpairedSurrogates(text);
   const carriesOps = message !== null && typeof message === "object" && (message as { type?: unknown }).type === "ops";
   let folded = false;
   const spelled = mapNumbers(text, (token) => {

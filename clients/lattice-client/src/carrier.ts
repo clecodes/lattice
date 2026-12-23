@@ -1683,20 +1683,21 @@ function decodeCarrierTerm(term: CarrierTerm, depth: number = maxTermDepth): Dec
     case "map": {
       if (depth <= 0) throw new Error("malformed carrier term depth");
       if (!Array.isArray(term[1])) throw new Error("malformed map term");
-      return {
-        type: "map",
-        pairs: term[1].map((pair) => {
-          if (!Array.isArray(pair) || pair.length !== 2) {
-            throw new Error("malformed map pair");
-          }
-          return [decodeCarrierTerm(pair[0], depth - 1), decodeCarrierTerm(pair[1], depth - 1)];
-        }),
-      };
+      const pairs = term[1].map((pair): [DecodedTerm, DecodedTerm] => {
+        if (!Array.isArray(pair) || pair.length !== 2) {
+          throw new Error("malformed map pair");
+        }
+        return [decodeCarrierTerm(pair[0], depth - 1), decodeCarrierTerm(pair[1], depth - 1)];
+      });
+      refuseRepeated(term[1].map((pair) => pair[0]));
+      return { type: "map", pairs };
     }
     case "mapset": {
       if (depth <= 0) throw new Error("malformed carrier term depth");
       if (!Array.isArray(term[1])) throw new Error("malformed mapset term");
-      return { type: "mapset", values: term[1].map((value) => decodeCarrierTerm(value, depth - 1)) };
+      const values = term[1].map((value) => decodeCarrierTerm(value, depth - 1));
+      refuseRepeated(term[1]);
+      return { type: "mapset", values };
     }
     case "delegation": {
       if (!isCarrierDelegation(term[1])) {
@@ -1710,6 +1711,45 @@ function decodeCarrierTerm(term: CarrierTerm, depth: number = maxTermDepth): Dec
   }
 
   throw new Error("malformed carrier term");
+}
+
+/** Row 807: a map names each key once and a mapset each element once, compared by value. */
+function refuseRepeated(terms: readonly CarrierTerm[]): void {
+  if (new Set(terms.map(termIdentity)).size !== terms.length) throw new Error("repeated map key or mapset element");
+}
+
+/**
+ * One spelling per value, as `Lattice.Carrier.Wire` compares decoded terms: integers by value, map
+ * pairs, mapset elements and delegation names in any order. Only for a term `decodeCarrierTerm` has
+ * read. Each part delimits itself, so parts are joined as they are.
+ */
+function termIdentity(term: CarrierTerm): string {
+  switch (term[0]) {
+    case "nil":
+      return "n";
+    case "bool":
+      return term[1] ? "T" : "F";
+    case "int":
+      return `i${BigInt(term[1])};`;
+    case "bin":
+      return `b${JSON.stringify(term[1])}`;
+    case "atom":
+      return `a${JSON.stringify(term[1])}`;
+    case "list":
+      return `[${term[1].map(termIdentity).join("")}]`;
+    case "tuple":
+      return `(${term[1].map(termIdentity).join("")})`;
+    case "map":
+      return `{${term[1].map(([key, value]) => termIdentity(key) + termIdentity(value)).sort().join("")}}`;
+    case "mapset":
+      return `<${term[1].map(termIdentity).sort().join("")}>`;
+    case "delegation": {
+      const d = term[1];
+      const names = (values: string[]) => [...new Set(values)].sort();
+      return `d${JSON.stringify([d.id, d.replica, d.issuer, d.audience, d.parent_id,
+        names(d.ops), names(d.roles), d.live, d.sig, d.expires_epoch ?? null])}`;
+    }
+  }
 }
 
 const authorityArity: ReadonlyMap<string, number> = new Map([
