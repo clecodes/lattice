@@ -988,10 +988,10 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-mix-test-otp28.1-ex1.19.5-${{ hashFiles('mix.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-mix-test-otp28.1-ex1.19.5-
 
-      - name: Make checked-out sources newer than the restored build
-        # Mix compares contents only for files newer than its manifest. An overlapping run can save a
-        # cache after this checkout, which would hide a same-size source change.
-        run: git ls-files -z mix.exs mix.lock config apps | xargs -0 touch
+      - name: Make checked-out sources newer than the restored builds
+        # Mix and Cargo both trust a build that is newer than its sources. An overlapping run can save a
+        # cache after this checkout, which would hide a source change from either of them.
+        run: git ls-files -z mix.exs mix.lock config apps clients | xargs -0 touch
 
       - name: Install Elixir dependencies
         run: env MIX_ENV=test mix deps.get
@@ -1143,10 +1143,10 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-mix-test-otp28.1-ex1.19.5-${{ hashFiles('mix.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-mix-test-otp28.1-ex1.19.5-
 
-      - name: Make checked-out sources newer than the restored build
-        # Mix compares contents only for files newer than its manifest. An overlapping run can save a
-        # cache after this checkout, which would hide a same-size source change.
-        run: git ls-files -z mix.exs mix.lock config apps | xargs -0 touch
+      - name: Make checked-out sources newer than the restored builds
+        # Mix and Cargo both trust a build that is newer than its sources. An overlapping run can save a
+        # cache after this checkout, which would hide a source change from either of them.
+        run: git ls-files -z mix.exs mix.lock config apps clients | xargs -0 touch
 
       - name: Install Elixir dependencies
         run: env MIX_ENV=test mix deps.get
@@ -1283,10 +1283,10 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-mix-test-otp28.1-ex1.19.5-${{ hashFiles('mix.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-mix-test-otp28.1-ex1.19.5-
 
-      - name: Make checked-out sources newer than the restored build
-        # Mix compares contents only for files newer than its manifest. An overlapping run can save a
-        # cache after this checkout, which would hide a same-size source change.
-        run: git ls-files -z mix.exs mix.lock config apps | xargs -0 touch
+      - name: Make checked-out sources newer than the restored builds
+        # Mix and Cargo both trust a build that is newer than its sources. An overlapping run can save a
+        # cache after this checkout, which would hide a source change from either of them.
+        run: git ls-files -z mix.exs mix.lock config apps clients | xargs -0 touch
 
       - name: Install Elixir dependencies
         run: env MIX_ENV=test mix deps.get

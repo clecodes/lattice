@@ -87,8 +87,8 @@ import { isAlias, isMap, isScalar, isSeq, parseDocument, visit } from "yaml";
 //   the offline enrollment and initial-bundle steps, which no digest covered before.
 // - The Space export is followed by the offline enrollment step instead of the upload. The upload is still last.
 // - Each macOS job gains a cache step for deps, _build and the township_bench native library, and a step that
-//   touches the sources so Mix checks them by content. The ordinary
-//   Treehouse job and packaged_macos now have separate Cargo cache keys, each with only its own target
+//   touches the sources so neither Mix nor Cargo trusts a restored build over them.
+// - The ordinary Treehouse job and packaged_macos now have separate Cargo cache keys, each with only its own target
 //   directory: they shared one immutable key, so whichever finished first left the other one always cold.
 
 const shellRoot = dirname(fileURLToPath(new URL("../package.json", import.meta.url)));
@@ -145,12 +145,12 @@ const REAL_DATA = "dev.treetop.lattice.treehouse";
 // Digest of every packaged_macos step body. These bodies are operator-reviewed and pinned.
 // Re-pinned for plan 183 on 2026-10-08: the Treehouse preview steps (and the classification step) left this job,
 // so the digest now covers the Township smokes and their setup only. It was a7457cfa3c27586c… before the move.
-const PACKAGED_MACOS_DIGEST = "29d0a9b101d5e8d49c1eef7cfe26f032cafef66f0c6fcc899e9df5fb3440961b";
+const PACKAGED_MACOS_DIGEST = "4a1a5379ee9e05a5444c6c088d65b6d4d827fcc5c62d6b10fe518814598fe9d9";
 
 // Digest of every treehouse_offline_enrollment_macos step body except the classification and Space export steps, which
 // are checked structurally below. Added for plan 183 on 2026-10-08 so the moved preview bodies stay pinned
 // exactly as they were while they lived in packaged_macos (the old digest covered them).
-const TREEHOUSE_PREVIEW_DIGEST = "1a00c466572656c05f467fd3dccaf4458241e4876f99199bb405df551b907a8d";
+const TREEHOUSE_PREVIEW_DIGEST = "0282bf36ebdb5d9e32f0565d9720ceee175784a7345b056f1d12fb457d020433";
 
 // Re-pinned for plan 183 on 2026-10-08: android_pilot also needs the changes classifier, whose output its
 // township gate reads. The list is exact and in workflow order.
