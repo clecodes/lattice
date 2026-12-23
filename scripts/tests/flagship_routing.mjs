@@ -237,32 +237,74 @@ test("a misspelled output in a job or a step condition is reported", () => {
   ]);
 });
 
-// Only a pull request run may share a concurrency group or be cancelled: a group keeps a single pending
-// run, so any other sharing lets a later run evict an earlier one before it starts. A re-run may carry an
-// older commit, so it waits in the group and cancels nothing, while a later push still cancels it.
+// Only a first-attempt pull request run may share a concurrency group or be cancelled: a group keeps a
+// single pending run, so any other sharing lets a later arrival evict an earlier one before it starts,
+// whatever cancel-in-progress says. A re-run may carry an older commit, so it has a group of its own.
 // flagship.yml is not listed yet (plan 688 step 5).
+
+/** Evaluate one `${{ }}` expression made of github.* reads, string literals, ==, && and ||. */
+function evaluate(expression, github) {
+  const js = expression
+    .replace(/github\.(\w+)/g, (_, field) => {
+      if (!Object.hasOwn(github, field)) throw new Error(`unknown field github.${field}`);
+      return JSON.stringify(github[field]);
+    })
+    .replaceAll("==", "===");
+  return Function(`"use strict"; return (${js});`)();
+}
+
+const interpolate = (text, github) =>
+  String(text).replace(/\$\{\{(.*?)\}\}/g, (_, expression) => evaluate(expression, github));
+
+/** One run of every kind, twice each, so that any sharing between distinct runs shows. */
+const RUNS = ["pull_request", "push", "workflow_dispatch"]
+  .flatMap((event_name) =>
+    ["refs/pull/1/merge", "refs/pull/2/merge", "refs/heads/main"].flatMap((ref) =>
+      [1, 2].flatMap((run_attempt) => [1, 2].map(() => ({ event_name, ref, run_attempt }))),
+    ),
+  )
+  .map((run, index) => ({ ...run, run_id: 1000 + index }));
+
 for (const [file, name] of [["formal.yml", "formal"], ["popcorn-spike.yml", "popcorn"]]) {
-  test(`${file} cancels only superseded pull request runs`, () => {
-    assert.deepEqual(parse(file).concurrency, {
-      group: `${name}-\${{ github.event_name == \x27pull_request\x27 && github.ref || github.run_id }}`,
-      "cancel-in-progress": "${{ github.event_name == \x27pull_request\x27 && github.run_attempt == 1 }}",
-    });
+  test(`${file} shares a group only between first attempts of one pull request`, () => {
+    const { group, "cancel-in-progress": cancel } = parse(file).concurrency;
+    const superseding = (run) => run.event_name === "pull_request" && run.run_attempt === 1;
+    for (const run of RUNS) {
+      assert.ok(interpolate(group, run).startsWith(`${name}-`));
+      if (superseding(run)) assert.equal(interpolate(cancel, run), "true");
+      for (const other of RUNS.filter((candidate) => candidate !== run)) {
+        assert.equal(
+          interpolate(group, run) === interpolate(group, other),
+          superseding(run) && superseding(other) && run.ref === other.ref,
+          `${JSON.stringify(run)} and ${JSON.stringify(other)}`,
+        );
+      }
+    }
   });
 }
 
 // A run that never starts cancels nothing, and a path filter is judged on the whole pull request diff: once a
 // push reverts the last matching change, no run starts and the superseded one keeps going. So these
 // workflows start on every pull request, and popcorn decides inside the run what to build.
-for (const file of ["formal.yml", "popcorn-spike.yml"]) {
-  test(`${file} starts on every pull request`, () => {
-    // Ruby reads the YAML 1.1 key `on` as a boolean.
-    const workflow = parse(file);
-    const trigger = (workflow.on ?? workflow.true).pull_request ?? {};
-    for (const filter of ["paths", "paths-ignore", "branches", "branches-ignore"]) {
-      assert.equal(trigger[filter], undefined, `pull_request must not set ${filter}`);
-    }
-  });
+/** Every way a parsed workflow can fail to start on a pull request. */
+function triggerViolations(workflow) {
+  // Ruby reads the YAML 1.1 key `on` as a boolean.
+  const on = workflow.on ?? workflow.true;
+  // A bare `pull_request:` parses as null, so presence is what tells it from a missing trigger.
+  if (!Object.hasOwn(on, "pull_request")) return ["no pull_request trigger"];
+  return ["paths", "paths-ignore", "branches", "branches-ignore", "types"]
+    .filter((filter) => on.pull_request?.[filter] !== undefined)
+    .map((filter) => `pull_request sets ${filter}`);
 }
+
+for (const file of ["formal.yml", "popcorn-spike.yml"]) {
+  test(`${file} starts on every pull request`, () => assert.deepEqual(triggerViolations(parse(file)), []));
+}
+
+test("a missing or filtered pull_request trigger is reported", () => {
+  assert.deepEqual(triggerViolations({ true: { push: null } }), ["no pull_request trigger"]);
+  assert.deepEqual(triggerViolations({ true: { pull_request: { paths: ["x"] } } }), ["pull_request sets paths"]);
+});
 
 const popcorn = parse("popcorn-spike.yml").jobs;
 const popcornClassify = popcorn.changes?.steps.find((step) => step.id === "classify").run;
