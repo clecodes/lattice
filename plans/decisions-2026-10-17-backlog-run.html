@@ -5176,6 +5176,19 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Reason</dt><dd>The row is about two readers agreeing, and the others have only one known reader.</dd>
 <dt>Status</dt><dd>Assumed under delegation. Two reviews passed. Details follow D-1005 until the merge.</dd>
 </dl></section>
+<section id="d1023"><h2><span>D-1023</span> A promoted admin acts on the grant the succession gave them</h2><dl>
+<dt>When</dt><dd>2026-12-23, rows 757 and 758</dd>
+<dt>Decision</dt><dd>The app offers a continuation grant only when the judge honors it, and for a role-gated command only while that person holds the role. This also applies to older kinds of succession, which the judge already honors.</dd>
+<dt>Left open</dt><dd>Row 758. A release build still refuses a newcomer who needs a new General grant, for every admin. Allowing it changes who can hand out Thread access, so it is a product choice.</dd>
+<dt>Status</dt><dd>Assumed under delegation; the General access route waits for the operator.</dd>
+</dl></section>
+<section id="d1024"><h2><span>D-1024</span> Reads wait and retry within ten seconds, under a budget per connection</h2><dl>
+<dt>When</dt><dd>2026-12-23, row 716</dd>
+<dt>Decision</dt><dd>A client whose read is refused with <code>rate_limited</code> waits 250 ms, then up to 4 s at a time, and at most 10 s in all for one call, keeping the pages it has. The server allows a burst of 4,096 reads per connection, refilled at 200 a second.</dd>
+<dt>Reason</dt><dd>Ten seconds stays under the 30 second limit the apps set for a call. The burst covers a full advertise and pull at the page limit.</dd>
+<dt>Older apps</dt><dd>An installed app without this change does not retry. It is refused only past the burst.</dd>
+<dt>Status</dt><dd>Assumed under delegation, following plan 695.</dd>
+</dl></section>
 </main>
 </body>
 </html>
