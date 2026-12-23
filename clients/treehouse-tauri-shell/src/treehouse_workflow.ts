@@ -17,6 +17,7 @@ import {
   encodeTreehouseOffer,
   liveTreehouseDelegations,
   memberCapability,
+  treehouseCapabilityLookup,
   observeTreehouse,
   prepareTreehouseBoundedSpaceCreation,
   prepareTreehouseBoundedThreadCreation,
@@ -32,7 +33,6 @@ import {
   treehouseCommandDecoders,
   treehouseCatalogBootstrapsFromFrames,
   treehouseGroupFingerprint, normalizeTreehouseFingerprint,
-  treehouseCommandRoles,
   verifyCarrierOp,
 } from "@treetopdevs/lattice-client";
 import type {
@@ -618,23 +618,21 @@ export class TreehouseWorkflow {
     const commands = new Map<string, ReadonlySet<string>>();
     let rootLive = false;
     for (const profile of state.profiles) {
-      // One authority pass per profile: the root and every member grant come from the same live list,
-      // the predicate `rootCapability` and `memberCapability` apply.
-      const live = liveTreehouseDelegations(profile.product, profile.frames, profile.replica);
+      // One authority pass per profile: the root and every member grant come from the same lookup
+      // `rootCapability` and `capabilityFor` use.
+      const lookup = treehouseCapabilityLookup(profile.product, profile.frames, profile.replica);
+      const holds = (key: string | null, command: string) => key !== null && lookup(key, command) !== null;
       const rootKey = this.ownedThreadRoots.get(profile.replica) ?? state.publicKey;
       if (profile === space) rootLive = this.roots.get(profile.replica) === state.publicKey &&
-        live.some((d) => d.audience === state.publicKey && d.ops.includes("create_thread") && d.roles.includes("admin"));
+        holds(state.publicKey, "create_thread");
       const names = [...treehouseCommandDecoders(profile.product).keys()];
-      const mine = live.filter((d) => d.audience === state.publicKey);
       commands.set(
         profile.replica,
         new Set(
           names.filter((command) => {
             const participantOnly = profile.product === "Treehouse.Thread" && this.roots.get(profile.replica) !== state.publicKey &&
               ["post", "author_edit", "author_tombstone"].includes(command);
-            const roles = treehouseCommandRoles(profile.product, command);
-            const permits = (d: (typeof live)[number]) => d.ops.includes(command) && roles.every((role) => d.roles.includes(role));
-            return mine.some(permits) || (!participantOnly && live.some((d) => d.audience === rootKey && permits(d)));
+            return holds(state.publicKey, command) || (!participantOnly && holds(rootKey, command));
           }),
         ),
       );

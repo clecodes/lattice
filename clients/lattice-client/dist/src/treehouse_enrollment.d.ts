@@ -48,6 +48,8 @@ export declare function memberCapability(frames: readonly CarrierOpFrame[], publ
     product: TreehouseProduct;
     command?: string;
 }): CarrierDelegation | null;
+/** `memberCapability` over one authority pass, for a caller that asks about several keys or commands. */
+export declare function treehouseCapabilityLookup(product: TreehouseProduct, frames: readonly CarrierOpFrame[], replica: string): (publicKey: string | Uint8Array, command?: string) => CarrierDelegation | null;
 /** Delegations an op authored at the current frontier of `replica` can cite: honored, unrevoked and unexpired. */
 export declare function liveTreehouseDelegations(product: TreehouseProduct, frames: readonly CarrierOpFrame[], replica: string): CarrierDelegation[];
 /**

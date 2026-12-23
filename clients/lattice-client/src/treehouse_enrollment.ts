@@ -235,19 +235,29 @@ export function memberCapability(
   frames: readonly CarrierOpFrame[], publicKey: string | Uint8Array, replica: string,
   options: { product: TreehouseProduct; command?: string },
 ): CarrierDelegation | null {
-  const audience = pubkeyBase64(publicKey);
-  const roles = options.command === undefined ? [] : treehouseCommandRoles(options.product, options.command);
+  return treehouseCapabilityLookup(options.product, frames, replica)(publicKey, options.command);
+}
+
+/** `memberCapability` over one authority pass, for a caller that asks about several keys or commands. */
+export function treehouseCapabilityLookup(
+  product: TreehouseProduct, frames: readonly CarrierOpFrame[], replica: string,
+): (publicKey: string | Uint8Array, command?: string) => CarrierDelegation | null {
+  const delegations = honoredDelegations(product, frames, replica);
+  const schema = schemaOf(product);
   let held: Record<string, unknown> | undefined;
-  const holds = (role: string) => {
-    const schema = schemaOf(options.product);
-    held ??= materialize(schema, opsOf(options.product, frames)).state;
-    return Object.keys(schema.fields).some((field) => authorityRole(schema, field) === role && held![field] === audience);
+  return (publicKey, command) => {
+    const audience = pubkeyBase64(publicKey);
+    const roles = command === undefined ? [] : treehouseCommandRoles(product, command);
+    const holds = (role: string) => {
+      held ??= materialize(schema, opsOf(product, frames)).state;
+      return Object.keys(schema.fields).some((field) => authorityRole(schema, field) === role && held![field] === audience);
+    };
+    return delegations.find(({ delegation, refusal, continued }) => refusal === null &&
+      delegation.audience === audience && (command === undefined ||
+        (delegation.ops.includes(command) && roles.every((role) => delegation.roles.includes(role)))) &&
+      (!continued || roles.every(holds)))
+      ?.delegation ?? null;
   };
-  return honoredDelegations(options.product, frames, replica).find(({ delegation, refusal, continued }) => refusal === null &&
-    delegation.audience === audience && (options.command === undefined ||
-      (delegation.ops.includes(options.command) && roles.every((role) => delegation.roles.includes(role)))) &&
-    (!continued || roles.every(holds)))
-    ?.delegation ?? null;
 }
 
 /** Delegations an op authored at the current frontier of `replica` can cite: honored, unrevoked and unexpired. */
@@ -436,7 +446,8 @@ export async function authorTreehouseAdmitAndGrant(input: {
     if (member.some(({ refusal }) => refusal === "revoked_capability")) throw new Error("grant_revoked");
     if (member.length > 0) throw new Error("grant_expired");
     const signer = input.threadSigners?.[replica] ?? input.signer;
-    const parent = delegations.find(({ delegation, refusal }) => refusal === null &&
+    // The member grant below has no lease, so the judge would refuse it under a leased parent.
+    const parent = delegations.find(({ delegation, refusal }) => refusal === null && delegation.expires_epoch === undefined &&
       delegation.audience === pubkeyBase64(signer.publicKey) && full(delegation))?.delegation;
     if (parent === undefined) throw new Error("no_capability");
     return { replica, frames, parent, signer };
