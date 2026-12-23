@@ -974,12 +974,11 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             clients/township-tauri-shell/src-tauri/target
-          key: ${{ runner.os }}-${{ runner.arch }}-packaged-township-tauri-${{ hashFiles('clients/township-tauri-shell/src-tauri/Cargo.lock', 'clients/township-tauri-shell/src-tauri/src/**/*.rs', 'clients/lattice-mobile-core/native/src/**/*.rs') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-packaged-township-tauri-${{ hashFiles('clients/township-tauri-shell/src-tauri/Cargo.lock', 'clients/township-tauri-shell/src-tauri/src/**/*.rs', 'clients/lattice-mobile-core/native/src/**/*.rs', 'clients/lattice-mobile-core/products.json') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-packaged-township-tauri-
 
       - name: Cache Elixir dependencies and build
-        # Mix re-checks restored files by content, so a changed source still recompiles. The native
-        # library lives outside _build, which only links to it, so it is cached with the build.
+        # The native library lives outside _build, which only links to it, so it is cached with the build.
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
@@ -988,6 +987,11 @@ jobs:
             apps/township_bench/priv/native
           key: ${{ runner.os }}-${{ runner.arch }}-mix-test-otp28.1-ex1.19.5-${{ hashFiles('mix.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-mix-test-otp28.1-ex1.19.5-
+
+      - name: Make checked-out sources newer than the restored build
+        # Mix compares contents only for files newer than its manifest. An overlapping run can save a
+        # cache after this checkout, which would hide a same-size source change.
+        run: git ls-files -z mix.exs mix.lock config apps | xargs -0 touch
 
       - name: Install Elixir dependencies
         run: env MIX_ENV=test mix deps.get
@@ -1125,12 +1129,11 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             clients/treehouse-tauri-shell/src-tauri/target
-          key: ${{ runner.os }}-${{ runner.arch }}-treehouse-ordinary-tauri-${{ hashFiles('clients/treehouse-tauri-shell/src-tauri/Cargo.lock', 'clients/treehouse-tauri-shell/src-tauri/src/**/*.rs', 'clients/treehouse-tauri-shell/src-tauri/tests/**/*.rs', 'clients/lattice-mobile-core/native/src/**/*.rs') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-treehouse-ordinary-tauri-${{ hashFiles('clients/treehouse-tauri-shell/src-tauri/Cargo.lock', 'clients/treehouse-tauri-shell/src-tauri/src/**/*.rs', 'clients/treehouse-tauri-shell/src-tauri/tests/**/*.rs', 'clients/lattice-mobile-core/native/src/**/*.rs', 'clients/lattice-mobile-core/products.json') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-treehouse-ordinary-tauri-
 
       - name: Cache Elixir dependencies and build
-        # Mix re-checks restored files by content, so a changed source still recompiles. The native
-        # library lives outside _build, which only links to it, so it is cached with the build.
+        # The native library lives outside _build, which only links to it, so it is cached with the build.
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
@@ -1139,6 +1142,11 @@ jobs:
             apps/township_bench/priv/native
           key: ${{ runner.os }}-${{ runner.arch }}-mix-test-otp28.1-ex1.19.5-${{ hashFiles('mix.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-mix-test-otp28.1-ex1.19.5-
+
+      - name: Make checked-out sources newer than the restored build
+        # Mix compares contents only for files newer than its manifest. An overlapping run can save a
+        # cache after this checkout, which would hide a same-size source change.
+        run: git ls-files -z mix.exs mix.lock config apps | xargs -0 touch
 
       - name: Install Elixir dependencies
         run: env MIX_ENV=test mix deps.get
@@ -1265,8 +1273,7 @@ jobs:
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-treehouse-enrollment-tauri-
 
       - name: Cache Elixir dependencies and build
-        # Mix re-checks restored files by content, so a changed source still recompiles. The native
-        # library lives outside _build, which only links to it, so it is cached with the build.
+        # The native library lives outside _build, which only links to it, so it is cached with the build.
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
@@ -1275,6 +1282,11 @@ jobs:
             apps/township_bench/priv/native
           key: ${{ runner.os }}-${{ runner.arch }}-mix-test-otp28.1-ex1.19.5-${{ hashFiles('mix.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-mix-test-otp28.1-ex1.19.5-
+
+      - name: Make checked-out sources newer than the restored build
+        # Mix compares contents only for files newer than its manifest. An overlapping run can save a
+        # cache after this checkout, which would hide a same-size source change.
+        run: git ls-files -z mix.exs mix.lock config apps | xargs -0 touch
 
       - name: Install Elixir dependencies
         run: env MIX_ENV=test mix deps.get

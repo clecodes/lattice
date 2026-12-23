@@ -86,7 +86,8 @@ import { isAlias, isMap, isScalar, isSeq, parseDocument, visit } from "yaml";
 //   PREVIEW_JOB now names. Every structural check and mutation reads that job, and its digest now also covers
 //   the offline enrollment and initial-bundle steps, which no digest covered before.
 // - The Space export is followed by the offline enrollment step instead of the upload. The upload is still last.
-// - Each macOS job gains one cache step for deps, _build and the township_bench native library. The ordinary
+// - Each macOS job gains a cache step for deps, _build and the township_bench native library, and a step that
+//   touches the sources so Mix checks them by content. The ordinary
 //   Treehouse job and packaged_macos now have separate Cargo cache keys, each with only its own target
 //   directory: they shared one immutable key, so whichever finished first left the other one always cold.
 
@@ -144,12 +145,12 @@ const REAL_DATA = "dev.treetop.lattice.treehouse";
 // Digest of every packaged_macos step body. These bodies are operator-reviewed and pinned.
 // Re-pinned for plan 183 on 2026-10-08: the Treehouse preview steps (and the classification step) left this job,
 // so the digest now covers the Township smokes and their setup only. It was a7457cfa3c27586c… before the move.
-const PACKAGED_MACOS_DIGEST = "911a3a7fe91006abcc5b50a86502029ed9c6081212b26396bb64ec2d00b4d2c6";
+const PACKAGED_MACOS_DIGEST = "#";
 
 // Digest of every treehouse_offline_enrollment_macos step body except the classification and Space export steps, which
 // are checked structurally below. Added for plan 183 on 2026-10-08 so the moved preview bodies stay pinned
 // exactly as they were while they lived in packaged_macos (the old digest covered them).
-const TREEHOUSE_PREVIEW_DIGEST = "2bd4c8f1f2b90820fb2c277df77827b04f7ece2055771015d94c682288e2d099";
+const TREEHOUSE_PREVIEW_DIGEST = "duration_ms 5546.037584";
 
 // Re-pinned for plan 183 on 2026-10-08: android_pilot also needs the changes classifier, whose output its
 // township gate reads. The list is exact and in workflow order.
@@ -603,6 +604,9 @@ export function check(workflow, pkg, harnessSource) {
     if (!mine || !/@[0-9a-f]{40}$/u.test(mine)) fail(`${action} must be pinned to a full commit SHA`);
     else if (action !== "actions/upload-artifact" && macos && mine !== pinnedUses(macos, action))
       fail(`${action} pin must match packaged_macos`);
+    // pinnedUses reads the first use only; the job now has two caches, and each must carry the same pin.
+    if (steps.some((step) => usesOf(step).startsWith(`${action}@`) && usesOf(step).replace(/\s+#.*$/u, "") !== mine))
+      fail(`every ${action} use must carry the same pin`);
   }
   const uploadPin = pinnedUses(job, "actions/upload-artifact");
   const releaseUploadPin = preview ? pinnedUses(preview, "actions/upload-artifact") : undefined;
@@ -1269,6 +1273,11 @@ const mutations = {
     mutate(text, "run: npm run tauri:feed:smoke\n", "run: npm run tauri:feed:smoke -- --skip\n"),
   "preview job step body edited": (text) =>
     mutate(text, "run: npm run packaged\n", "run: npm run packaged -- --skip\n"),
+  "second enrollment cache drifts to an unpinned version": (text) =>
+    mutateJob(text, (job) => {
+      const at = job.lastIndexOf("uses: actions/cache@");
+      return `${job.slice(0, at)}uses: actions/cache@v4${job.slice(job.indexOf("\n", at))}`;
+    }),
   "offline enrollment step edited (row 705)": (text) =>
     mutate(text, "run: npm run packaged:offline-enrollment\n", "run: npm run packaged:offline-enrollment -- --skip\n"),
   "offline enrollment step removed (row 705)": (text) => {
