@@ -344,3 +344,62 @@ console.log("PASS binding review without a pin, and non-root refusals");
   await assert.rejects(reopenedLegacy.pinContinuation(review), /not_bounded_space/);
 }
 console.log("PASS legacy Spaces still load and are refused for pin and binding");
+
+// ---- 7. row 757: a continued admin that handed admin on is offered no admin command -------------------------
+{
+  const client = await import("@treetopdevs/lattice-client");
+  type Frame = (typeof app.state.profiles)[number]["frames"][number];
+  const signerOf = (seed: Uint8Array) => ({ publicKey: ed25519.getPublicKey(seed), sign: async (b: Uint8Array) => ed25519.sign(b, seed) });
+  const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
+  const [witness, heir] = [1, 2].map(() => signerOf(crypto.getRandomValues(new Uint8Array(32)))) as [ReturnType<typeof signerOf>, ReturnType<typeof signerOf>];
+  const start = new MemoryNative();
+  const starting = await fresh(start);
+  await starting.createSpace("Canopy");
+  const root = signerOf(start.seed!);
+  const phone = new MemoryNative();
+  await phone.initialize();
+  const heldBy = signerOf(phone.seed!);
+  const { replica: space, frames: created } = spaceOf(starting);
+  const frames: Frame[] = [...created];
+  const ops = () => client.carrierOpsToSemanticOps([...frames], {}, client.treehouseCommandDecoders("Treehouse.Space"));
+  const push = (frame: Frame) => {
+    frames.push(frame);
+    assert.equal(client.observeTreehouse("Treehouse.Space", ops()).quarantineReasons.get(frame.id), undefined);
+  };
+  push(await client.authorTreehouseContinuationAndBeaconPin({ frames, signer: root, nominee: heldBy.publicKey,
+    witnesses: [witness.publicKey], threshold: 1, maxLeaseEpochs: 7 }));
+  push(await client.authorCarrierOp({ replica: space, deps: client.frontier(ops()), kind: "authority", signer: root, cap: ["nil"],
+    body: ["tuple", [["atom", "beacon"], ["int", 0]]] }));
+  const delegation = await client.authorCarrierDelegation({ replica: space, audiencePubkey: heldBy.publicKey, parentId: null,
+    ops: ["create_thread", "issue_invitation", "revoke_invitation", "admit_member", "remove_member"], roles: ["admin"], live: false,
+    expiresEpoch: 6, signer: heldBy });
+  const reviewed = await client.reviewContinuationFromFrames({ schema: client.treehouseSpaceSchema, frames, replica: space, role: "admin",
+    author: b64(heldBy.publicKey), deps: client.frontier(ops()), delegation });
+  assert.ok(reviewed.ok, JSON.stringify(reviewed));
+  const signature = await witness.sign(client.canonicalBytesForContinuationClaim(reviewed.review.claim));
+  const assembled = await client.assembleContinuationFromFrames({ schema: client.treehouseSpaceSchema, frames, review: reviewed.review,
+    signer: heldBy, certificate: { claim: reviewed.review.claim, signatures: [{ witness: b64(witness.publicKey), signature: b64(signature) }] } });
+  assert.ok(assembled.ok, JSON.stringify(assembled));
+  push(assembled.frame);
+
+  const open = async () => {
+    const state = parseState(phone.record);
+    state.publicKey = b64(heldBy.publicKey);
+    state.profiles = [{ product: "Treehouse.Space", replica: space, frames: [...frames], outbox: [], acked: [] }];
+    state.active = space;
+    state.revision += 1;
+    phone.record = JSON.stringify(state);
+    return (await fresh(phone)).snapshot();
+  };
+  const holding = await open();
+  assert.equal(holding.canIssueInvitation, true);
+  assert.equal(holding.canAdmit, true);
+  push((await client.authorTreehouseRoleTransfer({ replica: space, deps: client.frontier(ops()), signer: heldBy, parent: delegation,
+    recipient: heir.publicKey, action: "transfer_admin" })).frame);
+  assert.ok(client.liveTreehouseDelegations("Treehouse.Space", frames, space).some((d) => d.id === delegation.id), "the grant itself is still live");
+  const handedOn = await open();
+  assert.equal(handedOn.canIssueInvitation, false);
+  assert.equal(handedOn.canAdmit, false);
+  assert.equal(handedOn.commands.get(space)!.has("issue_invitation"), false);
+}
+console.log("PASS a continued admin is offered admin commands only while it holds the role");

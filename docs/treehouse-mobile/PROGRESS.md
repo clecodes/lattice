@@ -80,6 +80,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Row 625: read_only is ambiguous | the phone cannot tell "no submit access" from "demo budget used up" or "relay full"; with nothing accepted in this run the line now names all three (review round 1), so it is no longer wrong, only vague | row 625 follow-up (a typed relay reason needs an apps/ change) |
 | Row 625: own-key demo budget | under "This phone's key" the 32 KiB budget per admitted key stops a larger reseed part way (`read_only` after some accepted); honest, but not a full reseed | row 625 |
 | Row 625: a stale copy reseeds a smaller set | a phone that missed ops sends what it holds and cannot know it is not the whole history; the copy says so and never claims completeness | Plan 177 AF-1 |
+| Row 758: no new General access from a release composition | without `chainedThreadGrants` every admin, a continued one included, is refused `thread_key_unavailable` for a recipient that needs a new General grant; with it, only an admin holding a live General grant can admit such a recipient | row 758 |
 | Mobile custody holds one key | cannot create bounded Threads or grant them to new members, except that the demo start group (row 641) chains members' grants from the founder's own Thread delegation | M1a.1, O-11 |
 | Row 641: the demo start group's Thread has no living root | T signs once and is gone, so the founder's Thread grant can never be revoked and the Thread can never be pinned, rolled over or given a successor; New thread and rollover are not offered (05) | 05 G-2, O-11 |
 | Row 641: the founder dials its own slots in the admitted class | under its `demo-key-` realm (one transport realm per RouteConfig), so its own group's root gets the 32 KiB per-row budget, the 24 h row and `read_only`; a per-route transport realm would fix it | row 641 follow-up |
@@ -228,6 +229,23 @@ Known limits (see Known gaps): read from lattice-client and not exercised by a t
 holds no grant to author from still stops the whole admit; screens are checked only through their pure helpers.
 Ran: `tsc --noEmit` (exit 0), `npm test` in clients/treehouse-mobile (568 of 568 pass, 7 of them new in
 `ended_log.test.mts`, which failed before the change). Not run: any smoke script, Simulator or device. Tier: Core.
+
+### 2026-12-23 · fix(treehouse): select honored continuation grants (row 757)
+
+A promoted admin (the nominee of a witnessed continuation) can now act in the app session. `lattice-client`'s grant
+lookup offers a continuation grant once an honored succession introduces it, which is the judge's own rule, and for a
+role-gated command only to the role's current holder; no judge, codec, signed format or mobile product source changed.
+Added `test/core/continued_admin.test.mts` (5 tests, one running `transferAdmin` from the continuation grant, judged by
+the TypeScript judge) and flipped the founder-loss probe's three expectations.
+
+Row 758 is only tested, not resolved: without `chainedThreadGrants` (release) no admin can grant new General access,
+and the continued admin is refused `thread_key_unavailable` before any signature. With the flag, an admitted nominee
+admits and a never-admitted one is refused.
+
+Failed before the fix: the first 4 new tests (`no_capability`), the combined-pin test and the BEAM-anchored
+checkpoints; the hand-on test and the `displaced` checkpoint failed before the holder condition. After: mobile
+typecheck 0, Core 566/566, probe scenarios A to E `PROBE_OK`. Tier: Core. No Simulator or device; the
+app still cannot create a pin or run a continuation in product UI.
 
 ### 2026-12-22 · test: stop a leaked client and read all of a failed start (row 742 review)
 

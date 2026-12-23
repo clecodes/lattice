@@ -208,8 +208,8 @@ On the testbed, the holder of the starting key is whoever can read the server's 
 plaintext file [F5]. **Never put private conversation on the testbed.**
 
 Optional **demo slots**, which let a visitor start their own group on the relay, are off in the deployed settings [F1] and
-off by default in code [R14]. If turned on, every admitted key can read every slot. [Rows 677 to 679 and 703][ledger] must
-close first.
+off by default in code [R14]. If turned on, every admitted key can read every slot. [Row 703][ledger] must close
+first; rows 677 to 679 closed on 2026-12-23.
 
 ## Metadata
 

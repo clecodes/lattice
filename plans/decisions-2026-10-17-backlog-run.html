@@ -5112,6 +5112,109 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Not covered</dt><dd>Slots stay off until rows 677 to 679 and 703 are done. No device was used.</dd>
 <dt>Status</dt><dd>Operator confirmed (2026-12-22): the operator asked for the merge and the deploy.</dd>
 </dl></section>
+<section id="d1014"><h2><span>D-1014</span> A log its root has ended is read-only in the apps, with a notice</h2><dl>
+<dt>When</dt><dd>2026-12-22, row 805</dd>
+<dt>Decision</dt><dd>When a log carries a lifecycle tombstone signed by its root, the mobile app and the browser starter keep showing its history, say which one has ended (this group, or this thread), and offer no action that would write to it. Nothing is deleted from the device.</dd>
+<dt>Assumed under delegation</dt><dd>The rule is applied per log, so an ended Thread does not close its Space. It changes what the apps offer, not how the judge rules on any op, so ops already in the log keep their verdicts.</dd>
+<dt>Rejected</dt><dd>Ignoring the marker, as the apps do today, which disagrees with the BEAM registry; and hiding or deleting the group, which would lose people their history.</dd>
+<dt>Status</dt><dd>Operator confirmed (2026-12-22) for read-only with a notice.</dd>
+</dl></section>
+<section id="d1015"><h2><span>D-1015</span> The backlog runs in reviewed batches until no buildable planned work is left</h2><dl>
+<dt>When</dt><dd>2026-12-22, after the row 766 deploy</dd>
+<dt>Decision</dt><dd>Work moves in batches of about three slices. Each slice gets a fresh worktree from the tip of <code>main</code>, a short current plan, a test-first build, an independent check with a revert test, and two adversarial reviews: Codex Sol 6.1 high and Antigravity Neon medium. Fixes follow, then a confirming read when a finding was serious. This file records every decision made along the way.</dd>
+<dt>Reviewer change</dt><dd>The operator named Sol 6.1 for this run on 2026-12-22. That replaces D-1009&#39;s Sol 6.2 for these batches, and its rule that a Sol 6.1 pass does not count. Row 769&#39;s first two reviews used Sol 6.2 and stand.</dd>
+<dt>Limits, assumed under delegation</dt><dd>One heavy build at a time in the batch, beside at most two others. Up to six open pull requests, raised from four in D-1012. Stop conditions, the parked list (D-993, rule 10, the M4 gates) and rule 3 are unchanged. The operator merges and deploys.</dd>
+<dt>Reason</dt><dd>The operator asked for the backlog to be worked through with working code at every step. One machine and merge attention still set the pace.</dd>
+<dt>Status</dt><dd>Operator confirmed (2026-12-22) for the direction and the reviewers; the limits are assumed and reversible.</dd>
+</dl></section>
+<section id="d1016"><h2><span>D-1016</span> How row 769 applies the D-1004 limit</h2><dl>
+<dt>When</dt><dd>2026-12-22, row 769 (PR #330)</dd>
+<dt>Decision</dt><dd>The D-1004 limit applies when an operation is authored or admitted, never when a stored one is read. Local authoring refuses the same integers and delegation widths that admission refuses. Integer positions D-1004 does not name keep their range. Catalog trust keeps its narrower reader (D-993, row 608).</dd>
+<dt>Older clients</dt><dd>Ticks up to 2^53-1 are stored as before. A larger one is stored exactly, beside a bound with which an older client reading the log finds the succession premature, never due.</dd>
+<dt>Left as is</dt><dd>TypeScript still refuses a stored delegation of the wrong width, and reports a stored high integer in a built-in Township or Toolshed command as <code>malformed_term</code>. Township authoring in TypeScript cannot write a high <code>dormant_ticks</code>; that surface is frozen.</dd>
+<dt>Reason</dt><dd>Refusing a stored operation would split a group between the two readers. Refusing a new one only stops what no carrier would accept.</dd>
+<dt>Status</dt><dd>Assumed under delegation, within D-1004. Two reviews and two confirming reviews.</dd>
+</dl></section>
+<section id="d1017"><h2><span>D-1017</span> The order of the remaining backlog</h2><dl>
+<dt>When</dt><dd>2026-12-22, from a map of all 271 open rows</dd>
+<dt>Decision</dt><dd>Rows run by their effect on a Treehouse group of 9 to 15 people that survives losses on a dependable relay, then by what they unblock. First: a promoted admin who can act and admit (757, 758), reads that survive rate limits (716), and cheaper state rebuilding (718). Next: the read-only notice for ended logs (805), CI downloads (730, with 301 and the cache half of 707), choosing a successor in the app (759), relay abuse bounds (703) and incremental judging (657, 719).</dd>
+<dt>Closed</dt><dd>Rows 238, 270, 271, 272, 277, 278, 574 and 638 were already done. Their evidence was checked in current source and merged pull requests; no test was rerun for them.</dd>
+<dt>Not scheduled</dt><dd>Catalog trust (D-993), Township and Toolshed (rule 10) and the M4 election gates stay parked. Rows 208, 443, 503, 642, 753, 790, 794 and 796 need the operator. Rows 77, 229 and 285 need a phone or another failure to study.</dd>
+<dt>Status</dt><dd>Assumed under delegation, within D-1015.</dd>
+</dl></section>
+<section id="d1018"><h2><span>D-1018</span> The judge comparison is published after row 807</h2><dl>
+<dt>When</dt><dd>2026-12-22, after row 769 merged</dd>
+<dt>Decision</dt><dd>Row 767 stays on a local branch until row 807 is merged. Row 807 closes the reader differences the comparison found that no row covered. Its public text says only what the row does; the details follow D-1005 and stay private until the merge.</dd>
+<dt>Result so far</dt><dd>After row 769, 18 of the 25 pinned groups are gone. The cause of every remaining group is known: row 769&#39;s limits, row 770 or row 807.</dd>
+<dt>Reason</dt><dd>The repository is public, and the tool would show how to produce differences that are not fixed yet.</dd>
+<dt>Status</dt><dd>Assumed under delegation, following D-1005.</dd>
+</dl></section>
+<section id="d1019"><h2><span>D-1019</span> A demo slot answers a route only from its live listen socket</h2><dl>
+<dt>When</dt><dd>2026-12-23, rows 677 to 679 (PR #332)</dd>
+<dt>Decision</dt><dd>The route reads the port from the socket that Ranch holds, and answers 503 when it finds anything unexpected. This relies on private state of Ranch 2.2 and must be checked at each Ranch upgrade. Every boot syncs every directory above the slots directory. The runbook removes slot files only after a boot with slots off.</dd>
+<dt>Rejected</dt><dd>Asking Ranch for its status, which can say running without a socket.</dd>
+<dt>Left open</dt><dd>Rows 810 and 811. Slots stay off until rows 677 to 679 and 703 are done.</dd>
+<dt>Status</dt><dd>Assumed under delegation.</dd>
+</dl></section>
+<section id="d1020"><h2><span>D-1020</span> Re-runs never share a cancellation group with pull request pushes</h2><dl>
+<dt>When</dt><dd>2026-12-23, rows 688 and 725 (PR #333)</dd>
+<dt>Decision</dt><dd>In the formal and popcorn workflows, only the first attempt of a pull request run can be cancelled by a newer push. Every re-run, main run and manual run has its own group. Popcorn starts on every pull request and a short job decides whether its browser proof is needed. A change that touches nothing the Treehouse native matrix builds from skips that matrix.</dd>
+<dt>Cost</dt><dd>A newer push does not cancel a re-run, which can waste some CI minutes and loses no evidence.</dd>
+<dt>Waiting</dt><dd>The same rule for the flagship workflow needs the operator to approve one changed test block in the frozen Township client.</dd>
+<dt>Status</dt><dd>Assumed under delegation, except the flagship part, which waits for the operator.</dd>
+</dl></section>
+<section id="d1021"><h2><span>D-1021</span> A fenced holder proves its storage in place, then accepts writes again</h2><dl>
+<dt>When</dt><dd>2026-12-23, row 721 (PR #334)</dd>
+<dt>Decision</dt><dd>After a write with an unknown outcome, the holder retries from 1 second up to every 60 seconds. It accepts writes again only when the file equals the served log or that one write, byte for byte, and those bytes have been written and synced again. Any other content leaves the file alone and the holder fenced.</dd>
+<dt>Readiness</dt><dd>A fence in a published log during a readiness check answers 503. A fence after the last read is reported by the next check. Demo slots do not affect readiness.</dd>
+<dt>Rejected</dt><dd>Restarting the holder: the new one would serve whatever the file holds without comparing it to what was acknowledged, and would drop readers. An operator-only command, which still needs a person. Accepting any valid log found on disk, which could accept a rolled-back history.</dd>
+<dt>Status</dt><dd>Assumed under delegation. A third finding about a fence raised during a readiness check goes to the operator (rule 3).</dd>
+</dl></section>
+<section id="d1022"><h2><span>D-1022</span> Where the row 807 rule applies</h2><dl>
+<dt>When</dt><dd>2026-12-23, row 807</dd>
+<dt>Decision</dt><dd>The rule covers what carries op frames or is read by both runtimes: carrier messages, the offline invitation, catalog artifacts and the catalog binding payload. Join requests, offers, acceptances, the pairing handoff, routes and the demo manifest keep their own readers. Standalone values are read as before.</dd>
+<dt>Reason</dt><dd>The row is about two readers agreeing, and the others have only one known reader.</dd>
+<dt>Status</dt><dd>Assumed under delegation. Two reviews passed. Details follow D-1005 until the merge.</dd>
+</dl></section>
+<section id="d1023"><h2><span>D-1023</span> A promoted admin acts on the grant the succession gave them</h2><dl>
+<dt>When</dt><dd>2026-12-23, rows 757 and 758</dd>
+<dt>Decision</dt><dd>The app offers a continuation grant only when the judge honors it, and for a role-gated command only while that person holds the role. This also applies to older kinds of succession, which the judge already honors.</dd>
+<dt>Left open</dt><dd>Row 758. A release build still refuses a newcomer who needs a new General grant, for every admin. Allowing it changes who can hand out Thread access, so it is a product choice.</dd>
+<dt>Status</dt><dd>Assumed under delegation; the General access route waits for the operator.</dd>
+</dl></section>
+<section id="d1024"><h2><span>D-1024</span> Reads wait and retry within ten seconds, under a budget per connection</h2><dl>
+<dt>When</dt><dd>2026-12-23, row 716</dd>
+<dt>Decision</dt><dd>A client whose read is refused with <code>rate_limited</code> waits 250 ms, then up to 4 s at a time, and at most 10 s in all for one call, keeping the pages it has. The server allows a burst of 4,096 reads per connection, refilled at 200 a second.</dd>
+<dt>Reason</dt><dd>Ten seconds stays under the 30 second limit the apps set for a call. The burst covers a full advertise and pull at the page limit.</dd>
+<dt>Older apps</dt><dd>An installed app without this change does not retry. It is refused only past the burst.</dd>
+<dt>Status</dt><dd>Assumed under delegation, following plan 695.</dd>
+</dl></section>
+<section id="d1025"><h2><span>D-1025</span> An admin with General access can pass it on to a newcomer, in release builds too</h2><dl>
+<dt>When</dt><dd>2026-12-23, row 758</dd>
+<dt>Decision</dt><dd>When an admin admits someone who needs a new General grant, the app chains that grant from the admin&#39;s own live General grant. This was a demo setting; it becomes the normal behavior. An admin with no live, unleased General grant is still refused before anything is signed.</dd>
+<dt>Reason</dt><dd>Otherwise no admin could bring a new person into General in a release build.</dd>
+<dt>Consequence</dt><dd>A grant chained this way ends if the admin&#39;s own General grant is revoked.</dd>
+<dt>Status</dt><dd>Operator confirmed (2026-12-23), on the recommended option.</dd>
+</dl></section>
+<section id="d1026"><h2><span>D-1026</span> Readiness asks each holder twice and keeps no count of storage faults</h2><dl>
+<dt>When</dt><dd>2026-12-23, row 721</dd>
+<dt>Decision</dt><dd>A readiness check asks every manifest holder, checks storage, then asks every holder again. The separate counter that caught a fault raised between two answers is removed.</dd>
+<dt>Consequence</dt><dd>A storage fault raised after its holder gave the second answer may show only in the next check. A check can take about 15 seconds at worst.</dd>
+<dt>Status</dt><dd>Operator confirmed (2026-12-23), on the recommended option.</dd>
+</dl></section>
+<section id="d1027"><h2><span>D-1027</span> Ending a log stops writing and inviting, but never stops taking access away</h2><dl>
+<dt>When</dt><dd>2026-12-23, row 805</dd>
+<dt>Decision</dt><dd>In a log its root has ended, the apps refuse posts, edits, archiving, invitations and admissions. Removing a person still revokes their grants there.</dd>
+<dt>Reason</dt><dd>The judge still counts what a key with a live grant signs after the end. If removal skipped ended threads, a removed person could go on posting there and others would see it.</dd>
+<dt>Status</dt><dd>Assumed under delegation. It narrows D-1014 only for removal; row 805 is still being built.</dd>
+</dl></section>
+<section id="d1028"><h2><span>D-1028</span> Pull request runs of the main CI workflow may be cancelled; main runs never are</h2><dl>
+<dt>When</dt><dd>2026-12-23, row 688 step 5</dd>
+<dt>Decision</dt><dd>A newer push cancels the run it replaces. Every main run has its own group, so main runs no longer wait for each other. One test block in the frozen Township client was changed to match.</dd>
+<dt>Not changed</dt><dd>The final check still runs when a run is cancelled. GitHub counts a skipped required check as passing, so skipping it would be weaker. It can only pass when every job for that commit had already passed.</dd>
+<dt>Consequence</dt><dd>Two Android pilot jobs may overlap and finish out of order. Version codes follow the commit count.</dd>
+<dt>Status</dt><dd>Operator approved the frozen test change (2026-12-23); the rest is assumed under delegation.</dd>
+</dl></section>
 </main>
 </body>
 </html>

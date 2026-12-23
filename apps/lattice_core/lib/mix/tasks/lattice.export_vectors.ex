@@ -483,6 +483,7 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       township_wire_high_recovery_policies(),
       township_delegation_chain(),
       township_wire_number_spelling_refusal(),
+      township_wire_reader_agreement(),
       township_beacon_witnessed_high_legacy(),
       township_beacon_witnessed_high_nonroot(),
       township_beacon_witnessed_raw_duplicate_deps(),
@@ -5329,6 +5330,171 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     else
       other -> raise "wire text case #{name} is not JSON: #{inspect(other)}"
     end
+
+    %{"name" => name, "decode" => decode, "textBase64" => Base.encode64(text)}
+  end
+
+  # Row 807: what both frame readers do with repeated entries and text escapes. The case names
+  # are positions; each decision is the BEAM's, checked here.
+  defp township_wire_reader_agreement do
+    {sim, log, post2, good1, good2} = wire_posted_sim("wire-reader-agreement")
+
+    grant =
+      log |> Log.topo_ops() |> Enum.find(&match?({:grant, _}, &1.body)) |> CarrierWire.encode_op()
+
+    cases =
+      numbered("entries", reader_entry_cases(good1, good2)) ++
+        numbered("text", reader_text_cases(grant, good1, good2))
+
+    capability_scenario_with_canonical_ops("township_wire_reader_agreement", sim, log, %{
+      "case" => "wire_reader_agreement",
+      "honoredOperationId" => post2.id,
+      "readerTextCases" => cases
+    })
+  end
+
+  defp reader_entry_cases(good1, good2) do
+    post = ["atom", "post"]
+    title = ["atom", "title"]
+    one = ["int", 1]
+    one_text = ["int", "1"]
+    two = ["int", 2]
+
+    delegation = fn ops, roles, extra ->
+      [
+        "delegation",
+        Map.merge(
+          %{
+            "id" => "d",
+            "replica" => good1["replica"],
+            "issuer" => Base.encode64(<<1::256>>),
+            "audience" => Base.encode64(<<2::256>>),
+            "parent_id" => nil,
+            "ops" => ops,
+            "roles" => roles,
+            "live" => false,
+            "sig" => Base.encode64(<<3::512>>)
+          },
+          extra
+        )
+      ]
+    end
+
+    refused = [
+      ["map", [[post, one], [post, one]]],
+      ["map", [[post, one], [post, two]]],
+      ["map", [[one, post], [one_text, title]]],
+      ["list", [["map", [[post, one], [post, two]]]]],
+      ["map", [[["map", [[one, one], [one, one]]], two]]],
+      ["mapset", [one, one]],
+      ["mapset", [one, one_text]],
+      ["tuple", [["mapset", [post, post]]]],
+      ["mapset", [["list", [one]], ["list", [one_text]]]],
+      ["mapset", [["map", [[post, one], [title, two]]], ["map", [[title, two], [post, one]]]]],
+      ["mapset", [["mapset", [one, two]], ["mapset", [two, one]]]],
+      [
+        "mapset",
+        [delegation.(["post", "admit"], [], %{}), delegation.(["admit", "post", "post"], [], %{})]
+      ],
+      ["mapset", [delegation.(["post"], [], %{}), delegation.(["post"], [], %{"note" => 1})]]
+    ]
+
+    admitted = [
+      ["map", [[post, one], [title, one]]],
+      ["map", [[one, post], [two, post]]],
+      ["mapset", [one, two]],
+      ["mapset", [["list", [one, two]], ["list", [two, one]]]],
+      ["mapset", [["list", [one]], ["tuple", [one]]]],
+      ["mapset", [delegation.(["post"], [], %{}), delegation.(["admit"], [], %{})]],
+      [
+        "mapset",
+        [
+          delegation.(["post"], [], %{}),
+          delegation.(["post"], [], %{"expires_epoch" => 3})
+        ]
+      ],
+      delegation.(["post", "post"], ["moderator", "moderator"], %{})
+    ]
+
+    for {decode, terms} <- [{"malformed_op", refused}, {"admit", admitted}],
+        term <- terms,
+        frame <- [
+          Map.put(good1, "body", ["tuple", [post, ["list", [term]]]]),
+          Map.put(good1, "cap", term)
+        ] do
+      {decode, Jason.encode!(%{"type" => "ops", "ops" => [frame, good2]})}
+    end
+  end
+
+  # Each escape is spliced into the JSON text where the placeholder stands.
+  defp reader_text_cases(grant, good1, good2) do
+    slot = "reader-slot"
+    ["tuple", [tag, ["delegation", delegation]]] = grant["body"]
+
+    parent =
+      Map.put(grant, "body", [
+        "tuple",
+        [tag, ["delegation", Map.put(delegation, "parent_id", slot)]]
+      ])
+
+    ops = fn frame -> Jason.encode!(%{"type" => "ops", "ops" => [frame, good2]}) end
+    splice = fn text, escape -> String.replace(text, slot, escape) end
+
+    positions = [
+      ops.(Map.put(good1, "replica", slot)),
+      ops.(Map.put(good1, "id", slot)),
+      ops.(Map.put(good1, "deps", [slot])),
+      ops.(parent),
+      ops.(Map.put(good1, "unused", slot)),
+      ops.(Map.put(good1, slot, 1)),
+      String.replace(ops.(good1), ~s("replica":), ~s("replica":"#{slot}","replica":),
+        global: false
+      ),
+      ~s({"type":"error","reason":"#{slot}"}),
+      ~s({"type":"error","#{slot}":1})
+    ]
+
+    refused = [
+      ~S(\ud800),
+      ~S(\uDC00),
+      ~S(\ud800\ud800),
+      ~S(\ud800a),
+      ~S(\ud800\n),
+      ~S(\udc00\ud800),
+      ~S(\ud83d\ude00\ude00),
+      ~S(\\\ud800)
+    ]
+
+    admitted = [~S(\ud83d\ude00), ~S(\uD83D\uDE00), ~S(\\ud800), ~S(\\\\udc00), "\u{1F600}"]
+
+    for {decode, escapes} <- [{"refuse", refused}, {"admit", admitted}],
+        escape <- escapes,
+        text <- positions do
+      {decode, splice.(text, escape)}
+    end
+  end
+
+  defp numbered(group, cases) do
+    for {{decode, text}, index} <- Enum.with_index(cases, 1) do
+      reader_text_case("#{group} #{index}", decode, text)
+    end
+  end
+
+  defp reader_text_case(name, decode, text) do
+    decided =
+      case Jason.decode(text) do
+        {:error, _} ->
+          "refuse"
+
+        {:ok, %{"type" => "ops", "ops" => frames}} ->
+          if match?({:ok, _}, CarrierWire.decode_ops(frames)), do: "admit", else: "malformed_op"
+
+        {:ok, _} ->
+          "admit"
+      end
+
+    if decided != decode,
+      do: raise("reader case #{name} expected #{decode}, BEAM decides #{decided}")
 
     %{"name" => name, "decode" => decode, "textBase64" => Base.encode64(text)}
   end

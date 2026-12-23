@@ -20,6 +20,7 @@ import { authorTreehouseCommand, rivalSpaceCreation, treehouseCatalogBootstrapsF
 import type { TreehouseInitialization } from "./treehouse";
 import { catalogBootstrapToCarrierTerm, normalizeCatalogBootstrap } from "./treehouse_catalog_codec";
 import type { CatalogBootstrap } from "./treehouse_catalog_codec";
+import { parseOutsideJson } from "./wire_json";
 
 export type TreehouseSpaceFamily = "legacy" | "bounded" | "unsupported";
 
@@ -285,7 +286,7 @@ type ReviewRefusal = Extract<TreehouseCatalogBindingReview, { ok: false }>["reas
 
 function decodePayload(text: string): { record: CatalogBootstrap; canonical: string; sha: string } | null {
   try {
-    const payload = JSON.parse(text) as Record<string, unknown>;
+    const payload = parseOutsideJson(text) as Record<string, unknown>;
     if (payload === null || typeof payload !== "object" || Array.isArray(payload) || payload.format !== PAYLOAD_FORMAT ||
       Object.keys(payload).sort().join() !== ["canonical_base64", "format", "record", "record_encoding", "sha256"].join() ||
       typeof payload.canonical_base64 !== "string" || typeof payload.sha256 !== "string") return null;

@@ -30,12 +30,20 @@ export function lww(
 
 /** OR-set: add-wins observed-remove set, with add ops as tags. */
 export function orSet(fieldOps: Op[], byId: Map<string, Op>, compare: (a: unknown, b: unknown) => number = compareValues): unknown[] {
+  const cache = new Map<string, Set<string>>();
+  return orSetWith(fieldOps, (id) => ancestors(id, byId, cache), compare);
+}
+
+/**
+ * {@link orSet} over a caller-bound ancestry lookup, so `materialize` reads the closures its judge
+ * already computed. Not part of the package API: the lookup must answer for the op set of `fieldOps`.
+ */
+export function orSetWith(fieldOps: Op[], ancestorsOf: (id: string) => Set<string>, compare: (a: unknown, b: unknown) => number = compareValues): unknown[] {
   const counts = insertCounts(fieldOps);
   const addTags = new Map<string, Set<string>>();
   const addsByValue = new Map<string, Op[]>();
   const values = new Map<string, unknown>();
   const removed = new Set<string>();
-  const ancestorCache = new Map<string, Set<string>>();
 
   for (const o of fieldOps) {
     if (o.mutation !== "add") continue;
@@ -52,7 +60,7 @@ export function orSet(fieldOps: Op[], byId: Map<string, Op>, compare: (a: unknow
   for (const o of fieldOps) {
     if (o.mutation !== "remove") continue;
     const tags = addTags.get(valueKey(o.value)) ?? new Set<string>();
-    const observed = ancestors(o.id, byId, ancestorCache);
+    const observed = ancestorsOf(o.id);
     for (const add of addsByValue.get(valueKey(o.value)) ?? []) {
       const tag = effectElementId(add, counts);
       if (tags.has(tag) && (observed.has(add.id) || (add.id === o.id && (add.effectIndex ?? 0) < (o.effectIndex ?? 0)))) removed.add(tag);

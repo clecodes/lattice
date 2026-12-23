@@ -15,9 +15,11 @@ on:
         type: boolean
         default: false
 
+# A newer push cancels the superseded pull request run; every other run has a group of its own.
+# A group keeps one pending run, so a re-run, which may carry an older commit, stays out of the pull request group.
 concurrency:
-  group: flagship-${{ github.ref }}
-  cancel-in-progress: false
+  group: flagship-${{ github.event_name == 'pull_request' && github.run_attempt == 1 && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
@@ -33,6 +35,7 @@ jobs:
       legacy: ${{ steps.classify.outputs.legacy }}
       mobile: ${{ steps.classify.outputs.mobile }}
       starter: ${{ steps.classify.outputs.starter }}
+      native: ${{ steps.classify.outputs.native }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -46,15 +49,18 @@ jobs:
           HEAD: ${{ github.sha }}
         run: |
           set -euo pipefail
-          core=false; township=false; treehouse=false; legacy=false; mobile=false; starter=false; docs=false
+          core=false; township=false; treehouse=false; legacy=false; mobile=false; starter=false; native=false; docs=false
           if [ "$EVENT" = "workflow_dispatch" ] || [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             core=true; township=true; treehouse=true; legacy=true; mobile=true; starter=true
           else
             # Run the diff before classifying so a failure exits here under set -e and fails the job
             # (fail closed) instead of leaving every output false inside a process substitution.
             # --no-renames lists both sides of a move, so the source product is classified too.
-            git diff --no-renames --name-only "$BASE" "$HEAD" > "$RUNNER_TEMP/changed-paths.txt"
-            while IFS= read -r path; do
+            # -z keeps Git from quoting unusual names, which would match no prefix below.
+            git diff --no-renames --name-only -z "$BASE" "$HEAD" > "$RUNNER_TEMP/changed-paths.txt"
+            while IFS= read -r -d '' path; do
+              # The native matrix compiles the whole umbrella, so any app counts, whichever product it is.
+              case "$path" in apps/*) native=true ;; esac
               case "$path" in
                 # The Fly image copies apps/township_web and builds its production assets, so it runs the image job too.
                 apps/township_web/*) township=true; starter=true ;;
@@ -74,15 +80,18 @@ jobs:
                 # Other prose: the tests that pin it run inside `unit`, which always runs, so no
                 # product or packaged job is needed. A document read by a product-gated step must
                 # be routed to that product above.
-                docs/*|*.md) docs=true ;;
+                # The HTML ledgers under plans/ are prose too.
+                docs/*|*.md|plans/*.html) docs=true ;;
                 *) core=true ;;
               esac
             done < "$RUNNER_TEMP/changed-paths.txt"
           fi
           # Any path outside the product-only prefixes runs everything (fail closed).
           if [ "$core" = true ]; then township=true; treehouse=true; legacy=true; mobile=true; starter=true; fi
-          for k in core township treehouse legacy mobile starter; do echo "$k=${!k}" >> "$GITHUB_OUTPUT"; done
-          echo "core=$core township=$township treehouse=$treehouse legacy=$legacy mobile=$mobile starter=$starter docs=$docs"
+          # The Treehouse native inputs, and through core every unrecognised path, run the matrix too.
+          if [ "$treehouse" = true ]; then native=true; fi
+          for k in core township treehouse legacy mobile starter native; do echo "$k=${!k}" >> "$GITHUB_OUTPUT"; done
+          echo "core=$core township=$township treehouse=$treehouse legacy=$legacy mobile=$mobile starter=$starter native=$native docs=$docs"
 
   verify:
     name: Verify flagship artifact
@@ -360,6 +369,8 @@ jobs:
         run: node --test scripts/tests/client_dist_guard.mjs
       - name: Workflow secret boundary
         run: node --test scripts/tests/workflow_secret_boundary.mjs
+      - name: CI routing contract
+        run: node --test scripts/tests/flagship_routing.mjs
       - name: Committed TS client dist matches build
         # The package exports and the shells' file: dependency resolve to dist/src/index.js, so a src
         # edit committed without its rebuilt dist leaves them running the old code (c9a8748ec). The step
@@ -638,6 +649,7 @@ jobs:
   treehouse_native_variants:
     name: Treehouse native ${{ matrix.variant }}
     needs: changes
+    if: needs.changes.outputs.native == 'true'
     runs-on: ubuntu-latest
     # Each complete variant owns its runner and bounded setup/test allowance.
     # A slow variant must not consume the other variant's execution window.
@@ -886,16 +898,23 @@ jobs:
           fi
   treehouse_native:
     name: Treehouse native ordinary + tracing
-    needs: treehouse_native_variants
+    needs: [changes, treehouse_native_variants]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions: {}
     steps:
-      - name: Require both complete native variants
+      - name: Require both complete native variants when they are due
         env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          NATIVE: ${{ needs.changes.outputs.native }}
           NATIVE_RESULT: ${{ needs.treehouse_native_variants.result }}
-        run: test "$NATIVE_RESULT" = success
+        # A skip passes only when a successful classifier said the matrix was not due; an empty answer fails.
+        run: |
+          case "$CHANGES_RESULT:$NATIVE:$NATIVE_RESULT" in
+            success:true:success | success:false:skipped) ;;
+            *) echo "native matrix: changes=$CHANGES_RESULT due=$NATIVE result=$NATIVE_RESULT" >&2; exit 1 ;;
+          esac
 
   packaged_macos:
     name: Packaged macOS convergence
