@@ -379,10 +379,9 @@ async function main(): Promise<void> {
   // is supplied directly (below); this records whether the app could find that grant to cite.
   const fresh = appLookup(nominee, replica, nominee, "issue_invitation", acquired.delegation.id);
   console.log(`app grant lookup for the nominee, lease fresh: ${JSON.stringify(fresh)}`);
-  expect(fresh.memberCapability === null && !fresh.ability.allowed && fresh.ability.reason === "no_capability" &&
-    !fresh.inDelegationStates && fresh.grantRefusal === null,
-    "FINDING CHANGED: the app's grant lookup now sees the continuation grant; update docs/research/founder_loss_in_app.md");
-  // The app's invitation authoring selects its grant through that lookup, so the promoted admin cannot invite.
+  expect(fresh.memberCapability === acquired.delegation.id && fresh.ability.allowed && fresh.inDelegationStates &&
+    fresh.grantRefusal === null, "the app's grant lookup must offer the honored continuation grant (row 757)");
+  // The app's invitation authoring selects its grant through that lookup, so the promoted admin can invite.
   let appInvite = "authored";
   try {
     await authorTreehouseIssueInvitation({ signer: nominee.signer, replica, frames: framesOf(nominee), threadFrames: {}, routes: [], recipient: w3.pub });
@@ -390,8 +389,7 @@ async function main(): Promise<void> {
     appInvite = error instanceof Error ? error.message : String(error);
   }
   console.log(`authorTreehouseIssueInvitation as the nominee, lease fresh: ${appInvite}`);
-  expect(appInvite === "no_capability",
-    "FINDING CHANGED: the app's invitation authoring now finds the continuation grant; update docs/research/founder_loss_in_app.md");
+  expect(appInvite === "authored", `the app's invitation authoring must find the continuation grant, got ${appInvite}`);
 
   async function nomineeInvite(recipient: Who, label: string): Promise<CarrierOpFrame> {
     const invite = await authorTreehouseCommand({ product: "Treehouse.Space", replica, deps: frontierOf(nominee), signer: nominee.signer,
@@ -457,8 +455,9 @@ async function main(): Promise<void> {
     }
     const lapsed = appLookup(nominee, replica, nominee, "issue_invitation", acquired.delegation.id);
     console.log(`app grant lookup for the nominee after beacon ${leaseTo + 1}: ${JSON.stringify(lapsed)}`);
-    expect(lapsed.memberCapability === null && !lapsed.inDelegationStates && lapsed.grantRefusal === null,
-      "FINDING CHANGED: the app's grant lookup now tracks the continuation grant's lapse; update the research doc");
+    expect(lapsed.memberCapability === null && !lapsed.ability.allowed && lapsed.ability.reason === "no_capability" &&
+      lapsed.inDelegationStates && lapsed.grantRefusal === "lease_expired",
+      "the app's grant lookup must exclude the lapsed continuation grant and report lease_expired");
   });
   console.log(`PROBE_OK ${scenario}: every living identity names ${nominee.name} as admin; ${lost.map((w) => w.name).join(" and ")} held no state and could not sign`);
 }
