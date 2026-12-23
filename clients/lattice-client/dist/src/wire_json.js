@@ -26,6 +26,29 @@ const maxIntegerSpelling = 1024;
 function readableNumber(token) {
     return /[.eE]/.test(token) ? Number.isFinite(Number(token)) : token.length <= maxIntegerSpelling;
 }
+const unpairedCharacter = /[\uD800-\uDFFF]/u;
+// Every escape of valid JSON text in order; a surrogate escape takes the low one that follows it.
+const stringEscape = /\\(?:u([dD][89a-fA-F][0-9a-fA-F]{2})(\\u[dD][c-fC-F][0-9a-fA-F]{2})?|[^])/g;
+/**
+ * The frame readers' rule for text escapes (row 807): no unpaired surrogate, as a character or as
+ * an escape, in any string or key. `text` must already have parsed, so that a backslash stands only
+ * inside a string.
+ */
+export function refuseUnpairedSurrogates(text) {
+    const refuse = () => { throw new Error("unpaired surrogate in JSON text"); };
+    if (unpairedCharacter.test(text))
+        refuse();
+    for (const [, first, low] of text.matchAll(stringEscape)) {
+        if (first !== undefined && (low === undefined || !/^.[89abAB]/.test(first)))
+            refuse();
+    }
+}
+/** `JSON.parse` for text from outside the process, under the frame readers' rule for text escapes. */
+export function parseOutsideJson(text) {
+    const value = JSON.parse(text);
+    refuseUnpairedSurrogates(text);
+    return value;
+}
 /**
  * Parse one carrier message, refusing every number spelling the BEAM's JSON reader refuses,
  * wherever it stands. The BEAM reads a number written with a fraction or an exponent as a
@@ -34,7 +57,7 @@ function readableNumber(token) {
  * every integer position refuses it as the BEAM does. Other messages keep their numbers.
  */
 export function parseCarrierMessage(text) {
-    const message = JSON.parse(text);
+    const message = parseOutsideJson(text);
     const carriesOps = message !== null && typeof message === "object" && message.type === "ops";
     let folded = false;
     const spelled = mapNumbers(text, (token) => {

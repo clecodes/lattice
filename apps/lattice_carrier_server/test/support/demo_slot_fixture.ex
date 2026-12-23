@@ -181,12 +181,22 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
 
     os_pid = port |> Port.info(:os_pid) |> elem(1)
 
-    on_exit(fn ->
-      _ = System.cmd("kill", ["-9", Integer.to_string(os_pid)], stderr_to_stdout: true)
-    end)
+    token =
+      case process_token(os_pid) do
+        {:ok, token} ->
+          on_exit(fn -> terminate(os_pid, token) end)
+          token
+
+        :error ->
+          # No token means no guarded kill. Closing the port gives the pilot
+          # stdin EOF, on which it halts itself once it reaches its reader.
+          output = drain(port)
+          if Port.info(port), do: Port.close(port)
+          flunk("process token unavailable for pid #{os_pid}:\n#{output}")
+      end
 
     seen = await(port, %{instances: %{}, lines: []}, [:pilot | wait])
-    Map.merge(seen, %{port: port, os_pid: os_pid})
+    Map.merge(seen, %{port: port, os_pid: os_pid, token: token})
   end
 
   defp await(_port, seen, []), do: seen
@@ -234,8 +244,124 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
     end
   end
 
-  def kill(%{port: port, os_pid: os_pid}) do
-    {_output, 0} = System.cmd("kill", ["-9", Integer.to_string(os_pid)], stderr_to_stdout: true)
+  @doc "The start token of `os_pid`, which tells it apart from a later holder of the same pid."
+  def process_token!(os_pid) do
+    case process_token(os_pid) do
+      {:ok, token} -> token
+      :error -> flunk("process token unavailable for pid #{os_pid}")
+    end
+  end
+
+  @doc """
+  Kills `os_pid` only while its start token is still `token`. A matching token
+  names the process but does not stop something else from ending it before the
+  kill, after which its pid can be reused. So callers take turns per pid, a turn
+  lasts until a killed process no longer matches, and the kill follows only a
+  process seen stopped, which does not exit by itself. Anything else the second
+  look finds, or a look that fails, is continued. A kill from outside this
+  function takes no turn and is not covered. `opts` replace the token read, the
+  process state and the signal for tests.
+  """
+  def terminate(os_pid, token, opts \\ []) do
+    read = Keyword.get(opts, :read, &process_token/1)
+    state = Keyword.get(opts, :state, &process_state/1)
+    signal = Keyword.get(opts, :signal, &signal/2)
+
+    # :global drops the lock if its holder dies.
+    :global.trans({{__MODULE__, os_pid}, self()}, fn ->
+      if read.(os_pid) == {:ok, token} do
+        signal.("STOP", os_pid)
+        # CONT unless verified, also when a look raises: a node left stopped
+        # never reads the stdin EOF that would halt it.
+        verified =
+          try do
+            stopped?(os_pid, token, read, state, 100)
+          catch
+            _kind, _reason -> false
+          end
+
+        if verified do
+          signal.("KILL", os_pid)
+          await_gone(os_pid, token, read, 1_000)
+        else
+          signal.("CONT", os_pid)
+        end
+      end
+
+      :ok
+    end)
+  end
+
+  # STOP is not instant, so the state is polled. The token is read after the
+  # state: a match then means the stopped state was this process's.
+  defp stopped?(os_pid, token, read, state, tries) do
+    seen = state.(os_pid)
+
+    cond do
+      read.(os_pid) != {:ok, token} -> false
+      match?({:ok, "T" <> _}, seen) -> true
+      tries == 0 -> false
+      true -> pause() && stopped?(os_pid, token, read, state, tries - 1)
+    end
+  end
+
+  defp await_gone(os_pid, token, read, tries) do
+    cond do
+      read.(os_pid) != {:ok, token} -> :ok
+      tries == 0 -> flunk("pid #{os_pid} still holds its start token after KILL")
+      true -> pause() && await_gone(os_pid, token, read, tries - 1)
+    end
+  end
+
+  defp pause, do: Process.sleep(10) == :ok
+
+  defp signal(name, os_pid),
+    do: System.cmd("kill", ["-" <> name, Integer.to_string(os_pid)], stderr_to_stdout: true)
+
+  defp process_token(os_pid) do
+    case proc_stat_field(os_pid, 19) do
+      {:ok, token} -> {:ok, {:proc_start, token}}
+      :error -> ps_start_token(os_pid)
+    end
+  end
+
+  defp process_state(os_pid) do
+    case proc_stat_field(os_pid, 0) do
+      {:ok, state} -> {:ok, state}
+      :error -> ps_field(os_pid, "state=")
+    end
+  end
+
+  # The fields after the command name: 0 is the state, 19 the start time.
+  defp proc_stat_field(os_pid, index) do
+    with {:ok, stat} <- File.read("/proc/#{os_pid}/stat"),
+         [fields] <- Regex.run(~r/^\d+ \(.*\) (.*)$/s, stat, capture: :all_but_first),
+         value when is_binary(value) <- fields |> String.split() |> Enum.at(index) do
+      {:ok, value}
+    else
+      _unavailable -> :error
+    end
+  end
+
+  defp ps_start_token(os_pid) do
+    with {:ok, token} <- ps_field(os_pid, "lstart="), do: {:ok, {:ps_start, token}}
+  end
+
+  defp ps_field(os_pid, field) do
+    case System.cmd("ps", ["-o", field, "-p", Integer.to_string(os_pid)], stderr_to_stdout: true) do
+      {output, 0} ->
+        case String.trim(output) do
+          "" -> :error
+          value -> {:ok, value}
+        end
+
+      {_output, _status} ->
+        :error
+    end
+  end
+
+  def kill(%{port: port, os_pid: os_pid, token: token}) do
+    :ok = terminate(os_pid, token)
     assert_receive {^port, {:exit_status, _status}}, 10_000
   end
 
