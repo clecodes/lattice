@@ -23,16 +23,31 @@ if [ "$status" -ne 1 ]; then
   exit 1
 fi
 
-status=0
-grep -rnE -- "(^|[^A-Za-z0-9_])(crate|treehouse_tauri_shell)::" "${shared[@]}" |
-  grep -vE -- "(crate|treehouse_tauri_shell)::(catalog_eval|signature)([^A-Za-z0-9_]|$)" >&2 || status=$?
-if [ "$status" -ne 1 ]; then
+# Every reference to a crate module, one per line. The evaluator always has some, so an empty list or a
+# read error stops here (pipefail is on and no exit status is ignored).
+references="$(grep -rhoE -- "(crate|treehouse_tauri_shell)::[A-Za-z0-9_{*]+" "${shared[@]}" | sort -u)"
+others="$(sed -E "/^(crate|treehouse_tauri_shell)::(catalog_eval|signature)$/d" <<< "$references")"
+# The evaluator could also reach a sibling module through super::.
+for file in src/*; do
+  module="$(basename "$file" .rs)"
+  case "$module" in
+    catalog_eval | signature | lib | main) continue ;;
+  esac
+  status=0
+  found="$(grep -rnE -- "super::(\{[^}]*)?$module([^A-Za-z0-9_]|$)" "${shared[@]}")" || status=$?
+  [ "$status" -le 1 ] || exit "$status"
+  others="$others$found"
+done
+if [ -n "$others" ]; then
+  echo "$others" >&2
   echo "the skipped catalog evaluator tests now use another module; run them in this variant too" >&2
   exit 1
 fi
 
 # The skip filter matches any part of a test path, and Cargo also finds tests/<name>/main.rs.
-if [ "$(find src -name "*catalog_eval*")" != src/catalog_eval ] || [ -n "$(find tests -name main.rs)" ]; then
+modules="$(grep -rhE -- "mod [A-Za-z0-9_]*catalog_eval" src)"
+if [ "$modules" != "pub mod catalog_eval;" ] && [ "$modules" != "mod catalog_eval;" ] ||
+  [ -n "$(find tests -name main.rs)" ]; then
   echo "a new module or test layout is not covered by the selection below; update $0" >&2
   exit 1
 fi
