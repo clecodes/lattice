@@ -52,9 +52,10 @@ defmodule LatticeCarrierServer.Health do
   signature-verification work when an instance is already definitionally
   unavailable; the holder gate itself can still wait up to 5 seconds. When
   every instance has passed, each holder is asked once more (again up to 5
-  seconds). Holders are never observed at one instant, so a fence raised
-  anywhere in the VM between the start and the end of these checks also
+  seconds). Holders are never observed at one instant, so a fence raised by
+  any manifest instance between the start and the end of these checks also
   answers 503. A fence raised after that last read is reported by the next poll.
+  Holders outside the manifest, such as demo slots, do not count.
 
   `:readiness_timeout_ms` has an availability-preserving floor: it cannot be
   configured below the storage deadline plus the holder-call deadline, bounded
@@ -129,21 +130,22 @@ defmodule LatticeCarrierServer.Health do
   end
 
   @doc false
-  # Counts storage fences, so a readiness poll can tell that one was raised
-  # behind a holder it had already asked. A holder started outside the
+  # Counts storage fences per route, so a readiness poll can tell that one was
+  # raised behind a holder it had already asked. A holder started outside the
   # application has no table and no readiness listener to inform.
-  @spec record_fence() :: :ok
-  def record_fence do
+  @spec record_fence(term()) :: :ok
+  def record_fence(route) do
     if :ets.whereis(@storage_cache) != :undefined do
-      :ets.update_counter(@storage_cache, :fence_count, 1, {:fence_count, 0})
+      key = {:fence_count, route}
+      :ets.update_counter(@storage_cache, key, 1, {key, 0})
     end
 
     :ok
   end
 
-  defp fence_count do
+  defp fence_counts(instances) do
     if :ets.whereis(@storage_cache) != :undefined,
-      do: :ets.lookup_element(@storage_cache, :fence_count, 2, 0)
+      do: Enum.map(instances, &:ets.lookup_element(@storage_cache, {:fence_count, &1.name}, 2, 0))
   end
 
   @doc false
@@ -171,17 +173,17 @@ defmodule LatticeCarrierServer.Health do
 
   # A holder can fence while storage is probed, so every holder is asked again
   # once all the probes are done. It can also fence after answering that, while
-  # another is still being asked: the unchanged fence count rules this out.
+  # another is still being asked: unchanged fence counts rule this out.
   defp instances_ready?(instances) do
-    fences = fence_count()
+    fences = fence_counts(instances)
 
     all_instances?(instances, &instance_ready?/1) and
       all_instances?(instances, &still_ready?/1) and
-      no_fence_since?(fences)
+      no_fence_since?(instances, fences)
   end
 
-  defp no_fence_since?(fences) do
-    if fences != nil and fence_count() == fences do
+  defp no_fence_since?(instances, fences) do
+    if fences != nil and fence_counts(instances) == fences do
       true
     else
       emit_readiness_failure(:holder_unavailable)

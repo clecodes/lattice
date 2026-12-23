@@ -734,7 +734,7 @@ defmodule LatticeCarrierServer.Holder do
   defp fence(%{persistence_fenced: true} = state), do: state
 
   defp fence(state) do
-    :ok = Health.record_fence()
+    :ok = Health.record_fence(elem(state.release_key, 1))
     _ = fence_write(write_context(state))
 
     Logger.error(

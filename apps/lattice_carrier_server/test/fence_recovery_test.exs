@@ -420,6 +420,29 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
   end
 
   @tag :tmp_dir
+  test "a fence outside the manifest does not fail readiness", %{tmp_dir: dir} do
+    put_env(:storage_check_ttl_ms, 0)
+    put_env(:fence_recovery_initial_ms, 600_000)
+    put_env(:health_durability_impl, Fault)
+    instance = boot!(dir, nil)
+    other = Path.join(dir, "slot")
+    File.mkdir_p!(other)
+    on_exit(fn -> Fault.forget(other) end)
+    {slot, _path, author} = holder(other, nil)
+    Fault.arm(instance.log_dir, :hang)
+    probe = Task.async(fn -> Health.ready?() end)
+    assert_receive {:fault_call, :sync_directory, rehearsal}, 1_000
+
+    Fault.arm(other, :after)
+    assert {:error, {:persistence_failed, _}} = Holder.relay(slot, "author", op(author, "one"))
+    assert {:error, :persistence_ambiguous} = Holder.ready?(slot)
+
+    Fault.clear(instance.log_dir)
+    send(rehearsal, :continue)
+    assert Task.await(probe)
+  end
+
+  @tag :tmp_dir
   test "an admitted demo key pays for an operation adopted by recovery", %{tmp_dir: dir} do
     instance = boot!(dir, instances: ["space"], port: 0)
     {pub, priv} = :crypto.generate_key(:eddsa, :ed25519)
