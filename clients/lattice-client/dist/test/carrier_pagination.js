@@ -229,6 +229,7 @@ const until = async (ready) => {
     await until(() => held.wake !== undefined);
     await assert.rejects(client.advertise(), /already in flight/);
     await assert.rejects(client.request({ type: "status" }), /already in flight/);
+    await assert.rejects(client.receiveServerNonce(1, 1), /already in flight/);
     assert.equal(socket.sent.length, 1);
     client.close();
     await read;
