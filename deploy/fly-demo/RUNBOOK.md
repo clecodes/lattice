@@ -678,11 +678,9 @@ the next boot.
 
 **Slot-only reset** (operator only, not rehearsed on Fly). It leaves the main demo logs alone.
 The slot files are removed only while the machine runs with slots off, so no slot owner or
-listener holds them. This also recovers a `demo_slots_refused` boot caused by what is in the
-slots directory (`slots_dir`, `claims_unreadable`, `claims_exceed_slots`,
-`slot_log_exceeds_ceiling`, `claims_temp_cleanup`, `uncommitted_slot_cleanup`). It does not fix
-the other refusals, such as `slot_port_in_use`, `invalid_config`, or `slots_dir_unsynced` for a
-directory above the slots directory.
+listener holds them. This also recovers a `demo_slots_refused` boot caused by the claims or logs
+on disk (`claims_unreadable`, `claims_exceed_slots`, `slot_log_exceeds_ceiling`). Do not count on
+it for any other refusal, such as `slot_port_in_use`, `invalid_config` or `slots_dir_unsynced`.
 
 1. Take a snapshot (step 1).
 2. Fence the machine from public routing first (as in the wipe above), so no client is handed a
