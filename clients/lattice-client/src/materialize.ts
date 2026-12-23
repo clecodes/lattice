@@ -2,9 +2,9 @@ import { cmpHash, compareUtf8 } from "./op";
 import type { Op } from "./op";
 import { fieldEffects, isAuthorityField } from "./schema";
 import type { ReplicaSchema } from "./schema";
-import { index, depth, canonicalOrder } from "./dag";
+import { index, depth, ancestors, canonicalOrder } from "./dag";
 import { isQuarantined } from "./quarantine";
-import { lww, orSet, causalList } from "./crdt/reducers";
+import { lww, orSetWith, causalList } from "./crdt/reducers";
 import { analyzeAuthority } from "./authority";
 import type { AuthoritySecurityProjection } from "./authority";
 import { commandConflicts } from "./policy";
@@ -128,7 +128,10 @@ export function materialize(
     [...inc].filter((id) => !structurallyQuarantined.has(id)),
   );
   const authorityOrder = order.filter((id) => authorityIncluded.has(id));
+  // The judge's shared ancestor cache for this call, read again by the OR-set reducer and released
+  // after reduction.
   const ancCache = new Map<string, Set<string>>();
+  const ancestorsOf = (id: string) => ancestors(id, byId, ancCache);
   const depthCache = new Map<string, number>();
   const depthOf = (id: string) => depth(id, byId, depthCache);
   let authority;
@@ -204,10 +207,6 @@ export function materialize(
     quarantined.add(id);
     quarantineReasons.set(id, reason);
   }
-  // Judging is done with the shared ancestor cache. Release it before reduction, whose OR-set
-  // reducer builds its own, so two full copies of the ancestry are never live at once.
-  ancCache.clear();
-
   if (carrierAuthorityReport !== null) {
     const localIds = quarantine.filter(
       (id) =>
@@ -246,7 +245,7 @@ export function materialize(
       state[field] = r.winner ? r.value : spec.default;
       winners[field] = r.winner;
     } else if (spec.merge === "or_set") {
-      state[field] = orSet(fieldOps, byId,
+      state[field] = orSetWith(fieldOps, ancestorsOf,
         schema.name === "Treehouse.Space" || schema.name === "Treehouse.Thread"
           ? compareTreehouseSetValues
           : undefined);
@@ -254,6 +253,7 @@ export function materialize(
       state[field] = causalList(fieldOps, depthOf);
     }
   }
+  ancCache.clear();
 
   return { state, quarantine, quarantineReasons, order, winners };
 }
