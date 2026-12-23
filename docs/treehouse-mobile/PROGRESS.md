@@ -205,6 +205,20 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-23 · fix(treehouse-mobile): ending a log never stops taking access away (row 805)
+
+The judge goes on honoring what an ended log held when it ended, so the two entries below went too far: they skipped
+ended Threads when removing a member or moving the moderator, and refused both in an ended Group. Removing a member,
+revoking an invitation, changing the moderator and handing on admin now work in ended logs exactly as in live ones and
+cover every held Thread. Writing, inviting, accepting and admitting stay refused. Coordinator decision D-1029.
+Merged with rows 757 and 758: the bounded-Thread key check needs no special case for an ended Thread any more.
+
+Known limit: the Invite screen shows only that the group ended, so an open invitation there can be revoked by the session
+but not from the screen. An invitation alone gives no access; an admin still has to admit.
+
+Ran: `tsc --noEmit`, `npm test` and `ended_log.test.mts` (11 tests, five rewritten for this rule and one new; one was
+dropped with the pre-judge rule it tested). Tier: Core. Not run: any smoke script, Simulator or device.
+
 ### 2026-12-23 · test(treehouse-mobile): cover every ended-log guard (row 805)
 
 From the review of row 805: two guards could be removed with the suite still green. Each guard in the mobile diff was

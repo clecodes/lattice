@@ -87,9 +87,16 @@ function holderField(schema: ReplicaSchema, role: string): string | null {
   return Object.keys(schema.fields).find((field) => authorityRole(schema, field) === role) ?? null;
 }
 
+/**
+ * Row 805: the commands an ended log still takes, since the judge goes on honoring what a log held when it ended. Ending
+ * one stops writing, inviting and admitting; it never stops taking access away. A role transfer (below) is the same: it
+ * takes the role from the key that holds it, and a role holder cannot be removed.
+ */
+export const TAKES_ACCESS_AWAY: ReadonlySet<string> = new Set(["remove_member", "revoke_invitation"]);
+
 export function abilityOf(view: ReplicaView, myKey: string | null, command: string): Ability {
-  // Row 805: an ended log takes nothing from any key, so this is said before anything about the key.
-  if (view.ended !== null) return refused(view.ended);
+  // Row 805: said before anything about the key, since no key can do this in an ended log.
+  if (view.ended !== null && !TAKES_ACCESS_AWAY.has(command)) return refused(view.ended);
   if (myKey === null) return refused("identity_unavailable");
   const roles = treehouseCommandRoles(view.product, command);
   const permits = view.live.some(
@@ -165,7 +172,6 @@ export function roleParent(view: ReplicaView, myKey: string | null, role: string
  * it is the command's own check.
  */
 export function roleTransferAbility(view: ReplicaView, myKey: string | null, action: RoleTransferAction): Ability {
-  if (view.ended !== null) return refused(view.ended);
   if (myKey === null) return refused("identity_unavailable");
   const role = ROLE_TRANSFERS[action];
   if (!view.live.some((d) => d.audience === myKey && d.roles.includes(role))) return refused("no_capability");

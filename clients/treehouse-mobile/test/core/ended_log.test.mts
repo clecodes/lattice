@@ -12,6 +12,7 @@ import {
   carrierOpsToSemanticOps,
   encodeTreehouseAcceptance,
   encodeTreehouseJoinRequest,
+  liveTreehouseDelegations,
   observeTreehouse,
   signTreehouseAcceptance,
   treehouseCommandDecoders,
@@ -19,7 +20,6 @@ import {
 import type { CarrierOpFrame } from "@treetopdevs/lattice-client";
 import { openMemoryLocalStore } from "../../src/local/local_store";
 import { createAdminCeremony } from "../../src/session/ceremony/admin_saga";
-import { prejudge } from "../../src/session/commands/pipeline";
 import { ceremonyRefusal } from "../../src/session/outcomes";
 import { authorAs, rootCap } from "../support/authoring";
 import { openPhone } from "../support/command_session";
@@ -121,6 +121,17 @@ async function open(
   return phone;
 }
 
+/** True while the judge honors some grant of `pubkey` in a held log. */
+const hasAccess = (phone: CommandPhone, replica: string, pubkey: string) =>
+  liveTreehouseDelegations(replica.includes(":thread:") ? "Treehouse.Thread" : "Treehouse.Space", held(phone, replica), replica).some((d) => d.audience === pubkey);
+
+/** Ending a log stops writing to it, not taking access away in it. */
+const STILL_WORKS = ["remove_member", "revoke_invitation", "transfer_admin", "change_moderator"];
+const assertEnded = (abilities: Readonly<Record<string, unknown>>, reason: string) => {
+  for (const [command, ability] of Object.entries(abilities))
+    assert.deepEqual(ability, STILL_WORKS.includes(command) ? { allowed: true } : { allowed: false, reason }, command);
+};
+
 const refused = (reason: string) => ({ ok: false, reason });
 
 test("an ended thread takes no post, edit, delete, removal or archive; the other logs do", async () => {
@@ -145,7 +156,7 @@ test("an ended thread takes no post, edit, delete, removal or archive; the other
     assert.equal(phone.signs.count, signs, "nothing was signed");
 
     const models = phone.session.read();
-    for (const ability of Object.values(models.abilities.replicas[thread]!)) assert.deepEqual(ability, { allowed: false, reason: "thread ended" });
+    assertEnded(models.abilities.replicas[thread]!, "thread ended");
     assert.equal(models.timelines[thread]!.postRefusal, "thread ended");
     assert.equal(models.group!.ended, false);
 
@@ -156,7 +167,7 @@ test("an ended thread takes no post, edit, delete, removal or archive; the other
   }
 });
 
-test("a tombstone merged while custody signs: refused and not saved", async () => {
+test("a tombstone merged while custody signs: writes are refused and not saved, removal and handovers finish", async () => {
   const group = await twoThreads(1);
   let phone!: CommandPhone;
   let target: string | null = null;
@@ -192,16 +203,18 @@ test("a tombstone merged while custody signs: refused and not saved", async () =
     });
     try {
       arm = true;
-      assert.deepEqual(await p.session[command](fresh.members[0]!.pubkey), refused("group ended"), command);
-      for (const replica of [fresh.space.replica, fresh.thread.replica, fresh.second.replica])
-        assert.deepEqual(p.store.profile(replica)!.outbox, [], `${command} saved nothing`);
+      const member = fresh.members[0]!.pubkey;
+      const done = await p.session[command](member);
+      assert.ok(done.ok, `${command}: ${JSON.stringify(done)}`);
+      if (command === "removeMember")
+        for (const { replica } of [fresh.space, fresh.thread, fresh.second]) assert.equal(hasAccess(p, replica, member), false, replica);
     } finally {
       await p.close();
     }
   }
 });
 
-test("an ended group refuses every group action and leaves its threads writable", async () => {
+test("an ended group refuses inviting and admitting, and leaves its threads writable", async () => {
   const group = await twoThreads(1);
   const joiner = testIdentity("joiner");
   const invitationId = await invite(group, [group.thread, group.second], joiner);
@@ -214,16 +227,10 @@ test("an ended group refuses every group action and leaves its threads writable"
     await end(joining, group.space.replica, group.admin);
     const before = written(phone);
     const signs = phone.signs.count;
-    const member = group.members[0]!.pubkey;
     // The held invitation is not handed out again, and no new one is issued.
     assert.deepEqual(await phone.session.issueInvitation(joiner.pubkey, routed), refused("group ended"));
     assert.deepEqual(await phone.session.issueInvitation(testIdentity("newcomer").pubkey, routed), refused("group ended"));
     assert.deepEqual(await phone.session.admitAndGrant(acceptance), refused("group ended"));
-    assert.deepEqual(await phone.session.revokeInvitation(invitationId), refused("group ended"));
-    assert.deepEqual(await phone.session.removeMember(member), refused("group ended"));
-    assert.deepEqual(await phone.session.transferAdmin(member), refused("group ended"));
-    assert.deepEqual(await phone.session.transferAdmin(testIdentity("stranger").pubkey), refused("group ended"), "said before the recipient checks");
-    assert.deepEqual(await phone.session.changeModerator(member), refused("group ended"));
     assert.deepEqual(written(phone), before);
     assert.equal(phone.signs.count, signs, "nothing was signed");
 
@@ -233,15 +240,16 @@ test("an ended group refuses every group action and leaves its threads writable"
 
     const models = phone.session.read();
     assert.equal(models.group!.ended, true);
-    for (const ability of Object.values(models.abilities.replicas[group.space.replica]!)) assert.deepEqual(ability, { allowed: false, reason: "group ended" });
+    assertEnded(models.abilities.replicas[group.space.replica]!, "group ended");
     assert.ok((await phone.session.postMessage(group.thread.replica, "still here")).ok);
+    assert.ok((await phone.session.revokeInvitation(invitationId)).ok, "an open invitation can still be revoked");
   } finally {
     await phone.close();
     await joining.close();
   }
 });
 
-test("with one of two threads ended, moderator change, removal and admission complete over the live one", async () => {
+test("with one of two threads ended, admission skips it; removal and moderator change cover both", async () => {
   const group = await twoThreads(2);
   const [alice, bob] = group.members as [TestIdentity, TestIdentity];
   const joiner = testIdentity("joiner");
@@ -276,14 +284,14 @@ test("with one of two threads ended, moderator change, removal and admission com
 
     const removed = await phone.session.removeMember(bob.pubkey);
     assert.ok(removed.ok, JSON.stringify(removed));
-    assert.equal(removed.value.revocations.length, 1, "the live thread's grant only");
-    unchanged();
+    assert.equal(removed.value.revocations.length, 2, "the ended thread's grant too");
+    for (const { replica } of [group.space, group.thread, group.second]) assert.equal(hasAccess(phone, replica, bob.pubkey), false, replica);
     assert.equal(phone.session.read().roster.members.find((m) => m.pubkey === alice.pubkey)!.removeRefusal, null);
 
     const moved = await phone.session.changeModerator(alice.pubkey);
     assert.ok(moved.ok, JSON.stringify(moved));
-    assert.equal(moved.value.transfers.length, 2, "the live thread and the Space");
-    unchanged();
+    assert.equal(moved.value.transfers.length, 3, "both threads and the Space");
+    assert.deepEqual(Object.values(phone.session.read().roster.threadModerators), [alice.pubkey, alice.pubkey]);
     assert.deepEqual(await phone.session.changeModerator(alice.pubkey), refused("already_holds_role"));
   } finally {
     await phone.close();
@@ -347,7 +355,7 @@ async function boundedThread(group: Group): Promise<Log & { root: TestIdentity }
   return { replica, frames: [genesis, title, grant], root };
 }
 
-test("an ended bounded thread needs no key policy: the live thread is admitted and the ended one is not written", async () => {
+test("an ended bounded thread: the live thread is admitted and the ended one is not written", async () => {
   // An invitation scopes at most two Threads: the fixture's live one and the bounded one.
   const group = await buildGroup({ members: 0 });
   const bounded = await boundedThread(group);
@@ -358,7 +366,6 @@ test("an ended bounded thread needs no key policy: the live thread is admitted a
   try {
     await phone.store.adopt(bounded.replica, "Treehouse.Thread");
     await phone.deliver(bounded.replica, bounded.frames);
-    assert.deepEqual(await phone.session.admitAndGrant(acceptance), refused("thread_key_unavailable"), "while it lives");
     await end(phone, bounded.replica, bounded.root);
     const before = held(phone, bounded.replica).map((f) => f.id);
     const admitted = await phone.session.admitAndGrant(acceptance);
@@ -407,7 +414,7 @@ test("a group that ends while custody signs the grants of a saved admit: refused
   }
 });
 
-test("a group that ends while custody signs the rest of a removal: refused and no thread is written", async () => {
+test("a group that ends while custody signs the rest of a removal: the removal finishes", async () => {
   const group = await twoThreads(1);
   const member = group.members[0]!.pubkey;
   // The Space's remove_member is already held, the Thread revocations are not: only Threads are left to sign.
@@ -425,26 +432,40 @@ test("a group that ends while custody signs the rest of a removal: refused and n
   });
   try {
     const threads = [group.thread.replica, group.second.replica];
-    const before = threads.map((replica) => held(phone, replica).map((f) => f.id));
     arm = true;
-    assert.deepEqual(await phone.session.removeMember(member), refused("group ended"));
-    assert.deepEqual(threads.map((replica) => held(phone, replica).map((f) => f.id)), before);
-    for (const replica of threads) assert.deepEqual(phone.store.profile(replica)!.outbox, []);
+    const removed = await phone.session.removeMember(member);
+    assert.ok(removed.ok, JSON.stringify(removed));
+    assert.equal(removed.value.revocations.length, 2);
+    for (const replica of threads) assert.equal(hasAccess(phone, replica, member), false);
   } finally {
     await phone.close();
   }
 });
 
-test("the shared pre-judge refuses a candidate for an ended log", async () => {
-  const group = await twoThreads(0);
+test("in an ended group with an ended thread, a moderator can hand the role on", async () => {
+  const group = await twoThreads(2);
+  const [alice, bob] = group.members as [TestIdentity, TestIdentity];
   const phone = await open(group);
   try {
-    const { replica } = group.thread;
-    const frame = await group.admin.post(held(phone, replica), "candidate");
-    const candidates = [{ product: "Treehouse.Thread" as const, frame }];
-    assert.equal(prejudge({ store: phone.store }, candidates), null);
-    await end(phone, replica);
-    assert.equal(prejudge({ store: phone.store }, candidates), "thread ended");
+    // Alice moderates everywhere, then both the Group and one Thread end. The root takes over nothing by itself.
+    assert.ok((await phone.session.changeModerator(alice.pubkey)).ok);
+    await end(phone, group.thread.replica);
+    await end(phone, group.space.replica);
+    assert.deepEqual(await phone.session.removeMember(alice.pubkey), refused("holds_role"));
+    const others = [group.space, group.thread, group.second].map((log) => log.replica);
+    const asAlice = await open({ ...group, space: { ...group.space, frames: [...held(phone, group.space.replica)] }, thread: { ...group.thread, frames: [...held(phone, group.thread.replica)] }, second: { ...group.second, frames: [...held(phone, group.second.replica)] } }, { as: () => alice });
+    try {
+      const moved = await asAlice.session.changeModerator(bob.pubkey);
+      assert.ok(moved.ok, JSON.stringify(moved));
+      assert.equal(moved.value.transfers.length, 3);
+      for (const replica of others) await phone.deliver(replica, [...held(asAlice, replica)]);
+    } finally {
+      await asAlice.close();
+    }
+    for (const holder of Object.values(phone.session.read().roster.threadModerators)) assert.equal(holder, bob.pubkey);
+    const removed = await phone.session.removeMember(alice.pubkey);
+    // As in a live group (row 814): the new moderator's role descends from hers. No longer refused for the role itself.
+    assert.deepEqual(removed, refused("grant_has_dependents"));
   } finally {
     await phone.close();
   }
@@ -466,7 +487,7 @@ test("an admin ceremony step in an ended group says the group ended", async () =
     assert.ok((await admin.createInvitation(other)).ok);
     await end(phone, group.space.replica);
     assert.deepEqual(await admin.createInvitation(recipient), refused("group ended"));
-    assert.deepEqual(await admin.revoke(other), refused("group ended"));
+    assert.ok((await admin.revoke(other)).ok, "taking an invitation back still works");
   } finally {
     await admin.close();
     await phone.close();
@@ -519,7 +540,6 @@ test("an ended thread keeps its history, shows later pulls, exports, and says it
       const items: string[] = sheetItems(message, phone.session.read().abilities.replicas[thread]);
       for (const item of ["edit", "delete", "remove"]) assert.ok(!items.includes(item), item);
     }
-    // The ended thread no longer counts towards making someone moderator.
     assert.deepEqual(actions(), ["remove", "make_moderator", "transfer_admin"]);
 
     const exported = await phone.session.exportSpaceFrames();
@@ -527,9 +547,7 @@ test("an ended thread keeps its history, shows later pulls, exports, and says it
 
     await end(phone, group.space.replica);
     assert.equal(phone.session.read().group!.ended, true);
-    assert.deepEqual(actions(), []);
-    // Already the Group moderator in the Space, not yet in the live Thread: still nothing to offer.
-    assert.deepEqual(actions(["moderator"]), []);
+    assert.deepEqual(actions(), ["remove", "make_moderator", "transfer_admin"], "taking access away stays on offer");
     assert.ok((await phone.session.exportSpaceFrames()).ok);
   } finally {
     await phone.close();

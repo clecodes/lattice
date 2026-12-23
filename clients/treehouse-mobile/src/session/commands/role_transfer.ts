@@ -121,16 +121,15 @@ function recipientRefusal(ctx: CommandContext, space: ReplicaView, pubkey: strin
 function moderatorTargets(ctx: CommandContext, space: string, pubkey: string): Outcome<Target[], RoleTransferRefusal> {
   const views = heldViews(ctx, space);
   if (views.space === null) return refuse("no_space");
-  // Row 805: a Group action, so an ended Space refuses it even when only Thread transfers are left.
-  if (views.space.ended !== null) return refuse(views.space.ended);
+  // Row 805: ended logs are handed over like live ones; a role left behind there would still count for the judge and
+  // would block removing its holder.
   const early = recipientRefusal(ctx, views.space, pubkey);
   if (early !== null) return refuse(early);
   // Review round 1: a Thread the Space references but this phone does not hold with frames would keep the old
   // moderator, so the one Group moderator (03) can't be moved until it arrives.
   if (views.missing.length > 0) return refuse("thread_not_available");
   const targets = [...views.threads, views.space]
-    // Row 805: an ended Thread takes no handover and keeps the moderator it had.
-    .filter((view) => view.ended === null && view.state.moderator !== pubkey)
+    .filter((view) => view.state.moderator !== pubkey)
     .map((view): Target => ({ view, action: "change_moderator" }));
   return targets.length === 0 ? refuse("already_holds_role") : ok(targets);
 }
@@ -139,7 +138,6 @@ function moderatorTargets(ctx: CommandContext, space: string, pubkey: string): O
 function adminTargets(ctx: CommandContext, space: string, pubkey: string): Outcome<Target[], RoleTransferRefusal> {
   const views = heldViews(ctx, space);
   if (views.space === null) return refuse("no_space");
-  if (views.space.ended !== null) return refuse(views.space.ended);
   const early = recipientRefusal(ctx, views.space, pubkey);
   if (early !== null) return refuse(early);
   if (views.space.state.admin === pubkey) return refuse("already_holds_role");

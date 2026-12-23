@@ -13,6 +13,7 @@ import type { CarrierOpFrame, TreehouseCommand, TreehouseProduct } from "@treeto
 import { ok, quarantineReason, refuse } from "../outcomes";
 import type { EndedRefusal, Outcome, QuarantineReason } from "../outcomes";
 import type { KeyCustody, ReplicaStore } from "../ports";
+import { TAKES_ACCESS_AWAY } from "../projections/abilities";
 import type { Ability } from "../projections/abilities";
 import { endedRefusal } from "../projections/replica_view";
 
@@ -106,7 +107,9 @@ async function runOne<R extends string>(
   if (!held || held.product !== step.product || !profile) return refuse("no_capability");
   const frames = profile.frames;
   // Row 805: refused before custody signs; asked again below of the frames held just before the save.
-  const ended = endedRefusal(step.replica, step.product, frames);
+  const endedIn = (now: readonly CarrierOpFrame[]) =>
+    typeof step.command !== "function" && TAKES_ACCESS_AWAY.has(step.command.command) ? null : endedRefusal(step.replica, step.product, now);
+  const ended = endedIn(frames);
   if (ended !== null) return refuse(ended);
   const early = step.refuseEarly?.(frames) ?? null;
   if (early !== null) return refuse(early);
@@ -138,7 +141,7 @@ async function runOne<R extends string>(
   // 3. Pre-judge: refuse what the judge would quarantine, before it is saved. It judges the frames held now,
   // not the ones read before signing (closing review, Codex): a revoke merged while custody signed counts.
   const heldNow = ctx.store.profile(step.replica)?.frames ?? frames;
-  const endedNow = endedRefusal(step.replica, step.product, heldNow);
+  const endedNow = endedIn(heldNow);
   if (endedNow !== null) return refuse(endedNow);
   const candidate = carrierOpsToSemanticOps([...heldNow, frame], {}, decoders);
   const verdict = materialize(schemaOf(step.product), candidate).quarantineReasons.get(frame.id);
@@ -163,12 +166,10 @@ async function runOne<R extends string>(
 export function prejudge(
   ctx: Pick<CommandContext, "store">,
   candidates: readonly { product: TreehouseProduct; frame: CarrierOpFrame }[],
-): QuarantineReason | EndedRefusal | null {
+): QuarantineReason | null {
   for (let i = 0; i < candidates.length; i++) {
     const { product, frame } = candidates[i]!;
     const held = ctx.store.profile(frame.replica)?.frames ?? [];
-    const ended = endedRefusal(frame.replica, product, held);
-    if (ended !== null) return ended;
     const earlier = candidates.slice(0, i + 1).filter((c) => c.frame.replica === frame.replica).map((c) => c.frame);
     const ops = carrierOpsToSemanticOps([...held, ...earlier], {}, treehouseCommandDecoders(product));
     const verdict = materialize(schemaOf(product), ops).quarantineReasons.get(frame.id);

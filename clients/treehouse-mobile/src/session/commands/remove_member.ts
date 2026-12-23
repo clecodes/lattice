@@ -115,13 +115,13 @@ export function planRemoval(
   const removedByMe = honoredCommands(spaceView, "remove_member").some((op) => op.commandArgs?.[0] === pubkey && authorOf(op) === key);
   if (!member && !removedByMe) return refuse("not_a_member");
   if (pubkey === spaceRoot(spaceView)) return refuse("is_root");
-  // Row 805: nothing is written to an ended Thread, so its grants and moderator don't count here.
-  const threads = views.threads.filter((t) => t.ended === null);
-  if (spaceView.state.admin === pubkey || spaceView.state.moderator === pubkey || threads.some((t) => t.state.moderator === pubkey))
+  // Row 805: ended Threads and an ended Space count like live ones. The judge goes on honoring a grant or a role held
+  // there, so skipping one would report a removal that left access behind.
+  if (spaceView.state.admin === pubkey || spaceView.state.moderator === pubkey || views.threads.some((t) => t.state.moderator === pubkey))
     return refuse("holds_role");
   if (views.missing.length > 0) return refuse("thread_not_available");
   const targets: RemovalPlan["targets"] = [];
-  for (const view of [...threads, spaceView])
+  for (const view of [...views.threads, spaceView])
     for (const delegation of view.live.filter((d) => d.audience === pubkey)) targets.push({ view, delegation });
   for (const { view, delegation } of targets) {
     if (delegation.issuer !== key && rootOf(view) !== key) return refuse("grant_not_revocable");
@@ -160,7 +160,6 @@ async function removeOne(
   if (key === null) return refuse("identity_unavailable");
   const first = heldViews(ctx, space);
   if (first.space === null) return refuse("no_space");
-  if (first.space.ended !== null) return refuse(first.space.ended);
   const checked = planRemoval({ ...first, space: first.space }, key, pubkey);
   if (!checked.ok) return checked;
   const ability = ctx.ability(space, "remove_member") ?? abilityOf(first.space, key, "remove_member");
@@ -185,8 +184,6 @@ async function removeOne(
     // stretch as the pre-judge; a refusal stands, and a changed plan is signed again (nothing saved meanwhile).
     const now = heldViews(ctx, space);
     if (now.space === null) return refuse("no_space");
-    // Row 805: a Space ended while custody signed stops the whole removal, Thread revocations included.
-    if (now.space.ended !== null) return refuse(saved ? "removal_incomplete" : now.space.ended);
     const replanned = planRemoval({ ...now, space: now.space }, key, pubkey);
     if (!replanned.ok) return saved ? refuse("removal_incomplete") : replanned;
     const nowCap = memberCapability(now.space.frames, key, space, { product: SPACE, command: "remove_member" });
