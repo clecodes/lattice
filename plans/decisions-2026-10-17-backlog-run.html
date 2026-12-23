@@ -5189,6 +5189,13 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Older apps</dt><dd>An installed app without this change does not retry. It is refused only past the burst.</dd>
 <dt>Status</dt><dd>Assumed under delegation, following plan 695.</dd>
 </dl></section>
+<section id="d1025"><h2><span>D-1025</span> An admin with General access can pass it on to a newcomer, in release builds too</h2><dl>
+<dt>When</dt><dd>2026-12-23, row 758</dd>
+<dt>Decision</dt><dd>When an admin admits someone who needs a new General grant, the app chains that grant from the admin&#39;s own live General grant. This was a demo setting; it becomes the normal behavior. An admin with no live, unleased General grant is still refused before anything is signed.</dd>
+<dt>Reason</dt><dd>Otherwise no admin could bring a new person into General in a release build.</dd>
+<dt>Consequence</dt><dd>A grant chained this way ends if the admin&#39;s own General grant is revoked.</dd>
+<dt>Status</dt><dd>Operator confirmed (2026-12-23), on the recommended option.</dd>
+</dl></section>
 </main>
 </body>
 </html>
