@@ -265,30 +265,23 @@ BEAM V08 is the generic fixture, 1.3). Unless Threads are created with `prepareT
 (nominee, witnesses and pin), "the group survives" can at most mean "the Space roster and existing members' posting
 survive".
 
-The existing Thread also bears on **enrollment**, and the answer depends on `chainedThreadGrants`. Every
-invitation's signed scope is every honored Thread, **archived Threads included** (`authorScopedInvitation` and the
-`authorTreehouseIssueInvitation` doc comment, `treehouse_enrollment.ts:347-376`), so it always includes the
-app-created bounded General Thread. Mobile `admitAndGrant` (`src/session/commands/enrollment.ts:232-240`) refuses
-`thread_key_unavailable`, before signing the Space admission, for a bounded Thread in scope unless the recipient
-already holds a covering grant there, or `chainedThreadGrants` is set and the admin's own key holds a live
-delegation there covering the member ops to chain from.
-- **With `chainedThreadGrants`** (set only by the demo's own-key composition, `src/composition.tsx:224`): an admin who
-  holds a live General grant covering the member ops (the predicate checks that covering Thread grant, not Space
-  admission, `enrollment.ts:232-237`, read from code; admission as a member is how a key normally gets one), and the
-  fresh member's grant chains from it (a non-live member grant may parent a non-live child, `delegationAttenuates`,
-  `authority.ts:1948-1961`). Probe scenario E runs this with the admin key alive: a member admitted by the admin,
-  then made admin by an **ordinary transfer**, admits a fresh member, one chained General grant, honored. For a
-  continuation admin after loss this is now run (2026-12-23, `test/core/continued_admin.test.mts`): an admitted
-  nominee admits a fresh member with one chained General grant, and its post is honored. A nominee that holds no live
-  covering General grant has nothing to chain from, so for a recipient that needs a new General grant it is refused
-  `thread_key_unavailable` (same file).
-- **Without `chainedThreadGrants`** (the default, as in release): when the recipient needs a **new** General
-  grant, the refusal applies to **every** admin, the starting key included, not to a promoted one in particular. A
-  recipient that already holds a live General grant is admitted without the flag: probe scenario E's third case
-  writes the missing Space admission and returns no new grant. Probe scenario E shows the refusal for the second admin, and
-  the mobile Core test "bounded Thread: chained grant with chainedThreadGrants, thread_key_unavailable without it"
-  (`test/core/enrollment_commands.test.mts`, run green in review round 2) shows it for the Space root. A new Thread created
-  with its own pin does not lift it: General stays in every invitation's scope even once archived.
+The existing Thread also bears on **enrollment**. Every invitation's signed scope is every honored Thread,
+**archived Threads included** (`authorScopedInvitation` and the `authorTreehouseIssueInvitation` doc comment,
+`treehouse_enrollment.ts:347-376`), so it always includes the app-created bounded General Thread. Since row 758
+(2026-12-23; before that only the demo's own-key composition allowed it) mobile `admitAndGrant` lets **any admin whose
+own key holds a live, unleased General grant** covering the member ops admit a newcomer: lattice-client chains the
+newcomer's grant from the admin's (a non-live member grant may parent a non-live child, `delegationAttenuates`,
+`authority.ts:1948-1961`). The predicate checks that Thread grant, not Space admission; admission as a member is how a
+key normally gets one. The desktop shell follows the same rule where it does not hold the Thread's root key.
+- Probe scenario E runs this with the admin key alive: a member admitted by the admin, then made admin by an
+  **ordinary transfer**, admits a fresh member, one chained General grant, honored. For a continuation admin after loss,
+  `test/core/continued_admin.test.mts`: an admitted nominee admits a fresh member the same way, and its post is honored.
+- An admin with no such grant (a nominee that was never admitted, or one whose General access is leased) has nothing to
+  chain from. For a recipient that needs a **new** General grant it is refused `thread_key_unavailable` before anything
+  is signed; a recipient that already holds one is admitted with no new grant (probe E). A new Thread created with its
+  own pin does not lift this: General stays in every invitation's scope even once archived.
+- A chained grant depends on its parent: revoking the admin's General grant would end the access of everyone it
+  admitted, so the app refuses to remove such a person (`grant_has_dependents`).
 
 **(d) What does a hostile relay or hostile witness gain?**
 - Hostile relay: can withhold or delay frames and signatures, so it can stall a handoff; it cannot forge a witness
@@ -408,15 +401,15 @@ Results of the five runs (each printed `PROBE_OK` in review round 3):
   basis 0 with a lease to 6 and its invitation is honored. The root beacon is not required.
 - **E (Thread enrollment by a second admin; no loss).** On the demo frames, General's judged moderator is the
   zeroed root `T`, and the starting key's `archive_thread` under its grant from `T` is `not_holder`. The starting
-  key admits a member with `chainedThreadGrants` (that member is then in the judged Space `members`, holds one live
+  key admits a member (that member is then in the judged Space `members`, holds one live
   General member grant parented on the starting key's grant from `T`, with operations `post`, `author_edit`,
   `author_tombstone`, and its post is honored, and the Space's full delegation set is unchanged by the admission),
   hands it admin by an ordinary `transfer_admin`, and that second admin admits a fresh member through the mobile
-  session: with `chainedThreadGrants` the fresh key becomes a judged member and gets one General grant whose parent
+  session: the fresh key becomes a judged member and gets one General grant whose parent
   is the second admin's General grant and whose operations equal it (`post`, `author_edit`, `author_tombstone`);
-  without it `admitAndGrant` returns `thread_key_unavailable` having signed nothing after the invitation, and the
-  fresh key is not a member; without it but with the fresh key already holding a live General grant, the admission
-  is written and no new grant is issued. No admission changed the Space delegation set.
+  on the history from before its own admission, where it holds no General grant, `admitAndGrant` returns
+  `thread_key_unavailable` having signed nothing after the invitation, and the fresh key is not a member; with the
+  fresh key already holding a live General grant, the admission is written and no new grant is issued. No admission changed the Space delegation set.
 
 Not exercised by the probe: concurrent holder and nominee attempts (BEAM V06), a hostile quorum, witness
 unavailability below threshold (BEAM V09), the existing Thread's moderator after any loss (E checks it only on
@@ -436,13 +429,11 @@ primitives. The gap to the app is not engine work, but it is wider than one help
 (ii) a creation-time flow that picks a nominee and witnesses;
 (iii) a channel to collect witness signatures and beacons, which the app has no precedent for;
 (iv) the app's grant lookup could not select a continuation grant (resolved 2026-12-23, row 757; section 2);
-(v) the app-created bounded General Thread is in every invitation's scope, archived or not (3c). When the recipient
-needs a **new** General grant and `chainedThreadGrants` is unavailable (the default, as in release), mobile
-`admitAndGrant` refuses `thread_key_unavailable` for every admin, starting key included, so this is a general
-enrollment gap that a handoff inherits rather than one it causes; a recipient that already holds a live General
-grant is admitted with no new grant (probe E). Where the flag is set (the demo's Start a group composition), a new
-admin can issue new General grants only if its own key holds a live covering General grant (usually from earlier admission; probe E, ordinary transfer; run for a
-continuation admin in `test/core/continued_admin.test.mts`). And neither Space leases nor Space beacons reach Thread grants, which are the only
+(v) the app-created bounded General Thread is in every invitation's scope, archived or not (3c), and no phone holds
+its root key. Since row 758 (2026-12-23) an admin whose own key holds a live, unleased covering General grant (usually
+from earlier admission; probe E, ordinary transfer; run for a continuation admin in
+`test/core/continued_admin.test.mts`) passes it on; an admin without one is refused `thread_key_unavailable` for a
+recipient that needs a **new** General grant. And neither Space leases nor Space beacons reach Thread grants, which are the only
 grants a member holds (3a).
 
 **Why only the creation-time half.** The pin and the beacon policy are root-authored and the root is the thing that
@@ -452,8 +443,8 @@ can be witnessed, so leases lapse only by beacons the root pre-signed (probe C);
 beacon cadence, the review screens in 3c, and blockers iv and v) can be designed and built later against groups
 that already carry a pin. Building it first would leave every existing group without the one thing it cannot add
 afterwards. Do not claim survival when the creation half ships: the card stays as it is (3e), and with blocker iv
-fixed a promoted admin can act in the app session, but its admissions of recipients needing a new General grant
-still pass only under `chainedThreadGrants` and only if its key holds a live covering General grant (v).
+fixed a promoted admin can act in the app session, but it can admit recipients needing a new General grant only if
+its key holds a live, unleased covering General grant (v).
 
 **Slices.**
 1. `lattice-client`: a Space helper that authors the combined `__continuation__` plus `__beacon__` pin (refuses the
@@ -477,9 +468,9 @@ still pass only under `chainedThreadGrants` and only if its key holds a live cov
    delegation on its chain (1.4).
 4. Later, separately (the exercise half): continuation-grant selection in `lattice-client`'s grant lookup (iv,
    authority-adjacent, two reviews); Thread enrollment after a handoff (v: General stays in every invitation's
-   scope even when archived, so new pinned Threads do not lift it; the options are `chainedThreadGrants` with a
-   nominee already holding a covering General grant, as probe E shows for an ordinary transfer, or another route for the new admin to
-   grant General access, both build questions); witness-signature collection channel; beacon cadence;
+   scope even when archived, so new pinned Threads do not lift it; since row 758 a
+   nominee already holding a covering General grant can admit; one without it needs another route to grant General
+   access, a build question); witness-signature collection channel; beacon cadence;
    the Thread moderator (the app's Thread has no pin and its key `T` is zeroed); and moving a group to a new relay
    address (plan 177 AF-1, a different question). A Thread pin is itself creation-time: it is authored by the
    Thread's root, and the app zeroes `T` right after genesis, so "later" here means new Threads created with a pin,

@@ -151,7 +151,7 @@ Nothing throws for an expected refusal.
 | `createThread(title)` | Space + new Thread | `prepareTreehouseBoundedThreadCreation` | live root grant on the Space (the Tauri shell requires the root holder, not just any admin); a new Thread key; relay provisioning (gap) |
 | `beginInvitation(joinRequest)` | Space | `authorTreehouseIssueInvitation` | admin; relay access for the joiner (gap) |
 | `revokeInvitation(id)` | Space | `revoke_invitation` | admin |
-| `admit(acceptance)` | Space + Threads | `authorTreehouseAdmitAndGrant` with `threadSigners` | `admit_member` grant; for each bounded Thread in scope, that Thread's key on this phone (else `thread_key_unavailable`) |
+| `admit(acceptance)` | Space + Threads | `authorTreehouseAdmitAndGrant` with `threadSigners` | `admit_member` grant; for each bounded Thread in scope, a live, unleased grant of this key there covering the member ops (else `thread_key_unavailable`) |
 | `removeMember(key)` | Space + Threads | `authorTreehouseGrantRevocation` once per live grant of the member (held Threads first, the Space last), then `remove_member` | admin holder; each grant revocable by this key (its issuer or the replica's root); relay admission removal (gap) |
 | `changeModerator(key)` | Space and every held Thread | `authorTreehouseRoleTransfer`, once per replica (Threads first, the Space last) | current moderator holder of each replica it still has to move |
 | `transferAdmin(key)` | Space | `authorTreehouseRoleTransfer` | admin holder |
@@ -330,8 +330,8 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   access, before hand-off 3. The admin cannot run the whole ceremony offline. The offline
   bundle path (`treehouse_offline_enrollment`, up to 2 MiB) avoids this with a file hand-off.
 - The admin assigns the joiner's transport realm; it travels in the offer as `localRealm`.
-- If a Thread in scope is bounded and its key is on another phone, this phone cannot grant it
-  and admission stops with `thread_key_unavailable`.
+- If a Thread in scope is bounded and its key is on another phone, this phone chains the grant from its
+  own live, unleased grant there; without one, admission stops with `thread_key_unavailable`.
 - `authorTreehouseAdmitAndGrant` admits at the `member` level only.
 - Invitation scope is capped at 3 threads (`TREEHOUSE_LITE_THREAD_CAP`) while the contract
   allows 12 per Space. A Group with more than 3 threads cannot invite until that is lifted.
@@ -354,7 +354,7 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   are `src/session/commands/enrollment.ts`; the sagas call them through the session.
 - **Ports as built.** `Handoff` is text only (`share`, `paste`, `src/ui/handoff.ts`); `showQr` and `scan` come
   with M2.3 and `incomingLinks` later. `KeyCustody` still holds one key: `createThreadKey`, `threadPublicKey`
-  and `signThread` are not built (O-11), so a bounded Thread in scope refuses `thread_key_unavailable`.
+  and `signThread` are not built (O-11), so a grant in a bounded Thread is always chained from this key's own (row 758).
   The device key is created only by `keychainCustody.create()` from the Trust card.
 - **LocalStore as built.** Ceremony records (`ceremonies`, `ceremony`, `saveCeremony`; one per recipient on
   the admin side, one `joiner` record) and the saved Group (`group`, `saveGroup`: Space, routes with product,
@@ -554,10 +554,9 @@ The phone side of the G-2 demo shortcut. It ships in no release build: only the 
   is `key_mismatch`, never Create key; a record naming another key is `key_mismatch` too
   (`launchStage`'s `startBound` and `startOwnKey`, set only by the demo).
 - **Invite in this group.** Admit and grant in a bounded Thread needs its root key, which this phone does not hold.
-  The session's `chainedThreadGrants` option (default false; only the demo's own-key composition sets it) lets a
-  key holding a live delegation there that covers the member ops pass the gate, and lattice-client's
-  `authorTreehouseAdmitAndGrant` then chains the member's grant from that delegation. Without the option the
-  refusal is still `thread_key_unavailable`.
+  A key holding a live, unleased delegation there that covers the member ops passes the gate, and lattice-client's
+  `authorTreehouseAdmitAndGrant` chains the member's grant from that delegation. A key without one is refused
+  `thread_key_unavailable` before anything is signed. This was a demo-only option until row 758 (D-1025).
 - **Decisions (assumed under delegation).** The Thread root is a one-shot key (D1). The tests' one group is built
   through the crash ladder in a lazy shared fixture, so no test depends on declaration order. A relay that forgot
   this key at the dial is admitted again once directly (`requestDemoAdmission`), not through the own key's throttled

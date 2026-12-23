@@ -197,44 +197,57 @@ test("an admission the judge rejects after a transfer merged while custody signe
   }
 });
 
-test("bounded Thread: chained grant with chainedThreadGrants, thread_key_unavailable without it", async () => {
-  // Row 641: the demo start group's shape. This phone's key roots the Space; a one-shot key T roots the bounded
-  // Thread and gave this key an all-ops moderator grant, then T is gone. Reference: lattice-client's judge.
-  const { authorDemoGroupFrames } = await import("../../src/demo/start_group_frames");
-  const { liveTreehouseDelegations, observeTreehouse, carrierOpsToSemanticOps, treehouseCommandDecoders } = await import("@treetopdevs/lattice-client");
+test("bounded Thread: the grant is chained from this key's own unleased one, else thread_key_unavailable before signing", async () => {
+  // Rows 641 and 758: this phone's key roots the Space and another key roots the bounded Thread. Reference:
+  // lattice-client's judge.
+  const lattice = await import("@treetopdevs/lattice-client");
   const { randomBytes } = await import("node:crypto");
-  const founder = testIdentity("founder");
+  const { heads } = await import("../support/group_fixture");
+  const { authorDemoGroupFrames } = await import("../../src/demo/start_group_frames");
+  const founder = testIdentity("founder"), root = testIdentity("thread-root"), joiner = testIdentity("joiner");
   const nonce = () => randomBytes(32).toString("base64url");
-  const frames = await authorDemoGroupFrames({ founder: founder.signer, name: "Garden", spaceNonce: nonce(), threadNonce: nonce() });
-  const group: Group = {
-    admin: founder,
-    members: [],
-    space: { replica: frames.spaceReplica, frames: frames.space },
-    thread: { replica: frames.threadReplica, frames: frames.thread },
-  };
-  const joiner = testIdentity("joiner");
-  for (const chained of [false, true]) {
-    const phone = await openPhone({ group, ...(chained ? { chainedThreadGrants: true } : {}) });
+  const live = (frames: readonly CarrierOpFrame[], replica: string, who: TestIdentity) =>
+    lattice.liveTreehouseDelegations("Treehouse.Thread", frames, replica).filter((d) => d.audience === who.pubkey);
+  for (const own of ["unleased", "leased", "none"] as const) {
+    const demo = await authorDemoGroupFrames({ founder: founder.signer, name: "Garden", spaceNonce: nonce(), threadNonce: nonce() });
+    const replica = await lattice.bindTownshipReplica(`replica:treehouse:thread:${nonce()}#authority:bounded-continuation-v1`, root.signer.publicKey);
+    const genesis = await lattice.authorTownshipGenesis({ replica, signer: root.signer,
+      ops: [...lattice.treehouseCommandDecoders("Treehouse.Thread").keys()], roles: ["moderator"], policies: {} });
+    const rootCap = lattice.carrierDelegationsFromFrames([genesis])[0]!.id;
+    const thread = [genesis, await lattice.authorTreehouseCommand({ product: "Treehouse.Thread", replica, deps: [genesis.id],
+      signer: root.signer, capId: rootCap, command: { command: "create_thread", title: "General" } })];
+    if (own !== "none")
+      thread.push(await lattice.authorTownshipDelegation({ replica, deps: heads(thread), audiencePubkey: founder.signer.publicKey, parentId: rootCap,
+        ops: ["post", "author_edit", "author_tombstone"], roles: [], live: false, signer: root.signer, ...(own === "leased" ? { expiresEpoch: 3 } : {}) }));
+    const mine = live(thread, replica, founder);
+    assert.equal(mine.length, own === "none" ? 0 : 1, "the fixture's own grant is live");
+    // The demo Space's first two frames, then its reference to this Thread instead of the demo's.
+    const base = demo.space.slice(0, -1);
+    const space = [...base, await lattice.authorTreehouseCommand({ product: "Treehouse.Space", replica: demo.spaceReplica, deps: heads(base),
+      signer: founder.signer, capId: lattice.carrierDelegationsFromFrames([base[0]!])[0]!.id,
+      command: { command: "create_thread", title: "General", threadReplica: replica } })];
+    const group: Group = { admin: founder, members: [], space: { replica: demo.spaceReplica, frames: space }, thread: { replica, frames: thread } };
+    const phone = await openPhone({ group });
     try {
       const issued = await phone.session.issueInvitation(joiner.pubkey, routed(group));
       assert.ok(issued.ok, "the root of the Space invites into the bounded Thread");
       const text = await acceptanceText(phone, joiner, issued.value.invitationId);
       const signsBefore = phone.signs.count;
       const admitted = await phone.session.admitAndGrant(text);
-      if (!chained) {
-        assert.deepEqual(admitted, { ok: false, reason: "thread_key_unavailable" });
-        assert.equal(phone.signs.count, signsBefore, "nothing signed");
+      if (own !== "unleased") {
+        assert.deepEqual(admitted, { ok: false, reason: "thread_key_unavailable" }, own);
+        assert.equal(phone.signs.count, signsBefore, `${own}: nothing signed`);
         continue;
       }
       assert.ok(admitted.ok, `admitted: ${JSON.stringify(admitted)}`);
       assert.equal(admitted.value.grants.length, 1);
-      const thread = phone.threadProfile().frames;
-      const mine = liveTreehouseDelegations("Treehouse.Thread", thread, group.thread.replica).find((d) => d.audience === founder.pubkey)!;
-      const theirs = liveTreehouseDelegations("Treehouse.Thread", thread, group.thread.replica).find((d) => d.audience === joiner.pubkey);
-      assert.ok(theirs, "the joiner's grant is live");
-      assert.equal(theirs.parent_id, mine.id, "chained from this key's own Thread delegation");
-      const posted = await joiner.post(thread, "hello from the joiner");
-      const judged = observeTreehouse("Treehouse.Thread", carrierOpsToSemanticOps([...thread, posted], {}, treehouseCommandDecoders("Treehouse.Thread")));
+      const held = phone.threadProfile().frames;
+      const theirs = live(held, replica, joiner);
+      assert.equal(theirs.length, 1, "the joiner's grant is live");
+      assert.equal(theirs[0]!.parent_id, mine[0]!.id, "chained from this key's own Thread delegation");
+      const posted = await joiner.post(held, "hello from the joiner");
+      const judged = lattice.observeTreehouse("Treehouse.Thread",
+        lattice.carrierOpsToSemanticOps([...held, posted], {}, lattice.treehouseCommandDecoders("Treehouse.Thread")));
       assert.equal(judged.quarantineReasons.size, 0, "the joiner's post counts");
     } finally {
       await phone.close();

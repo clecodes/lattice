@@ -109,7 +109,7 @@ demo:start-group`); never seen on a simulator or against the hosted relay.
 New thread and rollover stay absent, on purpose. The group's Thread root is gone by design, so its grant to the
 founder can never be revoked and the Thread can never be pinned, rolled over or given a successor; and this phone
 holds no Thread key custody to root another Thread (O-11). The phone can still invite into the one Thread, by
-chaining each member's grant from its own (the `chainedThreadGrants` option). Not checked: the Elixir
+chaining each member's grant from its own. Not checked: the Elixir
 `Authority.analyze` has not been run on that root, founder and member chain over an unpinned bounded Thread; the
 TypeScript judge and the slot smoke (root to member) agree.
 

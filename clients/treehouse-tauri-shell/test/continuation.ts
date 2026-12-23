@@ -403,3 +403,70 @@ console.log("PASS legacy Spaces still load and are refused for pin and binding")
   assert.equal(handedOn.commands.get(space)!.has("issue_invitation"), false);
 }
 console.log("PASS a continued admin is offered admin commands only while it holds the role");
+
+// ---- 8. row 758: an admin without a bounded Thread's root key passes on its own access there ----------------
+for (const own of ["unleased", "leased", "none"] as const) {
+  const client = await import("@treetopdevs/lattice-client");
+  type Frame = (typeof app.state.profiles)[number]["frames"][number];
+  const signerOf = (seed: Uint8Array) => ({ publicKey: ed25519.getPublicKey(seed), sign: async (b: Uint8Array) => ed25519.sign(b, seed) });
+  const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
+  const [threadRoot, joiner] = [1, 2].map(() => signerOf(crypto.getRandomValues(new Uint8Array(32)))) as [ReturnType<typeof signerOf>, ReturnType<typeof signerOf>];
+  const phone = new MemoryNative();
+  await (await fresh(phone)).createSpace("Canopy");
+  const me = signerOf(phone.seed!);
+  const spaceProfile = parseState(phone.record).profiles[0]!;
+  const heads = (frames: readonly Frame[]) => {
+    const used = new Set(frames.flatMap((f) => f.deps));
+    return frames.filter((f) => !used.has(f.id)).map((f) => f.id).sort();
+  };
+
+  const threadOps = [...client.treehouseCommandDecoders("Treehouse.Thread").keys()];
+  const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+  const threadReplica = await client.bindTownshipReplica(`replica:treehouse:thread:${nonce}#authority:bounded-continuation-v1`, threadRoot.publicKey);
+  const genesis = await client.authorTownshipGenesis({ replica: threadReplica, signer: threadRoot, ops: threadOps, roles: ["moderator"], policies: {} });
+  const rootCap = client.carrierDelegationsFromFrames([genesis])[0]!.id;
+  const thread: Frame[] = [genesis, await client.authorTreehouseCommand({ product: "Treehouse.Thread", replica: threadReplica, deps: [genesis.id],
+    signer: threadRoot, capId: rootCap, command: { command: "create_thread", title: "General" } })];
+  if (own !== "none")
+    thread.push(await client.authorTownshipDelegation({ replica: threadReplica, deps: heads(thread), audiencePubkey: me.publicKey, parentId: rootCap,
+      ops: ["post", "author_edit", "author_tombstone"], roles: [], live: false, signer: threadRoot, ...(own === "leased" ? { expiresEpoch: 3 } : {}) }));
+  const mine = client.liveTreehouseDelegations("Treehouse.Thread", thread, threadReplica).filter((d) => d.audience === b64(me.publicKey));
+  assert.equal(mine.length, own === "none" ? 0 : 1, "the fixture's own grant is live");
+
+  const space: Frame[] = [...spaceProfile.frames];
+  const spaceCap = client.carrierDelegationsFromFrames([space[0]!])[0]!.id;
+  space.push(await client.authorTreehouseCommand({ product: "Treehouse.Space", replica: spaceProfile.replica, deps: heads(space), signer: me,
+    capId: spaceCap, command: { command: "create_thread", title: "General", threadReplica } }));
+  const invitation = await client.authorTreehouseCommand({ product: "Treehouse.Space", replica: spaceProfile.replica, deps: heads(space), signer: me,
+    capId: spaceCap, command: { command: "issue_invitation", recipient: b64(joiner.publicKey), threads: [threadReplica] } });
+  space.push(invitation);
+  const acceptance = client.encodeTreehouseAcceptance(await client.signTreehouseAcceptance({ replica: spaceProfile.replica, frames: space,
+    invitationId: invitation.id, signer: joiner }));
+  const state = parseState(phone.record);
+  state.profiles = [{ product: "Treehouse.Space", replica: spaceProfile.replica, frames: space, outbox: [], acked: [] },
+    { product: "Treehouse.Thread", replica: threadReplica, frames: thread, outbox: [], acked: [] }];
+  state.revision += 1;
+  phone.record = JSON.stringify(state);
+
+  const admin = await fresh(phone);
+  if (own !== "unleased") {
+    const sign = phone.sign.bind(phone);
+    let signs = 0;
+    phone.sign = async (bytes) => { signs += 1; return sign(bytes); };
+    await unchanged(phone, () => admin.admitAndGrant(acceptance), /thread_key_unavailable/);
+    assert.equal(signs, 0, `${own}: refused before anything is signed`);
+    continue;
+  }
+  const admitted = await admin.admitAndGrant(acceptance);
+  assert.ok(admitted.admit);
+  assert.equal(admitted.grants.length, 1);
+  const held = admin.state.profiles.find((p) => p.replica === threadReplica)!.frames;
+  const theirs = client.liveTreehouseDelegations("Treehouse.Thread", held, threadReplica).filter((d) => d.audience === b64(joiner.publicKey));
+  assert.equal(theirs.length, 1);
+  assert.equal(theirs[0]!.parent_id, mine[0]!.id, "chained from the admin's own grant");
+  const post = await client.authorTreehouseCommand({ product: "Treehouse.Thread", replica: threadReplica, deps: heads(held), signer: joiner,
+    capId: theirs[0]!.id, command: { command: "post", text: "hello" } });
+  const judged = client.observeTreehouse("Treehouse.Thread", client.carrierOpsToSemanticOps([...held, post], {}, client.treehouseCommandDecoders("Treehouse.Thread")));
+  assert.equal(judged.quarantineReasons.size, 0, "the new member's post counts");
+}
+console.log("PASS an admin without the Thread root key passes on its own unleased access, and is refused before signing otherwise");

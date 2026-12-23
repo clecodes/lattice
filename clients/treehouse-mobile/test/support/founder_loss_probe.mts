@@ -21,9 +21,9 @@
 //   E: no loss, no continuation. In the demo's Start a group shape, General's judged moderator is the zeroed root T
 //      (the starting key's archive_thread is not_holder) and an admitted member's General post is honored. The admin
 //      key admits a member, then hands it admin by an ordinary transfer; that member, as admin, admits a fresh
-//      member through the mobile session: with chainedThreadGrants one General grant chained from its own General
-//      member grant; without it thread_key_unavailable, unless the recipient already holds a live General grant
-//      (then admitted with no new grant). Every admission leaves the Space delegation set unchanged.
+//      member through the mobile session: one General grant chained from its own General member grant. With no General
+//      grant of its own it is refused thread_key_unavailable. A recipient that already holds a live General grant is
+//      admitted with no new grant. Every admission leaves the Space delegation set unchanged.
 import { randomBytes } from "node:crypto";
 import {
   assembleContinuationFromFrames,
@@ -494,8 +494,8 @@ async function scenarioE(): Promise<void> {
     return phone.session.admitAndGrant(text);
   }
 
-  const before = await step("the admin admits a second member (chainedThreadGrants, as the demo composition sets)", async () => {
-    const phone = await openPhone({ group: { admin, members: [], space, thread }, chainedThreadGrants: true });
+  const before = await step("the admin admits a second member", async () => {
+    const phone = await openPhone({ group: { admin, members: [], space, thread } });
     try {
       const admitted = await admit(phone, second);
       expect(admitted.ok, `admission refused: ${JSON.stringify(admitted)}`);
@@ -550,22 +550,24 @@ async function scenarioE(): Promise<void> {
   const secondGeneral = liveGeneral(after.thread, second);
   expect(secondGeneral.length === 1, `expected one live General grant for the second admin, found ${secondGeneral.length}`);
   let chainedThread: CarrierOpFrame[] = [];
-  // Third case: no chainedThreadGrants, but the recipient already holds a live General grant (from the chained run)
-  // while the Space has not admitted it: the refusal applies only when a new General grant is needed.
+  // Second case: the history from before the second admin's own admission, so it holds no General grant to pass on.
+  // Third case: the recipient already holds a live General grant (from the first run) while the Space has not
+  // admitted it, so no new grant is needed.
   const cases = [
-    { label: "chainedThreadGrants true", chained: true, seeded: false },
-    { label: "chainedThreadGrants false", chained: false, seeded: false },
-    { label: "chainedThreadGrants false, recipient already holds a live General grant", chained: false, seeded: true },
+    { label: "holding a General grant", chained: true, seeded: false },
+    { label: "holding no General grant", chained: false, seeded: false },
+    { label: "recipient already holds a live General grant", chained: false, seeded: true },
   ];
   for (const { label, chained, seeded } of cases) {
     await step(`the second admin admits a fresh member, ${label}`, async () => {
-      const threadFrames = seeded ? chainedThread : after.thread;
+      const threadFrames = seeded ? chainedThread : chained ? after.thread : thread.frames;
+      if (!chained && !seeded) expect(!generalGrant(threadFrames, second), "the second admin already holds a General grant (vacuous)");
       if (seeded) {
         expect(generalGrant(threadFrames, fresh), "the seeded recipient holds no live General grant (vacuous)");
         expect(!judgedMember(after.space, fresh), "the seeded recipient is already a judged Space member (vacuous)");
       }
       const phone = await openPhone({ group: { admin: second, members: [], space: { ...space, frames: after.space },
-        thread: { ...thread, frames: threadFrames } }, ...(chained ? { chainedThreadGrants: true } : {}) });
+        thread: { ...thread, frames: threadFrames } } });
       try {
         const signsBefore = phone.signs.count;
         const admitted = await admit(phone, fresh);
@@ -596,7 +598,7 @@ async function scenarioE(): Promise<void> {
       }
     });
   }
-  console.log("PROBE_OK E: an admitted member made admin issues a new General grant only with chainedThreadGrants; a recipient already holding one is admitted without it");
+  console.log("PROBE_OK E: an admitted member made admin issues a new General grant chained from its own, and none when it holds none; a recipient already holding one is admitted with no new grant");
 }
 
 (scenario === "E" ? scenarioE() : main()).catch((error: unknown) => {
