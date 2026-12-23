@@ -42,7 +42,8 @@ defmodule LatticeCarrierServer.DemoSlotFixtureTest do
 
     signal = fn name, _os_pid -> send(self(), {:signal, name}) end
 
-    assert Slots.terminate(4_242, :mine, read: read, signal: signal) == :ok
+    state = fn _os_pid -> {:ok, "T"} end
+    assert Slots.terminate(4_242, :mine, read: read, state: state, signal: signal) == :ok
     refute_received {:signal, "KILL"}
     assert_received {:signal, "STOP"}
     assert_received {:signal, "CONT"}
@@ -60,7 +61,61 @@ defmodule LatticeCarrierServer.DemoSlotFixtureTest do
 
     signal = fn name, _os_pid -> send(self(), {:signal, name}) end
 
-    assert Slots.terminate(4_242, :mine, read: read, signal: signal) == :ok
+    state = fn _os_pid -> {:ok, "T"} end
+    assert Slots.terminate(4_242, :mine, read: read, state: state, signal: signal) == :ok
+    assert_received {:signal, "STOP"}
+    assert_received {:signal, "CONT"}
+    refute_received {:signal, "KILL"}
+  end
+
+  # A matching token names the process, not who else may end it, so a second
+  # caller must not start until the first caller's kill has taken effect.
+  test "a second cleanup kill waits for the first and never reaches a later pid holder" do
+    test = self()
+    {:ok, holder} = Agent.start_link(fn -> :mine end)
+
+    opts = fn caller ->
+      [
+        read: fn _os_pid ->
+          send(test, {caller, :read})
+          {:ok, Agent.get(holder, & &1)}
+        end,
+        state: fn _os_pid -> {:ok, "T"} end,
+        signal: fn name, _os_pid ->
+          send(test, {caller, :signal, name})
+
+          if {caller, name} == {:first, "KILL"} do
+            receive do: (:deliver -> :ok)
+          end
+        end
+      ]
+    end
+
+    first = Task.async(fn -> Slots.terminate(4_242, :mine, opts.(:first)) end)
+    assert_receive {:first, :signal, "KILL"}
+    second = Task.async(fn -> Slots.terminate(4_242, :mine, opts.(:second)) end)
+    refute_receive {:second, :read}, 300
+
+    # The kill is sent but the process is not gone yet: still the first's turn.
+    send(first.pid, :deliver)
+    refute_receive {:second, :read}, 300
+
+    Agent.update(holder, fn _ -> :replacement end)
+    assert Task.await(first) == :ok
+    assert Task.await(second) == :ok
+    assert_received {:second, :read}
+    refute_received {:second, :signal, _name}
+  end
+
+  test "a matching process that is not seen stopped is continued, not killed" do
+    signal = fn name, _os_pid -> send(self(), {:signal, name}) end
+
+    assert Slots.terminate(4_242, :mine,
+             read: fn _os_pid -> {:ok, :mine} end,
+             state: fn _os_pid -> {:ok, "S"} end,
+             signal: signal
+           ) == :ok
+
     assert_received {:signal, "STOP"}
     assert_received {:signal, "CONT"}
     refute_received {:signal, "KILL"}
