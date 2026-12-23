@@ -28,7 +28,7 @@ function parse(file) {
 const flagship = parse("flagship.yml");
 const classify = flagship.jobs.changes.steps.find((step) => step.id === "classify").run;
 
-const FLAGS = ["core", "township", "treehouse", "legacy", "mobile", "starter"];
+const FLAGS = ["core", "township", "treehouse", "legacy", "mobile", "starter", "native"];
 const ZERO = "0".repeat(40);
 
 const ENV = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
@@ -92,26 +92,26 @@ const ALL = FLAGS;
 
 const ROWS = [
   // [label, input, flags that are true]
-  ["township web", { paths: ["apps/township_web/x"] }, ["township", "starter"]],
+  ["township web", { paths: ["apps/township_web/x"] }, ["township", "starter", "native"]],
   ["township shell", { paths: ["clients/township-tauri-shell/x"] }, ["township"]],
-  ["township bench", { paths: ["apps/township_bench/x"] }, ["township"]],
+  ["township bench", { paths: ["apps/township_bench/x"] }, ["township", "native"]],
   ["township scripts", { paths: ["scripts/township_x"] }, ["township"]],
   ["android pilot scripts", { paths: ["scripts/android-pilot/x"] }, ["township"]],
   ["township playwright config", { paths: ["playwright.township.config.mjs"] }, ["township"]],
-  ["shell kit", { paths: ["clients/lattice-shell-kit/x"] }, ["treehouse", "mobile", "starter"]],
+  ["shell kit", { paths: ["clients/lattice-shell-kit/x"] }, ["treehouse", "mobile", "starter", "native"]],
   [
     "enrollment fixture",
     { paths: ["clients/treehouse-tauri-shell/test/support/treehouse_enrollment_fixture.exs"] },
-    ["treehouse", "mobile"],
+    ["treehouse", "mobile", "native"],
   ],
-  ["treehouse shell", { paths: ["clients/treehouse-tauri-shell/x"] }, ["treehouse"]],
-  ["android witness validator", { paths: ["tools/android-witness-validator/x"] }, ["treehouse"]],
-  ["treehouse scripts", { paths: ["scripts/treehouse_x"] }, ["treehouse"]],
+  ["treehouse shell", { paths: ["clients/treehouse-tauri-shell/x"] }, ["treehouse", "native"]],
+  ["android witness validator", { paths: ["tools/android-witness-validator/x"] }, ["treehouse", "native"]],
+  ["treehouse scripts", { paths: ["scripts/treehouse_x"] }, ["treehouse", "native"]],
   ["mobile app", { paths: ["clients/treehouse-mobile/x"] }, ["mobile"]],
   ["mobile docs", { paths: ["docs/treehouse-mobile/x.md"] }, ["mobile"]],
-  ["server app", { paths: ["apps/lattice_server/x"] }, ["legacy"]],
-  ["demo app", { paths: ["apps/lattice_demo/x"] }, ["legacy"]],
-  ["stress app", { paths: ["apps/lattice_stress/x"] }, ["legacy"]],
+  ["server app", { paths: ["apps/lattice_server/x"] }, ["legacy", "native"]],
+  ["demo app", { paths: ["apps/lattice_demo/x"] }, ["legacy", "native"]],
+  ["stress app", { paths: ["apps/lattice_stress/x"] }, ["legacy", "native"]],
   ["legacy scripts", { paths: ["scripts/lattice_x"] }, ["legacy"]],
   ["playwright config", { paths: ["playwright.config.mjs"] }, ["legacy"]],
   ["browser tests", { paths: ["tests/x"] }, ["legacy"]],
@@ -137,3 +137,36 @@ const ROWS = [
 for (const [label, input, on] of ROWS) {
   test(`classify: ${label}`, () => assert.deepEqual(outputs(input), only(...on)));
 }
+
+// The matrix compiles the whole umbrella and runs the Treehouse native suites, so the fan-in job must
+// tell a matrix that was rightly skipped from one that was due and did not run.
+const fanIn = flagship.jobs.treehouse_native;
+
+test("the native matrix runs only when the classifier asks, and the fan-in reads that answer", () => {
+  assert.equal(flagship.jobs.changes.outputs.native, "${{ steps.classify.outputs.native }}");
+  assert.equal(flagship.jobs.treehouse_native_variants.if, "needs.changes.outputs.native == 'true'");
+  assert.deepEqual(fanIn.needs, ["changes", "treehouse_native_variants"]);
+  assert.equal(fanIn.if, "always()");
+  assert.equal(fanIn.steps.length, 1);
+  assert.deepEqual(fanIn.steps[0].env, {
+    CHANGES_RESULT: "${{ needs.changes.result }}",
+    NATIVE: "${{ needs.changes.outputs.native }}",
+    NATIVE_RESULT: "${{ needs.treehouse_native_variants.result }}",
+  });
+});
+
+test("the fan-in passes only a due success or an undue skip", () => {
+  const passed = [];
+  for (const changes of ["success", "failure"]) {
+    for (const native of ["true", "false", ""]) {
+      for (const result of ["success", "failure", "cancelled", "skipped"]) {
+        const run = spawnSync("bash", ["-c", fanIn.steps[0].run], {
+          env: { ...process.env, CHANGES_RESULT: changes, NATIVE: native, NATIVE_RESULT: result },
+          encoding: "utf8",
+        });
+        if (run.status === 0) passed.push(`${changes}:${native}:${result}`);
+      }
+    }
+  }
+  assert.deepEqual(passed, ["success:true:success", "success:false:skipped"]);
+});
