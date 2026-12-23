@@ -74,7 +74,8 @@ jobs:
                 # Other prose: the tests that pin it run inside `unit`, which always runs, so no
                 # product or packaged job is needed. A document read by a product-gated step must
                 # be routed to that product above.
-                docs/*|*.md) docs=true ;;
+                # The HTML ledgers under plans/ are prose too.
+                docs/*|*.md|plans/*.html) docs=true ;;
                 *) core=true ;;
               esac
             done < "$RUNNER_TEMP/changed-paths.txt"
@@ -360,6 +361,8 @@ jobs:
         run: node --test scripts/tests/client_dist_guard.mjs
       - name: Workflow secret boundary
         run: node --test scripts/tests/workflow_secret_boundary.mjs
+      - name: CI routing contract
+        run: node --test scripts/tests/flagship_routing.mjs
       - name: Committed TS client dist matches build
         # The package exports and the shells' file: dependency resolve to dist/src/index.js, so a src
         # edit committed without its rebuilt dist leaves them running the old code (c9a8748ec). The step

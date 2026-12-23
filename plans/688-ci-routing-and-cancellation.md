@@ -1,194 +1,161 @@
-# Plan 688: CI stops spending the full matrix on ledger edits, superseded pushes and mobile-only changes
+# Plan 688 (revised 2026-12-22): CI routing and cancellation, with row 725
 
-> **Executor instructions**: Follow this plan step by step. Run every verification command and
-> confirm the expected result before moving on. If a STOP condition occurs, stop and report; do not
-> improvise. Report your final status to whoever dispatched you; edit the `plans/README.md` row only
-> if they did not say they maintain the index.
->
-> **Drift check (run first)**:
-> `git diff --stat 88d406b6..HEAD -- .github/workflows/flagship.yml .github/scripts scripts/tests`
-> If anything changed (plan 685 changes the classifier), compare the excerpts below with the live
-> file and adapt line numbers; a structural mismatch is a STOP condition.
+**Status (2026-12-22): steps 1-4 are implemented on `claude/688-ci-routing` (row 725 is step 3). Step 5,
+the flagship concurrency change, is waiting for the operator: it needs an edit under
+`clients/township-tauri-shell`, and `flagship.yml` keeps its previous concurrency block until then.**
 
-## Status
+Planned at `9096d9bd` (origin/main). Replaces the 2026-12-06 version of this file (planned at `88d406b6`).
+Branch `claude/688-ci-routing`.
 
-- **Priority**: P1
-- **Effort**: S–M
-- **Risk**: LOW
-- **Depends on**: 685 (same file; land it first)
-- **Category**: perf
-- **Planned at**: commit `88d406b6`, 2026-12-06
+**NOT READY as a whole.** Steps 1-4 can be implemented now. Step 5 (flagship cancellation) needs operator
+approval to re-pin one test under the frozen `clients/township-tauri-shell`.
 
-## Why this matters
+## Problem (current code and hosted data)
 
-Three routing choices waste the most expensive runners. (1) A push to a pull request does not cancel
-the run it supersedes, so stale runs keep three macOS Intel jobs and a 120-minute native build busy.
-(2) `plans/*.html` (the decisions ledger, edited by a large share of commits) is classified as core
-code and triggers every job. (3) The 120-minute `treehouse_native_variants` matrix runs on every
-change, including mobile-only and docs-only ones, although nothing in it reads those paths. Recent
-commits raised timeouts (unit to 60 minutes, native to 120) because cold caches made runs slow;
-wasted runs compete for the same caches.
+1. `flagship.yml:18-20`: `group: flagship-${{ github.ref }}`, `cancel-in-progress: false`. A new PR push waits
+   behind the run it supersedes.
+2. The same block loses evidence on main: a concurrency group keeps one pending run, so a later push evicts
+   it. Run 51199180905, the push run for merge commit `adfef9ca`, was cancelled with 0 jobs at 23:35:49Z,
+   one second after the next push run (`9096d9bd`) was created, while `7f683504` was still in progress.
+3. `formal.yml:14-16`: per-ref group with `cancel-in-progress: true`, so a main push cancels the previous main
+   run in flight.
+4. `popcorn-spike.yml` has no concurrency block: superseded PR runs keep going.
+5. Classifier (`flagship.yml:58-79`, fan-out at 83): `plans/*.html` falls to `*) core=true`, so a ledger HTML edit runs everything.
+6. `treehouse_native_variants` (`flagship.yml:638-648`, two variants, 120 min) has `needs: changes` and no `if:`.
+7. Row 725: nothing checks that each gated job reaches `required`. `required_job_results.sh` only insists on
+   `changes`, `unit`, `treehouse_native`; a job dropped from `required.needs` goes unnoticed.
 
-## Current state
+## Property
 
-- `.github/workflows/flagship.yml:18-20`:
+On pull requests a newer push cancels the superseded run of flagship, formal and popcorn; no run of any other
+event shares a concurrency group with another run. A change only to ledger/prose files or the mobile app skips
+the native matrix; any change under `apps/`, in the Treehouse native inputs or in an unrecognised path runs it,
+and `required` fails if the matrix was due and did not succeed. Every job other than the main-only pilot
+jobs is visible to `required`.
 
-```yaml
-concurrency:
-  group: flagship-${{ github.ref }}
-  cancel-in-progress: false
-```
+## Design
 
-- Classifier case arms (`flagship.yml:56-77`), the last two:
+- **Classifier stays inline.** `android_pilot_signing_contract.mjs:551-553` matches the `docs/android_pilot_*`
+  arm inside `classify.run`. Test it by executing the extracted `run:` block, not by moving it.
+- **Ledger HTML**: docs arm becomes `docs/*|*.md|plans/*.html) docs=true ;;`. The one reader found,
+  `treehouse/contract_test.exs` (`plans/treehouse_one_pager.html`), runs in `unit`, which always runs.
+  `.dockerignore` excludes `plans`.
+- **`native` flag**, derived from existing flags, no new path list: true when `treehouse` is true (which
+  includes every unrecognised path through `core`) or any changed path matches `apps/*`. The job runs
+  `mix compile --force --warnings-as-errors` over the whole umbrella (`mix.exs:6`), so `apps/township_web`,
+  `lattice_server`, `lattice_demo` and the like must count. Compute it with a separate `case` inside the loop
+  (`apps/*) native=true`) and `[ "$treehouse" = true ] && native=true` in an `if` after the `core` fan-out
+  (a bare `&&` list is fine under `set -e`, but an `if` is clearer). Add `native` to outputs and the echo.
+  Rust reads found outside the crate: `clients/lattice-client/**`, `clients/lattice-mobile-core/products.json`
+  (both core), `scripts/treehouse_*` peers and `scripts/strict_signature_peer.exs` (core). None under docs/plans.
+- **Fan-in**: `treehouse_native` needs `[changes, treehouse_native_variants]`, keeps `if: always()`, and passes
+  only `success:true:success` or `success:false:skipped` for (changes result, native output, variants result).
+  An empty flag fails. `required_job_results.sh` is unchanged.
+- **Concurrency** (all three workflows):
+  `group: <name>-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}` and
+  `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`.
+  A superseded PR run loses nothing: the newer run classifies the whole PR diff (PR base SHA).
+
+### Rejected
+- `cancel-in-progress` expression with the per-ref group (old plan step 1): main still evicts pending runs.
+- Classifier script (old plan step 2): breaks the frozen contract above.
+- Directory allow-list for `native` (old plan step 4): omitted the non-core apps the compile step reads.
+- A separate workflow holding `actions: write` to cancel old runs: adds a write token on a public repo, and
+  still leaves main evicting pending runs.
+- GitHub queueing options to keep main serialized: not verified here, and they need the same re-pin.
+
+## Scope (exact files)
+
+Steps 1-4: `.github/workflows/flagship.yml`, `.github/workflows/formal.yml`,
+`.github/workflows/popcorn-spike.yml`, `scripts/tests/flagship_routing.mjs` (create).
+Step 5 adds: `clients/township-tauri-shell/test/android_pilot_signing_contract.mjs` (one test block, 529-535).
+Out of scope: `required_job_results.sh` and its test, the enrollment contract, step bodies of product jobs,
+cache keys, timeouts, `plans/README.md`, `plans/decisions-*.html`, merging macOS jobs.
+
+## Steps (one commit each; write the failing test first)
+
+The first commit also replaces the stale `plans/688-ci-routing-and-cancellation.md` with this file.
+
+**1. Ledger HTML as docs.** Create `scripts/tests/flagship_routing.mjs` (`node --test`). Parse workflows with
+Ruby's YAML as `scripts/tests/workflow_secret_boundary.mjs` does. Run `jobs.changes` step `classify`'s `run`
+with `bash` in a temp git repo (base commit, then a commit touching the row's paths), env `EVENT`, `BASE`,
+`HEAD`, `GITHUB_OUTPUT`, `RUNNER_TEMP`; assert **all** flags per row. Set git identity per command
+(`git -c user.name=ci -c user.email=ci@invalid`). Rows: one per existing arm, `mix.exs`, an unknown path,
+`EVENT=workflow_dispatch`, zero BASE, unresolvable BASE, empty commit (all product flags false), a rename from
+`apps/lattice_core` into `docs/` (both sides count), and the two ledger rows (`plans/decisions-...html`,
+`plans/README.md`). The HTML row fails first. Then edit the arm. Add the `node --test` step to `unit` beside the
+other three.
+Commit `ci(688): treat ledger HTML as documentation`.
+
+**2. Gate the native matrix.** Add `native` to every row's expectation (fails first). Rows that matter:
+mobile app, `docs/x.md`, plans HTML, `clients/township-tauri-shell/x`, `scripts/lattice_x`, `tests/x` give
+`native=false`; `apps/township_web/x`, `apps/lattice_server/x`, `apps/lattice_core/x`, shell kit, Treehouse
+shell, `scripts/treehouse_x`, `scripts/strict_signature_peer.exs`, `clients/lattice-mobile-core/native/x`,
+unknown path, dispatch give `true`. Add a fan-in table that runs the `treehouse_native` step's script over
+changes {success, failure} x native {true, false, ""} x result {success, failure, cancelled, skipped}: exactly
+two combinations pass. Then add the output, `if: needs.changes.outputs.native == 'true'` and the fan-in.
+Commit `ci(688): run the native matrix only when its inputs change`.
+
+**3. Row 725 contract** (same test file; droppable). On the parsed `flagship.yml`: every job id except
+`required`, `android_pilot`, `android_pilot_required` is in `required.needs`, except
+`treehouse_native_variants`, which must be in `treehouse_native.needs` with `treehouse_native` in
+`required.needs`; and every `needs.changes.outputs.<x>` used in any `if:` names a declared output. Prove it
+fails by running the same check function on a copy with `browser_starter` removed and on a misspelled output.
+It runs in `unit`, so a failure fails the aggregate. Commit `ci(725): require every gated job to reach the required check`.
+
+**4. Cancel superseded PR runs in formal and popcorn.** Test first: for those two files, assert the parsed
+`concurrency` object equals the form above. Then edit them.
+Commit `ci(688): cancel only superseded pull request runs in formal and popcorn`.
+
+**5. BLOCKED on operator approval. Flagship concurrency.** Add `flagship.yml` to the step 4 assertion, apply
+the form with prefix `flagship-`, and re-pin lines 529-535: title "flagship cancels only superseded pull
+request runs", expected `group: "flagship-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}"`,
+`"cancel-in-progress": "${{ github.event_name == 'pull_request' }}"`; keep the push-branches assertion.
+Commit `ci(688): cancel superseded pull request runs, keep every main run`.
+Consequence to accept: main runs no longer serialize, so two `android_pilot` runs may overlap; version codes
+come from first-parent count (`version_code.mjs`), so ordering by commit is unchanged.
+
+## Gates
 
 ```sh
-docs/*|*.md) docs=true ;;
-*) core=true ;;
+export PATH="$HOME/.nvm/versions/node/v22.15.1/bin:$PATH"
+node --test scripts/tests/flagship_routing.mjs
+node --test scripts/tests/required_job_results.mjs
+node --test scripts/tests/workflow_secret_boundary.mjs
+node --test scripts/tests/fly_image_dockerfile.mjs
+node --test scripts/tests/client_dist_guard.mjs
+(cd clients/treehouse-tauri-shell && node test/enrollment_ci_contract.mjs)
+actionlint -shellcheck= .github/workflows/*.yml   # with shellcheck on, baseline already reports SC2209
 ```
-
-  `plans/*.md` matches `*.md` (shell `case` patterns let `*` cross `/`). `plans/*.html` matches
-  only `*) core=true`, and `if [ "$core" = true ]` then turns every product flag on.
-- `unit` (`flagship.yml:209-212`) and `treehouse_native_variants` (`:633-643`, a two-variant matrix,
-  `timeout-minutes: 120`) have `needs: changes` and no `if:`. `unit` must keep running always: the
-  comment above the docs arm says tests that pin prose run inside it.
-- `treehouse_native` (`:882-885`) is the fan-in for the matrix: `needs: treehouse_native_variants`,
-  `if: always()`.
-- `.github/scripts/required_job_results.sh`:
-
+Then, alone, after compile: `mix test apps/lattice_core/test/township/export_vectors_test.exs` (reads
+`flagship.yml`), with the PATH prefix from AGENTS.md.
 ```sh
-if ! jq -e '
-  type == "object" and
-  (.changes.result == "success") and
-  (.unit.result == "success") and
-  (.treehouse_native.result == "success") and
-  (to_entries | all(.value.result == "success" or .value.result == "skipped"))
-' <<< "$RESULTS" > /dev/null; then
+(cd clients/township-tauri-shell && node --test test/frontend_shell.mjs test/runtime_wiring_contract.mjs test/mobile_core_native_ci_contract.mjs)
 ```
+Baseline at `9096d9bd`: the five existing `scripts/tests` and enrollment checks, actionlint and the three
+township files above passed. Not run: the mix test, and `android_pilot_signing_contract.mjs` (cannot import
+`yaml`; township `node_modules` is absent). From reading its workflow accesses, steps 1-4 touch nothing it
+asserts; step 5 changes what lines 530-533 assert. The hosted run is its evidence.
+`.github/workflows` diffs need a second independent review (working policy rule 3).
 
-  Its table test is `scripts/tests/required_job_results.mjs` (run in `unit` by `node --test`).
-- `clients/treehouse-tauri-shell/test/enrollment_ci_contract.mjs` pins the text of some jobs by
-  digest and structure. It must still pass.
-- `clients/treehouse-mobile` is consumed by nothing else in the tree (the classifier comment at
-  `:64-67` says so). The Rust code built by `treehouse_native_variants` lives under
-  `clients/treehouse-tauri-shell/src-tauri` and `clients/lattice-mobile-core/native`.
+## Stop conditions
 
-## Commands you will need
+- A change to any frozen-product file beyond the approved step 5 block.
+- A required-check setting names a matrix check ("Treehouse native ordinary"/"tracing"), which would not
+  report when skipped. None was seen at planning time.
+- A native-job input is found that neither is under `apps/` nor sets `treehouse`.
+- The fan-in cannot distinguish a due skip from a failure.
 
-| Purpose | Command | Expected |
-|---|---|---|
-| Node 22 on PATH | `export PATH="$HOME/.nvm/versions/node/v22.15.1/bin:$PATH"` | v22 |
-| Fan-in test | `node --test scripts/tests/required_job_results.mjs` | pass |
-| Workflow contract | `npm --prefix clients/lattice-client ci && npm --prefix clients/lattice-client run build && npm --prefix clients/lattice-shell-kit ci && npm --prefix clients/treehouse-tauri-shell ci && (cd clients/treehouse-tauri-shell && node test/enrollment_ci_contract.mjs)` | pass |
-| Classifier test (new) | `node --test scripts/tests/changes_classifier.mjs` | pass |
+## Unproven after implementation
 
-## Scope
+- Real cancellation and non-eviction: only hosted runs show it (push twice to the PR; merge twice quickly and
+  check that both main runs have jobs).
+- A skipped matrix on a hosted runner, until a mobile-only or ledger-only PR runs.
+- `native=false` rests on the reads found by grep; a future read of a skipped path needs a routing row.
+- A push classifies only its own range: a later ledger push does not re-run what an earlier red main run failed.
 
-**In scope**: `.github/workflows/flagship.yml`; `.github/scripts/classify_changes.sh` (create);
-`.github/scripts/required_job_results.sh`; `scripts/tests/required_job_results.mjs`;
-`scripts/tests/changes_classifier.mjs` (create).
+## Ledger text (dispatcher applies)
 
-**Out of scope**: merging or reordering the macOS jobs (their step text is digest-pinned), cache
-keys, timeouts, `formal.yml`, `popcorn-spike.yml`, and any edit to `enrollment_ci_contract.mjs`.
-
-## Git workflow
-
-- Branch `claude/688-ci-routing` from `origin/main` (after plan 685 has merged, or stacked on it).
-- Commit style: `ci(flagship): ...`, one commit per step. Do not push or open a PR unless told.
-- `.github/workflows` diffs need a second independent review under the repo's working policy.
-
-## Steps
-
-### Step 1: Cancel superseded pull-request runs only
-
-Change the concurrency block to:
-
-```yaml
-concurrency:
-  group: flagship-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-```
-
-Pushes to `main` keep running to completion.
-
-**Verify**: the workflow contract command passes.
-
-### Step 2: Move the classifier into a script with a table test
-
-Create `.github/scripts/classify_changes.sh`: it reads changed paths from stdin, one per line, and
-prints `key=value` lines for every flag, with exactly today's case arms and the `core` fan-out.
-Commit it executable (`chmod +x`, then `git ls-files -s .github/scripts/classify_changes.sh` must
-show mode `100755`, like the two existing scripts there).
-The script takes one optional argument, `--all`: with it, it reads nothing and prints every flag
-as `true`. The workflow step keeps the event/base checks. On the branches where today's inline
-code turns everything on (`workflow_dispatch`, an empty or all-zero base, a base commit that
-cannot be resolved) it runs `.github/scripts/classify_changes.sh --all >> "$GITHUB_OUTPUT"`;
-otherwise it runs the `git diff` and then
-`.github/scripts/classify_changes.sh < "$RUNNER_TEMP/changed-paths.txt" >> "$GITHUB_OUTPUT"`.
-The fallback must stay fail-closed: when the path list could not be computed, everything runs. A
-path list that was computed and is empty (an empty commit against a valid base) is different and
-keeps today's behaviour: the path loop has no iterations and every product flag stays false.
-Create `scripts/tests/changes_classifier.mjs` (model it on `scripts/tests/required_job_results.mjs`,
-which shells out to its script): a table of path to expected flags covering one path per existing
-arm, plus `mix.exs` (core, everything on), plus `--all` (every flag true) and empty stdin without
-`--all` (every product flag false, as today for an empty diff). Add a `node --test scripts/tests/changes_classifier.mjs`
-step to `unit`, next to the existing two `node --test` steps.
-
-**Verify**: the classifier test passes with behaviour unchanged from today.
-
-### Step 3: Route ledger HTML as docs
-
-First confirm who reads these files. Run
-`grep -rlE 'plans/[A-Za-z0-9_.-]*\.html|plans-map|one_pager' apps clients scripts .github --include='*.ex' --include='*.exs' --include='*.ts' --include='*.mts' --include='*.mjs' --include='*.rs' --include='*.sh' | grep -v node_modules | grep -v /dist/`.
-At the time of writing the only hit is `apps/lattice_core/test/treehouse/contract_test.exs`, which
-runs inside `unit`, and `unit` runs on every change. If any other hit is a test that runs in a
-path-gated job, route `plans/*.html` to that job's flag as well, or STOP.
-
-Then add `plans/*.html` to the docs arm: `docs/*|*.md|plans/*.html) docs=true ;;`. Add table rows:
-`plans/decisions-2026-10-17-backlog-run.html` gives `docs=true` and no product flag;
-`plans/README.md` the same.
-
-**Verify**: the classifier test passes with the two new rows.
-
-### Step 4: Gate the native matrix
-
-First list what the matrix reads. Open the `treehouse_native_variants` job and write down every
-directory its steps install, build or run from (its `working-directory:` values, every
-`npm --prefix` path, and whether it runs `mix`). Then run
-`grep -rnE '\.\./\.\./\.\./(docs|plans|clients/treehouse-mobile|clients/lattice-browser-starter)' clients/treehouse-tauri-shell/src-tauri clients/lattice-mobile-core/native`
-to find Rust tests that read files outside their crate. Every directory the job reads must set
-`native=true`, either through an arm below or through `core`. If the job reads `docs/` or `plans/`,
-keep it running for those paths too, or STOP.
-
-Add a `native` flag: true for `clients/treehouse-tauri-shell/*`, `clients/lattice-mobile-core/*`,
-`clients/lattice-shell-kit/*`, `tools/android-witness-validator/*`, `scripts/treehouse_*`, and
-whenever `core` is true. The flag is additive: a path keeps every flag it gets today. Do not add a new `case` arm for these paths, because the first matching arm wins and a new `clients/lattice-mobile-core/*` arm would shadow the default `core=true` route that the Township shell depends on (it consumes that package from `package.json` and `src-tauri/Cargo.toml`). Compute `native` in a separate `case` on the same path, or after the existing one. Add `if: needs.changes.outputs.native == 'true'` to
-`treehouse_native_variants`. In `treehouse_native`, make the fan-in succeed when the matrix was
-skipped (its `needs.treehouse_native_variants.result` is `skipped`) and fail when it failed or was
-cancelled. Keep `(.treehouse_native.result == "success")` in `required_job_results.sh` unchanged:
-the fan-in job itself still always runs.
-
-Add classifier table rows: `clients/treehouse-mobile/src/app/index.tsx` gives `mobile=true`,
-`native=false`; `clients/lattice-mobile-core/native/src/storage.rs` gives `native=true` and still `core=true` (and so `township=true`); every row asserts all flags, not only the new one;
-`apps/lattice_core/lib/lattice/op.ex` gives everything true.
-
-**Verify**: all three test commands pass.
-
-## Done criteria
-
-- [ ] `grep -n "cancel-in-progress" .github/workflows/flagship.yml` shows the `pull_request` expression
-- [ ] `node --test scripts/tests/changes_classifier.mjs` passes with at least 14 table rows
-- [ ] `node --test scripts/tests/required_job_results.mjs` passes
-- [ ] `cd clients/treehouse-tauri-shell && node test/enrollment_ci_contract.mjs` passes
-- [ ] `git status --short` shows only in-scope files
-
-## STOP conditions
-
-- `enrollment_ci_contract.mjs` fails because a pinned job body moved: revert that step and report the pin.
-- The `treehouse_native` fan-in cannot tell "skipped" from "failed" with the expression syntax available; report rather than weakening the required check.
-- Branch protection names a job this plan would now skip (ask the operator which checks are required).
-
-## Maintenance notes
-
-- A new path that the native build reads must be added to the `native` arm; the default for unknown paths stays "run everything".
-- The classifier is now tested: add a table row with every new arm.
-- Deferred: merging `treehouse_packaged_macos` into `treehouse_offline_enrollment_macos` (the first is a strict subset of the second), Android Gradle/NDK caching, a pinned `rust-toolchain.toml`.
+- 688: "TODO (plan revised 2026-12-22): steps 1-4 ready; flagship cancel needs approval to re-pin a frozen
+  Township contract test"
+- 725: "planned as step 3 of plan 688."
