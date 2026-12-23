@@ -649,7 +649,8 @@ recreated or reassigned. A crashed slot stays down until the next boot. `/readyz
 cover slots; only the log reports a down slot. Boot prints `DEMO_SLOTS_READY <claimed>/16`.
 An unreadable `slots/claims.json` refuses the whole relay boot (`demo_slots_refused`), main
 demo included; recover with the slot-only reset below, or turn `DEMO_SLOTS` off. Boot is also
-refused when the slots directory cannot be synced (`slots_dir_unsynced`) or when a claimed slot
+refused when the slots directory, or any directory above it up to `/`, cannot be synced
+(`slots_dir_unsynced`), or when a claimed slot
 number is above the configured slot count (`claims_exceed_slots`), when a claimed slot log is
 above the effective slot ceiling (`slot_log_exceeds_ceiling`), when an orphaned
 `claims.json` temp cannot be removed (`claims_temp_cleanup`), or when a slot directory above the

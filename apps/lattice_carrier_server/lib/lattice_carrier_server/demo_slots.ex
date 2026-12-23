@@ -80,9 +80,9 @@ defmodule LatticeCarrierServer.DemoSlots do
   they are. If the slots directory cannot be synced after `claims.json` is
   renamed, that claim answers unavailable, its slot stays claimed and down,
   and the owner refuses every further new claim until the next boot. Every
-  boot syncs the parent of the slots directory, the parent of every ancestor
-  it had to create, and the slots directory itself before reading
-  `claims.json`, and refuses (`:slots_dir_unsynced`) when it cannot. A new
+  boot syncs every directory above the slots directory, up to `/`, and the
+  slots directory itself before reading `claims.json`, and refuses
+  (`:slots_dir_unsynced`) when it cannot. A new
   slot directory is synced before `claims.json` commits its claim.
 
   Boundary: the claim reads the genesis frame's hash and signature, the
@@ -473,43 +473,31 @@ defmodule LatticeCarrierServer.DemoSlots do
     # lstat before chmod: chmod follows a symlink, so a symlinked slots
     # directory is refused before its target's mode is touched.
     defp private_dir(durability, dir) do
-      created = absent_ancestors(dir)
-
       with :ok <- File.mkdir_p(dir),
            {:ok, %File.Stat{type: :directory}} <- File.lstat(dir),
            :ok <- File.chmod(dir, 0o700),
            {:ok, %File.Stat{type: :directory, mode: mode}} <- File.lstat(dir),
            0o700 <- Bitwise.band(mode, 0o777) do
-        synced_parents(durability, dir, created)
+        synced_parents(durability, dir)
       else
         _other -> {:error, :slots_dir}
       end
     end
 
-    # The slots directory and every ancestor mkdir_p is about to create,
-    # deepest first.
-    defp absent_ancestors(dir) do
-      dir
-      |> Stream.iterate(&Path.dirname/1)
-      |> Enum.take_while(&(not File.exists?(&1) and Path.dirname(&1) != &1))
-    end
-
-    # The entry of each directory mkdir_p created lives in its parent, so
-    # each parent is synced (deepest first) before any claim is served;
+    # The entry of a directory lives in its parent, so every directory above
+    # the slots dir is synced, deepest first, before any claim is served;
     # otherwise a host crash could drop a fresh slots directory and every
-    # claim acknowledged in it. The slots directory's own parent is synced on
-    # every boot as well, which covers a previous boot that created it and
-    # crashed before this sync. A failure refuses boot.
-    defp synced_parents(durability, dir, created) do
-      [dir | created]
-      |> Enum.map(&Path.dirname/1)
-      |> Enum.uniq()
-      |> Enum.reduce_while(:ok, fn parent, :ok ->
-        case durability.sync_directory(parent) do
-          :ok -> {:cont, :ok}
-          {:error, _reason} -> {:halt, {:error, :slots_dir_unsynced}}
-        end
-      end)
+    # claim acknowledged in it. The walk goes to "/" on every boot: which
+    # ancestors an earlier boot created, and whether their entries were ever
+    # synced, is not recorded anywhere. A failure refuses boot.
+    defp synced_parents(durability, dir) do
+      parent = Path.dirname(dir)
+
+      cond do
+        parent == dir -> :ok
+        durability.sync_directory(parent) == :ok -> synced_parents(durability, parent)
+        true -> {:error, :slots_dir_unsynced}
+      end
     end
 
     # Every boot (and owner restart) syncs the slots directory before it

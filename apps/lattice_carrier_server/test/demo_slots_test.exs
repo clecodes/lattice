@@ -266,7 +266,7 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       end
     end
 
-    test "boot syncs the parent of every slots-dir ancestor it creates; a failed sync refuses boot",
+    test "boot syncs every directory above the slots dir; a failed sync refuses every boot",
          %{tmp_dir: tmp_dir, manifest: manifest} do
       Application.put_env(
         :lattice_carrier_server,
@@ -282,11 +282,12 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       __MODULE__.RecordingDir.record(self(), nil)
       nested = Path.join([tmp_dir, "a", "b", "slots"])
       boot!(manifest, admission_config(), slots_config(nested))
-      a_dir = Path.join(tmp_dir, "a")
-      b_dir = Path.join(a_dir, "b")
+      parts = Path.split(nested)
+      above = for n <- (length(parts) - 1)..1//-1, do: parts |> Enum.take(n) |> Path.join()
+      assert List.last(above) == "/"
 
-      # Deepest parent first, then the slots dir itself before claims.json is read.
-      assert synced() == [b_dir, a_dir, tmp_dir, nested]
+      # Deepest first up to "/", then the slots dir itself before claims.json is read.
+      assert synced() == above ++ [nested]
 
       # A new slot directory is synced before the claims.json commit syncs the slots dir;
       # a fresh claim does not sync its slot directory again after the commit (CodeRabbit on #289).
@@ -298,6 +299,12 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       :ok = safe_stop()
       fresh = Path.join([tmp_dir, "c", "slots"])
       __MODULE__.RecordingDir.record(self(), tmp_dir)
+
+      assert refused_boot(manifest, admission_config(), slots_config(fresh)) =~
+               "{:demo_slots_refused, :slots_dir_unsynced}"
+
+      # Row 678: the directories exist now, and the retry still syncs that far up.
+      assert File.dir?(fresh)
 
       assert refused_boot(manifest, admission_config(), slots_config(fresh)) =~
                "{:demo_slots_refused, :slots_dir_unsynced}"
@@ -898,18 +905,18 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       Application.put_env(:lattice_carrier_server, :demo_slots_durability, __MODULE__.UnsyncedDir)
 
       on_exit(fn ->
-        __MODULE__.UnsyncedDir.fail(false)
+        __MODULE__.UnsyncedDir.fail(nil)
         Application.delete_env(:lattice_carrier_server, :demo_slots_durability)
       end)
 
-      __MODULE__.UnsyncedDir.fail(false)
+      __MODULE__.UnsyncedDir.fail(nil)
       boot!(manifest, admission_config(), slots_config(slots_dir))
 
       [a, b] = for _ <- 1..2, do: disposable()
       for key <- [a, b], do: assert({200, _, _} = post_admit(key.pub))
       prepared = space_genesis(a)
 
-      __MODULE__.UnsyncedDir.fail(true)
+      __MODULE__.UnsyncedDir.fail(slots_dir)
       assert {503, %{"error" => "unavailable"}, _} = post_claim(prepared.genesis)
       # The rename landed, so the claim is held claimed and down, never handed out.
       assert File.read!(Path.join(slots_dir, "claims.json")) =~ prepared.replica
@@ -935,7 +942,7 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       assert File.read!(Path.join(slots_dir, "claims.json")) == claims
 
       # Once the sync succeeds, the boot re-reads claims.json and slot 1 restores.
-      __MODULE__.UnsyncedDir.fail(false)
+      __MODULE__.UnsyncedDir.fail(nil)
       boot!(manifest, admission_config(), slots_config(slots_dir))
       for key <- [a, b], do: assert({200, _, _} = post_admit(key.pub))
       assert {200, %{"slot" => 1}, _} = post_claim(prepared.genesis)
@@ -1735,8 +1742,8 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
 
   defmodule UnsyncedDir do
     @moduledoc false
-    # Real file sync and rename; the directory sync after the rename fails
-    # (a new slot_NN directory, synced before the rename, still syncs).
+    # Real file sync and rename; the sync of exactly the chosen directory fails,
+    # so the directories above it and a new slot_NN directory still sync.
     @behaviour LatticeCarrierServer.Durability
     alias LatticeCarrierServer.Durability.Posix
 
@@ -1746,13 +1753,12 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
     def rename(temp, path), do: Posix.rename(temp, path)
     @impl true
     def sync_directory(dir) do
-      if :persistent_term.get({__MODULE__, :fail}, false) and
-           not String.starts_with?(Path.basename(dir), "slot_"),
-         do: {:error, :injected_directory_sync_failure},
-         else: Posix.sync_directory(dir)
+      if dir == :persistent_term.get({__MODULE__, :fail}, nil),
+        do: {:error, :injected_directory_sync_failure},
+        else: Posix.sync_directory(dir)
     end
 
-    def fail(on?), do: :persistent_term.put({__MODULE__, :fail}, on?)
+    def fail(failing), do: :persistent_term.put({__MODULE__, :fail}, failing)
   end
 
   defmodule CrashingClaimsSync do
