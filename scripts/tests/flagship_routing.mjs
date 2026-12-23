@@ -108,6 +108,9 @@ const ROWS = [
   ["android witness validator", { paths: ["tools/android-witness-validator/x"] }, ["treehouse", "native"]],
   ["treehouse scripts", { paths: ["scripts/treehouse_x"] }, ["treehouse", "native"]],
   ["mobile app", { paths: ["clients/treehouse-mobile/x"] }, ["mobile"]],
+  // Git quotes such names unless the list is NUL separated.
+  ["mobile app, non-ASCII name", { paths: ["clients/treehouse-mobile/src/caf\u00e9.tsx"] }, ["mobile"]],
+  ["mobile app, tab and quote in name", { paths: ["clients/treehouse-mobile/a\t\"b"] }, ["mobile"]],
   ["mobile docs", { paths: ["docs/treehouse-mobile/x.md"] }, ["mobile"]],
   ["server app", { paths: ["apps/lattice_server/x"] }, ["legacy", "native"]],
   ["demo app", { paths: ["apps/lattice_demo/x"] }, ["legacy", "native"]],

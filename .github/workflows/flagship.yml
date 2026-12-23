@@ -54,8 +54,9 @@ jobs:
             # Run the diff before classifying so a failure exits here under set -e and fails the job
             # (fail closed) instead of leaving every output false inside a process substitution.
             # --no-renames lists both sides of a move, so the source product is classified too.
-            git diff --no-renames --name-only "$BASE" "$HEAD" > "$RUNNER_TEMP/changed-paths.txt"
-            while IFS= read -r path; do
+            # -z keeps Git from quoting unusual names, which would match no prefix below.
+            git diff --no-renames --name-only -z "$BASE" "$HEAD" > "$RUNNER_TEMP/changed-paths.txt"
+            while IFS= read -r -d '' path; do
               # The native matrix compiles the whole umbrella, so any app counts, whichever product it is.
               case "$path" in apps/*) native=true ;; esac
               case "$path" in
