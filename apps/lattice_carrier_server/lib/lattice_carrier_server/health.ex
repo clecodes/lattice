@@ -45,7 +45,8 @@ defmodule LatticeCarrierServer.Health do
   The loopback listener is unauthenticated, explicitly uses a 5-second request
   timeout, and does not override Ranch's default 1024-connection cap or
   Cowboy's 60-second idle timeout. A request may therefore spend up to 5
-  seconds being read, 9.75 seconds in readiness by default, and then retain an
+  seconds being read, about 15 seconds in readiness by default (up to 9.75
+  seconds for the first look at every instance, 5 for the second), and then retain an
   idle keepalive connection. Operators must restrict access to the configured
   loopback interface. Holder, listener, and identity gates run before
   the uncached full-log rehearsal, avoiding its I/O and
