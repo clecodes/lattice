@@ -37,6 +37,20 @@ function refused(result: TreehouseCatalogTrustDecision, reason: string) {
 function revision(f: Fixture, entries: CatalogEntry[], previous = transportCatalogId(f.catalog), number = 1): TransportCatalog {
   return {...f.catalog, entries, previous, revision: number};
 }
+// Row 807: a passing pin of the closed record codecs; it does not depend on the text parser.
+test("catalog and rotation records keep every text field encoded", async () => {
+  const f = await trustFixture();
+  const altered = (value: unknown): unknown[] => typeof value === "string" ? [`${value}\uD800`]
+    : Array.isArray(value) ? value.flatMap((item, at) => altered(item).map((next) => value.map((other, i) => i === at ? next : other))) : [];
+  for (const [json, decode] of [[f.catalogJson, catalogEnvelopeFromCarrierTerm], [f.rotationJson, catalogRotationEnvelopeFromCarrierTerm]] as const) {
+    const record: unknown = JSON.parse(json);
+    assert.notEqual(decode(record), null);
+    const all = altered(record);
+    assert.ok(all.length > 0);
+    for (const next of all) assert.equal(decode(next), null, JSON.stringify(next));
+  }
+});
+
 test("explicit root review and real independently rooted Space/Thread histories produce only installation-required catalog routes", async () => {
   const f = await trustFixture();
   const prepared = await prepareTreehouseCatalogInstallation({review: f.review, history: f.histories[0]!, store: {kind: "verified_fresh", expected}});

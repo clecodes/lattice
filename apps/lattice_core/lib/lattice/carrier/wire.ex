@@ -18,7 +18,8 @@ defmodule Lattice.Carrier.Wire do
   An op frame carries a delegation only in the shape the TypeScript client admits:
   `parent_id` present (null or text), `expires_epoch` absent or an integer in 0..2^53-1, and
   canonical base64 for every key, signature and binary term (row 214). Body integers keep
-  their uint64 range when read.
+  their uint64 range when read. Op frames follow one rule for repeated entries, shared with
+  the TypeScript reader (row 807).
 
   `decode_op/1` and `encode_op_checked/1` also read and serve operations a log already
   stores, so the narrower rule for a new operation (row 769) is separate:
@@ -58,8 +59,8 @@ defmodule Lattice.Carrier.Wire do
   @doc """
   Decode a standalone signable value with the existing term depth/integer rules.
 
-  Like op decoding, this preserves generic map/mapset normalization. A closed
-  artifact protocol must reject duplicate raw fields before calling this seam.
+  This preserves generic map/mapset normalization; op frames have their own rule (row 807).
+  A closed artifact protocol must reject duplicate raw fields before calling this seam.
   It is not a strict canonical-envelope or signature verifier. Unlike op frames, a
   standalone value still refuses an atom name this VM does not hold, because the
   closed artifact protocols built on it match their vocabulary as atoms.
@@ -515,6 +516,16 @@ defmodule Lattice.Carrier.Wire do
     end
   end
 
+  defp decode_term(["mapset", values], depth, :op) when is_list(values) and depth > 0 do
+    with {:ok, values} <- decode_list(values, depth - 1, :op),
+         set = MapSet.new(values),
+         true <- MapSet.size(set) == length(values) do
+      {:ok, set}
+    else
+      _ -> {:error, :malformed_term}
+    end
+  end
+
   defp decode_term(["mapset", values], depth, mode) when is_list(values) and depth > 0 do
     with {:ok, values} <- decode_list(values, depth - 1, mode), do: {:ok, MapSet.new(values)}
   end
@@ -555,6 +566,22 @@ defmodule Lattice.Carrier.Wire do
       {:ok, map, _seen} -> {:ok, map}
       error -> error
     end
+  end
+
+  defp decode_map(pairs, depth, :op) do
+    Enum.reduce_while(pairs, {:ok, %{}}, fn
+      [k, v], {:ok, acc} ->
+        with {:ok, k} <- decode_term(k, depth, :op),
+             {:ok, v} <- decode_term(v, depth, :op),
+             false <- Map.has_key?(acc, k) do
+          {:cont, {:ok, Map.put(acc, k, v)}}
+        else
+          _ -> {:halt, {:error, :malformed_term}}
+        end
+
+      _other, _acc ->
+        {:halt, {:error, :malformed_term}}
+    end)
   end
 
   defp decode_map(pairs, depth, mode) do

@@ -14,6 +14,7 @@ import { continuationFamily, continuationProfileBindingMatches, resolveContinuat
 import { continuationProfileId, continuationProfileToCarrierTerm, normalizeContinuationProfile } from "./continuation";
 import { authorTreehouseCommand, rivalSpaceCreation, treehouseCatalogBootstrapsFromFrames, treehouseCommandDecoders, treehouseSpaceInitialization, treehouseSpaceSchema } from "./treehouse";
 import { catalogBootstrapToCarrierTerm, normalizeCatalogBootstrap } from "./treehouse_catalog_codec";
+import { parseOutsideJson } from "./wire_json";
 const AUTHORITY_SEGMENT = "#authority:bounded-continuation-v1";
 const NONCE_REPLICA = /^replica:treehouse:space:([A-Za-z0-9_-]{43})$/;
 const PAYLOAD_FORMAT = "lattice-catalog-bootstrap-payload-v1";
@@ -274,7 +275,7 @@ const CAMEL = {
 const BASE64_FIELDS = new Set(["space_root", "catalog_key", "service_key"]);
 function decodePayload(text) {
     try {
-        const payload = JSON.parse(text);
+        const payload = parseOutsideJson(text);
         if (payload === null || typeof payload !== "object" || Array.isArray(payload) || payload.format !== PAYLOAD_FORMAT ||
             Object.keys(payload).sort().join() !== ["canonical_base64", "format", "record", "record_encoding", "sha256"].join() ||
             typeof payload.canonical_base64 !== "string" || typeof payload.sha256 !== "string")
