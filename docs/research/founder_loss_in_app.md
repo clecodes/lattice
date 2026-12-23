@@ -149,20 +149,17 @@ app does not hold **except the other members' witness signatures**, and the app 
 `grep -rn witness clients/treehouse-mobile/src` finds only that comment, and `src` has no beacon, lease or
 succession code.
 
-**The app's grant lookup cannot see a continuation grant (a blocker, run in the probe).** After an honored
-continuation, with the nominee's lease fresh, the probe asks the app's own lookups for `issue_invitation` from the
-nominee's frames: `memberCapability` returns null, mobile `abilityOf(viewReplica(...))` returns `no_capability`,
-`grantRefusal` returns null, and the continuation delegation is absent from `view.delegationStates` altogether
-(scenarios A to D). The cause, read from code: `honoredDelegations` (`clients/lattice-client/src/treehouse_enrollment.ts:274-287`,
-behind `memberCapability`, `liveTreehouseDelegations` and `treehouseDelegationStates`) keeps only records with
-`validation.valid`, and the continuation's root-less delegation is recorded `{valid: false, reason:
-"succession_candidate"}` (`authority.ts:1535-1540`), which the command judge accepts once an honored succession
-introducing it is visible (`capability.ts:51-60`). So the judge honors the nominee's commands, as the probe shows,
-only because the probe passes the continuation grant id as `capId` directly. `authorTreehouseIssueInvitation`,
-called by the probe as the nominee with a fresh lease, throws `no_capability` (run); mobile `admitAndGrant` makes
-the same `memberCapability` check first (`enrollment.ts:221`, read from code, not run). After beacon 8 the
-continuation grant is still absent from `delegationStates`, so `grantRefusal` stays null rather than reporting
-`lease_expired` (run). Fixing that is a `lattice-client/src` change, out of this spike's scope.
+**The app's grant lookup selects a continuation grant (corrected 2026-12-23, row 757).** As written on 2026-12-08
+this paragraph reported a blocker: `honoredDelegations` (`clients/lattice-client/src/treehouse_enrollment.ts`, behind
+`memberCapability`, `liveTreehouseDelegations` and `treehouseDelegationStates`) kept only records with
+`validation.valid`, while a continuation's root-less delegation is recorded `succession_candidate` and accepted by the
+judge once an honored succession introducing it is visible (`capability.ts`). The lookup now follows that rule. With
+the lease fresh, `memberCapability` returns the continuation grant, mobile `abilityOf` allows the command and
+`authorTreehouseIssueInvitation` authors (probe A to D). After the lapsing beacon `grantRefusal` reports
+`lease_expired` (probe A and B). A candidate with no honored succession is still not offered. `Lattice.Sim` and the
+TypeScript judge agree on a command citing the grant when the continuation is refused, honored, revoked, transferred
+and lapsed (`continuation_product_integration_test.exs`), and the app session is exercised in
+`test/core/continued_admin.test.mts`. Core only; product UI still cannot create a pin or run a continuation.
 
 The ability projection's `validBeacons: []` (`src/session/projections/abilities.ts:74`) is **not** a lease-lapse
 gap, contrary to the plan's "Current state" note: it is passed only to the application-policy probe that checks
@@ -279,10 +276,10 @@ delegation there covering the member ops to chain from.
   fresh member's grant chains from it (a non-live member grant may parent a non-live child, `delegationAttenuates`,
   `authority.ts:1948-1961`). Probe scenario E runs this with the admin key alive: a member admitted by the admin,
   then made admin by an **ordinary transfer**, admits a fresh member, one chained General grant, honored. For a
-  continuation admin after loss this is inferred, not run, and it still stops earlier at blocker (iv): the mobile
-  `memberCapability` check for `admit_member` finds no continuation grant. A nominee that holds no live covering
-  General grant has nothing to chain from, so for a recipient that needs a new General grant it would be refused
-  `thread_key_unavailable` (read from code, not run); the probe's A to D identities were never admitted.
+  continuation admin after loss this is now run (2026-12-23, `test/core/continued_admin.test.mts`): an admitted
+  nominee admits a fresh member with one chained General grant, and its post is honored. A nominee that holds no live
+  covering General grant has nothing to chain from, so for a recipient that needs a new General grant it is refused
+  `thread_key_unavailable` (same file).
 - **Without `chainedThreadGrants`** (the default, as in release): when the recipient needs a **new** General
   grant, the refusal applies to **every** admin, the starting key included, not to a promoted one in particular. A
   recipient that already holds a live General grant is admitted without the flag: probe scenario E's third case
@@ -379,9 +376,9 @@ command authored on the frontier before beacon 8 (A, lapse step, "beacon 8 is no
 command"); and E's first admission keeping the General grant but dropping its Space writes (E, "the admission did
 not make the second key a judged Space member").
 
-The nominee's commands below are honored by the **judge** with the continuation grant id passed as `capId`
-directly. The app's own lookups (`memberCapability`, `abilityOf`, `grantRefusal`) find no grant for the nominee in
-every scenario; the probe asserts that and prints it (section 2).
+The nominee's commands below are authored with the continuation grant id passed as `capId` directly. Since row 757
+(2026-12-23) the probe also asserts that the app's own lookups (`memberCapability`, `abilityOf`, `grantRefusal`) find
+that grant for the nominee while its lease is fresh, and report it `lease_expired` after the lapse (section 2).
 
 Results of the five runs (each printed `PROBE_OK` in review round 3):
 
@@ -422,9 +419,8 @@ Results of the five runs (each printed `PROBE_OK` in review round 3):
 Not exercised by the probe: concurrent holder and nominee attempts (BEAM V06), a hostile quorum, witness
 unavailability below threshold (BEAM V09), the existing Thread's moderator after any loss (E checks it only on
 fresh demo frames), Thread enrollment by a **continuation**
-admin or after any loss (E uses an ordinary transfer with the starting key alive), an admission by the nominee (in
-the app it stops first at the grant lookup, section 2; whether it would then pass General for a recipient needing a
-new General grant depends on `chainedThreadGrants` and on the nominee holding a live covering General grant, 3c), relay behavior, any UI, any real key
+admin or after any loss (E uses an ordinary transfer with the starting key alive), an admission by the nominee (not
+in the probe; `test/core/continued_admin.test.mts` runs it, 3c), relay behavior, any UI, any real key
 custody (the mobile app holds one identity key in SecureStore, never run on a device).
 
 ## 5. Recommendation: build the creation-time half only
@@ -437,16 +433,14 @@ primitives. The gap to the app is not engine work, but it is wider than one help
 (i) the beacon policy had no Space helper (resolved 2026-12-22 by PR #324; the app does not call it yet);
 (ii) a creation-time flow that picks a nominee and witnesses;
 (iii) a channel to collect witness signatures and beacons, which the app has no precedent for;
-(iv) the app's grant lookup (`honoredDelegations` in `lattice-client`, behind `memberCapability` and the mobile
-abilities) cannot select a continuation grant, so the promoted admin's app could author nothing even though the
-judge would honor it (section 2);
+(iv) the app's grant lookup could not select a continuation grant (resolved 2026-12-23, row 757; section 2);
 (v) the app-created bounded General Thread is in every invitation's scope, archived or not (3c). When the recipient
 needs a **new** General grant and `chainedThreadGrants` is unavailable (the default, as in release), mobile
 `admitAndGrant` refuses `thread_key_unavailable` for every admin, starting key included, so this is a general
 enrollment gap that a handoff inherits rather than one it causes; a recipient that already holds a live General
 grant is admitted with no new grant (probe E). Where the flag is set (the demo's Start a group composition), a new
-admin can issue new General grants only if its own key holds a live covering General grant (usually from earlier admission; probe E, ordinary transfer; inferred for a
-continuation admin, behind iv). And neither Space leases nor Space beacons reach Thread grants, which are the only
+admin can issue new General grants only if its own key holds a live covering General grant (usually from earlier admission; probe E, ordinary transfer; run for a
+continuation admin in `test/core/continued_admin.test.mts`). And neither Space leases nor Space beacons reach Thread grants, which are the only
 grants a member holds (3a).
 
 **Why only the creation-time half.** The pin and the beacon policy are root-authored and the root is the thing that
@@ -456,8 +450,8 @@ can be witnessed, so leases lapse only by beacons the root pre-signed (probe C);
 beacon cadence, the review screens in 3c, and blockers iv and v) can be designed and built later against groups
 that already carry a pin. Building it first would leave every existing group without the one thing it cannot add
 afterwards. Do not claim survival when the creation half ships: the card stays as it is (3e), and with blocker iv
-open a promoted admin could not yet act in the app at all; with iv fixed, its admissions of recipients needing a new
-General grant would still pass only under `chainedThreadGrants` and only if its key holds a live covering General grant (v).
+fixed a promoted admin can act in the app session, but its admissions of recipients needing a new General grant
+still pass only under `chainedThreadGrants` and only if its key holds a live covering General grant (v).
 
 **Slices.**
 1. `lattice-client`: a Space helper that authors the combined `__continuation__` plus `__beacon__` pin (refuses the

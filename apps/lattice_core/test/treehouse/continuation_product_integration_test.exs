@@ -2,14 +2,14 @@ defmodule Treehouse.ContinuationProductIntegrationTest do
   use ExUnit.Case, async: false
 
   alias Lattice.{Authority, Log, Op, Sim}
-  alias Lattice.Authority.Delegation
+  alias Lattice.Authority.{ContinuationCertificate, Delegation}
   alias Lattice.Carrier.Wire
   alias Treehouse.{ContinuationFixtures, Space}
 
   test "continued Space admin commands retain all effects and refusals across runtimes" do
     nonce = ContinuationFixtures.digest("product-continuation-integration")
     replica = "replica:treehouse:space:#{nonce}#authority:bounded-continuation-v1"
-    realms = ["founder", "holder", "nominee", "w1", "w2", "w3"]
+    realms = ["founder", "holder", "nominee", "heir", "w1", "w2", "w3"]
 
     {sim, _genesis} =
       Sim.new(Space, replica, realms, seed: "r04-r10") |> Sim.create_replica("founder")
@@ -72,6 +72,46 @@ defmodule Treehouse.ContinuationProductIntegrationTest do
     {sim, _epoch1} = Sim.beacon(sim, "w1", 1, witnesses: ["w1", "w2"])
     sim = Sim.sync_all(sim)
 
+    # Row 757 checkpoints: what BEAM rules on a command citing a grant, beside what the
+    # TypeScript judge and grant lookup say at the same frontier. A branch never joins `sim`.
+    continuation =
+      Delegation.new(
+        Sim.identity(sim, "nominee"),
+        sim.replica,
+        Sim.identity(sim, "nominee").pub,
+        ops: [:create_thread],
+        roles: [:admin],
+        live: false,
+        expires_epoch: 7
+      )
+
+    refused_sim = refused_continuation(sim, continuation)
+    refused = checkpoint(refused_sim, "nominee", continuation.id)
+    assert refused.verdict == :invalid_capability
+    refused = Map.merge(refused, %{label: "refused", lookup: nil, state: "absent"})
+
+    # A grant under the refused one: its own frame is honored, so only the grant lookup's
+    # requirement of an honored succession keeps the child from being offered.
+    refused_grant =
+      Delegation.new(
+        Sim.identity(sim, "nominee"),
+        sim.replica,
+        Sim.identity(sim, "heir").pub,
+        parent_id: continuation.id,
+        ops: [:create_thread],
+        roles: [:admin],
+        live: false,
+        expires_epoch: 7
+      )
+
+    {refused_sim, introduced} =
+      Sim.append(refused_sim, "nominee", :authority, {:grant, refused_grant})
+
+    assert false == Sim.quarantined(refused_sim, "nominee", introduced.id)
+    orphan = checkpoint(Sim.sync_all(refused_sim), "heir", refused_grant.id)
+    assert orphan.verdict == :invalid_capability
+    orphan = Map.merge(orphan, %{label: "refused_child", lookup: nil, state: "absent"})
+
     {sim, acquired} =
       Sim.continue_role(sim, "nominee", :admin,
         ops: [:create_thread],
@@ -81,7 +121,30 @@ defmodule Treehouse.ContinuationProductIntegrationTest do
 
     assert false == Sim.quarantined(sim, "nominee", acquired.id)
     {:succeed, :admin, new_cap, _certificate} = acquired.body
+    assert new_cap.id == continuation.id
     sim = Sim.sync_all(sim)
+
+    honored = checkpoint(sim, "nominee", new_cap.id)
+    assert honored.verdict == nil
+    honored = Map.merge(honored, %{label: "honored", lookup: new_cap.id, state: "usable"})
+
+    {revoked_sim, _revoke} = Sim.revoke(sim, "nominee", new_cap.id)
+    revoked = checkpoint(Sim.sync_all(revoked_sim), "nominee", new_cap.id)
+    assert revoked.verdict == :revoked_capability
+
+    revoked =
+      Map.merge(revoked, %{label: "revoked", lookup: nil, state: "revoked_capability"})
+
+    # The lease is inherited, as `authorTreehouseRoleTransfer` does: a child may not outlive it.
+    {transfer_sim, child} =
+      Sim.transfer(sim, "nominee", "heir", :admin, ops: [:create_thread], expires_epoch: 7)
+
+    assert child.parent_id == new_cap.id
+    transferred = checkpoint(Sim.sync_all(transfer_sim), "heir", child.id)
+    assert transferred.verdict == nil
+
+    transferred =
+      Map.merge(transferred, %{label: "transferred", lookup: child.id, state: "usable"})
 
     # A new signed wrapper cannot reuse consent for the preceding acquisition
     # and frontier. Keep the authentic refused operation in the product history.
@@ -112,6 +175,10 @@ defmodule Treehouse.ContinuationProductIntegrationTest do
         {next, _beacon} = Sim.beacon(current, "w1", epoch, witnesses: ["w1", "w2"])
         Sim.sync_all(next)
       end)
+
+    lapsed = checkpoint(sim, "nominee", new_cap.id)
+    assert lapsed.verdict == :lease_expired
+    lapsed = Map.merge(lapsed, %{label: "lapsed", lookup: nil, state: "lease_expired"})
 
     {sim, expired} =
       Sim.command(sim, "nominee", :create_thread, ["thread:expired", "Must not appear either"],
@@ -150,6 +217,7 @@ defmodule Treehouse.ContinuationProductIntegrationTest do
         adminAction: state.admin_actions,
         holder: Base.encode64(Sim.identity(sim, "nominee").pub),
         acquisition: acquired.id,
+        checkpoints: [refused, orphan, honored, revoked, transferred, lapsed],
         reasons: %{
           replayed_consent.id => "invalid_continuation_certificate",
           stale.id => "not_holder",
@@ -170,5 +238,52 @@ defmodule Treehouse.ContinuationProductIntegrationTest do
 
     assert status == 0, output
     assert output =~ "TREEHOUSE_CONTINUATION_PRODUCT_OK"
+  end
+
+  defp checkpoint(sim, realm, capability) do
+    {probed, probe} =
+      Sim.command(sim, realm, :create_thread, ["thread:probe", "Probe"], cap: capability)
+
+    verdict =
+      case Sim.quarantined(probed, realm, probe.id) do
+        false -> nil
+        {true, reason} -> reason
+      end
+
+    %{
+      frames: Enum.map(Log.topo_ops(Sim.log(sim, realm)), &Wire.encode_op/1),
+      probe: Wire.encode_op(probe),
+      audience: Base.encode64(Sim.identity(sim, realm).pub),
+      capability: capability,
+      verdict: verdict
+    }
+  end
+
+  # One witness is below the threshold of two, so the judges refuse the acquisition and its grant.
+  defp refused_continuation(sim, delegation) do
+    {:ok, review} =
+      Authority.continuation_review(
+        Space,
+        Sim.log(sim, "nominee"),
+        :admin,
+        Sim.identity(sim, "nominee").pub,
+        Log.frontier(Sim.log(sim, "nominee")),
+        delegation
+      )
+
+    certificate = ContinuationCertificate.new(review.claim, [Sim.identity(sim, "w1")])
+
+    {sim, refused} =
+      Sim.append(
+        sim,
+        "nominee",
+        :authority,
+        {:succeed, :admin, delegation, {:continuation_v1, certificate}}
+      )
+
+    assert {true, :invalid_continuation_certificate} ==
+             Sim.quarantined(sim, "nominee", refused.id)
+
+    Sim.sync_all(sim)
   end
 end

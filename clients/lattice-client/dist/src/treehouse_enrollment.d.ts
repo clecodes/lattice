@@ -49,8 +49,8 @@ export declare function memberCapability(frames: readonly CarrierOpFrame[], publ
 /** Delegations an op authored at the current frontier of `replica` can cite: honored, unrevoked and unexpired. */
 export declare function liveTreehouseDelegations(product: TreehouseProduct, frames: readonly CarrierOpFrame[], replica: string): CarrierDelegation[];
 /**
- * Every delegation the judge honors in `replica` (validated and introduced by an honored frame), each once,
- * with the reason an op authored now could not cite it, or null when it is usable. A delegation absent from
+ * Every delegation the judge honors in `replica` (introduced by an honored frame, and validated or the grant of
+ * an honored succession), each once, with the reason an op authored now could not cite it, or null when it is usable. A delegation absent from
  * this list was never honored (invalid, or introduced only by a quarantined frame). `liveTreehouseDelegations`
  * is the null-refusal subset.
  */

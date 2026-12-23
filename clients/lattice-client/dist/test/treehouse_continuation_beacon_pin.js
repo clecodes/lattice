@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { analyzeAuthority, assembleContinuationFromFrames, authorCarrierDelegation, authorCarrierOp, authorTreehouseCommand, authorTreehouseContinuationAndBeaconPin, authorTreehouseContinuationPin, canonicalBytesForContinuationClaim, canonicalBytesForWitnessedBeaconClaim, canonicalOrder, carrierDelegationsFromFrames, carrierOpsToSemanticOps, createWitnessedBeaconClaim, frontier, index, materialize, prepareTreehouseBoundedSpaceCreation, prepareTreehouseSpaceCreation, resolveContinuationProfileFromFrames, reviewContinuationFromFrames, treehouseCommandDecoders, treehouseContinuationPin, treehouseSpaceSchema, } from "../src/index";
+import { analyzeAuthority, assembleContinuationFromFrames, authorCarrierDelegation, authorCarrierOp, authorTreehouseCommand, authorTreehouseContinuationAndBeaconPin, authorTreehouseContinuationPin, canonicalBytesForContinuationClaim, canonicalBytesForWitnessedBeaconClaim, canonicalOrder, carrierDelegationsFromFrames, carrierOpsToSemanticOps, createWitnessedBeaconClaim, frontier, index, materialize, memberCapability, prepareTreehouseBoundedSpaceCreation, prepareTreehouseSpaceCreation, resolveContinuationProfileFromFrames, reviewContinuationFromFrames, treehouseCommandDecoders, treehouseContinuationPin, treehouseDelegationStates, treehouseSpaceSchema, } from "../src/index";
 import { canonicalBytesForCarrierOp, canonicalCarrierTerm } from "../src/codec";
 const vector = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "vectors/treehouse/continuation_beacon_pin_v1.json"), "utf8"));
 const replica = vector.replica;
@@ -193,7 +193,19 @@ async function loseStarter(history, authorPin) {
     const assembled = await assembleContinuationFromFrames({ schema: treehouseSpaceSchema, frames, review: reviewed.review,
         certificate, signer: live.nominee });
     assert.ok(assembled.ok, JSON.stringify(assembled));
+    // Row 757: the grant lookup offers the continuation grant once the judge honors its succession, not before.
+    const nomineeCap = (held) => memberCapability(held, live.nominee.publicKey, replica, { product: "Treehouse.Space", command: "create_thread" })?.id ?? null;
+    const states = (held) => treehouseDelegationStates("Treehouse.Space", held, replica);
+    const stateOf = (held, id) => states(held).find((entry) => entry.delegation.id === id);
+    const othersOf = (held) => states(held).filter((entry) => entry.delegation.id !== granted.id);
+    assert.equal(nomineeCap(frames), null, "no grant before the succession");
+    assert.equal(stateOf(frames, granted.id), undefined, "the grant is absent before the succession");
+    const others = othersOf(frames);
+    assert.deepEqual([...new Set(others.map((entry) => entry.delegation.audience))].sort(), [b64(live.starter.publicKey), b64(live.holder.publicKey)].sort(), "the starter and the holder have grants to compare");
     const continuation = add("continuation", assembled.frame);
+    assert.equal(nomineeCap(frames), granted.id, "the honored continuation grant is offered");
+    assert.equal(stateOf(frames, granted.id)?.refusal, null);
+    assert.deepEqual(othersOf(frames), others, "no other grant changed");
     const createThread = (signer, capId, threadReplica, title) => authorTreehouseCommand({
         product: "Treehouse.Space", replica, deps: tips(frames), signer, capId, command: { command: "create_thread", threadReplica, title }
     });
@@ -210,6 +222,13 @@ async function loseStarter(history, authorPin) {
         assert.deepEqual(state.threads, [{ replica: "thread:first", title: "First" }]);
     }
     assert.equal(frames.length, combined.ops.length, "every op of the BEAM history was reproduced");
+    // Past the reproduced history, on a copy: the holder lapses at 7, the nominee at 8.
+    const later = [...frames];
+    for (let epoch = 2; epoch <= 8; epoch += 1)
+        later.push(await witnessedBeacon(signers[0], signers, epoch, later));
+    assert.deepEqual(judge(later).reasons, { [stale.id]: "not_holder" });
+    assert.equal(stateOf(later, granted.id)?.refusal, "lease_expired", "a lapsed continuation grant says why");
+    assert.equal(nomineeCap(later), null);
 }
 console.log("PASS after the starter is gone: beacon advanced, continuation honored, old holder refused not_holder");
 {

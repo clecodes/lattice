@@ -248,8 +248,8 @@ export function liveTreehouseDelegations(
 }
 
 /**
- * Every delegation the judge honors in `replica` (validated and introduced by an honored frame), each once,
- * with the reason an op authored now could not cite it, or null when it is usable. A delegation absent from
+ * Every delegation the judge honors in `replica` (introduced by an honored frame, and validated or the grant of
+ * an honored succession), each once, with the reason an op authored now could not cite it, or null when it is usable. A delegation absent from
  * this list was never honored (invalid, or introduced only by a quarantined frame). `liveTreehouseDelegations`
  * is the null-refusal subset.
  */
@@ -265,8 +265,9 @@ export function treehouseDelegationStates(
 }
 
 /**
- * Delegations the reducer's own authority projection validated, each introduced by an honored frame of
- * `replica`, with the reason an op authored now could not cite it (`revoked_capability` or `lease_expired`),
+ * Delegations the reducer's own authority projection honors, each introduced by an honored frame of
+ * `replica`: the validated ones, and a succession candidate (a continuation grant or its child) once an honored
+ * succession introduces its root, which is the judge's own rule taken at the frontier. Each carries the reason an op authored now could not cite it (`revoked_capability` or `lease_expired`),
  * or null when it is usable. A delegation-shaped term nested elsewhere in a frame body is not authority
  * evidence and never appears. A revoke or a lapsed lease leaves the delegation's own frame honored and
  * quarantines only later citing ops, so the quarantine map alone cannot exclude it.
@@ -280,8 +281,10 @@ function honoredDelegations(
   return frames.filter((frame) => frame.replica === replica && !reasons.has(frame.id))
     .flatMap((frame) => carrierDelegationsFromFrames([frame]).filter((delegation) => {
       const record = security.delegations.get(delegation.id);
-      return delegation.replica === replica && record?.delegation != null && record.validation.valid &&
-        record.introductionOpIds.includes(frame.id);
+      if (delegation.replica !== replica || record?.delegation == null || !record.introductionOpIds.includes(frame.id)) return false;
+      const validation = record.validation;
+      return validation.valid || (validation.reason === "succession_candidate" && validation.successionRootId !== undefined &&
+        (security.honoredSuccessionIntroductions.get(validation.successionRootId) ?? []).length > 0);
     }))
     .map((delegation) => ({ delegation, refusal: delegationFrontierRefusal(delegation.id, security) }));
 }
