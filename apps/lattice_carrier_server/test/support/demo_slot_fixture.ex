@@ -181,9 +181,17 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
 
     os_pid = port |> Port.info(:os_pid) |> elem(1)
 
-    on_exit(fn ->
-      _ = System.cmd("kill", ["-9", Integer.to_string(os_pid)], stderr_to_stdout: true)
-    end)
+    case process_token(os_pid) do
+      {:ok, token} ->
+        on_exit(fn -> terminate(os_pid, token) end)
+
+      :error ->
+        # No token means no guarded kill. Closing the port gives the pilot
+        # stdin EOF, on which it halts itself once it reaches its reader.
+        output = drain(port)
+        if Port.info(port), do: Port.close(port)
+        flunk("process token unavailable for pid #{os_pid}:\n#{output}")
+    end
 
     seen = await(port, %{instances: %{}, lines: []}, [:pilot | wait])
     Map.merge(seen, %{port: port, os_pid: os_pid})
@@ -231,6 +239,55 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
       {^port, {:data, {_eol, line}}} -> drain(port, [line | acc])
     after
       0 -> acc |> Enum.reverse() |> Enum.join("\n")
+    end
+  end
+
+  @doc "The start token of `os_pid`, which tells it apart from a later holder of the same pid."
+  def process_token!(os_pid) do
+    case process_token(os_pid) do
+      {:ok, token} -> token
+      :error -> flunk("process token unavailable for pid #{os_pid}")
+    end
+  end
+
+  @doc "Kills `os_pid` only while its start token is still `token`."
+  def terminate(os_pid, token) do
+    if process_token(os_pid) == {:ok, token} do
+      _ = System.cmd("kill", ["-9", Integer.to_string(os_pid)], stderr_to_stdout: true)
+    end
+
+    :ok
+  end
+
+  defp process_token(os_pid) do
+    case proc_start_token(os_pid) do
+      {:ok, token} -> {:ok, {:proc_start, token}}
+      :error -> ps_start_token(os_pid)
+    end
+  end
+
+  defp proc_start_token(os_pid) do
+    with {:ok, stat} <- File.read("/proc/#{os_pid}/stat"),
+         [fields] <- Regex.run(~r/^\d+ \(.*\) (.*)$/s, stat, capture: :all_but_first),
+         token when is_binary(token) <- fields |> String.split() |> Enum.at(19) do
+      {:ok, token}
+    else
+      _unavailable -> :error
+    end
+  end
+
+  defp ps_start_token(os_pid) do
+    case System.cmd("ps", ["-o", "lstart=", "-p", Integer.to_string(os_pid)],
+           stderr_to_stdout: true
+         ) do
+      {output, 0} ->
+        case String.trim(output) do
+          "" -> :error
+          token -> {:ok, {:ps_start, token}}
+        end
+
+      {_output, _status} ->
+        :error
     end
   end
 
