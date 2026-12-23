@@ -1,13 +1,13 @@
 # Plan 688 (revised 2026-12-22): CI routing and cancellation, with row 725
 
-**Status (2026-12-22): steps 1-4 are implemented on `claude/688-ci-routing` (row 725 is step 3). Step 5,
-the flagship concurrency change, is waiting for the operator: it needs an edit under
-`clients/township-tauri-shell`, and `flagship.yml` keeps its previous concurrency block until then.**
+**Status (2026-12-23): steps 1-4 merged in PR #333 (row 725 is step 3). The operator approved step 5, the
+flagship concurrency change and its one re-pinned test block under `clients/township-tauri-shell`, on
+2026-12-23; it is implemented with the `run_attempt` form used by the other two workflows.**
 
 Planned at `9096d9bd` (origin/main). Replaces the 2026-12-06 version of this file (planned at `88d406b6`).
 Branch `claude/688-ci-routing`.
 
-**NOT READY as a whole.** Steps 1-4 can be implemented now. Step 5 (flagship cancellation) needs operator
+**As planned:** steps 1-4 could be implemented at once. Step 5 (flagship cancellation) needed operator
 approval to re-pin one test under the frozen `clients/township-tauri-shell`.
 
 ## Problem (current code and hosted data)
@@ -114,7 +114,7 @@ It runs in `unit`, so a failure fails the aggregate. Commit `ci(725): require ev
 `concurrency` object equals the form above. Then edit them.
 Commit `ci(688): cancel only superseded pull request runs in formal and popcorn`.
 
-**5. BLOCKED on operator approval. Flagship concurrency.** Add `flagship.yml` to the step 4 assertion, apply
+**5. Flagship concurrency (approved 2026-12-23).** Add `flagship.yml` to the step 4 assertion, apply
 the form with prefix `flagship-`, and re-pin lines 529-535: title "flagship cancels only superseded pull
 request runs", expected `group: "flagship-${{ github.event_name == 'pull_request' && github.run_attempt == 1 && github.ref || github.run_id }}"`,
 `"cancel-in-progress": "${{ github.event_name == 'pull_request' }}"`; keep the push-branches assertion.
