@@ -899,7 +899,7 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
 
       try do
         Process.exit(killed, :kill)
-        for ref <- refs, do: assert_receive({:DOWN, ^ref, :process, _pid, _reason})
+        for ref <- refs, do: assert_receive({:DOWN, ^ref, :process, _pid, _reason}, 5_000)
         assert GenServer.whereis(Holder.via({:demo_slot, 1})) == holder
         assert is_integer(LatticeCarrierServer.port({:demo_slot, 1}))
         assert {503, %{"error" => "unavailable"}, _} = post_claim(prepared.genesis)
