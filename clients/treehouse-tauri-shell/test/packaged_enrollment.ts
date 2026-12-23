@@ -21,6 +21,7 @@ import { PACKAGED_ACCESSIBILITY_SWIFT, assertNoSecrets, assertScannerDetects, cr
 import type { AxDriver, AxNode, TransferMethod } from "@treetopdevs/lattice-shell-kit/testing/packaged";
 import { assertPackagedBundleVariant } from "./support/packaged_bundle_variant";
 import { assertPrivateChain, fileSha256, freeTcpPort, makeGateRoot, runBeamSupport } from "@treetopdevs/lattice-shell-kit/testing/beam";
+import { pollUntil } from "./support/poll";
 import { createRelayObserver, spawnPilotManifestServer, writePilotManifest } from "./support/relay_peer";
 import type { PilotRelay } from "./support/relay_peer";
 import { SeededNative } from "./support/seeded_native";
@@ -74,14 +75,8 @@ const flipByte = (b64: string) => {
   bytes[0]! ^= 1;
   return bytes.toString("base64");
 };
-async function poll(what: string, check: () => boolean | Promise<boolean>, ms = 60_000) {
-  const deadline = Date.now() + ms;
-  for (;;) {
-    if (await check()) return;
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await delay(250);
-  }
-}
+const poll = (what: string, check: () => boolean | Promise<boolean>, ms = 60_000) =>
+  pollUntil(what, async () => ((await check()) ? "" : "not yet"), { ms });
 const step = (n: number, text: string) => console.log(`STEP ${n}: ${text}`);
 
 // ---- app instances -----------------------------------------------------------------------------------
@@ -355,8 +350,7 @@ try {
    * has a deterministic dependency frontier.
    */
   async function converged(labels: readonly Label[], who: readonly App[], ms = 120_000) {
-    const deadline = Date.now() + ms;
-    for (;;) {
+    await pollUntil("the relay and the apps to agree", async () => {
       let why = "";
       for (const label of labels) {
         const onRelay = await observer.ids(label);
@@ -367,10 +361,8 @@ try {
           else if (!settled(app, label)) why = `${label}: ${app.name} has unacknowledged operations`;
         }
       }
-      if (why === "") break;
-      if (Date.now() > deadline) throw new Error(`did not converge: ${why}`);
-      await delay(300);
-    }
+      return why;
+    }, { ms, every: 300 });
     event({ type: "sync", logs: [...labels] });
   }
   const pressSync = async (app: App) => {
