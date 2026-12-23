@@ -52,7 +52,9 @@ defmodule LatticeCarrierServer.Health do
   signature-verification work when an instance is already definitionally
   unavailable; the holder gate itself can still wait up to 5 seconds. When
   every instance has passed, each holder is asked once more (again up to 5
-  seconds), so a storage fence raised during the probes is reported.
+  seconds). Holders are never observed at one instant, so a fence raised
+  anywhere in the VM between the start and the end of these checks also
+  answers 503. A fence raised after that last read is reported by the next poll.
 
   `:readiness_timeout_ms` has an availability-preserving floor: it cannot be
   configured below the storage deadline plus the holder-call deadline, bounded
@@ -127,6 +129,24 @@ defmodule LatticeCarrierServer.Health do
   end
 
   @doc false
+  # Counts storage fences, so a readiness poll can tell that one was raised
+  # behind a holder it had already asked. A holder started outside the
+  # application has no table and no readiness listener to inform.
+  @spec record_fence() :: :ok
+  def record_fence do
+    if :ets.whereis(@storage_cache) != :undefined do
+      :ets.update_counter(@storage_cache, :fence_count, 1, {:fence_count, 0})
+    end
+
+    :ok
+  end
+
+  defp fence_count do
+    if :ets.whereis(@storage_cache) != :undefined,
+      do: :ets.lookup_element(@storage_cache, :fence_count, 2, 0)
+  end
+
+  @doc false
   def init(req, :livez) do
     {:ok, :cowboy_req.reply(200, %{}, "", req), :livez}
   end
@@ -150,10 +170,23 @@ defmodule LatticeCarrierServer.Health do
   end
 
   # A holder can fence while storage is probed, so every holder is asked again
-  # once all the probes are done.
+  # once all the probes are done. It can also fence after answering that, while
+  # another is still being asked: the unchanged fence count rules this out.
   defp instances_ready?(instances) do
+    fences = fence_count()
+
     all_instances?(instances, &instance_ready?/1) and
-      all_instances?(instances, &still_ready?/1)
+      all_instances?(instances, &still_ready?/1) and
+      no_fence_since?(fences)
+  end
+
+  defp no_fence_since?(fences) do
+    if fences != nil and fence_count() == fences do
+      true
+    else
+      emit_readiness_failure(:holder_unavailable)
+      false
+    end
   end
 
   defp all_instances?(instances, check) do

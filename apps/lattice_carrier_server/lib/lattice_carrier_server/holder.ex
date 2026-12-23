@@ -24,7 +24,7 @@ defmodule LatticeCarrierServer.Holder do
 
   alias Lattice.Carrier.Telemetry
   alias Lattice.{Identity, Log, Op, Sync}
-  alias LatticeCarrierServer.{DemoAdmission, Durability, RelayBounds, Secret}
+  alias LatticeCarrierServer.{DemoAdmission, Durability, Health, RelayBounds, Secret}
 
   @frontier_limit 64
   @default_persistence_timeout_ms 4_000
@@ -734,6 +734,7 @@ defmodule LatticeCarrierServer.Holder do
   defp fence(%{persistence_fenced: true} = state), do: state
 
   defp fence(state) do
+    :ok = Health.record_fence()
     _ = fence_write(write_context(state))
 
     Logger.error(
