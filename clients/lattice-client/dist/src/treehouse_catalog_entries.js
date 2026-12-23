@@ -9,7 +9,8 @@
 // The CatalogTrust entry-proof code (treehouse_catalog_trust.ts) keeps its own private copy; this module is the callable twin
 // the binding-graph resolver uses, written against the BEAM module's semantics.
 import { analyzeAuthority, continuationFamily } from "./authority";
-import { base64ToBytes, carrierOpsToSemanticOps, decodeCarrierOpFrame } from "./carrier";
+import { base64ToBytes, carrierOpsToSemanticOps } from "./carrier";
+import { decodeCatalogCarrierOpFrame } from "./treehouse_catalog_frame_reader";
 import { verifyCarrierOp } from "./codec";
 import { canonicalOrder, index } from "./dag";
 import { materialize } from "./materialize";
@@ -138,7 +139,7 @@ async function observe(replica, raw) {
     const frames = [];
     try {
         for (const value of structuredClone([...raw])) {
-            const frame = decodeCarrierOpFrame(value);
+            const frame = decodeCatalogCarrierOpFrame(value);
             const checked = await verifyCarrierOp(frame, { verify: async (pub, bytes, sig) => verifyEd25519(sig, bytes, base64ToBytes(pub)) });
             if (frame.replica !== replica || !checked.valid)
                 return "invalid_verified_history";

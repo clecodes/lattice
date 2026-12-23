@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   carrierOpsToSemanticOps,
+  localOpLogText,
   type CarrierAvailability,
   type CarrierAvailabilitySubscription,
   type CarrierFrameStore,
@@ -450,7 +451,7 @@ const invalidWorkflow = workflow(invalidLocalLog, invalidDelegations, invalidOut
 const invalidClient = new ReadOnlyPullClient([
   { ...firstPeerFrame, sig: tamperBase64(firstPeerFrame.sig) },
 ]);
-const beforeLocal = JSON.stringify(invalidLocalLog.ops);
+const beforeLocal = localOpLogText(invalidLocalLog.ops);
 const beforeDelegations = JSON.stringify(invalidDelegations.frames);
 
 await assert.rejects(
@@ -464,7 +465,7 @@ await assert.rejects(
   }),
   /verification failed/,
 );
-assert.equal(JSON.stringify(invalidLocalLog.ops), beforeLocal);
+assert.equal(localOpLogText(invalidLocalLog.ops), beforeLocal);
 assert.equal(JSON.stringify(invalidDelegations.frames), beforeDelegations);
 assert.equal(invalidLocalLog.saveCount, 0);
 assert.equal(invalidDelegations.saveCount, 0);
@@ -517,7 +518,7 @@ const mismatchedReportClient = new ReadOnlyPullClient(vector.peerDivergedCarrier
   authority_quarantine: [[unknownReportOpId, "revoked_capability"]],
   log_size: vector.expectAfterSync.opIds.length + 1,
 });
-const beforeMismatchedReportLocal = JSON.stringify(mismatchedReportLocalLog.ops);
+const beforeMismatchedReportLocal = localOpLogText(mismatchedReportLocalLog.ops);
 const beforeMismatchedReportDelegations = JSON.stringify(mismatchedReportDelegations.frames);
 
 await assert.rejects(
@@ -531,7 +532,7 @@ await assert.rejects(
   }),
   /carrier state report does not match verified frames/,
 );
-assert.equal(JSON.stringify(mismatchedReportLocalLog.ops), beforeMismatchedReportLocal);
+assert.equal(localOpLogText(mismatchedReportLocalLog.ops), beforeMismatchedReportLocal);
 assert.equal(JSON.stringify(mismatchedReportDelegations.frames), beforeMismatchedReportDelegations);
 assert.equal(mismatchedReportLocalLog.saveCount, 0);
 assert.equal(mismatchedReportDelegations.saveCount, 0);
@@ -556,7 +557,7 @@ const refusedDelegations = new MemoryFrameStore(vector.oracleCarrierOps);
 const refusedOutbox = new ForbiddenOutboxStore();
 const refusedWorkflow = workflow(refusedLocalLog, refusedDelegations, refusedOutbox);
 const refusedClient = new ReadOnlyPullClient([]);
-const beforeRefusedLocal = JSON.stringify(refusedLocalLog.ops);
+const beforeRefusedLocal = localOpLogText(refusedLocalLog.ops);
 const beforeRefusedDelegations = JSON.stringify(refusedDelegations.frames);
 
 await assert.rejects(
@@ -570,7 +571,7 @@ await assert.rejects(
   }),
   /V-01 fail-closed/,
 );
-assert.equal(JSON.stringify(refusedLocalLog.ops), beforeRefusedLocal);
+assert.equal(localOpLogText(refusedLocalLog.ops), beforeRefusedLocal);
 assert.equal(JSON.stringify(refusedDelegations.frames), beforeRefusedDelegations);
 assert.equal(refusedLocalLog.saveCount, 0);
 assert.equal(refusedDelegations.saveCount, 0);
@@ -838,7 +839,7 @@ const forgedRevocationClient = new StateReportingPullClient(
     log_size: vector.authorityRevocation.opIds.length,
   },
 );
-const beforeForgedRevocationLocal = JSON.stringify(forgedRevocationLocalLog.ops);
+const beforeForgedRevocationLocal = localOpLogText(forgedRevocationLocalLog.ops);
 const beforeForgedRevocationDelegations = JSON.stringify(forgedRevocationDelegations.frames);
 
 await assert.rejects(
@@ -865,7 +866,7 @@ await assert.rejects(
     return true;
   },
 );
-assert.equal(JSON.stringify(forgedRevocationLocalLog.ops), beforeForgedRevocationLocal);
+assert.equal(localOpLogText(forgedRevocationLocalLog.ops), beforeForgedRevocationLocal);
 assert.equal(
   JSON.stringify(forgedRevocationDelegations.frames),
   beforeForgedRevocationDelegations,

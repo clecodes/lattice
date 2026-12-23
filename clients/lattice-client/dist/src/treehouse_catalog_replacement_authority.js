@@ -5,7 +5,7 @@
 //
 // The acquisition delegation is the one introduced by the honored record's own op (a transfer/grant for an ordinary
 // acquisition, the succeed op's continuation delegation, parentId null, for an R04 continuation), never an id scan.
-import { analyzeAuthority, resolveContinuationProfileFromFrames } from "./authority";
+import { analyzeAuthority, resolveContinuationProfileFromCatalogFrames } from "./authority";
 import { canonicalOrder, index } from "./dag";
 import { compareUtf8 } from "./op";
 import { treehouseSpaceSchema } from "./treehouse";
@@ -32,7 +32,7 @@ function ceiling(d) {
     return null;
 }
 export async function checkCatalogReplacementAuthority(prefix, op, claim, spaceRoot) {
-    const profile = await resolveContinuationProfileFromFrames({ replica: prefix.replica, frames: prefix.frames });
+    const profile = await resolveContinuationProfileFromCatalogFrames({ replica: prefix.replica, frames: prefix.frames });
     if (!profile.ok || profile.profileGenesis !== claim.profileGenesis || profile.profileId !== claim.profileId) {
         return { reason: "wrong_catalog_scope", predicate: "profile" };
     }

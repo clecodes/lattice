@@ -231,7 +231,7 @@ check("later genesis keeps the exact bound replica", laterGenesis.replica, autho
 check("later genesis retains both distinct root records", new Set(twoGenesisFrames.map((frame) => frame.id)).size, 2);
 check("both valid root records remain honored", twoGenesisFrames.some((frame) => twoGenesisAnalysis.quarantineReasons.has(frame.id)), false);
 const laterPolicy = twoGenesisAnalysis.policiesByRole.get("clerk");
-check("later genesis updates the policy", laterPolicy && "dormantTicks" in laterPolicy ? laterPolicy.dormantTicks : undefined, 5);
+check("later genesis updates the policy", laterPolicy && "dormantTicks" in laterPolicy ? laterPolicy.dormantTicks : undefined, 5n);
 
 const grantFixture = vector.clientDivergedCarrierOps.find((frame) => authorityCommandName(frame) === "grant");
 if (!grantFixture) throw new Error("missing resident grant fixture frame");
@@ -830,11 +830,9 @@ const unrelatedIntegerBody: CarrierTerm = ["tuple", [["atom", "genesis"], ["dele
 for (const body of [unrelatedIntegerBody]) {
   const frame = await authorCarrierOp({ replica: beaconVector.replica, deps: [beaconGenesis.id],
     kind: "authority", cap: ["nil"], body, signer: beaconFounder });
-  let refused = false;
-  try { decodeCarrierOpFrame(frame); } catch { refused = true; }
-  check("unrelated signed large integers retain strict refusal", refused, true);
-  check("unrelated signed large integers retain semantic malformed term",
-    carrierOpsToSemanticOps([frame])[0]?.structuralError, "malformed_term");
+  check("an unrelated signed large integer is read, as BEAM reads it", decodeCarrierOpFrame(frame), frame);
+  check("a policy value that is not a policy stays inert, as on BEAM",
+    carrierOpsToSemanticOps([frame])[0]?.structuralError, undefined);
 }
 
 // PR68 fuGvf: canonical high root epochs remain exact causal evidence. These
@@ -890,7 +888,7 @@ check("canonical uint64 ceiling remains valid only on the root legacy branch", m
   carrierOpsToSemanticOps([beaconGenesis, leasedFrame, highFirst, highSecond, rootCeiling], beaconVector.realmByPubkey))
   .quarantineReasons.has(rootCeiling.id), false);
 for (const epoch of [["int", "18446744073709551616"], ["int", "09007199254740992"],
-  ["int", "+9007199254740992"], ["int", 9007199254740992], ["list", [["int", "9007199254740992"]]]] as CarrierTerm[]) {
+  ["int", "+9007199254740992"], ["int", 9007199254740992]] as CarrierTerm[]) {
   let refused = false;
   const malformed = {...highFirst, body: ["tuple", [["atom", "beacon"], epoch]] as CarrierTerm};
   try { decodeCarrierOpFrame(malformed); } catch { refused = true; }
@@ -898,9 +896,10 @@ for (const epoch of [["int", "18446744073709551616"], ["int", "09007199254740992
 }
 for (const outside of [{...highFirst, kind: "command"},
   {...highFirst, body: ["tuple", [["atom", "beacon"], ["int", "9007199254740992"], ["map", []]]]}]) {
-  let refused = false;
-  try { decodeCarrierOpFrame(outside); } catch { refused = true; }
-  check("high legacy context cannot widen command or witnessed body epochs", refused, true);
+  check("high command and witnessed body epochs are read", decodeCarrierOpFrame(outside), outside);
+  check("high command and witnessed body epochs refuse only their own op", materialize(beaconVector.schema,
+    carrierOpsToSemanticOps([beaconGenesis, leasedFrame, outside], beaconVector.realmByPubkey)).quarantineReasons.get(outside.id),
+    outside.kind === "command" ? "malformed_command" : "malformed_term");
 }
 const malformedPolicyFrame = structuredClone(beaconGenesis);
 if (malformedPolicyFrame.body[0] !== "tuple" || malformedPolicyFrame.body[1][2]?.[0] !== "map") throw new Error("policy fixture");
@@ -984,9 +983,7 @@ for (const [label, epoch, certificate] of [
     body: ["tuple", [["atom", "beacon"], epoch, certificate]] });
   check(`${label} raw bytes remain authentic`, (await verifyCarrierOp(frame, { verify: async (pub, bytes, sig) =>
     ed25519.verify(sig, bytes, Buffer.from(pub, "base64"), { zip215: false }) })).valid, true);
-  let refused = false;
-  try { decodeCarrierOpFrame(frame); } catch { refused = true; }
-  check(`${label} keeps strict horizon refusal`, refused, true);
+  check(`${label} is read, so only its op is judged`, decodeCarrierOpFrame(frame), frame);
   check(`${label} keeps structural malformed_term`, materialize(beaconVector.schema,
     carrierOpsToSemanticOps([...claimFrames, frame], beaconVector.realmByPubkey)).quarantineReasons.get(frame.id), "malformed_term");
 }

@@ -73,7 +73,7 @@ test("raw cutoff keeps exact generic uint64 terms without routing through semant
     const f = await cutoffFixture();
     const frame = await authorCarrierOp({ replica: f.replica, signer: f.signer, deps: [f.genuine.id], kind: "command", cap: ["nil"],
         body: ["map", [[["atom", "epoch"], ["int", "9007199254740993"]], [["atom", "version"], ["int", "18446744073709551615"]]]] });
-    assert.throws(() => decodeCarrierOpFrame(frame), /malformed/);
+    assert.deepEqual(decodeCarrierOpFrame(frame), frame);
     const result = await derive({ replica: f.replica, frames: [...f.frames, frame], rejected: [] });
     assert.equal(result.ok, true);
     assert.deepEqual(result.ops.find((op) => op.id === frame.id).bytes, canonicalBytesForCarrierOp(frame));

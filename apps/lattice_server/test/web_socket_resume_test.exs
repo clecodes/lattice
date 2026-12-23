@@ -99,14 +99,13 @@ defmodule LatticeServer.WebSocketResumeTest do
 
   defp start_server(opts) do
     listener = :"lattice_ws_resume_test_#{System.unique_integer([:positive])}"
-    port = HTTP.free_port()
 
     {:ok, _pid} =
       LatticeServer.start_http(
         Keyword.merge(
           [
             listener: listener,
-            port: port,
+            port: 0,
             auto_story?: false,
             resume_proxy_ttl_ms: 5_000,
             grant_targets: %{}
@@ -115,6 +114,7 @@ defmodule LatticeServer.WebSocketResumeTest do
         )
       )
 
+    port = :ranch.get_port(listener)
     on_exit(fn -> LatticeServer.stop_http(listener) end)
     %{port: port}
   end
