@@ -20,6 +20,11 @@ on:
 permissions:
   contents: read
 
+# A newer push cancels the superseded pull request run; every other run has a group of its own.
+concurrency:
+  group: popcorn-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   browser-proof:
     runs-on: ubuntu-24.04
