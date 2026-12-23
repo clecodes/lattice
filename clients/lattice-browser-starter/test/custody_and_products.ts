@@ -5,6 +5,7 @@ import {
   authorCarrierOp,
   authorTownshipCommand,
   authorTownshipGenesis,
+  authorTreehouseCommand,
   materialize,
   type CarrierOpFrame,
   type CarrierTerm,
@@ -32,10 +33,12 @@ import {
   frontierIds,
   inspectReplicaLog,
   isReplicaRoot,
+  logEnded,
   nextBeaconEpoch,
   observeToolshedShed,
   observeToolshedTool,
   observeTownshipMatter,
+  observeTreehouse,
   pickCapabilityForCommand,
   pickRootDelegationId,
   quarantineReasonFor,
@@ -1308,6 +1311,88 @@ function testDemoRoleFromQuery() {
   }
 }
 
+/** A log its root has ended takes no new frames; what it holds and what it pulls are unchanged. */
+async function testEndedLogIsReadOnly() {
+  const founder = createIdentityFromSeedHex("demo-founder", FOUNDER_SEED);
+  const neighbor = createIdentityFromSeedHex("demo-neighbor", NEIGHBOR_SEED);
+  const space = "replica:treehouse:ended-space";
+  const thread = "replica:treehouse:ended-thread";
+  const endpoints: DemoEndpoint[] = [[space, "Treehouse.Space"] as const, [thread, "Treehouse.Thread"] as const].map(
+    ([replica, product]) => ({ ...HOST_ENDPOINTS[0]!, name: replica, replica, product }),
+  );
+  let threadCap = "";
+  const genesisOf = async (replica: string) => {
+    const delegation = await authorCarrierDelegation({ replica, audiencePubkey: founder.publicKeyBase64,
+      parentId: null, ops: ["post"], roles: [], live: true, signer: founder.signer });
+    if (replica === thread) threadCap = delegation.id;
+    return authorCarrierOp({ replica, deps: [], signer: founder.signer, kind: "authority", cap: ["nil"],
+      body: ["tuple", [["atom", "genesis"], ["delegation", delegation], ["map", []]]] });
+  };
+  const post = (replica: string, deps: string[], text: string) =>
+    authorTreehouseCommand({ product: "Treehouse.Thread", replica, deps, signer: founder.signer, capId: replica === thread ? threadCap : null,
+      command: { command: "post", text } });
+  const tombstone = (replica: string, deps: string[], by: DemoIdentity) =>
+    authorCarrierOp({ replica, deps, signer: by.signer, kind: "tombstone", cap: ["nil"],
+      body: ["tuple", [["atom", "tombstone"], ["bin", Buffer.from(replica).toString("base64")]]] });
+  const spaceGenesis = await genesisOf(space);
+  const threadGenesis = await genesisOf(thread);
+  const first = await post(thread, [threadGenesis.id], "before");
+  const open = async () => {
+    const storage = new ControlledStorage();
+    const host = new BrowserEcosystemHost({ storage });
+    await host.configure(endpoints, founder, "ns");
+    await host.mergeSync(space, [spaceGenesis], []);
+    await host.mergeSync(thread, [threadGenesis, first], []);
+    return { storage, host };
+  };
+  const texts = (host: BrowserEcosystemHost) =>
+    observeTreehouse("Treehouse.Thread", framesToOps("Treehouse.Thread", host.getFrames(thread), {})).posts.map((p) => p.text);
+
+  // An ended Thread: nothing new is held or queued in it, and the Space stays writable.
+  {
+    const { storage, host } = await open();
+    const end = await tombstone(thread, [first.id], founder);
+    await host.mergeSync(thread, [end], []);
+    assert.equal(logEnded("Treehouse.Thread", host.getFrames(thread)), true);
+    const held = await storedIds(storage, "ns", thread);
+    const after = await post(thread, [end.id], "after");
+    await assert.rejects(host.appendLocalFrames(thread, [after]), /log_ended/);
+    assert.deepEqual(await storedIds(storage, "ns", thread), held);
+    assert.deepEqual(host.getFrames(thread).map((f) => f.id), held);
+    assert.equal(host.getPendingCount(thread), 0);
+    await host.appendLocalFrames(space, [await post(space, [spaceGenesis.id], "space")]);
+    assert.equal(host.getPendingCount(space), 1);
+    // Pulled frames still merge and the held history stays readable.
+    assert.deepEqual(texts(host), ["before"]);
+    await host.mergeSync(thread, [await post(thread, [end.id], "pulled later")], []);
+    assert.deepEqual(texts(host), ["before", "pulled later"]);
+    await host.dispose();
+  }
+
+  // An ended Space leaves the Thread writable.
+  {
+    const { host } = await open();
+    const end = await tombstone(space, [spaceGenesis.id], founder);
+    await host.mergeSync(space, [end], []);
+    await assert.rejects(host.appendLocalFrames(space, [await post(space, [end.id], "no")]), /log_ended/);
+    assert.equal(host.getPendingCount(space), 0);
+    await host.appendLocalFrames(thread, [await post(thread, [first.id], "still")]);
+    assert.equal(host.getPendingCount(thread), 1);
+    await host.dispose();
+  }
+
+  // A tombstone by someone other than the root ends nothing.
+  {
+    const { host } = await open();
+    const forged = await tombstone(thread, [first.id], neighbor);
+    await host.mergeSync(thread, [forged], []);
+    assert.equal(logEnded("Treehouse.Thread", host.getFrames(thread)), false);
+    await host.appendLocalFrames(thread, [await post(thread, [forged.id], "still")]);
+    assert.equal(host.getPendingCount(thread), 1);
+    await host.dispose();
+  }
+}
+
 testDemoRoleFromQuery();
 await testCustodyAndStorage();
 await testToolshedDualSignedCustodyAndOverdue();
@@ -1317,6 +1402,7 @@ await testHostSwitchFences();
 await testHostDisposeFences();
 await testHostDurability();
 await testStoredFramesAreVerified();
+await testEndedLogIsReadOnly();
 await testCapabilityAndLeaseSelection();
 await testRevokedParentAndHandoffChecks();
 await testBorrowHandoff();

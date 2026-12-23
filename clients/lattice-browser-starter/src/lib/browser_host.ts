@@ -33,7 +33,7 @@ import {
   type DemoStorage,
   type PersistedDemoSnapshot,
 } from "./custody";
-import { decodersForProduct, type DemoProduct } from "./products";
+import { decodersForProduct, logEnded, type DemoProduct } from "./products";
 
 export interface DemoEndpoint {
   name: string;
@@ -401,6 +401,9 @@ export class BrowserEcosystemHost implements ShellHost {
       const author = this.identity?.publicKeyBase64;
       if (frames.some((frame) => frame.author !== author)) throw new Error("host_reconfigured");
       const current = this.snapshot.profiles[replica] ?? { frames: [], outbox: [], acked: [] };
+      // A Treehouse log its root has ended takes nothing new; judged on the frames held now.
+      const product = this.endpoints.find((endpoint) => endpoint.replica === replica)?.product;
+      if (product?.startsWith("Treehouse.") && logEnded(product, current.frames)) throw new Error("log_ended");
       const held = new Set(current.frames.map((existing) => existing.id));
       const queued = new Set(current.outbox);
       const nextFrames = [...current.frames];

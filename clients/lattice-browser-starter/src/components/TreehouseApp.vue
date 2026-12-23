@@ -7,6 +7,7 @@ import {
   authorTreehouseCommand,
   framesToOps,
   frontierIds,
+  logEnded,
   observeTreehouse,
   pickCapabilityForCommand,
 } from "../lib/products";
@@ -50,6 +51,10 @@ const threadView = computed(() => {
   const ops = framesToOps("Treehouse.Thread", props.threadFrames, props.realmByPubkey);
   return observeTreehouse("Treehouse.Thread", ops);
 });
+
+// An ended log takes nothing new (the host refuses it); its history stays on screen.
+const spaceEnded = computed(() => logEnded("Treehouse.Space", props.spaceFrames));
+const threadEnded = computed(() => logEnded("Treehouse.Thread", props.threadFrames));
 
 const postCap = computed(() =>
   props.identity && props.threadEndpoint
@@ -163,6 +168,9 @@ async function archiveThread(unauthorized: boolean) {
         <span class="pill">{{ spaceView?.state.name || "Not synced" }}</span>
       </h2>
       <div v-if="spaceEndpoint" class="mono muted">{{ spaceEndpoint.replica }}</div>
+      <div v-if="spaceEnded" class="notice-box" data-testid="treehouse-space-ended">
+        This group has ended. Its history stays in this browser.
+      </div>
       <div v-if="spaceView" class="list">
         <div class="item">
           <div class="item-head"><span>Members</span><span>{{ (spaceView.state.members as string[] || []).length }}</span></div>
@@ -195,6 +203,9 @@ async function archiveThread(unauthorized: boolean) {
         </span>
       </h2>
 
+      <div v-if="threadEnded" class="notice-box" data-testid="treehouse-thread-ended">
+        This thread has ended. Its history stays in this browser.
+      </div>
       <div v-if="error" class="error-box">{{ error }}</div>
       <div v-if="status" class="notice-box">{{ status }}</div>
 
@@ -204,7 +215,7 @@ async function archiveThread(unauthorized: boolean) {
             <strong>{{ realmByPubkey[p.author] ?? p.author }}</strong>
             <span class="mono">{{ p.id.slice(0, 10) }}…</span>
           </div>
-          <div v-if="editingPostId === p.id" class="row">
+          <div v-if="editingPostId === p.id && !threadEnded" class="row">
             <input v-model="editText" class="grow" placeholder="Updated post text" />
             <button class="primary" :disabled="busy" @click="submitEdit(p.id)">Save</button>
             <button @click="editingPostId = null">Cancel</button>
@@ -212,7 +223,7 @@ async function archiveThread(unauthorized: boolean) {
           <div v-else class="row" style="justify-content: space-between">
             <span>{{ p.text }}</span>
             <button
-              v-if="editCap && p.author === identity?.publicKeyBase64"
+              v-if="!threadEnded && editCap && p.author === identity?.publicKeyBase64"
               style="padding: 2px 8px; font-size: 12px"
               @click="
                 editingPostId = p.id;
@@ -225,7 +236,7 @@ async function archiveThread(unauthorized: boolean) {
         </div>
       </div>
 
-      <div class="row">
+      <div v-if="!threadEnded" class="row">
         <input
           v-model="postText"
           class="grow"
@@ -244,18 +255,19 @@ async function archiveThread(unauthorized: boolean) {
       </div>
 
       <div class="row">
-        <span class="pill" :class="postCap ? 'ok' : 'warn'">
+        <span v-if="!threadEnded" class="pill" :class="postCap ? 'ok' : 'warn'">
           {{ postCap ? "post cap ready" : "no post cap" }}
         </span>
         <span v-if="pendingCount > 0" class="pill warn">outbox pending: {{ pendingCount }}</span>
         <button
-          v-if="archiveCap && !threadView?.state.archived"
+          v-if="!threadEnded && archiveCap && !threadView?.state.archived"
           :disabled="busy"
           @click="archiveThread(false)"
         >
           Archive Thread (Moderator)
         </button>
         <button
+          v-if="!threadEnded"
           class="danger"
           data-testid="treehouse-unauth-btn"
           :disabled="busy || !identity"
