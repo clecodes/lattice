@@ -421,7 +421,7 @@ defmodule LatticeCarrierServer.DemoSlots do
     require Logger
 
     alias Lattice.Log
-    alias LatticeCarrierServer.{DemoAdmission, DemoSlots, Durability, Holder, Manifest}
+    alias LatticeCarrierServer.{DemoAdmission, DemoSlots, Durability, Holder, Listener, Manifest}
 
     @claims "claims.json"
 
@@ -1048,6 +1048,7 @@ defmodule LatticeCarrierServer.DemoSlots do
       with %{replica: replica, product: product} <- Map.get(state.claims, n),
            {:ok, pub} <- Map.fetch(state.pubs, n),
            pid when is_pid(pid) <- GenServer.whereis(Holder.via(DemoSlots.instance(n))),
+           true <- listening?(n),
            {:ok, url} <- url(n, state) do
         %{
           scaffolding: "demo",
@@ -1062,6 +1063,16 @@ defmodule LatticeCarrierServer.DemoSlots do
       else
         _down -> nil
       end
+    end
+
+    # The holder starts before its listener and can outlive it. Ranch keeps the
+    # stored port of a listener supervisor that died abnormally, so its status
+    # is asked too; both fail when the listener is gone.
+    defp listening?(n) do
+      :ranch.get_status(Listener.ref(DemoSlots.instance(n))) == :running and
+        is_integer(LatticeCarrierServer.port(DemoSlots.instance(n)))
+    catch
+      _kind, _reason -> false
     end
 
     defp url(n, %{public_origin: "https://" <> host}),

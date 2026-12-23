@@ -854,6 +854,45 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       assert reply["url"] == "wss://demo.example/ws/slot/01"
     end
 
+    # Row 677: the public URL is fixed text, so only the listener check refuses it.
+    test "a public-origin slot whose listener is down is not routed until it is back", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      boot!(
+        manifest,
+        admission_config(),
+        slots_config(slots_dir,
+          base_port: free_base_port(),
+          slots: 2,
+          public_origin: "https://demo.example"
+        )
+      )
+
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+      prepared = space_genesis(a)
+      assert {200, first, _} = post_claim(prepared.genesis)
+      holder = GenServer.whereis(Holder.via({:demo_slot, 1}))
+
+      [instance] =
+        for {_, pid, _, _} <- DynamicSupervisor.which_children(DemoSlots.Instances),
+            Enum.any?(Supervisor.which_children(pid), &(elem(&1, 1) == holder)),
+            do: pid
+
+      [listener] =
+        for {id, pid, _, _} <- Supervisor.which_children(instance), pid != holder, do: id
+
+      :ok = Supervisor.terminate_child(instance, listener)
+      assert GenServer.whereis(Holder.via({:demo_slot, 1})) == holder
+      assert {503, %{"error" => "unavailable"}, _} = post_claim(prepared.genesis)
+      assert DemoSlots.route(1) == nil
+
+      assert {:ok, _pid} = Supervisor.restart_child(instance, listener)
+      assert {200, ^first, _} = post_claim(prepared.genesis)
+      assert stringify(DemoSlots.route(1)) == first
+    end
+
     test "a failed directory sync after the claims rename answers 503 and fences new claims until the next boot",
          %{manifest: manifest, slots_dir: slots_dir} do
       Application.put_env(:lattice_carrier_server, :demo_slots_durability, __MODULE__.UnsyncedDir)
