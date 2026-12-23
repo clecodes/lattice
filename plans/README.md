@@ -821,6 +821,7 @@ SEC-01 and CRYPTO-01 entries above should be read as "now plan 184".
 | 810 | Demo slots, what rows 677 to 679 left: a time bound on the listener check, a symlinked directory above the slots directory, and a slot whose restart finds its port still in use. All fail closed today | P3 | S | 677 | TODO (filed 2026-12-23, from PR #332; before slots are turned on) |
 | 811 | One guarded kill for the carrier test helpers: relay_reseed_test, release_test and demo_relay_node_test still kill a saved pid with a weaker check than the slot fixture | P3 | S | 679 | TODO (filed 2026-12-23, from PR #332) |
 | 812 | Storage recovery follow-ups: try again when a release gate call fails during recovery (the holder stays fenced today), and give the slot fence test a long recovery delay so it cannot race | P3 | S | 721 | TODO (filed 2026-12-23, from PR #334) |
+| 813 | Packaged enrollment on hosted macOS failed once pressing "Open" in the system file dialog with accessibility error -25204 (cannot complete; run 51286217048). The driver does not retry a refused action. The press may still have worked, so look whether the dialog closed before pressing again, and only for this error | P3 | S | 228 | TODO (filed 2026-12-23, seen on PR #334) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (one-line reason) | PARKED (one-line reason: a STOP condition fired; resumes on a named operator decision) | REJECTED (one-line rationale)
 
