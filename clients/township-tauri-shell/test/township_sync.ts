@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   carrierTranscriptBytes,
   carrierOpsToSemanticOps,
+  localOpLogText,
   type CarrierChallenge,
   type CarrierOpFrame,
   type CarrierPushReport,
@@ -502,7 +503,7 @@ assert.equal(peerIdentity.publicKeyBase64, vector.peer.sessionPubkey);
 
 const localOps = carrierOpsToSemanticOps(vector.clientDivergedCarrierOps, vector.realmByPubkey);
 const values = new Map<string, string>([
-  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), JSON.stringify(localOps)],
+  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), localOpLogText(localOps)],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), JSON.stringify(vector.clientDivergedCarrierOps)],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), "[]"],
 ]);
@@ -609,7 +610,7 @@ assert.equal(commandCount(calls, "lattice_kv_get"), 6);
 assert.equal(commandCount(calls, "lattice_kv_set"), 3);
 
 const peerValues = new Map<string, string>([
-  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), JSON.stringify(localOps)],
+  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), localOpLogText(localOps)],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), JSON.stringify(vector.clientDivergedCarrierOps)],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), "[]"],
 ]);
@@ -688,7 +689,7 @@ const framesBeforeInterleavedPost = vector.clientDivergedCarrierOps.filter(
 const interleavedValues = new Map<string, string>([
   [
     storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY),
-    JSON.stringify(carrierOpsToSemanticOps(framesBeforeInterleavedPost, vector.realmByPubkey)),
+    localOpLogText(carrierOpsToSemanticOps(framesBeforeInterleavedPost, vector.realmByPubkey)),
   ],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), "[]"],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), JSON.stringify(framesBeforeInterleavedPost)],
@@ -720,7 +721,7 @@ if (!interleavedGenesisFixture) throw new Error("missing interleaved delegation 
 const interleavedDelegationValues = new Map<string, string>([
   [
     storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY),
-    JSON.stringify(carrierOpsToSemanticOps([interleavedGenesisFixture], vector.realmByPubkey)),
+    localOpLogText(carrierOpsToSemanticOps([interleavedGenesisFixture], vector.realmByPubkey)),
   ],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), "[]"],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), JSON.stringify([interleavedGenesisFixture])],
@@ -752,7 +753,7 @@ assert.deepEqual(
 );
 
 const grantQuarantineValues = new Map<string, string>([
-  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), JSON.stringify(carrierOpsToSemanticOps([grantFixture], vector.realmByPubkey))],
+  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), localOpLogText(carrierOpsToSemanticOps([grantFixture], vector.realmByPubkey))],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), JSON.stringify([grantFixture])],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), JSON.stringify([grantFixture])],
 ]);
@@ -794,7 +795,7 @@ if (!nonRevokedSharedFrameId) throw new Error("missing non-revoked shared author
 const acceptedRevocationValues = new Map<string, string>([
   [
     storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY),
-    JSON.stringify(carrierOpsToSemanticOps([grantFixture, revokeFixture], vector.realmByPubkey)),
+    localOpLogText(carrierOpsToSemanticOps([grantFixture, revokeFixture], vector.realmByPubkey)),
   ],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), JSON.stringify([grantFixture, revokeFixture])],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), JSON.stringify(vector.oracleCarrierOps)],
@@ -886,7 +887,7 @@ await assertAuthorityReportDivergence(
 const peerKnownRevocationValues = new Map<string, string>([
   [
     storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY),
-    JSON.stringify(carrierOpsToSemanticOps([grantFixture, revokeFixture], vector.realmByPubkey)),
+    localOpLogText(carrierOpsToSemanticOps([grantFixture, revokeFixture], vector.realmByPubkey)),
   ],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), JSON.stringify([grantFixture, revokeFixture])],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), JSON.stringify(vector.oracleCarrierOps)],
@@ -910,7 +911,7 @@ assertIncludesAll(
 const forgedAcceptedValues = new Map<string, string>([
   [
     storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY),
-    JSON.stringify(carrierOpsToSemanticOps([grantFixture, revokeFixture], vector.realmByPubkey)),
+    localOpLogText(carrierOpsToSemanticOps([grantFixture, revokeFixture], vector.realmByPubkey)),
   ],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), JSON.stringify([grantFixture, revokeFixture])],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), JSON.stringify([grantFixture, revokeFixture])],
@@ -929,7 +930,7 @@ assert.deepEqual(forgedAcceptedSync.carrierAcceptedRevocationIds, []);
 const badRevocationValues = new Map<string, string>([
   [
     storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY),
-    JSON.stringify(carrierOpsToSemanticOps([badRevokeFixture], vector.realmByPubkey)),
+    localOpLogText(carrierOpsToSemanticOps([badRevokeFixture], vector.realmByPubkey)),
   ],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), JSON.stringify([badRevokeFixture])],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), JSON.stringify(vector.oracleCarrierOps)],
@@ -953,7 +954,7 @@ assertIncludesAll(
 );
 
 const partialAckValues = new Map<string, string>([
-  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), JSON.stringify(localOps)],
+  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), localOpLogText(localOps)],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), JSON.stringify(vector.clientDivergedCarrierOps)],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), "[]"],
 ]);
@@ -972,7 +973,7 @@ const mixedOutboxFrames = [...vector.clientDivergedCarrierOps, ...vector.peerDiv
 const mixedKnownId = mixedOutboxFrames[0]?.id;
 if (!mixedKnownId) throw new Error("missing mixed known carrier frame");
 const mixedAckValues = new Map<string, string>([
-  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), JSON.stringify(carrierOpsToSemanticOps(mixedOutboxFrames, vector.realmByPubkey))],
+  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), localOpLogText(carrierOpsToSemanticOps(mixedOutboxFrames, vector.realmByPubkey))],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), JSON.stringify(mixedOutboxFrames)],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), "[]"],
 ]);
@@ -1001,7 +1002,7 @@ const postFixture = vector.clientDivergedCarrierOps.find((frame) => frameCommand
 if (!summaryFixture || !postFixture) throw new Error("missing relay retry fixtures");
 const relayRetryOutbox = [postFixture, summaryFixture];
 const relayRetryValues = new Map<string, string>([
-  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), JSON.stringify(localOps)],
+  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), localOpLogText(localOps)],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), JSON.stringify(relayRetryOutbox)],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), "[]"],
 ]);
@@ -1048,7 +1049,7 @@ const [genesisFixture, relayGrantFixture] = vector.clientDivergedCarrierOps;
 if (!genesisFixture || !relayGrantFixture) throw new Error("missing mixed relay fixtures");
 const mixedRelayOutbox = [postFixture, relayGrantFixture, genesisFixture, summaryFixture];
 const mixedRelayValues = new Map<string, string>([
-  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), JSON.stringify(localOps)],
+  [storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), localOpLogText(localOps)],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), JSON.stringify(mixedRelayOutbox)],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), "[]"],
 ]);
@@ -1108,7 +1109,7 @@ const path2RegressionFailures: string[] = [];
 const recoveryValues = new Map<string, string>([
   [
     storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY),
-    JSON.stringify(carrierOpsToSemanticOps([grantFixture, revokeFixture], vector.realmByPubkey)),
+    localOpLogText(carrierOpsToSemanticOps([grantFixture, revokeFixture], vector.realmByPubkey)),
   ],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), JSON.stringify([grantFixture, revokeFixture])],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), JSON.stringify(vector.oracleCarrierOps)],
@@ -1145,7 +1146,7 @@ if (!failureFrame) throw new Error("missing archive failure frame fixture");
 const failureValues = new Map<string, string>([
   [
     storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY),
-    JSON.stringify(carrierOpsToSemanticOps([failureFrame], vector.realmByPubkey)),
+    localOpLogText(carrierOpsToSemanticOps([failureFrame], vector.realmByPubkey)),
   ],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), JSON.stringify([failureFrame])],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), "[]"],
@@ -1190,7 +1191,7 @@ if (!expectedReplicaArchiveFrame) throw new Error("missing expected-replica arch
 const replicaFilteredValues = new Map<string, string>([
   [
     storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY),
-    JSON.stringify(carrierOpsToSemanticOps([expectedReplicaArchiveFrame], vector.realmByPubkey)),
+    localOpLogText(carrierOpsToSemanticOps([expectedReplicaArchiveFrame], vector.realmByPubkey)),
   ],
   [
     storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY),
@@ -1275,7 +1276,7 @@ assert.deepEqual(corruptArchiveClient.pushedFrames, []);
 const peerKnownCorruptValues = new Map<string, string>([
   [
     storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY),
-    JSON.stringify(carrierOpsToSemanticOps([expectedReplicaArchiveFrame], vector.realmByPubkey)),
+    localOpLogText(carrierOpsToSemanticOps([expectedReplicaArchiveFrame], vector.realmByPubkey)),
   ],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), "[]"],
   [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), JSON.stringify([corruptArchiveFrame])],
@@ -1311,7 +1312,7 @@ const corruptEgressFrame = {
 const forgedFilteredValues = new Map<string, string>([
   [
     storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY),
-    JSON.stringify(carrierOpsToSemanticOps([expectedReplicaArchiveFrame], vector.realmByPubkey)),
+    localOpLogText(carrierOpsToSemanticOps([expectedReplicaArchiveFrame], vector.realmByPubkey)),
   ],
   [
     storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY),
@@ -1372,7 +1373,7 @@ const corruptOutboxTwin = {
 const twinValues = new Map<string, string>([
   [
     storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY),
-    JSON.stringify(carrierOpsToSemanticOps([expectedReplicaArchiveFrame], vector.realmByPubkey)),
+    localOpLogText(carrierOpsToSemanticOps([expectedReplicaArchiveFrame], vector.realmByPubkey)),
   ],
   [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), JSON.stringify([corruptOutboxTwin])],
   [
@@ -1455,7 +1456,7 @@ function authorityRevocationValues(): Map<string, string> {
   return new Map<string, string>([
     [
       storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY),
-      JSON.stringify(carrierOpsToSemanticOps([grantFixture, revokeFixture], vector.realmByPubkey)),
+      localOpLogText(carrierOpsToSemanticOps([grantFixture, revokeFixture], vector.realmByPubkey)),
     ],
     [storageKey(TOWNSHIP_CARRIER_OUTBOX_KEY), JSON.stringify([grantFixture, revokeFixture])],
     [storageKey(TOWNSHIP_DELEGATION_FRAMES_KEY), JSON.stringify(authorityRevocationFrames)],

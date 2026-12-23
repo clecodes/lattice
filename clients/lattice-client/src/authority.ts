@@ -10,7 +10,9 @@ import {
   verifyCarrierOp,
 } from "./codec";
 import { revokedAsOf } from "./capability";
-import { carrierOpsToSemanticOps, decodeCarrierCommandJudgeFrame, decodeCarrierOpFrame } from "./carrier";
+import { carrierOpsToSemanticOps, decodeCarrierOpFrame } from "./carrier";
+import { decodeCatalogCarrierOpFrame } from "./treehouse_catalog_frame_reader";
+import { tickBigInt } from "./uint64";
 import type { CarrierOpFrame } from "./carrier";
 import { ancestors, canonicalOrder, index } from "./dag";
 import type {
@@ -50,14 +52,11 @@ export async function resolveContinuationProfileFromFrames(
   return resolveContinuationProfile(input, decodeCarrierOpFrame);
 }
 
-/**
- * Row 336: the same observation over the command-judge frame reader, for a Space/Thread judge
- * entry point that admits high-uint64 command arguments. Not exported from the package index.
- */
-export async function resolveContinuationProfileFromJudgedFrames(
+/** The same observation over the catalog-trust frame reader. Not exported from the package index. */
+export async function resolveContinuationProfileFromCatalogFrames(
   input: {replica: string; frames: readonly unknown[]},
 ): Promise<ContinuationProfileObservation> {
-  return resolveContinuationProfile(input, decodeCarrierCommandJudgeFrame);
+  return resolveContinuationProfile(input, decodeCatalogCarrierOpFrame);
 }
 
 async function resolveContinuationProfile(
@@ -98,8 +97,7 @@ export async function resolveContinuationPinsFromFrames(
 
 /**
  * Verify a complete frame snapshot and build the continuation context; callers own the try.
- * A frame whose terms the decoder cannot read (row 212: an integer above 2^53-1) refuses the
- * whole history, fail-closed, even where BEAM would admit it.
+ * A frame the reader refuses, refuses the whole history, fail-closed.
  */
 async function verifiedContinuationContext(input: {replica: string; frames: readonly unknown[]}, read: (frame: unknown) => CarrierOpFrame): Promise<
   {ok: true; replica: string; ids: ReadonlySet<string>; ops: Op[]; root: AuthorityRootEvidence | null;
@@ -155,7 +153,7 @@ export interface HonoredAcquire {
   opId: string;
   holder: string;
   holderPubkey?: string;
-  atTick?: number;
+  atTick?: bigint;
 }
 
 export type DelegationValidation =
@@ -243,7 +241,7 @@ export type WitnessedSuccessionReviewResult =
 interface RoleState {
   holder: string | null;
   acquires: HonoredAcquire[];
-  heartbeats: { opId: string; atTick: number }[];
+  heartbeats: { opId: string; atTick: bigint }[];
 }
 
 function emptyRoleState(): RoleState {
@@ -404,7 +402,7 @@ export function analyzeAuthority(
           .reverse()
           .find((acquire) => anc.has(acquire.opId))?.holder;
         if (holderAtDeps === op.author) {
-          state.heartbeats.push({ opId: op.id, atTick: heartbeat.atTick });
+          state.heartbeats.push({ opId: op.id, atTick: tickBigInt(heartbeat.atTick) });
         }
         states.set(heartbeat.role, state);
         continue;
@@ -428,7 +426,7 @@ export function analyzeAuthority(
         const state = states.get(op.field) ?? emptyRoleState();
         if (typeof op.value === "string") {
           state.holder = op.value;
-          state.acquires.push({ opId: op.id, holder: op.value, atTick: 0 });
+          state.acquires.push({ opId: op.id, holder: op.value, atTick: 0n });
           states.set(op.field, state);
         }
         honoredWrites.add(op.id);
@@ -788,13 +786,13 @@ function honoredAcquire(
     holderPubkey: evidence.delegation.audience,
   };
 
-  if (evidence.type === "genesis") acquire.atTick = 0;
-  if (evidence.type === "transfer") acquire.atTick = evidence.atTick;
+  if (evidence.type === "genesis") acquire.atTick = 0n;
+  if (evidence.type === "transfer") acquire.atTick = tickBigInt(evidence.atTick);
   if (evidence.type === "succeed" && evidence.proof.mode === "legacy") {
-    acquire.atTick = evidence.proof.atTick;
+    acquire.atTick = tickBigInt(evidence.proof.atTick);
   }
   if (evidence.type === "succeed" && evidence.proof.mode === "continuation" && evidence.proof.certificate !== null) {
-    acquire.atTick = evidence.proof.certificate.claim.epoch;
+    acquire.atTick = BigInt(evidence.proof.certificate.claim.epoch);
   }
 
   return acquire;
@@ -1024,19 +1022,13 @@ function successionRejectionReason(
     }
     if (policy.mode !== "legacy") return "recovery_certificate_required";
     if (staleClaim) return "double_transfer";
-    const lastActive = Math.max(
-      0,
-      ...state.acquires.flatMap((acquire) =>
-        visible.has(acquire.opId) && acquire.atTick !== undefined
-          ? [acquire.atTick]
-          : [],
-      ),
-      ...state.heartbeats
-        .filter((heartbeat) => visible.has(heartbeat.opId))
-        .map((heartbeat) => heartbeat.atTick),
-    );
+    // Exact at any size: the sum may pass 2^64-1, which no claim can then reach.
+    let lastActive = 0n;
+    for (const { opId, atTick } of [...state.acquires, ...state.heartbeats]) {
+      if (atTick !== undefined && atTick > lastActive && visible.has(opId)) lastActive = atTick;
+    }
 
-    return evidence.proof.atTick < lastActive + policy.dormantTicks
+    return tickBigInt(evidence.proof.atTick) < lastActive + tickBigInt(policy.dormantTicks)
       ? "premature_succession"
       : undefined;
   }
@@ -1497,7 +1489,6 @@ function validateDelegations(
         successionIds,
         outerReplica,
         cache,
-        new Set(),
       ),
     });
   }
@@ -1505,6 +1496,10 @@ function validateDelegations(
   return delegations;
 }
 
+/**
+ * Judge a delegation from its root down, iteratively: collect the links up to the root, then judge
+ * them in reverse. A content-addressed id cannot name itself, but a repeated one still ends the walk.
+ */
 function delegationValidation(
   id: string,
   delegations: ReadonlyMap<string, CollectedDelegation>,
@@ -1512,85 +1507,79 @@ function delegationValidation(
   successionIds: ReadonlySet<string>,
   outerReplica: string | undefined,
   cache: Map<string, DelegationValidation>,
-  visiting: Set<string>,
 ): DelegationValidation {
-  const cached = cache.get(id);
-  if (cached !== undefined) return cached;
+  const below: { id: string; delegation: AuthorityDelegationEvidence; parent: AuthorityDelegationEvidence }[] = [];
+  const walked = new Set<string>();
+  let current = id;
+  let validation: DelegationValidation | undefined;
 
-  const record = delegations.get(id);
-  const delegation = record?.delegation;
-  if (delegation === undefined || delegation === null) {
-    return { valid: false, reason: "bad_delegation_sig" };
-  }
-  if (visiting.has(id)) return { valid: false, reason: "invalid_parent" };
-  visiting.add(id);
+  while (validation === undefined) {
+    validation = cache.get(current);
+    if (validation !== undefined) break;
 
-  // A capability scoped to one replica is honored only on that replica's log.
-  // Matches Elixir validate_delegation/cap_ok/verify_chain: replica mismatch
-  // always rejects, including on legacy unbound log names.
-  if (outerReplica !== undefined && delegation.replica !== outerReplica) {
-    return { valid: false, reason: "wrong_replica" };
-  }
-
-  let validation: DelegationValidation;
-  if (delegation.parentId === null) {
-    if (delegation.issuer !== delegation.audience) {
-      validation = { valid: false, reason: "nongenesis_root" };
-    } else if (
-      genesisIds.has(delegation.id) &&
-      (outerReplica === undefined ||
-        replicaRootMatches(outerReplica, delegation.audience))
-    ) {
-      validation = { valid: true };
-    } else if (successionIds.has(delegation.id)) {
-      validation = {
-        valid: false,
-        reason: "succession_candidate",
-        successionRootId: delegation.id,
-      };
-    } else if (genesisIds.has(delegation.id)) {
-      validation = { valid: false, reason: "impostor_genesis" };
-    } else {
-      validation = { valid: false, reason: "unrooted_delegation" };
-    }
-  } else {
-    const parent = delegations.get(delegation.parentId);
-    if (parent === undefined) {
-      validation = { valid: false, reason: "missing_parent" };
-    } else if (parent.delegation === null) {
+    const delegation = delegations.get(current)?.delegation;
+    if (delegation === undefined || delegation === null) {
+      validation = { valid: false, reason: "bad_delegation_sig" };
+    } else if (walked.has(current)) {
       validation = { valid: false, reason: "invalid_parent" };
+    } else if (outerReplica !== undefined && delegation.replica !== outerReplica) {
+      // A capability scoped to one replica is honored only on that replica's log.
+      // Matches Elixir validate_delegation/cap_ok/verify_chain: replica mismatch
+      // always rejects, including on legacy unbound log names.
+      validation = { valid: false, reason: "wrong_replica" };
+    } else if (delegation.parentId === null) {
+      validation = rootDelegationValidation(delegation, genesisIds, successionIds, outerReplica);
+      cache.set(current, validation);
     } else {
-      const parentValidation = delegationValidation(
-        delegation.parentId,
-        delegations,
-        genesisIds,
-        successionIds,
-        outerReplica,
-        cache,
-        visiting,
-      );
-      if (!delegationAttenuates(delegation, parent.delegation)) {
-        validation = { valid: false, reason: "not_attenuated" };
-      } else if (parentValidation.valid) {
-        validation = { valid: true };
-      } else if (
-        parentValidation.reason === "succession_candidate" &&
-        parentValidation.successionRootId !== undefined
-      ) {
-        validation = {
-          valid: false,
-          reason: "succession_candidate",
-          successionRootId: parentValidation.successionRootId,
-        };
+      const parent = delegations.get(delegation.parentId);
+      if (parent === undefined || parent.delegation === null) {
+        validation = { valid: false, reason: parent === undefined ? "missing_parent" : "invalid_parent" };
+        cache.set(current, validation);
       } else {
-        validation = { valid: false, reason: "invalid_parent" };
+        walked.add(current);
+        below.push({ id: current, delegation, parent: parent.delegation });
+        current = delegation.parentId;
       }
     }
   }
 
-  visiting.delete(id);
-  cache.set(id, validation);
+  for (const link of below.reverse()) {
+    validation = childDelegationValidation(link.delegation, link.parent, validation);
+    cache.set(link.id, validation);
+  }
   return validation;
+}
+
+function rootDelegationValidation(
+  delegation: AuthorityDelegationEvidence,
+  genesisIds: ReadonlySet<string>,
+  successionIds: ReadonlySet<string>,
+  outerReplica: string | undefined,
+): DelegationValidation {
+  if (delegation.issuer !== delegation.audience) return { valid: false, reason: "nongenesis_root" };
+  if (
+    genesisIds.has(delegation.id) &&
+    (outerReplica === undefined || replicaRootMatches(outerReplica, delegation.audience))
+  ) {
+    return { valid: true };
+  }
+  if (successionIds.has(delegation.id)) {
+    return { valid: false, reason: "succession_candidate", successionRootId: delegation.id };
+  }
+  return { valid: false, reason: genesisIds.has(delegation.id) ? "impostor_genesis" : "unrooted_delegation" };
+}
+
+function childDelegationValidation(
+  delegation: AuthorityDelegationEvidence,
+  parent: AuthorityDelegationEvidence,
+  parentValidation: DelegationValidation,
+): DelegationValidation {
+  if (!delegationAttenuates(delegation, parent)) return { valid: false, reason: "not_attenuated" };
+  if (parentValidation.valid) return { valid: true };
+  if (parentValidation.reason === "succession_candidate" && parentValidation.successionRootId !== undefined) {
+    return { valid: false, reason: "succession_candidate", successionRootId: parentValidation.successionRootId };
+  }
+  return { valid: false, reason: "invalid_parent" };
 }
 
 function validDelegation(

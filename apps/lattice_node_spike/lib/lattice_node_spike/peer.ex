@@ -12,7 +12,8 @@ defmodule LatticeNodeSpike.Peer do
 
   use GenServer
 
-  alias Lattice.{Authority, Log, Sync}
+  alias Lattice.{Authority, Log, Op, Sync}
+  alias Lattice.Carrier.Wire
 
   # --- Client API (called from the WebSocket handler) -----------------------
 
@@ -28,6 +29,14 @@ defmodule LatticeNodeSpike.Peer do
 
   @doc "Apply pushed ops through `Lattice.Sync.deliver/2`; returns the report."
   def deliver(peer, ops), do: GenServer.call(peer, {:deliver, ops})
+
+  @doc """
+  `deliver/2` for ops a connected peer pushed. Each must be an op already stored exactly, which
+  answers as the duplicate it is, or have the shape a new op needs
+  (`Lattice.Carrier.Wire.portable_admission?/1`); otherwise the whole push is refused.
+  """
+  @spec push(GenServer.server(), [Op.t()]) :: {:ok, map()} | {:error, :malformed_op}
+  def push(peer, ops), do: GenServer.call(peer, {:push, ops})
 
   @doc "Accept an ephemeral payload. Never logged; returns the (unchanged) log size."
   def live(peer, payload), do: GenServer.call(peer, {:live, payload})
@@ -82,6 +91,18 @@ defmodule LatticeNodeSpike.Peer do
   def handle_call({:deliver, ops}, _from, state) do
     {new_log, report} = Sync.deliver(log(state), ops)
     {:reply, report, put_log(state, new_log)}
+  end
+
+  # Strict, as the relay's: `1` and `1.0` are different operations.
+  def handle_call({:push, ops}, _from, state) do
+    stored = log(state).ops
+
+    if Enum.all?(ops, &(Map.get(stored, &1.id) === &1 or Wire.portable_admission?(&1))) do
+      {new_log, report} = Sync.deliver(log(state), ops)
+      {:reply, {:ok, report}, put_log(state, new_log)}
+    else
+      {:reply, {:error, :malformed_op}, state}
+    end
   end
 
   def handle_call({:live, _payload}, _from, state) do

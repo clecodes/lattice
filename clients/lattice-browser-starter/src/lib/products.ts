@@ -14,6 +14,7 @@ import {
   index,
   materialize,
   observeTreehouse,
+  refuseHighIntegers,
   townshipCapTerm,
   treehouseCommandDecoders,
   treehouseSpaceSchema,
@@ -76,11 +77,18 @@ function decodedBytes(term: DecodedTerm | undefined): Uint8Array | null {
   return null;
 }
 
+/** No decoder here reads an integer, so one above 2^53-1 is refused at any depth, as the client's own tables do. */
 function makeCommandDecoder(
   arity: number,
   decode: (args: DecodedTerm[], realmByPubkey: Record<string, string>) => Payload,
 ): CommandDecoder {
-  return { arity, decode };
+  return {
+    arity,
+    decode: (args, realmByPubkey) => {
+      refuseHighIntegers(args);
+      return decode(args, realmByPubkey);
+    },
+  };
 }
 
 function makeDecoderMap(

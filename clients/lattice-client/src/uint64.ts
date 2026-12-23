@@ -23,3 +23,8 @@ export function canonicalHighUint64Text(value: unknown): value is string {
 export function portableUint64Scalar(value:unknown):value is number|string {
   return typeof value==="number"?Number.isSafeInteger(value)&&value>=0:canonicalHighUint64Text(value);
 }
+
+/** One logical tick as the judge compares it. Evidence kept as JSON holds a number or decimal text. */
+export function tickBigInt(value: bigint | number | string): bigint {
+  return typeof value === "bigint" ? value : parseCanonicalUint64(value);
+}
