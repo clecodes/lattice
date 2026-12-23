@@ -90,6 +90,11 @@ export interface CarrierWebSocketClientOptions {
    * rejects the request with `carrier request timeout`. Defaults to `carrierRequestTimeoutMs`.
    */
   requestTimeoutMs?: number;
+  /**
+   * Runs `wake` after `ms` and returns a cancel; the delay before a rate-limited read is sent again.
+   * A test seam. Defaults to `setTimeout`.
+   */
+  scheduleReadBackoff?: (wake: () => void, ms: number) => () => void;
 }
 
 /**
@@ -894,6 +899,20 @@ interface CarrierReadCursor {
 const maxCarrierReadPages = 1_024;
 const maxCarrierHaveRequestBytes = 48_000;
 const maxCarrierReadFrameBytes = 64_000;
+// Row 716: a rate-limited read is sent again after 250 ms, doubling to 4 s. One read call sleeps at most
+// 10 s in total, under the shells' 30 s per-method deadline.
+const firstReadBackoffMs = 250;
+const maxReadBackoffMs = 4_000;
+const maxReadBackoffTotalMs = 10_000;
+
+interface CarrierReadAllowance {
+  waitedMs: number;
+}
+
+function scheduleWithTimer(wake: () => void, ms: number): () => void {
+  const timer = setTimeout(wake, ms);
+  return () => clearTimeout(timer);
+}
 
 export class CarrierWebSocketClient {
   private pendingServerNonce: {
@@ -906,15 +925,21 @@ export class CarrierWebSocketClient {
     resolve: (value: unknown) => void;
     reject: (reason: unknown) => void;
   } | null = null;
+  private pendingBackoff: {
+    cancel: () => void;
+    reject: (reason: unknown) => void;
+  } | null = null;
   private availabilityRoute: CarrierAvailabilityRoute | null = null;
   private closed = false;
   private readonly requestTimeoutMs: number;
+  private readonly scheduleReadBackoff: (wake: () => void, ms: number) => () => void;
 
   constructor(
     private readonly socket: WebSocketLike,
     options: CarrierWebSocketClientOptions = {},
   ) {
     this.requestTimeoutMs = carrierTimeoutMs(options.requestTimeoutMs, carrierRequestTimeoutMs, "request");
+    this.scheduleReadBackoff = options.scheduleReadBackoff ?? scheduleWithTimer;
     socket.addEventListener("message", (event) => this.receive(event.data));
     socket.addEventListener("error", (event) =>
       this.failClient(event instanceof Error ? event : new Error("carrier websocket error")),
@@ -947,9 +972,10 @@ export class CarrierWebSocketClient {
     const entries: unknown[] = [];
     const seen = new Set<string>();
     let cursor: CarrierReadCursor | undefined;
+    const allowance: CarrierReadAllowance = { waitedMs: 0 };
 
     for (let page = 0; page < maxCarrierReadPages; page++) {
-      const response = await this.request(cursor ? { ...initial, cursor } : initial);
+      const response = await this.readRequest(cursor ? { ...initial, cursor } : initial, allowance);
       if (textEncoder.encode(JSON.stringify(response)).length > maxCarrierReadFrameBytes) {
         throw new Error("carrier page exceeds frame budget");
       }
@@ -989,6 +1015,42 @@ export class CarrierWebSocketClient {
     throw new Error("carrier pagination page limit exceeded");
   }
 
+  /**
+   * A read refused with `rate_limited` is sent again unchanged, so the pages already held survive. Only
+   * reads come through here: a relay or push refusal stays with its caller.
+   */
+  private async readRequest(
+    envelope: Record<string, unknown>,
+    allowance: CarrierReadAllowance,
+  ): Promise<Record<string, unknown>> {
+    for (let delayMs = firstReadBackoffMs; ; delayMs = Math.min(delayMs * 2, maxReadBackoffMs)) {
+      try {
+        return await this.request(envelope) as Record<string, unknown>;
+      } catch (error) {
+        if (!(error instanceof CarrierPeerError) || error.reason !== "rate_limited") throw error;
+        if (allowance.waitedMs + delayMs > maxReadBackoffTotalMs) throw error;
+        allowance.waitedMs += delayMs;
+        await this.readBackoff(delayMs);
+      }
+    }
+  }
+
+  // While a delay is pending it holds the one request slot, so nothing interleaves with the read.
+  private readBackoff(delayMs: number): Promise<void> {
+    if (this.closed) return Promise.reject(new Error("carrier websocket closed"));
+    if (this.pendingBackoff) return Promise.reject(new Error("carrier request already in flight"));
+
+    return new Promise((resolve, reject) => {
+      const backoff = { cancel: (): void => {}, reject };
+      this.pendingBackoff = backoff;
+      backoff.cancel = this.scheduleReadBackoff(() => {
+        if (this.pendingBackoff !== backoff) return;
+        this.pendingBackoff = null;
+        resolve();
+      }, delayMs);
+    });
+  }
+
   async push(ops: unknown[]): Promise<CarrierPushReport> {
     const response = await this.request({ type: "push", ops });
     if (!hasType(response, "push_result")) throw new Error("malformed carrier push response");
@@ -1010,7 +1072,7 @@ export class CarrierWebSocketClient {
   }
 
   async stateReport(): Promise<CarrierStateReport> {
-    const response = await this.request({ type: "state" });
+    const response = await this.readRequest({ type: "state" }, { waitedMs: 0 });
     if (!hasType(response, "state_result")) throw new Error("malformed carrier state response");
     return decodeStateReport(response);
   }
@@ -1074,7 +1136,7 @@ export class CarrierWebSocketClient {
   async request(envelope: unknown): Promise<unknown> {
     if (this.closed) throw new Error("carrier websocket closed");
     if (this.pendingServerNonce) throw new Error("carrier session setup in flight");
-    if (this.pendingRequest) throw new Error("carrier request already in flight");
+    if (this.pendingRequest || this.pendingBackoff) throw new Error("carrier request already in flight");
 
     let pending: NonNullable<CarrierWebSocketClient["pendingRequest"]>;
     const response = new Promise<unknown>((resolve, reject) => {
@@ -1161,6 +1223,13 @@ export class CarrierWebSocketClient {
   }
 
   private rejectPending(reason: unknown): void {
+    const backoff = this.pendingBackoff;
+    if (backoff) {
+      this.pendingBackoff = null;
+      backoff.cancel();
+      backoff.reject(reason);
+    }
+
     const pending = this.pendingRequest;
     if (!pending) return;
 

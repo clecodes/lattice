@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { CarrierWebSocketClient } from "../src/index";
+import { CarrierPeerError, CarrierWebSocketClient } from "../src/index";
 
 type Envelope = Record<string, unknown>;
 
@@ -136,3 +136,148 @@ for (const [name, second, expected] of [
 }
 
 console.log("PASS carrier pagination bounds cursors, progress, requests, failures and legacy peers");
+
+const limited = { type: "error", reason: "rate_limited" };
+const isRateLimited = (error: unknown) =>
+  error instanceof CarrierPeerError && error.reason === "rate_limited";
+
+// Records each delay and wakes at once, so no test waits on a clock.
+function immediateBackoff(delays: number[]) {
+  return {
+    scheduleReadBackoff: (wake: () => void, ms: number) => {
+      delays.push(ms);
+      queueMicrotask(wake);
+      return () => {};
+    },
+  };
+}
+
+// Holds the delay open until the test wakes it.
+function heldBackoff() {
+  const held = { wake: undefined as (() => void) | undefined, cancelled: 0 };
+  return {
+    held,
+    options: {
+      scheduleReadBackoff: (wake: () => void, _ms: number) => {
+        held.wake = wake;
+        return () => { held.cancelled += 1; };
+      },
+    },
+  };
+}
+
+const until = async (ready: () => boolean) => {
+  for (let turn = 0; turn < 100 && !ready(); turn++) await Promise.resolve();
+  assert.ok(ready(), "condition never held");
+};
+
+{
+  const delays: number[] = [];
+  const socket = new ScriptedPageSocket((_request, index) =>
+    index === 0 ? { type: "ops", ops: [{ id: id(1) }], next_cursor: cursor(1) }
+      : index < 3 ? limited : { type: "ops", ops: [{ id: id(2) }] });
+  const client = new CarrierWebSocketClient(socket, immediateBackoff(delays));
+  assert.deepEqual(await client.pull([]), [{ id: id(1) }, { id: id(2) }]);
+  assert.deepEqual(socket.sent.slice(1), Array(3).fill({ type: "pull", have: [], cursor: cursor(1) }));
+  assert.deepEqual(delays, [250, 500]);
+  client.close();
+}
+
+{
+  const { have: _have, ...frontierCursor } = cursor(1);
+  const delays: number[] = [];
+  const socket = new ScriptedPageSocket((_request, index) =>
+    index === 0 ? { type: "frontier_result", ids: [id(1)], next_cursor: frontierCursor }
+      : index < 3 ? limited : { type: "frontier_result", ids: [id(2)] });
+  const client = new CarrierWebSocketClient(socket, immediateBackoff(delays));
+  assert.deepEqual(await client.advertise(), [id(1), id(2)]);
+  assert.deepEqual(socket.sent.slice(1), Array(3).fill({ type: "frontier", cursor: frontierCursor }));
+  assert.deepEqual(delays, [250, 500]);
+  client.close();
+}
+
+{
+  const delays: number[] = [];
+  const socket = new ScriptedPageSocket((_request, index) => index < 2 ? limited : {
+    type: "state_result", state_b64: "", op_ids: [], frontier: [], log_size: 0,
+    structural_quarantine: [], authority_quarantine: [],
+  });
+  const client = new CarrierWebSocketClient(socket, immediateBackoff(delays));
+  await client.stateReport();
+  assert.deepEqual(socket.sent, Array(3).fill({ type: "state" }));
+  assert.deepEqual(delays, [250, 500]);
+  client.close();
+}
+
+{
+  const delays: number[] = [];
+  const socket = new ScriptedPageSocket(() => limited);
+  const client = new CarrierWebSocketClient(socket, immediateBackoff(delays));
+  await assert.rejects(client.pull([]), isRateLimited);
+  assert.deepEqual(delays, [250, 500, 1_000, 2_000, 4_000]);
+  assert.equal(socket.sent.length, 6);
+  delays.length = 0;
+  await assert.rejects(client.advertise(), isRateLimited);
+  assert.deepEqual(delays, [250, 500, 1_000, 2_000, 4_000], "each call starts with a fresh allowance");
+  client.close();
+}
+
+{
+  // Every page is refused four times before it is served, so the third page spends the call budget.
+  const delays: number[] = [];
+  let page = 0;
+  let refusals = 0;
+  const socket = new ScriptedPageSocket(() => {
+    if (refusals++ < 4) return limited;
+    refusals = 0;
+    page += 1;
+    return { type: "ops", ops: [{ id: id(page) }], next_cursor: cursor(page) };
+  });
+  const client = new CarrierWebSocketClient(socket, immediateBackoff(delays));
+  await assert.rejects(client.pull([]), isRateLimited);
+  assert.deepEqual(delays, [250, 500, 1_000, 2_000, 250, 500, 1_000, 2_000, 250, 500, 1_000]);
+  client.close();
+}
+
+{
+  const { held, options } = heldBackoff();
+  const socket = new ScriptedPageSocket(() => limited);
+  const client = new CarrierWebSocketClient(socket, options);
+  const read = assert.rejects(client.pull([]), /carrier websocket closed/);
+  await until(() => held.wake !== undefined);
+  await assert.rejects(client.advertise(), /already in flight/);
+  await assert.rejects(client.request({ type: "status" }), /already in flight/);
+  assert.equal(socket.sent.length, 1);
+  client.close();
+  await read;
+  assert.equal(held.cancelled, 1);
+  held.wake!();
+  await Promise.resolve();
+  assert.equal(socket.sent.length, 1, "a late wake sends nothing");
+}
+
+{
+  const delays: number[] = [];
+  const socket = new ScriptedPageSocket((request) =>
+    request.type === "relay" ? limited : { type: "error", reason: "unavailable" });
+  const client = new CarrierWebSocketClient(socket, immediateBackoff(delays));
+  await assert.rejects(client.relay({} as never), isRateLimited);
+  assert.equal(socket.sent.length, 1);
+  await assert.rejects(client.pull([]), /peer error: unavailable/);
+  assert.equal(socket.sent.length, 2);
+  assert.deepEqual(delays, []);
+  client.close();
+}
+
+{
+  // The default timer: one refusal costs one real 250 ms delay.
+  const socket = new ScriptedPageSocket((_request, index) =>
+    index === 0 ? limited : { type: "ops", ops: [] });
+  const client = new CarrierWebSocketClient(socket);
+  const started = Date.now();
+  assert.deepEqual(await client.pull([]), []);
+  assert.ok(Date.now() - started >= 200);
+  client.close();
+}
+
+console.log("PASS carrier reads retry a rate limit within one bounded call");
