@@ -1,10 +1,11 @@
 name: Judge differential
 
 # Row 767. A nightly report, not a gate: it runs only on a schedule or by hand, never on a
-# change, and is not a required check. It asks the BEAM judge and the TypeScript judge to judge the same signed
-# histories and fails when the disagreements differ from the pinned list in known.json.
+# change, and is not a required check. It asks the BEAM judge and the TypeScript judge to judge
+# the same signed histories and fails when the disagreements differ from the pinned list in
+# known.json.
 # Frames and values go to a detail file inside the runner and are never uploaded; the log
-# holds only class labels, dimensions and counts.
+# holds only class labels, parts that differ, counts, digests and case ids.
 
 on:
   schedule:
@@ -70,6 +71,8 @@ jobs:
         env:
           MIX_ENV: test
         run: mix run --no-start scripts/judge_differential.exs
+      # Also after a reported disagreement: that is a result, not a reason to skip these.
       - name: Run the tests that need the real TypeScript judge
+        if: ${{ !cancelled() }}
         working-directory: apps/lattice_core
         run: mix test test/lattice2/judge_differential_test.exs --include judge_differential_node
