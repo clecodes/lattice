@@ -135,7 +135,7 @@ export interface FounderPhone {
 
 /**
  * One launch of a founder phone as the demo's "This phone's key" choice builds it: device-key custody wrapped by
- * ownKey.custody, the own-key app deps with `chainedThreadGrants`, the start port, replica stores on node:sqlite
+ * ownKey.custody, the own-key app deps, the start port, replica stores on node:sqlite
  * files, and the LocalStore on a memory disk whose writes go through `fault` (each start record write is tagged
  * with its step).
  */
@@ -153,7 +153,6 @@ export async function founderPhone(env: Pick<DemoSlotsEnv, "admitOrigin">, disks
     },
     readLegacyProfiles: async () => null,
     link: { pollMs: 0 },
-    chainedThreadGrants: true,
   };
   const ownKey = createDemoOwnKey({ origin: env.admitOrigin, deps, readmitIntervalMs: 0 });
   const custody = ownKey.custody(keychainCustody(faultyKeys(disks.phone.keys, fault), { random: () => Uint8Array.from(disks.seed) }));

@@ -220,9 +220,7 @@ async function connectDemoOwnKey(modules: DemoModules, origin: string): Promise<
   const store = await local;
   // A later connect superseded this one while the store opened: it must not install a stale own-key choice.
   if (generation !== connectGeneration) throw new Error("connect_superseded");
-  // Row 641: only this path lets a key chain a new member's grant from its own delegation in a bounded Thread (the
-  // Thread a demo start group roots in a one-shot key).
-  const ownKey = modules.ownKey.createDemoOwnKey({ origin, deps: { ...appDeps(store), chainedThreadGrants: true } });
+  const ownKey = modules.ownKey.createDemoOwnKey({ origin, deps: appDeps(store) });
   setOwnKey(ownKey);
   const custody = ownKey.custody(keychainCustody(keyStore));
   const record = store.provision();

@@ -177,10 +177,6 @@ test("the start-group slot literals and copy live only in src/demo", async () =>
   const composition = readFileSync(join(SRC, "composition.tsx"), "utf8");
   assert.match(composition, /require\("\.\/demo\/start_group"\)/);
   assert.match(composition, /require\("\.\/demo\/slots"\)/);
-  // The chained-grant option is set only by the demo's own-key path.
-  const chained = [...files, join(SRC, "composition.tsx")].filter((file) => /chainedThreadGrants:\s*true/.test(readFileSync(file, "utf8")));
-  assert.deepEqual(chained.map((f) => relative(APP, f)), ["src/composition.tsx"]);
-  assert.equal([...composition.matchAll(/chainedThreadGrants:\s*true/g)].length, 1);
 });
 
 test("trust card text equals the approved hosting sentence", async () => {

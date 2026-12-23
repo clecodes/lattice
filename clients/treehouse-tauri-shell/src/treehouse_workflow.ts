@@ -1242,11 +1242,14 @@ export class TreehouseWorkflow {
       if (!invitation.ok) throw new Error(invitation.reason);
       const threadSigners: Record<string, ReturnType<TreehouseWorkflow["signer"]>> = {};
       for (const profile of this.state.profiles.filter((p) => invitation.threads.includes(p.replica) && p.replica.includes("#authority:"))) {
-        const complete = liveTreehouseDelegations(profile.product, profile.frames, profile.replica).some((d) =>
-          d.audience === acceptance.recipient && ["post", "author_edit", "author_tombstone"].every((op) => d.ops.includes(op)));
+        const covering = liveTreehouseDelegations(profile.product, profile.frames, profile.replica).filter((d) =>
+          ["post", "author_edit", "author_tombstone"].every((op) => d.ops.includes(op)));
         const key = this.ownedThreadRoots.get(profile.replica);
         if (!key || !this.native.signThread) {
-          if (!complete) throw new Error("thread_key_unavailable");
+          // Without the Thread's root key, the grant is chained from this key's own live, unleased one (row 758). A root
+          // key this device holds but cannot use still refuses.
+          if (!covering.some((d) => d.audience === acceptance.recipient ||
+            (!key && d.audience === this.state.publicKey && d.expires_epoch === undefined))) throw new Error("thread_key_unavailable");
           continue;
         }
         const nonce = profile.replica.split(":")[3]!.split("#")[0]!;

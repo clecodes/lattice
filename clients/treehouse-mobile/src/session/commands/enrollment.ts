@@ -206,10 +206,9 @@ export async function issueInvitation(
 /**
  * Admin: admit the acceptance's recipient and grant one exact-audience post grant per scoped Thread. Retry-safe:
  * lattice-client skips the parts already held, so a resumed admit authors only what is missing. A bounded
- * Thread (`#authority:`) needs its own root key, which mobile custody does not hold (O-11): unless the
- * recipient's grant there is already complete, it refuses `thread_key_unavailable` (Tauri :1236). Only with
- * `ctx.chainedThreadGrants` (row 641, the demo's own-key composition) does a live delegation of this key there that
- * covers the member ops pass instead; lattice-client then chains the grant from it.
+ * Thread's (`#authority:`) root key is never on this phone (O-11), so lattice-client chains the recipient's grant
+ * there from this key's own live, unleased delegation covering the member ops (rows 641 and 758). A key that holds
+ * none, for a recipient that still needs a grant, is refused `thread_key_unavailable` before anything is signed.
  */
 export async function admitAndGrant(
   ctx: CommandContext,
@@ -238,11 +237,13 @@ export async function admitAndGrant(
   const threads = threadFrames(ctx);
   const me = ctx.myKey()!;
   for (const replica of review.threads.filter((r) => r.includes("#authority:"))) {
-    const live = liveTreehouseDelegations("Treehouse.Thread", threads[replica] ?? [], replica);
-    const covers = (audience: string) => live.some((d) => d.audience === audience && MEMBER_OPS.every((op) => d.ops.includes(op)));
-    if (covers(acceptance.recipient)) continue;
-    // Row 641 (demo composition only): this key's own live delegation there lets lattice-client chain the grant.
-    if (ctx.chainedThreadGrants === true && covers(me)) continue;
+    const held = threads[replica] ?? [];
+    if (held.length === 0) return refuse("thread_not_available");
+    const live = liveTreehouseDelegations("Treehouse.Thread", held, replica);
+    const covering = (audience: string) => live.filter((d) => d.audience === audience && MEMBER_OPS.every((op) => d.ops.includes(op)));
+    if (covering(acceptance.recipient).length > 0) continue;
+    // A leased grant cannot be the parent of the unleased member grant (lattice-client skips it too, row 757).
+    if (covering(me).some((d) => d.expires_epoch === undefined)) continue;
     return refuse("thread_key_unavailable");
   }
   let authored: Awaited<ReturnType<typeof authorTreehouseAdmitAndGrant>>;

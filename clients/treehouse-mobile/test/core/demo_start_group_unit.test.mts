@@ -671,7 +671,6 @@ test("review round 4: a start with sync paused opens a whole Group with no pull;
         return db;
       },
       readLegacyProfiles: async () => null,
-      chainedThreadGrants: true,
     };
     const a = await phone({ local, who, hold: holdInReplicaStore(deps) });
     // A joiner record as the Trust card leaves it, dropped by the start.

@@ -54,7 +54,7 @@ async function startedGroup(): Promise<{ group: Group; member: TestIdentity }> {
 
 test("the founder holds the Space roles but not the Thread moderator; changeModerator refuses not_holder and Make moderator is hidden", async () => {
   const { group, member } = await startedGroup();
-  const phone = await openPhone({ group, chainedThreadGrants: true });
+  const phone = await openPhone({ group });
   try {
     const m = phone.session.read();
     const space = m.abilities.replicas[group.space.replica]!;
@@ -86,7 +86,7 @@ test("the founder holds the Space roles but not the Thread moderator; changeMode
 
 test("transferAdmin is honored on the bounded Space", async () => {
   const { group, member } = await startedGroup();
-  const phone = await openPhone({ group, chainedThreadGrants: true });
+  const phone = await openPhone({ group });
   try {
     const moved = await phone.session.transferAdmin(member.pubkey);
     assert.ok(moved.ok, JSON.stringify(moved));
