@@ -538,7 +538,8 @@ defmodule JudgeDifferential.Runner do
 
   # --- Comparison --------------------------------------------------------------------
 
-  defp empty_result, do: %{cases: %{}, reach: %{}, records: [], beam_crashes: 0}
+  defp empty_result,
+    do: %{cases: %{}, reach: %{}, records: [], refusals: [], beam_crashes: 0}
 
   defp merge_results(a, b) do
     %{
@@ -546,6 +547,7 @@ defmodule JudgeDifferential.Runner do
       reach:
         Map.merge(a.reach, b.reach, fn _k, x, y -> Map.merge(x, y, fn _, p, q -> p + q end) end),
       records: a.records ++ b.records,
+      refusals: a.refusals ++ b.refusals,
       beam_crashes: a.beam_crashes + b.beam_crashes
     }
   end
@@ -565,6 +567,7 @@ defmodule JudgeDifferential.Runner do
         acc
         | cases: cases,
           records: acc.records ++ records,
+          refusals: acc.refusals ++ refusal_failures(kase, beam_by, peer_by),
           beam_crashes: acc.beam_crashes + crashes
       }
 
@@ -584,18 +587,9 @@ defmodule JudgeDifferential.Runner do
           record = differ(beam_by[{id, name}], peer_by[{id, name}]),
           do: {name, "cross", record}
 
-    {refused, kept} = Enum.split_with(tl(kase["variants"]), &(&1["name"] in Corpus.refused()))
-
-    # Both readers must refuse the frames such a variant changed, so it is held to that and
-    # not to the base variant's verdicts and state.
-    accepted =
-      for variant <- refused,
-          {side, kind} <- [{beam_by, "beam_variant"}, {peer_by, "peer_variant"}],
-          line = side[{id, variant["name"]}],
-          not refuses?(line, changed_frames(hd(kase["variants"]), variant)),
-          do:
-            {variant["name"], kind,
-             {"not_refused", digest_or_missing(side[{id, base}]), digest_or_missing(line)}}
+    # A variant both readers must refuse is held to that (`refusal_failures/3`), not to the
+    # base variant's verdicts and state.
+    kept = Enum.reject(tl(kase["variants"]), &(&1["name"] in Corpus.refused()))
 
     within =
       for %{"name" => name} <- kept,
@@ -603,7 +597,7 @@ defmodule JudgeDifferential.Runner do
           record = differ(side[{id, base}], side[{id, name}]),
           do: {name, kind, record}
 
-    for {variant, kind, {label, a, b}} <- across ++ within ++ accepted do
+    for {variant, kind, {label, a, b}} <- across ++ within do
       %{
         "case" => id,
         "class" => kase["class"],
@@ -616,21 +610,37 @@ defmodule JudgeDifferential.Runner do
     end
   end
 
-  defp changed_frames(base, variant) do
-    for {{a, b}, index} <- Enum.with_index(Enum.zip(base["frames"], variant["frames"])),
-        a != b,
-        do: index
+  # Every way a variant that must be refused is not: a harness failure, so no pin can absorb it.
+  defp refusal_failures(kase, beam_by, peer_by) do
+    base = hd(kase["variants"])
+
+    for variant <- tl(kase["variants"]),
+        variant["name"] in Corpus.refused(),
+        {side, by} <- [{"beam", beam_by}, {"peer", peer_by}],
+        lines = {by[{kase["id"], base["name"]}], by[{kase["id"], variant["name"]}]},
+        not refused?(base["frames"], variant["frames"], lines),
+        do: "#{side} did not refuse only the changed frames of #{kase["id"]}:#{variant["name"]}"
   end
 
-  defp refuses?(nil, _changed), do: false
+  # The changed frames parse, were admitted in the base and are refused here; every other
+  # frame reads as it did in the base; nothing crashed.
+  defp refused?(base, variant, {%{"crash" => nil} = was, %{"crash" => nil} = now}) do
+    sizes = Enum.map([base, variant, was["frames"], now["frames"]], &length/1)
 
-  defp refuses?(line, changed),
-    do:
-      changed != [] and
-        Enum.all?(changed, &match?(%{"admit" => false}, Enum.at(line["frames"], &1)))
+    length(Enum.uniq(sizes)) == 1 and base != variant and
+      [base, variant, was["frames"], now["frames"]]
+      |> Enum.zip()
+      |> Enum.all?(fn
+        {same, same, before, entry} ->
+          entry == before
 
-  defp digest_or_missing(nil), do: "missing"
-  defp digest_or_missing(line), do: document_digest(line)
+        {_, _, before, entry} ->
+          match?(%{"admit" => true}, before) and
+            match?(%{"parse" => true, "admit" => false}, entry)
+      end)
+  end
+
+  defp refused?(_base, _variant, _lines), do: false
 
   # `nil` when the two documents agree, which is when their digests are equal. Otherwise
   # `{label, digest a, digest b}`. A missing document (already a harness failure) differs
@@ -723,7 +733,9 @@ defmodule JudgeDifferential.Runner do
   # between the runtimes or between the variants inside one. Public for its test.
   @doc false
   def decide_case(result, id, peer_problems) do
-    harness = baseline_failures(result) ++ empty_failures(result) ++ peer_problems
+    harness =
+      baseline_failures(result) ++ result.refusals ++ empty_failures(result) ++ peer_problems
+
     count = length(result.records)
     found = if count == 0, do: "no disagreement", else: "#{count} disagreements"
 
@@ -761,6 +773,7 @@ defmodule JudgeDifferential.Runner do
 
     harness =
       baseline_failures(result) ++
+        result.refusals ++
         reach_failures(result, filtered) ++
         digest_failures(digests) ++
         empty_failures(result) ++ known_problems ++ peer_problems

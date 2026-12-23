@@ -53,8 +53,9 @@ defmodule JudgeDifferential.Corpus do
   @all_classes ["baseline" | @odd_classes]
   @baseline_count 8
   @odd_count 16
-  # Wire variants that repeat a map or set entry. Both readers refuse them (row 807). Repeated
-  # names in a grant are read as a set, so `names_repeated` must change nothing.
+  # Wire variants both readers must refuse (row 807). No case holds a set today, so in practice
+  # `map_repeated` repeats a map pair. Repeated names in a grant are read as a set, so
+  # `names_repeated` must change nothing.
   @refused ~w(map_repeated)
   @planted_kinds ~w(decode verdict reason state crash variant)
   @past_max "18446744073709551616"

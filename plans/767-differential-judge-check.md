@@ -154,7 +154,7 @@ Classes, keyed by a stable label used in reports and the allowlist. All but `bas
 Bounds. 8 seeds. Each seed gives 8 baseline cases and 16 cases for each of the eight odd
 classes from `text` to `genesis`, rotated over the profiles a class applies to (a profile
 adds no cases). A variant has at most 40 frames; only `deps` and `map` cases have wire
-variants, at most three each. That is 1088 cases, at most 1600 variants and 64000 frames.
+variants, at most two and three each. That is 1088 cases, at most 1728 variants and 69120 frames.
 `chain` is at most 6 fixed cases, not per seed, in a separate peer process. Target wall time
 is under 5 minutes (an estimate; Step 4 measures it); the workflow timeout is 30 minutes.
 
@@ -190,8 +190,9 @@ Comparison. Two documents agree when their digests are equal; nothing else decid
 runner compares the BEAM with TypeScript for every variant (`cross`), and the base variant with
 each other variant inside one runtime (`beam_variant`, `peer_variant`), because a wire variant
 keeps every op id and so must not change a verdict or the state. The exception is `map_repeated`:
-both readers refuse a repeated map or set entry (row 807), so inside each runtime every frame that
-variant changed must be refused, and one that is not is labelled `not_refused`. A record is one
+both readers refuse a repeated map entry (row 807), so inside each runtime every frame that variant
+changed must parse and be refused, every other frame must read as in the base variant, and nothing
+may crash. Anything else is a harness failure (exit 2), which no pin can absorb. A record is one
 variant and one kind of comparison. Its label names every part that differs, of `crash`, `decode` (the `parse`,
 `admit` and `authentic` values of each frame), `verdict`, `reason` and `state`. The runner also
 counts, per odd class, the odd ops the BEAM refused at admission, quarantined and honoured:

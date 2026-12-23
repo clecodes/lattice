@@ -497,47 +497,60 @@ defmodule Lattice2.JudgeDifferentialTest do
            ]
   end
 
-  test "a repeated map entry must be refused by both runtimes, whatever else they agree on" do
-    line = fn variant, admits ->
-      frames =
-        for admit <- admits,
-            do: %{"parse" => true, "admit" => admit, "authentic" => nil, "id" => nil}
-
-      %{"case" => "a/b/0", "variant" => variant, "crash" => nil, "state" => nil}
-      |> Map.merge(%{"frames" => frames, "ops" => %{}})
+  test "a repeated map entry must be refused by both runtimes, and no pin can absorb it" do
+    frame = fn
+      :ok -> %{"parse" => true, "admit" => true, "authentic" => true, "id" => "i"}
+      :refused -> %{"parse" => true, "admit" => false, "authentic" => nil, "id" => nil}
+      :unparsed -> %{"parse" => false, "admit" => false, "authentic" => nil, "id" => nil}
     end
 
-    variants = [
-      %{"name" => "base", "frames" => ["g", "m"]},
-      %{"name" => "map_repeated", "frames" => ["g", "mm"]}
-    ]
-
-    corpus = %{"cases" => [%{"id" => "a/b/0", "class" => "custody", "variants" => variants}]}
-
-    found = fn beam, peer ->
-      Runner.compare(corpus, beam, peer).records
-      |> Enum.map(&{&1["variant"], &1["kind"], &1["label"]})
-      |> Enum.sort()
+    line = fn variant, frames, crash ->
+      %{"case" => "a/b/0", "variant" => variant, "crash" => crash, "state" => nil}
+      |> Map.merge(%{"frames" => Enum.map(frames, frame), "ops" => %{}})
     end
 
-    refused = [line.("base", [true, true]), line.("map_repeated", [true, false])]
-    accepted = [line.("base", [true, true]), line.("map_repeated", [true, true])]
-    # A refusal of another frame is not a refusal of the changed one.
-    elsewhere = [line.("base", [true, true]), line.("map_repeated", [false, true])]
+    corpus = fn frames ->
+      variants = [
+        %{"name" => "base", "frames" => ["g", "m"]},
+        %{"name" => "map_repeated", "frames" => frames}
+      ]
 
-    assert found.(refused, refused) == []
-
-    for both <- [accepted, elsewhere] do
-      assert found.(both, both) == [
-               {"map_repeated", "beam_variant", "not_refused"},
-               {"map_repeated", "peer_variant", "not_refused"}
-             ]
+      %{"cases" => [%{"id" => "a/b/0", "class" => "custody", "variants" => variants}]}
     end
 
-    assert found.(refused, accepted) == [
-             {"map_repeated", "cross", "decode"},
-             {"map_repeated", "peer_variant", "not_refused"}
-           ]
+    report = fn base, variant, crash ->
+      [line.("base", base, nil), line.("map_repeated", variant, crash)]
+    end
+
+    exit_of = fn frames, beam, peer ->
+      Runner.decide_case(Runner.compare(corpus.(frames), beam, peer), "a/b/0", []).exit
+    end
+
+    good = report.([:ok, :ok], [:ok, :refused], nil)
+    assert Runner.compare(corpus.(["g", "mm"]), good, good).records == []
+    assert exit_of.(["g", "mm"], good, good) == 0
+
+    # In each of these the runtimes agree with each other, so only this expectation fails.
+    for {frames, bad} <- [
+          {["g", "mm"], report.([:ok, :ok], [:ok, :ok], nil)},
+          {["g", "mm"], report.([:ok, :ok], [:refused, :refused], nil)},
+          {["g", "mm"], report.([:ok, :ok], [:refused, :ok], nil)},
+          {["g", "mm"], report.([:ok, :ok], [:ok, :unparsed], nil)},
+          {["g", "mm"], report.([:ok, :refused], [:ok, :refused], nil)},
+          {["g", "mm"], report.([:ok, :ok], [:ok, :refused], "project")},
+          {["g", "mm", "x"], report.([:ok, :ok], [:ok, :refused, :ok], nil)},
+          {["g", "m"], report.([:ok, :ok], [:ok, :ok], nil)}
+        ] do
+      result = Runner.compare(corpus.(frames), bad, bad)
+      assert result.records == []
+      assert length(result.refusals) == 2
+      assert exit_of.(frames, bad, bad) == 2
+    end
+
+    admitted = report.([:ok, :ok], [:ok, :ok], nil)
+
+    assert ["peer did not refuse" <> _] =
+             Runner.compare(corpus.(["g", "mm"]), good, admitted).refusals
   end
 
   # No committed case differs only between its variants, so this one is written by hand: the
