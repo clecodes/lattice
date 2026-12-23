@@ -984,13 +984,12 @@ defmodule LatticeCarrierServer.Holder do
     end
   end
 
-  defp persistence_refusal(:persistence_ambiguous, :unchanged, log, state),
-    do: persistence_refusal(:persistence_ambiguous, :ambiguous, log, state)
-
-  # Nothing was written, but the file is not the served log: no later write can
-  # succeed, so health must say so.
-  defp persistence_refusal(:disk_history_diverged = reason, :unchanged, _log, state),
-    do: {:reply, {:error, {:persistence_failed, reason}}, fence(state)}
+  # Nothing was written, but no later write can succeed: the gate has fenced this
+  # key, or the file is not the served log. Health must say so, and no candidate
+  # is recorded for recovery to adopt.
+  defp persistence_refusal(reason, :unchanged, _log, state)
+       when reason in [:persistence_ambiguous, :disk_history_diverged],
+       do: {:reply, {:error, {:persistence_failed, reason}}, fence(state)}
 
   defp persistence_refusal(reason, :unchanged, _log, state),
     do: {:reply, {:error, {:persistence_failed, reason}}, state}

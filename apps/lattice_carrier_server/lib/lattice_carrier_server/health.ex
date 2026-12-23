@@ -50,7 +50,9 @@ defmodule LatticeCarrierServer.Health do
   loopback interface. Holder, listener, and identity gates run before
   the uncached full-log rehearsal, avoiding its I/O and
   signature-verification work when an instance is already definitionally
-  unavailable; the holder gate itself can still wait up to 5 seconds.
+  unavailable; the holder gate itself can still wait up to 5 seconds. When
+  every instance has passed, each holder is asked once more (again up to 5
+  seconds), so a storage fence raised during the probes is reported.
 
   `:readiness_timeout_ms` has an availability-preserving floor: it cannot be
   configured below the storage deadline plus the holder-call deadline, bounded
@@ -147,15 +149,33 @@ defmodule LatticeCarrierServer.Health do
     end
   end
 
+  # A holder can fence while storage is probed, so every holder is asked again
+  # once all the probes are done.
   defp instances_ready?(instances) do
+    all_instances?(instances, &instance_ready?/1) and
+      all_instances?(instances, &still_ready?/1)
+  end
+
+  defp all_instances?(instances, check) do
     instances
-    |> Task.async_stream(&instance_ready?/1,
+    |> Task.async_stream(check,
       max_concurrency: max(length(instances), 1),
       ordered: false,
       timeout: effective_readiness_timeout_ms(),
       on_timeout: :kill_task
     )
     |> Enum.all?(&match?({:ok, true}, &1))
+  end
+
+  defp still_ready?(%{name: name}) do
+    case holder_ready(name) do
+      :ok ->
+        true
+
+      {:error, reason} ->
+        emit_readiness_failure(reason)
+        false
+    end
   end
 
   defp instance_ready?(%{

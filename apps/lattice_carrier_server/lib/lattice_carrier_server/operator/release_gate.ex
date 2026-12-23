@@ -363,11 +363,12 @@ defmodule LatticeCarrierServer.Operator.ReleaseGate do
       else: recorded_holder(state, key, holder)
   end
 
-  # Storage proof by a fenced holder: admitted through the fence, alone.
+  # Storage proof by a fenced holder: admitted only through a fence, and alone.
   defp write_admission(state, {:holder_recovery, key, holder}) do
-    if leased?(state, key, [:holder_write, :holder_recovery]),
-      do: {:error, :persistence_ambiguous},
-      else: recorded_holder(state, key, holder)
+    if MapSet.member?(state.write_fences, key) and
+         not leased?(state, key, [:holder_write, :holder_recovery]),
+       do: recorded_holder(state, key, holder),
+       else: {:error, :persistence_ambiguous}
   end
 
   defp write_admission(state, {:holder, _} = key) do

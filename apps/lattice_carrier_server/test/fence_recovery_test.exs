@@ -107,6 +107,8 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
 
     assert ReleaseGate.accepting?(owner)
     assert :ok = ReleaseGate.unfence_writes(owner, @key)
+    # Without a fence there is nothing to prove, and no proof to run beside a write.
+    assert {:error, _} = ReleaseGate.acquire(owner, {:holder_recovery, @key, self()})
     {:ok, again} = ReleaseGate.acquire(owner, {:holder_write, @key, self()})
     :ok = ReleaseGate.finish(owner, again)
 
@@ -180,6 +182,58 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
   end
 
   @tag :tmp_dir
+  test "a proof rewrites the file through every durability step", %{tmp_dir: dir} do
+    # Attempts are driven by hand, so each fault covers exactly one of them.
+    put_env(:fence_recovery_initial_ms, 600_000)
+    put_env(:fence_recovery_max_ms, 600_000)
+    {holder, path, author} = holder(dir, gate!())
+    Fault.arm(dir, :after)
+    assert {:error, {:persistence_failed, _}} = Holder.relay(holder, "author", op(author, "one"))
+    {bytes, inode, _mtime} = file_snapshot(path)
+
+    for {fault, steps} <- [
+          before: [:sync_file],
+          no_rename: [:sync_file, :rename],
+          after: [:sync_file, :rename, :sync_directory]
+        ] do
+      Fault.arm(dir, fault)
+      flush_calls()
+      send(holder, :recover_fence)
+      assert {:error, :persistence_ambiguous} = Holder.ready?(holder)
+      assert recorded_steps() == steps
+    end
+
+    Fault.arm(dir, nil)
+    {^bytes, unproven, _mtime} = file_snapshot(path)
+    send(holder, :recover_fence)
+    assert :ok = Holder.ready?(holder)
+    assert recorded_steps() == [:sync_file, :rename, :sync_directory]
+    assert {^bytes, proven, _mtime} = file_snapshot(path)
+    assert proven not in [inode, unproven]
+  end
+
+  @tag :tmp_dir
+  test "a write the gate refused is never adopted from disk", %{tmp_dir: dir} do
+    put_env(:fence_recovery_initial_ms, 600_000)
+    put_env(:fence_recovery_max_ms, 600_000)
+    owner = gate!()
+    {holder, path, author} = holder(dir, owner)
+    refused = op(author, "never attempted")
+    :ok = ReleaseGate.fence_writes(owner, @key)
+
+    assert {:error, {:persistence_failed, :persistence_ambiguous}} =
+             Holder.relay(holder, "author", refused)
+
+    dump_history!(path, refused)
+    before = file_snapshot(path)
+    send(holder, :recover_fence)
+
+    assert {:error, :persistence_ambiguous} = Holder.ready?(holder)
+    assert Holder.op_ids(holder) == []
+    assert file_snapshot(path) == before
+  end
+
+  @tag :tmp_dir
   test "a write that never landed recovers to the old log", %{tmp_dir: dir} do
     {holder, path, author} = holder(dir, gate!())
     lost = op(author, "never renamed")
@@ -218,6 +272,9 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
     {holder, path, author} = holder(dir, owner)
     Fault.arm(dir, :after)
     assert {:error, {:persistence_failed, _}} = Holder.relay(holder, "author", op(author, "one"))
+    # The holder is retrying before the close, so the silence after it means something.
+    flush_calls()
+    assert_receive {:fault_call, :sync_directory, _}, 1_000
     assert {:ok, _} = ReleaseGate.close(owner, "attempt", %{})
     # Any attempt admitted before the close has finished once the holder answers.
     assert {:error, :persistence_ambiguous} = Holder.ready?(holder)
@@ -307,6 +364,26 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
   end
 
   @tag :tmp_dir
+  test "a fence raised while readiness is probing storage is reported", %{tmp_dir: dir} do
+    put_env(:storage_check_ttl_ms, 0)
+    put_env(:persistence_timeout_ms, 300)
+    put_env(:fence_recovery_initial_ms, 600_000)
+    put_env(:health_durability_impl, Fault)
+    instance = boot!(dir, nil)
+    Fault.arm(instance.log_dir, :hang)
+    probe = Task.async(fn -> Health.ready?() end)
+    assert_receive {:fault_call, :sync_directory, rehearsal}, 1_000
+
+    # The probe holds the target lock, so the write times out behind it.
+    assert {:error, {:persistence_failed, :persistence_timeout}} =
+             Holder.relay(instance.holder, "author", op(instance.author, "one", instance.replica))
+
+    Fault.clear(instance.log_dir)
+    send(rehearsal, :continue)
+    refute Task.await(probe)
+  end
+
+  @tag :tmp_dir
   test "an admitted demo key pays for an operation adopted by recovery", %{tmp_dir: dir} do
     instance = boot!(dir, instances: ["space"], port: 0)
     {pub, priv} = :crypto.generate_key(:eddsa, :ed25519)
@@ -378,6 +455,14 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
       {:fault_call, _, _} -> flush_calls()
     after
       0 -> :ok
+    end
+  end
+
+  defp recorded_steps do
+    receive do
+      {:fault_call, step, _} -> [step | recorded_steps()]
+    after
+      50 -> []
     end
   end
 
