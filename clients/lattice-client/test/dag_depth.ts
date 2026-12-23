@@ -357,6 +357,7 @@ function trackAncestorCaches<T>(ids: ReadonlySet<string>, firstKey: string, run:
   const run = trackAncestorCaches(new Set(ops.map((op) => op.id)), oid(n - 2), () => materialize(schema, ops));
   assert.deepEqual(run.result.state.tags, []);
   assert.deepEqual(run.result.quarantine, [oid(n - 2)]);
+  assert.equal(run.result.quarantineReasons.get(oid(n - 2)), "unauthorized_beacon");
   assert.ok(run.firstCache !== undefined, "the authority pass cached the beacon's ancestry");
   assert.ok(run.firstCacheCleared, "the authority pass's ancestor cache is materialize's, and is released");
   assert.deepEqual(run.repeated, [], `${run.repeated.length} closures were computed again`);
@@ -391,10 +392,11 @@ function trackAncestorCaches<T>(ids: ReadonlySet<string>, firstKey: string, run:
   assert.deepEqual(run.repeated, [], `${run.repeated.length} closures were computed again`);
 }
 
-// The OR-set tags materialize returns equal public orSet over the live effects with a fresh index,
-// and a naive reference: an add survives unless some live remove of its value has it in a
-// recursively computed closure. Random acyclic DAGs; beacon ops make the judge fill its cache, and
-// some rounds materialize a dependency-closed subset.
+// The whole materialize result equals an expectation that shares no code with the judge, and the
+// OR-set tags also equal public orSet with a fresh index. Random acyclic DAGs over an or_set, an lww
+// and a causal_list field; beacon ops make the judge fill its cache, and some rounds materialize a
+// dependency-closed subset. No op has a genesis, so every beacon is unauthorized and every command
+// is honored; ids ascend along dependencies, so canonical order is id order.
 {
   let seed = 718;
   const rand = () => {
@@ -403,7 +405,8 @@ function trackAncestorCaches<T>(ids: ReadonlySet<string>, firstKey: string, run:
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  const schema: ReplicaSchema = { name: "Depth.RandomOrSet", fields: { tags: { merge: "or_set" } } };
+  const schema: ReplicaSchema = { name: "Depth.RandomOrSet", fields: { tags: { merge: "or_set" }, title: { merge: "lww" }, posts: { merge: "causal_list" } } };
+  let refusedSomewhere = false;
   let removedSomewhere = false;
   let survivedConcurrentRemove = false;
   for (let round = 0; round < 25; round++) {
@@ -421,8 +424,12 @@ function trackAncestorCaches<T>(ids: ReadonlySet<string>, firstKey: string, run:
       const roll = rand();
       if (roll < 0.12) {
         ops.push({ ...base, kind: "authority", field: "beacon", mutation: "write", value: 1, authority: { type: "beacon", epoch: 1 } } as unknown as Op);
+      } else if (roll < 0.22) {
+        ops.push({ ...base, kind: "command", field: "title", mutation: "write", value: `t${i}` } as Op);
+      } else if (roll < 0.32) {
+        ops.push({ ...base, kind: "command", field: "posts", mutation: "append", value: i } as Op);
       } else {
-        ops.push({ ...base, kind: "command", field: "tags", mutation: roll < 0.65 ? "add" : "remove", value: ["x", "y", "z"][Math.floor(rand() * 3)] } as Op);
+        ops.push({ ...base, kind: "command", field: "tags", mutation: roll < 0.7 ? "add" : "remove", value: ["x", "y", "z"][Math.floor(rand() * 3)] } as Op);
       }
     }
     let included: Set<string> | undefined;
@@ -435,12 +442,13 @@ function trackAncestorCaches<T>(ids: ReadonlySet<string>, firstKey: string, run:
     assert.deepEqual(run.repeated, [], `round ${round}: closures computed again`);
     const result = run.result;
 
-    const quarantined = new Set(result.quarantine);
-    const live = result.order.filter((id) => !quarantined.has(id)).map((id) => index(ops).get(id)!);
-    const effects = live.filter((op) => op.field === "tags");
-    assert.deepEqual(result.state.tags, orSet(effects, index(ops)), `round ${round}: public orSet`);
-
     const byId = index(ops);
+    const order = ops.filter((op) => included?.has(op.id) ?? true).map((op) => op.id);
+    const beacons = order.filter((id) => byId.get(id)!.kind === "authority");
+    const live = order.filter((id) => !beacons.includes(id)).map((id) => byId.get(id)!);
+    const effects = live.filter((op) => op.field === "tags");
+    refusedSomewhere ||= beacons.length > 0;
+
     const adds = effects.filter((op) => op.mutation === "add");
     const removes = effects.filter((op) => op.mutation === "remove");
     const surviving = new Set<unknown>();
@@ -453,12 +461,27 @@ function trackAncestorCaches<T>(ids: ReadonlySet<string>, firstKey: string, run:
       if (sameValue.some((remove) => !reference(add.id, byId).has(remove.id))) survivedConcurrentRemove = true;
       surviving.add(add.value);
     }
-    assert.deepEqual(result.state.tags, [...surviving].sort(), `round ${round}: naive reference`);
+    const tags = [...surviving].sort();
+
+    const depthOf = (op: Op) => referenceDepth(op.id, byId);
+    // Stable sorts over id order: equal depths stay ordered by id.
+    const byDepth = (field: string) => live.filter((op) => op.field === field).sort((a, b) => depthOf(a) - depthOf(b));
+    const title = byDepth("title").at(-1);
+    assert.deepEqual(result, {
+      state: { tags, title: title?.value, posts: byDepth("posts").map((op) => op.value) },
+      quarantine: beacons,
+      quarantineReasons: new Map(beacons.map((id) => [id, "unauthorized_beacon"])),
+      order,
+      winners: { title: title?.id ?? null },
+    }, `round ${round}: naive reference`);
+    assert.deepEqual(orSet(effects, byId), tags, `round ${round}: public orSet`);
   }
   assert.ok(removedSomewhere, "no round removed a tag");
+  assert.ok(refusedSomewhere, "no round refused a beacon");
   assert.ok(survivedConcurrentRemove, "no round kept an add concurrent with a remove of its value");
 }
 
+// Guard, not a fail-first test: it fails if ancestry is ever kept across calls by op id.
 // Two op sets that reuse the same ids with different ancestry, one after the other: no ancestry
 // carries over from the first.
 {
@@ -472,6 +495,7 @@ function trackAncestorCaches<T>(ids: ReadonlySet<string>, firstKey: string, run:
   assert.deepEqual(materialize(schema, opsWith(["a"])).state.tags, []);
 }
 
+// Guard, not a fail-first test: it fails if the index goes back to `export *`.
 // The cache-bound OR-set entry point stays internal: a caller could pair a cache with another op set.
 assert.equal("orSetWith" in (await import("../src/index")), false);
 
