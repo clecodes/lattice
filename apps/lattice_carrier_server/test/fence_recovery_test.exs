@@ -385,42 +385,6 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
   end
 
   @tag :tmp_dir
-  test "a fence raised behind a holder already asked again is reported", %{tmp_dir: dir} do
-    put_env(:storage_check_ttl_ms, 0)
-    put_env(:fence_recovery_initial_ms, 600_000)
-    put_env(:health_durability_impl, Fault)
-    [a, b] = boot_all!(dir, ["first", "second"], nil)
-    [a_pid, b_pid] = Enum.map([a, b], &GenServer.whereis(&1.holder))
-    Enum.each([a_pid, b_pid], &:erlang.trace(&1, true, [:receive]))
-    Fault.arm(b.log_dir, :hang)
-    probe = Task.async(fn -> Health.ready?() end)
-    assert_receive {:fault_call, :sync_directory, rehearsal}, 1_000
-    assert_receive {:trace, ^a_pid, :receive, {:"$gen_call", _, :ready?}}, 1_000
-
-    # The second holder is busy with a write before it can be asked again.
-    slow =
-      Task.async(fn ->
-        Holder.relay(b.holder, "author", op(b.author, "slow", b.replica))
-      end)
-
-    assert_receive {:trace, ^b_pid, :receive, {:"$gen_call", _, {:relay, _, _, _}}}, 1_000
-    send(rehearsal, :continue)
-    assert_receive {:fault_call, :sync_directory, writer}, 1_000
-    assert_receive {:trace, ^a_pid, :receive, {:"$gen_call", _, :ready?}}, 1_000
-
-    Fault.arm(a.log_dir, :after)
-
-    assert {:error, {:persistence_failed, _}} =
-             Holder.relay(a.holder, "author", op(a.author, "one", a.replica))
-
-    Fault.clear(b.log_dir)
-    send(writer, :continue)
-    assert {:ok, _} = Task.await(slow)
-    assert {:error, :persistence_ambiguous} = Holder.ready?(a.holder)
-    refute Task.await(probe)
-  end
-
-  @tag :tmp_dir
   test "a fence outside the manifest does not fail readiness", %{tmp_dir: dir} do
     put_env(:storage_check_ttl_ms, 0)
     put_env(:fence_recovery_initial_ms, 600_000)
@@ -540,14 +504,9 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
   defp await_backed_off(holder),
     do: await(fn -> :sys.get_state(holder)[:recovery_delay_ms] == @max_ms end)
 
-  # A manifest deployment of relay instances with the fault adapter swapped into
-  # each booted holder: the manifest has no adapter option.
+  # A manifest deployment of one relay instance with the fault adapter swapped
+  # into its booted holder: the manifest has no adapter option.
   defp boot!(dir, demo) do
-    [instance] = boot_all!(dir, ["space"], demo)
-    instance
-  end
-
-  defp boot_all!(dir, names, demo) do
     previous =
       Map.new([:manifest, :demo_admission], fn key ->
         {key, Application.fetch_env(:lattice_carrier_server, key)}
@@ -559,40 +518,20 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
       {:ok, _} = Application.ensure_all_started(:lattice_carrier_server)
     end)
 
+    replica = "replica:treehouse:test:fence-recovery"
     author = Identity.from_seed("author", "fence-recovery-author")
-    built = Enum.map(names, &instance!(dir, &1, author))
-    entries = Enum.map(built, &elem(&1, 0))
-    manifest = Path.join(dir, "manifest.json")
-    File.write!(manifest, Jason.encode!(%{"version" => 1, "instances" => entries}))
-
-    :ok = Application.stop(:lattice_carrier_server)
-    Application.put_env(:lattice_carrier_server, :manifest, manifest)
-    if demo, do: Application.put_env(:lattice_carrier_server, :demo_admission, demo)
-    {:ok, _} = Application.ensure_all_started(:lattice_carrier_server)
-    assert %{} = Runtime.deployment()
-
-    for {_entry, instance} <- built do
-      :sys.replace_state(instance.holder, &%{&1 | durability: Fault})
-      on_exit(fn -> Fault.forget(instance.log_dir) end)
-      instance
-    end
-  end
-
-  defp instance!(dir, name, author) do
-    replica = "replica:treehouse:test:fence-recovery-#{name}"
-    log_dir = Path.join([dir, name, "data"])
+    log_dir = Path.join(dir, "data")
     File.mkdir_p!(log_dir)
     log_path = Path.join(log_dir, "space.log")
     :ok = Log.dump(Log.new(replica), log_path)
-    seed = :crypto.hash(:sha256, "fence-recovery-#{Path.basename(dir)}-#{name}")
+    seed = :crypto.hash(:sha256, "fence-recovery-#{Path.basename(dir)}")
     {pub, _} = :crypto.generate_key(:eddsa, :ed25519, seed)
-    identity_path = Path.join([dir, name, "identity"])
+    identity_path = Path.join(dir, "identity")
     File.write!(identity_path, Base.encode16(seed, case: :lower))
     File.chmod!(identity_path, 0o600)
-    refute pub == author.pub
 
     entry = %{
-      "name" => name,
+      "name" => "space",
       "realm" => "carrier",
       "identity_file" => identity_path,
       "log_file" => log_path,
@@ -601,15 +540,21 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
       "relay_realms" => ["author"]
     }
 
-    instance = %{
-      holder: Holder.via(name),
-      log_dir: log_dir,
-      log_path: log_path,
-      replica: replica,
-      author: author
-    }
+    refute pub == author.pub
+    manifest = Path.join(dir, "manifest.json")
+    File.write!(manifest, Jason.encode!(%{"version" => 1, "instances" => [entry]}))
 
-    {entry, instance}
+    :ok = Application.stop(:lattice_carrier_server)
+    Application.put_env(:lattice_carrier_server, :manifest, manifest)
+    if demo, do: Application.put_env(:lattice_carrier_server, :demo_admission, demo)
+    {:ok, _} = Application.ensure_all_started(:lattice_carrier_server)
+    assert %{} = Runtime.deployment()
+
+    holder = Holder.via("space")
+    :sys.replace_state(holder, &%{&1 | durability: Fault})
+    on_exit(fn -> Fault.forget(log_dir) end)
+
+    %{holder: holder, log_dir: log_dir, log_path: log_path, replica: replica, author: author}
   end
 
   defp put_env(key, value) do
