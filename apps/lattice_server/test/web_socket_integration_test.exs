@@ -19,16 +19,16 @@ defmodule LatticeServer.WebSocketIntegrationTest do
     Lattice.reset!()
     LatticeServer.DemoHub.reset()
     listener = :"lattice_ws_test_#{System.unique_integer([:positive])}"
-    port = HTTP.free_port()
     echo = start_supervised!(Echo)
 
     {:ok, _pid} =
       LatticeServer.start_http(
         listener: listener,
-        port: port,
+        port: 0,
         grant_targets: %{"echo" => echo, {"echo", :ops} => ["call", "cast"]}
       )
 
+    port = :ranch.get_port(listener)
     on_exit(fn -> LatticeServer.stop_http(listener) end)
 
     {:ok, port: port}

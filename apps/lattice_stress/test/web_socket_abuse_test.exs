@@ -10,16 +10,16 @@ defmodule LatticeStress.WebSocketAbuseTest do
     LatticeServer.DemoHub.reset()
     {:ok, probe} = ProbeServer.start_link(owner: self(), name: :ws_probe)
     listener = :"lattice_stress_ws_#{System.unique_integer([:positive])}"
-    port = free_port()
 
     {:ok, _pid} =
       LatticeServer.start_http(
         listener: listener,
-        port: port,
+        port: 0,
         auto_story?: false,
         grant_targets: %{"probe" => probe, {"probe", :ops} => ["call", "cast"]}
       )
 
+    port = :ranch.get_port(listener)
     on_exit(fn -> LatticeServer.stop_http(listener) end)
     {:ok, %{port: port, probe: probe}}
   end
@@ -149,13 +149,6 @@ defmodule LatticeStress.WebSocketAbuseTest do
     assert :ok = Client.send_envelope(client, %{type: "grant_request", target: "probe"})
     assert {:ok, %{"type" => "grant", "cap" => %{"id" => cap_id}}} = recv_type(client, "grant")
     {:ok, cap_id}
-  end
-
-  defp free_port do
-    {:ok, socket} = :gen_tcp.listen(0, [:binary, active: false])
-    {:ok, port} = :inet.port(socket)
-    :gen_tcp.close(socket)
-    port
   end
 
   defp recv_type(client, type, timeout \\ 5_000) do

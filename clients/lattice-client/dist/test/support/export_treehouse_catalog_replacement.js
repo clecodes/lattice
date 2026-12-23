@@ -13,6 +13,7 @@ import { continuationProfileId, continuationProfileToCarrierTerm } from "../../s
 import { observeTreehouse, treehouseCommandDecoders } from "../../src/treehouse";
 import { deriveTreehouseCatalogCutoff } from "../../src/treehouse_catalog_cutoff";
 import { compareUtf8 } from "../../src/op";
+import { authorCarrierOpUnchecked } from "./unchecked_author";
 import { canonicalBytesForCatalogInventory, canonicalBytesForCatalogReplacementClaim, canonicalBytesForCatalogReplacementPossession, catalogBootstrapToCarrierTerm, catalogEntryToCarrierTerm, catalogInventoryId, catalogReplacementClaimToCarrierTerm, verifyCatalogReplacementPossession, } from "../../src/treehouse_catalog_codec";
 const atom = (name) => ["atom", name];
 const tuple = (...values) => ["tuple", values];
@@ -75,7 +76,9 @@ export async function replacementHistory(base, prefix = "r316-ts-") {
     const sign = (value) => [catalogReplacementClaimToCarrierTerm(value),
         ["bin", b64(newCatalog.sign(canonicalBytesForCatalogReplacementPossession("catalog", value)))],
         ["bin", b64(newService.sign(canonicalBytesForCatalogReplacementPossession("service", value)))]];
-    const op = (args, overrides = {}) => authorCarrierOp({ replica: base.replica, signer: base.root, deps: [beacon.id], kind: "command", cap,
+    const op = (args, overrides = {}) => 
+    // Unchecked: some cases hold an integer the authoring helper does not sign (row 769); the bytes are the same.
+    authorCarrierOpUnchecked({ replica: base.replica, signer: base.root, deps: [beacon.id], kind: "command", cap,
         body: tuple(atom("replace_catalog_v1"), ["list", args]), ...overrides });
     const args = sign(claim);
     const replacement = await op(args);

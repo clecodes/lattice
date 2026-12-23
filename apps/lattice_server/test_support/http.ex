@@ -1,13 +1,6 @@
 defmodule LatticeServer.TestSupport.HTTP do
   @moduledoc false
 
-  def free_port do
-    {:ok, socket} = :gen_tcp.listen(0, [:binary, active: false])
-    {:ok, port} = :inet.port(socket)
-    :gen_tcp.close(socket)
-    port
-  end
-
   def http_get(port, path) do
     raw_http(port, "GET", path)
   end

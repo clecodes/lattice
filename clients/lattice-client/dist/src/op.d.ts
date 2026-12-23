@@ -33,7 +33,7 @@ export interface LegacySuccessionPolicyEvidence {
     mode: "legacy";
     successorRealm: string;
     successor: string;
-    dormantTicks: number;
+    dormantTicks: bigint;
 }
 /** Genesis-pinned governance keys whose signatures may authorize recovery. */
 export interface WitnessedRecoveryPolicyEvidence {
@@ -84,7 +84,7 @@ export interface WitnessedSuccessionCertificateEvidence {
 }
 export type SuccessionProofEvidence = {
     mode: "legacy";
-    atTick: number;
+    atTick: bigint;
 } | {
     mode: "witnessed";
     certificate: WitnessedSuccessionCertificateEvidence | null;
@@ -125,7 +125,7 @@ export type AuthorityEvidence = {
     type: "transfer";
     role: string;
     delegation: AuthorityDelegationEvidence;
-    atTick: number;
+    atTick: bigint;
 } | {
     type: "succeed";
     role: string;
@@ -137,7 +137,7 @@ export type AuthorityEvidence = {
 } | {
     type: "heartbeat";
     role: string;
-    atTick: number;
+    atTick: bigint;
 } | {
     type: "beacon";
     epoch: number | string | null;

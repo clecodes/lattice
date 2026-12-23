@@ -4,10 +4,11 @@ import { join } from "node:path";
 import { connectCarrierWebSocket, verifyEd25519 } from "@treetopdevs/lattice-client";
 import type { CarrierWebSocketClient } from "@treetopdevs/lattice-client";
 import type { CarrierRoute } from "@treetopdevs/lattice-shell-kit";
-import { freeTcpPort, makeGateRoot, runBeamSupport } from "@treetopdevs/lattice-shell-kit/testing/beam";
+import { makeGateRoot, runBeamSupport } from "@treetopdevs/lattice-shell-kit/testing/beam";
 import { spawnPilotManifestServer, writePilotManifest } from "@treetopdevs/lattice-shell-kit/testing/relay";
 import type { PilotRelay } from "@treetopdevs/lattice-shell-kit/testing/relay";
 import { spawnDemoRelayNode } from "./demo_relay_node";
+import type { DemoRelayNode } from "./demo_relay_node";
 import type { Group, TestIdentity } from "./group_fixture";
 
 // The local BEAM relay: `pilot_node.exs` on loopback with a hand-written manifest, one route per
@@ -77,28 +78,34 @@ export async function startLocalRelay(group: Group, admit: TestIdentity[], opts:
   const cleanup = () => rmSync(root, { recursive: true, force: true });
   try {
     await runBeamSupport(EMPTY_LOG_FIXTURE, [root, ...logs.map((l) => `${l.label}=${l.replica}`)], "FIXTURE_READY");
-    const ports: Record<string, number> = {};
-    for (const log of logs) ports[log.label] = await freeTcpPort();
-    const manifest = writePilotManifest({
-      dir: root,
-      manifestName: MANIFEST_NAME,
-      trustedPeers: [...admit, ...(opts.readOnly ?? [])].map((identity) => ({ realm: identity.realm, pubkey: identity.pubkey })),
-      instances: logs.map((log) => ({
-        name: log.label,
-        port: ports[log.label]!,
-        seedHex: randomBytes(32).toString("hex"),
-        logFile: join(root, `${log.label}.log`),
-        relayRealms: admit.map((identity) => identity.realm),
-      })),
-    });
-    const admitPort = opts.demoAdmission ? await freeTcpPort() : null;
-    if (opts.demoSlots && admitPort === null) throw new Error("demo slots need demo admission");
+    if (opts.demoSlots && !opts.demoAdmission) throw new Error("demo slots need demo admission");
+    // Port 0 on the first boot: the relay binds a free port itself and reports it, so no port is chosen and then
+    // released for another process to take (row 742). A restart must keep the routes, so it names the bound ports.
+    const ports: Record<string, number> = Object.fromEntries(logs.map((log) => [log.label, 0]));
+    let admitPort = 0;
+    const seeds = Object.fromEntries(logs.map((log) => [log.label, randomBytes(32).toString("hex")]));
     const slots = opts.demoSlots ? { slotsDir: opts.demoSlots.dir } : null;
-    const boot = () => (admitPort === null ? spawnPilotManifestServer(manifest, PILOT_SCRIPT) : spawnDemoRelayNode(manifest, admitPort, undefined, slots));
+    const boot = () => {
+      const manifest = writePilotManifest({
+        dir: root,
+        manifestName: MANIFEST_NAME,
+        trustedPeers: [...admit, ...(opts.readOnly ?? [])].map((identity) => ({ realm: identity.realm, pubkey: identity.pubkey })),
+        instances: logs.map((log) => ({
+          name: log.label,
+          port: ports[log.label]!,
+          seedHex: seeds[log.label]!,
+          logFile: join(root, `${log.label}.log`),
+          relayRealms: admit.map((identity) => identity.realm),
+        })),
+      });
+      return opts.demoAdmission ? spawnDemoRelayNode(manifest, admitPort, undefined, slots) : spawnPilotManifestServer(manifest, PILOT_SCRIPT);
+    };
     relay = await boot();
+    if (opts.demoAdmission) admitPort = (relay as DemoRelayNode).admitPort;
     const routes: CarrierRoute[] = logs.map((log) => {
       const instance = relay!.instances[log.label];
-      if (!instance || instance.port !== ports[log.label]) throw new Error(`relay did not start ${log.label}`);
+      if (!instance || !(instance.port > 0)) throw new Error(`relay did not start ${log.label}`);
+      ports[log.label] = instance.port;
       return {
         replica: log.replica,
         url: `ws://127.0.0.1:${instance.port}/carrier`,
@@ -143,7 +150,7 @@ export async function startLocalRelay(group: Group, admit: TestIdentity[], opts:
     };
     return {
       routes,
-      admitOrigin: admitPort === null ? null : `http://127.0.0.1:${admitPort}`,
+      admitOrigin: !opts.demoAdmission ? null : `http://127.0.0.1:${admitPort}`,
       slotsReady: (relay as { slotsReady?: string | null }).slotsReady ?? null,
       async restart() {
         await running.kill();

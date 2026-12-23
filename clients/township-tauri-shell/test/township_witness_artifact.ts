@@ -8,6 +8,7 @@ import {
   canonicalBytesForWitnessedSuccessionClaim,
   canonicalOrder,
   carrierOpsToSemanticOps,
+  localOpLogText,
   decodeCarrierOpFrame,
   exportWitnessedSuccessionArtifactJson,
   frontier,
@@ -233,7 +234,7 @@ console.log("  unrelated frontier growth keeps the identical artifact idempotent
   };
   persistedValues.set(
     storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY),
-    JSON.stringify([...orderedOps, laterPost]),
+    localOpLogText([...orderedOps, laterPost]),
   );
   const invoke = witnessInvoke(persistedValues, persistedCalls, { traces: persistedTraces });
   const review = await loadTownshipWitnessReview({ invoke, replica: vector.replica });
@@ -262,7 +263,7 @@ console.log("  a distinct claim persists separately and never replaces the prior
 let distinctArtifactId: string;
 let distinctReview: WitnessedSuccessionReview;
 {
-  persistedValues.set(storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), JSON.stringify(prefixOps));
+  persistedValues.set(storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), localOpLogText(prefixOps));
   const invoke = witnessInvoke(persistedValues, persistedCalls, { traces: persistedTraces });
   const review = await loadTownshipWitnessReview({ invoke, replica: vector.replica });
   assert.ok(review.ok, "expected verified review over the causal prefix");
@@ -694,7 +695,7 @@ function assertNoArtifactWrites(
 
 function seededValues(ops: readonly Op[]): Map<string, string> {
   const values = new Map<string, string>();
-  values.set(storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), JSON.stringify(ops));
+  values.set(storageKey(TOWNSHIP_LOCAL_OP_LOG_KEY), localOpLogText(ops));
   return values;
 }
 

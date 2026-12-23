@@ -10,8 +10,9 @@
 // total) refuses as control_history_limit before the resolver runs (rows 355, 525). Sizes are the compact JSON of each
 // distinct envelope; non-claim: that is a lower bound, so a distributor's padded copy may still exceed a verifier's budget.
 import { verifyEd25519 } from "./signature";
-import { analyzeAuthority, resolveContinuationProfileFromFrames } from "./authority";
-import { base64ToBytes, carrierOpsToSemanticOps, decodeCarrierOpFrame } from "./carrier";
+import { analyzeAuthority, resolveContinuationProfileFromCatalogFrames } from "./authority";
+import { base64ToBytes, carrierOpsToSemanticOps } from "./carrier";
+import { decodeCatalogCarrierOpFrame } from "./treehouse_catalog_frame_reader";
 import type { CarrierOpFrame, CarrierTerm } from "./carrier";
 import { authorCarrierOp, canonicalBase64Bytes, verifyCarrierOp } from "./codec";
 import type { CarrierOpSigner } from "./codec";
@@ -210,7 +211,7 @@ async function derive(replica: string, space: TreehouseCatalogReplacementHistory
   // Plan 316 §3 step 4: the claim's profile fields must be the pin selected at this frozen prefix, not the one the
   // bootstrap was honored under. It runs directly after bootstrap selection, so it outranks the holder, epoch, inventory
   // and cutoff refusals (PR #221 bot finding at the BEAM twin's old line 85).
-  const profile = await resolveContinuationProfileFromFrames({replica, frames: space.frames});
+  const profile = await resolveContinuationProfileFromCatalogFrames({replica, frames: space.frames});
   if (!profile.ok || profile.profileGenesis !== bootstrap.record.profileGenesis || profile.profileId !== bootstrap.record.profileId) {
     return refuse("wrong_catalog_scope");
   }
@@ -449,7 +450,7 @@ function entry(attempt: Prepared | null, status: TreehouseCatalogReplacementStat
 
 type JudgedHistory = NonNullable<Awaited<ReturnType<typeof authenticateJudgedHistory>>>;
 async function authenticateJudgedHistory(replica: string, values: readonly unknown[]) {
-  const frames = structuredClone(values).map(decodeCarrierOpFrame);
+  const frames = structuredClone(values).map(decodeCatalogCarrierOpFrame);
   const ids = new Set(frames.map((frame) => frame.id));
   if (ids.size !== frames.length || frames.some((frame) => frame.replica !== replica || frame.deps.some((dep) => !ids.has(dep)))) return null;
   for (const frame of frames) {
@@ -468,7 +469,7 @@ function judge(frames: readonly CarrierOpFrame[], replica: string) {
   return materialize(treehouseSpaceSchema, ops, new Set(ops.map((op) => op.id)), null, replica);
 }
 async function judgeCandidate(values: readonly unknown[], frame: CarrierOpFrame) {
-  return judge([...values.map(decodeCarrierOpFrame), frame], frame.replica);
+  return judge([...values.map(decodeCatalogCarrierOpFrame), frame], frame.replica);
 }
 function envelopeBytes(frame: CarrierOpFrame): number {
   return new TextEncoder().encode(JSON.stringify({type: "push", ops: [frame]})).length;

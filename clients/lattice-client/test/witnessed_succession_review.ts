@@ -112,7 +112,7 @@ if (legacyGenesis.authority?.type === "genesis") {
       mode: "legacy",
       successorRealm: "successor",
       successor: projection.effectivePolicy.successorPubkey,
-      dormantTicks: 10,
+      dormantTicks: 10n,
     },
   };
 }

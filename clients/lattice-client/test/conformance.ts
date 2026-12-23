@@ -43,7 +43,9 @@ const vecDir = join(here, "vectors");
 const verifier = { verify: verifyEd25519 };
 
 let failures = 0;
-const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+// Ticks are bigints; tag them so 5n never compares equal to 5 or "5".
+const text = (value: unknown) => JSON.stringify(value, (_key, item: unknown) => typeof item === "bigint" ? { bigint: item.toString() } : item);
+const eq = (a: unknown, b: unknown) => text(a) === text(b);
 
 function check(name: string, got: unknown, want: unknown) {
   const ok = eq(got, want);
@@ -51,8 +53,8 @@ function check(name: string, got: unknown, want: unknown) {
   const tag = ok ? "\x1b[32mPASS\x1b[0m" : "\x1b[31mFAIL\x1b[0m";
   console.log(`  ${tag} ${name}`);
   if (!ok) {
-    console.log(`       got : ${JSON.stringify(got)}`);
-    console.log(`       want: ${JSON.stringify(want)}`);
+    console.log(`       got : ${text(got)}`);
+    console.log(`       want: ${text(want)}`);
   }
 }
 
@@ -169,14 +171,14 @@ function stableComparisonValue(value: unknown): unknown {
     return [...value.entries()]
       .map(([key, item]) => [stableComparisonValue(key), stableComparisonValue(item)])
       .sort(([left], [right]) =>
-        compareCodePoints(JSON.stringify(left), JSON.stringify(right)),
+        compareCodePoints(text(left), text(right)),
       );
   }
   if (value instanceof Set) {
     return [...value]
       .map(stableComparisonValue)
       .sort((left, right) =>
-        compareCodePoints(JSON.stringify(left), JSON.stringify(right)),
+        compareCodePoints(text(left), text(right)),
       );
   }
   if (Array.isArray(value)) return value.map(stableComparisonValue);
@@ -303,9 +305,7 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
     const frame = carrierFrames?.find((candidate) => candidate.id === vec.capabilityCase?.beaconOperationId);
     check("horizon vector supplies its signed beacon frame", frame !== undefined, true);
     if (frame !== undefined) {
-      let refused = false;
-      try { decodeCarrierOpFrame(frame); } catch { refused = true; }
-      check("strict frame decoding refuses above-horizon integer", refused, true);
+      check("frame decoding admits the above-horizon integer, so only its op is judged", decodeCarrierOpFrame(frame), frame);
     }
   }
   const ops =
@@ -1123,7 +1123,7 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
         opId,
         holder: "clerk",
         holderPubkey: projection.holderPubkey,
-        atTick: 0,
+        atTick: 0n,
       })),
     );
     check(
@@ -1258,7 +1258,7 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
       testedBoundaryHeartbeat = true;
       boundaryHeartbeat.kind = "command";
       boundaryHeartbeat.authority.atTick =
-        boundarySuccession.authority.proof.atTick - boundaryPolicy.dormantTicks + 1;
+        boundarySuccession.authority.proof.atTick - boundaryPolicy.dormantTicks + 1n;
 
       const scrubbedBoundaryOps = structuredClone(boundaryOps);
       const scrubbedHeartbeat = scrubbedBoundaryOps.find(
@@ -1301,7 +1301,7 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
         localBoundarySuccession !== undefined
       ) {
         localBoundaryHeartbeat.authority.atTick =
-          boundarySuccession.authority.proof.atTick - boundaryPolicy.dormantTicks + 1;
+          boundarySuccession.authority.proof.atTick - boundaryPolicy.dormantTicks + 1n;
         const localBoundaryAuthority = authorityFor(
           vec.schema,
           localBoundaryOps,

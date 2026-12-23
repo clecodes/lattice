@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   carrierOpsToSemanticOps,
+  localOpLogText,
   connectCarrierWebSocket,
   type CarrierOpFrame,
   type CarrierVerifier,
@@ -157,7 +158,7 @@ async function seedNativeTownshipState(
   };
 
   assert.equal(devicePublicKeyBase64.length > 0, true);
-  await kvSet(cdp, TOWNSHIP_LOCAL_OP_LOG_KEY, JSON.stringify(localOps));
+  await kvSet(cdp, TOWNSHIP_LOCAL_OP_LOG_KEY, localOpLogText(localOps));
   await kvSet(cdp, TOWNSHIP_CARRIER_OUTBOX_KEY, JSON.stringify(vector.clientDivergedCarrierOps));
   await kvSet(cdp, TOWNSHIP_DELEGATION_FRAMES_KEY, "[]");
   await kvSet(cdp, TOWNSHIP_CARRIER_PAIRING_KEY, JSON.stringify(peerConfig));

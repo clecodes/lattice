@@ -1,4 +1,14 @@
-import {readFileSync} from "node:fs";
+import assert from "node:assert/strict";
+import {readFileSync,writeFileSync} from "node:fs";
 import {produce,check} from "./catalog_valid_capacity_fixture";
-const consume=process.argv[2]==="consume",bundle=consume?JSON.parse(readFileSync(process.argv[3]!,"utf8")):await produce();
-await check(bundle);console.log(JSON.stringify(consume?{checked:true}:bundle));
+// Both modes go through the file, so the client and the BEAM judge the same wire values.
+const [mode,path]=process.argv.slice(2);
+assert.ok(path!==undefined,"usage: catalog_valid_capacity_peer.ts <produce|consume> <path>");
+if(mode==="produce"){
+ const bundle=await produce();writeFileSync(path,JSON.stringify(bundle),{flag:"wx"});
+ assert.deepEqual(JSON.parse(readFileSync(path,"utf8")),bundle,"capacity bundle must be a lossless JSON value");
+ console.log(JSON.stringify({produced:true}));
+}else{
+ assert.equal(mode,"consume");
+ await check(JSON.parse(readFileSync(path,"utf8")));console.log(JSON.stringify({checked:true}));
+}

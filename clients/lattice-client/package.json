@@ -16,7 +16,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "conformance": "tsx test/conformance.ts && npm run continuation:codec && npm run continuation:authoring",
+    "portable:frames": "tsx --test test/portable_frames.ts && node --stack-size=250 --import tsx test/portable_delegation_chain.ts",
+    "conformance": "tsx test/conformance.ts && npm run portable:frames && npm run continuation:codec && npm run continuation:authoring",
     "continuation:codec": "tsx test/continuation_codec.ts",
     "continuation:authoring": "tsx test/continuation_authoring.ts && tsx test/continuation_dependency_alias.ts",
     "continuation:vectors": "tsx test/support/export_continuation_authoring.ts",
