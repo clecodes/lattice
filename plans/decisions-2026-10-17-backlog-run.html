@@ -5196,6 +5196,25 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Consequence</dt><dd>A grant chained this way ends if the admin&#39;s own General grant is revoked.</dd>
 <dt>Status</dt><dd>Operator confirmed (2026-12-23), on the recommended option.</dd>
 </dl></section>
+<section id="d1026"><h2><span>D-1026</span> Readiness asks each holder twice and keeps no count of storage faults</h2><dl>
+<dt>When</dt><dd>2026-12-23, row 721</dd>
+<dt>Decision</dt><dd>A readiness check asks every manifest holder, checks storage, then asks every holder again. The separate counter that caught a fault raised between two answers is removed.</dd>
+<dt>Consequence</dt><dd>A storage fault raised after its holder gave the second answer may show only in the next check. A check can take about 15 seconds at worst.</dd>
+<dt>Status</dt><dd>Operator confirmed (2026-12-23), on the recommended option.</dd>
+</dl></section>
+<section id="d1027"><h2><span>D-1027</span> Ending a log stops writing and inviting, but never stops taking access away</h2><dl>
+<dt>When</dt><dd>2026-12-23, row 805</dd>
+<dt>Decision</dt><dd>In a log its root has ended, the apps refuse posts, edits, archiving, invitations and admissions. Removing a person still revokes their grants there.</dd>
+<dt>Reason</dt><dd>The judge still counts what a key with a live grant signs after the end. If removal skipped ended threads, a removed person could go on posting there and others would see it.</dd>
+<dt>Status</dt><dd>Assumed under delegation. It narrows D-1014 only for removal; row 805 is still being built.</dd>
+</dl></section>
+<section id="d1028"><h2><span>D-1028</span> Pull request runs of the main CI workflow may be cancelled; main runs never are</h2><dl>
+<dt>When</dt><dd>2026-12-23, row 688 step 5</dd>
+<dt>Decision</dt><dd>A newer push cancels the run it replaces. Every main run has its own group, so main runs no longer wait for each other. One test block in the frozen Township client was changed to match.</dd>
+<dt>Not changed</dt><dd>The final check still runs when a run is cancelled. GitHub counts a skipped required check as passing, so skipping it would be weaker. It can only pass when every job for that commit had already passed.</dd>
+<dt>Consequence</dt><dd>Two Android pilot jobs may overlap and finish out of order. Version codes follow the commit count.</dd>
+<dt>Status</dt><dd>Operator approved the frozen test change (2026-12-23); the rest is assumed under delegation.</dd>
+</dl></section>
 </main>
 </body>
 </html>
