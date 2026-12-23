@@ -2,26 +2,58 @@ name: Popcorn browser proof
 
 on:
   workflow_dispatch:
+  # No path filter: it is judged on the whole pull request diff, so a push that reverts the last matching
+  # change would start no run and leave the superseded one going. The `changes` job decides instead.
   pull_request:
-    paths:
-      - 'apps/lattice_popcorn_spike/**'
-      - 'apps/lattice_core/**'
-      - 'apps/lattice_server/**'
-      - 'mix.exs'
-      - 'mix.lock'
-      - 'config/**'
-      - '.github/workflows/popcorn-spike.yml'
-      - 'apps/lattice_demo/**'
-      - 'apps/lattice_core/lib/lattice/identity.ex'
-      - 'apps/lattice_core/lib/lattice/canonical.ex'
-      - 'apps/lattice_core/lib/lattice/op.ex'
-      - 'apps/lattice_core/lib/lattice/authority/delegation.ex'
 
 permissions:
   contents: read
 
+# A newer push cancels the superseded pull request run; every other run has a group of its own.
+# A group keeps one pending run, so a re-run, which may carry an older commit, stays out of the pull request group.
+concurrency:
+  group: popcorn-${{ github.event_name == 'pull_request' && github.run_attempt == 1 && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  changes:
+    name: Classify changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      popcorn: ${{ steps.classify.outputs.popcorn }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Classify
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          popcorn=false
+          if [ "$EVENT" != "pull_request" ] || [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            popcorn=true
+          else
+            # A failed diff fails the job. --no-renames lists both sides of a move; -z keeps names unquoted.
+            git diff --no-renames --name-only -z "$BASE" "$HEAD" > "$RUNNER_TEMP/changed-paths.txt"
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                apps/lattice_popcorn_spike/*|apps/lattice_core/*|apps/lattice_server/*|apps/lattice_demo/*) popcorn=true ;;
+                mix.exs|mix.lock|config/*|.github/workflows/popcorn-spike.yml) popcorn=true ;;
+              esac
+            done < "$RUNNER_TEMP/changed-paths.txt"
+          fi
+          echo "popcorn=$popcorn" >> "$GITHUB_OUTPUT"
+          echo "popcorn=$popcorn"
+
   browser-proof:
+    needs: changes
+    if: needs.changes.outputs.popcorn == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:

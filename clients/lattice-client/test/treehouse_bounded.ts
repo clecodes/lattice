@@ -265,6 +265,11 @@ if (accepted.ok) {
 }
 const reason = async (p: unknown, over?: Parameters<typeof review>[1]) => { const r = await review(p, over); return r.ok ? "ok" : r.reason; };
 assert.equal(await reason("not json"), "malformed_payload");
+// Row 807: the payload text follows the frame readers' rule for text escapes.
+const noted = (member: string) => JSON.stringify(payload).replace('"note":"n"', () => member);
+assert.equal(await reason(noted(String.raw`"note":"\\ud800"`)), "ok");
+for (const member of [String.raw`"note":"\ud800"`, '"note":"\uD800"', String.raw`"note":"\ud800","note":"n"`])
+  assert.equal(await reason(noted(member)), "malformed_payload", member);
 assert.equal(await reason([]), "malformed_payload");
 assert.equal(await reason({ ...payload, format: "other" }), "malformed_payload");
 assert.equal(await reason({ ...payload, extra: 1 }), "malformed_payload");

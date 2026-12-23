@@ -140,7 +140,7 @@ defmodule LatticeCarrierServer.DemoRelayNodeTest do
             ["--slots-dir", Path.join(dir, "slots"), "--slot-base-port", "65520"],
           [fixture.manifest_path, "--admit-instances", "space", "--admit-port", "0"] ++
             ["--slots-dir", Path.join(dir, "slots")] ++
-            ["--slot-public-origin", "https://demo.example/extra"]
+            ["--slot-base-port", "4220", "--slot-public-origin", "https://demo.example/extra"]
         ] do
       {output, status} = run_script(args)
       assert status == 64, "args #{inspect(args)} exited #{status}:\n#{output}"
@@ -273,7 +273,11 @@ defmodule LatticeCarrierServer.DemoRelayNodeTest do
             ["--slots-dir", ""],
             ["--slots-dir", dir, "--slot-base-port", "70000"],
             ["--slots-dir", dir, "--slot-base-port", "x"],
-            ["--slots-dir", dir, "--slot-public-origin", "http://demo.example"],
+            ["--slots-dir", dir, "--slot-public-origin", "https://demo.example"],
+            ["--slots-dir", dir, "--slot-base-port", "0"] ++
+              ["--slot-public-origin", "https://demo.example"],
+            ["--slots-dir", dir, "--slot-base-port", "4220"] ++
+              ["--slot-public-origin", "http://demo.example"],
             ["--slots-dir"]
           ] do
         {output, status} = Slots.run_script(Slots.demo_script(), base ++ extra)
