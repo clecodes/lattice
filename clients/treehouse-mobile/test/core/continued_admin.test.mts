@@ -14,6 +14,7 @@ import {
   createWitnessedBeaconClaim,
   encodeTreehouseAcceptance,
   liveTreehouseDelegations,
+  memberCapability,
   observeTreehouse,
   reviewContinuationFromFrames,
   signTreehouseAcceptance,
@@ -221,6 +222,39 @@ test("a continued admin that was never admitted holds no General grant to chain 
     assert.equal(admitted.reason, "thread_key_unavailable");
     assert.equal(admitted.signed, 0);
     assert.equal(isMember(phone.store.profile(made.space.replica)!.frames, fresh), false);
+  } finally {
+    await phone.close();
+  }
+});
+
+test("the continued admin hands admin on, and is no longer offered its continuation grant", async () => {
+  const made = await continuedSpace({ admitNominee: true });
+  const phone = await phoneFor(made, true);
+  try {
+    const heir = testIdentity("heir");
+    const admitted = await admit(phone, heir);
+    assert.ok(admitted.ok, JSON.stringify(admitted));
+    const held = () => phone.store.profile(made.space.replica)!.frames;
+    const lookup = (key: TestIdentity) => memberCapability(held(), key.pubkey, made.space.replica,
+      { product: "Treehouse.Space", command: "issue_invitation" });
+    assert.ok(lookup(made.nominee), "offered while the nominee holds admin");
+
+    const moved = await phone.session.transferAdmin(heir.pubkey);
+    assert.ok(moved.ok, JSON.stringify(moved));
+    assert.equal((judged("Treehouse.Space", held()).state as { admin: string }).admin, heir.pubkey);
+    assert.equal(lookup(made.nominee), null);
+    assert.deepEqual(abilityOf(viewReplica(made.space.replica, "Treehouse.Space", held()), made.nominee.pubkey, "issue_invitation"),
+      { allowed: false, reason: "not_holder" });
+    const signsBefore = phone.signs.count;
+    assert.deepEqual(await phone.session.issueInvitation(testIdentity("other").pubkey, made.routes), { ok: false, reason: "not_holder" });
+    assert.equal(phone.signs.count, signsBefore, "refused before any signature");
+
+    const cap = lookup(heir);
+    assert.ok(cap, "offered to the new holder");
+    const invitation = await authorTreehouseCommand({ product: "Treehouse.Space", replica: made.space.replica,
+      deps: heads(held()), signer: heir.signer, capId: cap.id,
+      command: { command: "issue_invitation", recipient: testIdentity("next").pubkey, threads: [made.thread.replica] } });
+    assertHonored("Treehouse.Space", [...held(), invitation], invitation.id);
   } finally {
     await phone.close();
   }

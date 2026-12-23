@@ -158,7 +158,9 @@ the lease fresh, `memberCapability` returns the continuation grant, mobile `abil
 `authorTreehouseIssueInvitation` authors (probe A to D). After the lapsing beacon `grantRefusal` reports
 `lease_expired` (probe A and B). A candidate with no honored succession is still not offered. `Lattice.Sim` and the
 TypeScript judge agree on a command citing the grant when the continuation is refused, honored, revoked, transferred
-and lapsed (`continuation_product_integration_test.exs`), and the app session is exercised in
+and lapsed, and when the nominee cites it after handing admin on (`continuation_product_integration_test.exs`); for
+that last case `memberCapability` returns null, while `treehouseDelegationStates` still lists the grant as unrevoked
+and unexpired. The app session is exercised in
 `test/core/continued_admin.test.mts`. Core only; product UI still cannot create a pin or run a continuation.
 
 The ability projection's `validBeacons: []` (`src/session/projections/abilities.ts:74`) is **not** a lease-lapse

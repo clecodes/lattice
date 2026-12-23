@@ -140,11 +140,18 @@ defmodule Treehouse.ContinuationProductIntegrationTest do
       Sim.transfer(sim, "nominee", "heir", :admin, ops: [:create_thread], expires_epoch: 7)
 
     assert child.parent_id == new_cap.id
-    transferred = checkpoint(Sim.sync_all(transfer_sim), "heir", child.id)
+    transfer_sim = Sim.sync_all(transfer_sim)
+    transferred = checkpoint(transfer_sim, "heir", child.id)
     assert transferred.verdict == nil
 
     transferred =
       Map.merge(transferred, %{label: "transferred", lookup: child.id, state: "usable"})
+
+    # The nominee's own grant stays unrevoked and unexpired after it hands admin on, but BEAM
+    # no longer honors a role-gated command citing it, so the lookup must not offer it.
+    displaced = checkpoint(transfer_sim, "nominee", new_cap.id)
+    assert displaced.verdict == :not_holder
+    displaced = Map.merge(displaced, %{label: "displaced", lookup: nil, state: "usable"})
 
     # A new signed wrapper cannot reuse consent for the preceding acquisition
     # and frontier. Keep the authentic refused operation in the product history.
@@ -217,7 +224,7 @@ defmodule Treehouse.ContinuationProductIntegrationTest do
         adminAction: state.admin_actions,
         holder: Base.encode64(Sim.identity(sim, "nominee").pub),
         acquisition: acquired.id,
-        checkpoints: [refused, orphan, honored, revoked, transferred, lapsed],
+        checkpoints: [refused, orphan, honored, revoked, transferred, displaced, lapsed],
         reasons: %{
           replayed_consent.id => "invalid_continuation_certificate",
           stale.id => "not_holder",

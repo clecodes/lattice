@@ -237,7 +237,7 @@ async function loseStarter(history: VectorHistory, authorPin: typeof authorTreeh
   const continuation = add("continuation", assembled.frame);
   assert.equal(nomineeCap(frames), granted.id, "the honored continuation grant is offered");
   assert.equal(stateOf(frames, granted.id)?.refusal, null);
-  assert.deepEqual(othersOf(frames), others, "no other grant changed");
+  assert.deepEqual(othersOf(frames), others, "the continuation frame changes no other grant's entry");
 
   const createThread = (signer: CarrierOpSigner, capId: string, threadReplica: string, title: string) => authorTreehouseCommand({
     product: "Treehouse.Space", replica, deps: tips(frames), signer, capId, command: { command: "create_thread", threadReplica, title } });

@@ -2,6 +2,7 @@ import { verifyEd25519 } from "./signature";
 import { canonicalBase64Bytes } from "./codec";
 import { carrierDelegationsFromFrames, carrierOpsToSemanticOps } from "./carrier";
 import { compareUtf8 } from "./op";
+import { authorityRole } from "./schema";
 import { authoritySecurity, materialize } from "./materialize";
 import { delegationFrontierRefusal } from "./capability";
 import { frontier } from "./sync";
@@ -206,14 +207,23 @@ function threadScope(ops, reasons) {
  * The delegation naming `publicKey` as audience in `replica`'s frames, optionally one that carries `command`.
  * This generalizes the issuer-root lookup: a joiner's capability is an exact-audience grant, not the root.
  * `product` is required: only usable delegations qualify, so a quarantined, revoked or lapsed grant is never
- * offered. With `command`, the delegation must also grant that operation and every role the command needs.
+ * offered. With `command`, the delegation must also grant that operation and every role the command needs, and
+ * a grant a succession introduced is offered for a role-gated command only to the role's current holder, since
+ * the judge refuses the command from anyone else. Without `command` no role is checked.
  */
 export function memberCapability(frames, publicKey, replica, options) {
     const audience = pubkeyBase64(publicKey);
     const roles = options.command === undefined ? [] : treehouseCommandRoles(options.product, options.command);
-    return honoredDelegations(options.product, frames, replica).find(({ delegation, refusal }) => refusal === null &&
+    let held;
+    const holds = (role) => {
+        const schema = schemaOf(options.product);
+        held ??= materialize(schema, opsOf(options.product, frames)).state;
+        return Object.keys(schema.fields).some((field) => authorityRole(schema, field) === role && held[field] === audience);
+    };
+    return honoredDelegations(options.product, frames, replica).find(({ delegation, refusal, continued }) => refusal === null &&
         delegation.audience === audience && (options.command === undefined ||
-        (delegation.ops.includes(options.command) && roles.every((role) => delegation.roles.includes(role)))))
+        (delegation.ops.includes(options.command) && roles.every((role) => delegation.roles.includes(role)))) &&
+        (!continued || roles.every(holds)))
         ?.delegation ?? null;
 }
 /** Delegations an op authored at the current frontier of `replica` can cite: honored, unrevoked and unexpired. */
@@ -222,8 +232,8 @@ export function liveTreehouseDelegations(product, frames, replica) {
 }
 /**
  * Every delegation the judge honors in `replica` (introduced by an honored frame, and validated or the grant of
- * an honored succession), each once, with the reason an op authored now could not cite it, or null when it is usable. A delegation absent from
- * this list was never honored (invalid, or introduced only by a quarantined frame). `liveTreehouseDelegations`
+ * an honored succession), each once, with the reason an op authored now could not cite it, or null when no
+ * revoke or lapsed lease stops it; who holds a role is not considered. A delegation absent from this list was never honored (invalid, or introduced only by a quarantined frame). `liveTreehouseDelegations`
  * is the null-refusal subset.
  */
 export function treehouseDelegationStates(product, frames, replica) {
@@ -233,13 +243,14 @@ export function treehouseDelegationStates(product, frames, replica) {
             return false;
         seen.add(delegation.id);
         return true;
-    });
+    }).map(({ delegation, refusal }) => ({ delegation, refusal }));
 }
 /**
  * Delegations the reducer's own authority projection honors, each introduced by an honored frame of
  * `replica`: the validated ones, and a succession candidate (a continuation grant or its child) once an honored
- * succession introduces its root, which is the judge's own rule taken at the frontier. Each carries the reason an op authored now could not cite it (`revoked_capability` or `lease_expired`),
- * or null when it is usable. A delegation-shaped term nested elsewhere in a frame body is not authority
+ * succession introduces its root, which is the judge's own rule taken at the frontier. Each carries the reason
+ * an op authored now could not cite it (`revoked_capability` or `lease_expired`), or null, and whether it is a
+ * succession grant (`continued`). A delegation-shaped term nested elsewhere in a frame body is not authority
  * evidence and never appears. A revoke or a lapsed lease leaves the delegation's own frame honored and
  * quarantines only later citing ops, so the quarantine map alone cannot exclude it.
  */
@@ -256,7 +267,8 @@ function honoredDelegations(product, frames, replica) {
         return validation.valid || (validation.reason === "succession_candidate" && validation.successionRootId !== undefined &&
             (security.honoredSuccessionIntroductions.get(validation.successionRootId) ?? []).length > 0);
     }))
-        .map((delegation) => ({ delegation, refusal: delegationFrontierRefusal(delegation.id, security) }));
+        .map((delegation) => ({ delegation, refusal: delegationFrontierRefusal(delegation.id, security),
+        continued: security.delegations.get(delegation.id).validation.valid === false }));
 }
 /**
  * Review one invitation against retained Space frames. The scope returned is the signed scope, every honored

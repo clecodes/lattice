@@ -204,16 +204,18 @@ Newest first.
 ### 2026-12-23 · fix(treehouse): select honored continuation grants (row 757)
 
 A promoted admin (the nominee of a witnessed continuation) can now act in the app session. `lattice-client`'s grant
-lookup offers a continuation grant once an honored succession introduces it, which is the judge's own rule; no judge,
-codec, signed format or mobile product source changed. Added `test/core/continued_admin.test.mts` (4 tests) and
-flipped the founder-loss probe's three expectations.
+lookup offers a continuation grant once an honored succession introduces it, which is the judge's own rule, and for a
+role-gated command only to the role's current holder; no judge, codec, signed format or mobile product source changed.
+Added `test/core/continued_admin.test.mts` (5 tests, one running `transferAdmin` from the continuation grant, judged by
+the TypeScript judge) and flipped the founder-loss probe's three expectations.
 
 Row 758 is only tested, not resolved: without `chainedThreadGrants` (release) no admin can grant new General access,
 and the continued admin is refused `thread_key_unavailable` before any signature. With the flag, an admitted nominee
 admits and a never-admitted one is refused.
 
-Failed before the fix: the 4 new tests (`no_capability`), the combined-pin test and the BEAM-anchored checkpoints.
-After: mobile typecheck 0, Core 565/565, probe scenarios A to E `PROBE_OK`. Tier: Core. No Simulator or device; the
+Failed before the fix: the first 4 new tests (`no_capability`), the combined-pin test and the BEAM-anchored
+checkpoints; the hand-on test and the `displaced` checkpoint failed before the holder condition. After: mobile
+typecheck 0, Core 566/566, probe scenarios A to E `PROBE_OK`. Tier: Core. No Simulator or device; the
 app still cannot create a pin or run a continuation in product UI.
 
 ### 2026-12-22 · test: stop a leaked client and read all of a failed start (row 742 review)

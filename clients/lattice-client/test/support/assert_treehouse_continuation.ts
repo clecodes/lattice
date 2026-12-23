@@ -23,7 +23,7 @@ const assertSigned = async (frames: CarrierOpFrame[]) => {
 await assertSigned(expected.frames);
 // Row 757: at each BEAM checkpoint the TS judge rules on BEAM's own probe command as BEAM did, and the grant
 // lookup offers the cited grant exactly when that command is honored.
-assert.deepEqual(expected.checkpoints.map((c) => c.label), ["refused", "refused_child", "honored", "revoked", "transferred", "lapsed"]);
+assert.deepEqual(expected.checkpoints.map((c) => c.label), ["refused", "refused_child", "honored", "revoked", "transferred", "displaced", "lapsed"]);
 for (const { label, frames, probe, audience, capability, verdict, lookup, state } of expected.checkpoints) {
   await assertSigned([...frames, probe]);
   if (label === "refused_child") {
