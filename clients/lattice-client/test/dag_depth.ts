@@ -244,7 +244,8 @@ function referenceDepth(id: string, byId: Map<string, Op>, cache = new Map<strin
 }
 
 // Counts cached ancestor sets (a Map entry whose key is one of `ids` and whose value is a Set) per
-// Map while `run` executes: the peak number of cached ancestor ids live at once, the peak number of
+// Map while `run` executes: the ids stored with a Set more than once in any Map (a closure computed
+// again), the peak number of cached ancestor ids live at once, the peak number of
 // Maps holding any such entry at once, and the first Map to cache `firstKey` (with whether it was
 // ever cleared). The Map prototype patches are installed inside the `try` and each one that took is
 // restored in `finally`, so a failed installation or a failing `run` never leaks a patch.
@@ -255,6 +256,8 @@ function trackAncestorCaches<T>(ids: ReadonlySet<string>, firstKey: string, run:
   let peakMaps = 0;
   let firstCache: Map<unknown, unknown> | undefined;
   let firstCacheCleared = false;
+  const stored = new Set<string>();
+  const repeated: string[] = [];
   const proto = Map.prototype;
   const originals = { set: proto.set, clear: proto.clear, delete: proto.delete };
   const tracked = (map: Map<unknown, unknown>, key: unknown) => {
@@ -276,6 +279,8 @@ function trackAncestorCaches<T>(ids: ReadonlySet<string>, firstKey: string, run:
       const result = originals.set.call(this, key, value);
       const after = tracked(this, key);
       if (after !== undefined) {
+        if (stored.has(key as string)) repeated.push(key as string);
+        else stored.add(key as string);
         if (firstCache === undefined && key === firstKey) firstCache = this;
         const e = entries.get(this) ?? { count: 0, size: 0 };
         e.count += 1;
@@ -313,7 +318,7 @@ function trackAncestorCaches<T>(ids: ReadonlySet<string>, firstKey: string, run:
   } finally {
     for (const name of installed) (proto as unknown as Record<string, unknown>)[name] = originals[name];
   }
-  return { result, peak, peakMaps, firstCache, firstCacheCleared };
+  return { result, repeated, peak, peakMaps, firstCache, firstCacheCleared };
 }
 
 // The tracker leaves no patch behind when a later patch cannot be installed.
@@ -331,9 +336,9 @@ function trackAncestorCaches<T>(ids: ReadonlySet<string>, firstKey: string, run:
   assert.equal(Map.prototype.delete, native.delete);
 }
 
-// materialize must not hold its judging ancestor cache while the OR-set reducer builds its own: at
-// most one Map holds cached ancestor sets at any moment, and at most one full chain closure of
-// cached ancestor ids is live. This counts cached entries (deterministic), not heap bytes. The Map
+// materialize holds one ancestor cache, filled by the judge and read by the OR-set reducer: no
+// closure is computed twice, at most one Map holds cached ancestor sets at any moment, and at most
+// one full chain closure of cached ancestor ids is live. This counts cached entries (deterministic), not heap bytes. The Map
 // that first caches the beacon's ancestry (filled by analyzeAuthority) is materialize's own and is
 // cleared.
 {
@@ -353,15 +358,15 @@ function trackAncestorCaches<T>(ids: ReadonlySet<string>, firstKey: string, run:
   assert.deepEqual(run.result.state.tags, []);
   assert.deepEqual(run.result.quarantine, [oid(n - 2)]);
   assert.ok(run.firstCache !== undefined, "the authority pass cached the beacon's ancestry");
-  assert.ok(run.firstCacheCleared, "the authority pass's ancestor cache is materialize's, released before reduction");
+  assert.ok(run.firstCacheCleared, "the authority pass's ancestor cache is materialize's, and is released");
+  assert.deepEqual(run.repeated, [], `${run.repeated.length} closures were computed again`);
   assert.equal(run.peakMaps, 1, `${run.peakMaps} ancestor caches were live at once`);
   const closure = (n * (n - 1)) / 2;
   assert.ok(run.peak <= closure, `peak live cached ancestor ids ${run.peak} exceeds one chain closure ${closure}`);
 }
 
 // The same with an application conflict policy, which walks ancestry after the quarantine pass:
-// the judging cache is released only after command conflicts are decided, so conflict resolution
-// never refills it while the OR-set reducer builds its own.
+// conflict resolution and the OR-set reducer read the same cache, which is released after both.
 {
   const schema: ReplicaSchema = { name: "PolicyFixture", fields: { events: { merge: "causal_list" }, tags: { merge: "or_set" } } };
   const n = 300;
@@ -383,6 +388,7 @@ function trackAncestorCaches<T>(ids: ReadonlySet<string>, firstKey: string, run:
   assert.equal(run.result.quarantineReasons.get("q-independent"), "application_conflict");
   assert.ok(run.firstCacheCleared, "materialize released its judging ancestor cache");
   assert.equal(run.peakMaps, 1, `${run.peakMaps} ancestor caches were live at once`);
+  assert.deepEqual(run.repeated, [], `${run.repeated.length} closures were computed again`);
 }
 
 // The OR-set tags materialize returns equal public orSet over the live effects with a fresh index,
@@ -425,7 +431,9 @@ function trackAncestorCaches<T>(ids: ReadonlySet<string>, firstKey: string, run:
       for (const op of ops) if (op.deps.every((d) => included!.has(d)) && rand() < 0.92) included.add(op.id);
     }
 
-    const result = materialize(schema, ops, included);
+    const run = trackAncestorCaches(new Set(ops.map((op) => op.id)), "", () => materialize(schema, ops, included));
+    assert.deepEqual(run.repeated, [], `round ${round}: closures computed again`);
+    const result = run.result;
 
     const quarantined = new Set(result.quarantine);
     const live = result.order.filter((id) => !quarantined.has(id)).map((id) => index(ops).get(id)!);

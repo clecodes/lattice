@@ -1,8 +1,8 @@
 import { cmpHash, compareUtf8 } from "./op";
 import { fieldEffects, isAuthorityField } from "./schema";
-import { index, depth, canonicalOrder } from "./dag";
+import { index, depth, ancestors, canonicalOrder } from "./dag";
 import { isQuarantined } from "./quarantine";
-import { lww, orSet, causalList } from "./crdt/reducers";
+import { lww, orSetWith, causalList } from "./crdt/reducers";
 import { analyzeAuthority } from "./authority";
 import { commandConflicts } from "./policy";
 /**
@@ -78,7 +78,10 @@ export function materialize(schema, ops, included, carrierAuthorityReport = null
         .map((op) => op.id));
     const authorityIncluded = new Set([...inc].filter((id) => !structurallyQuarantined.has(id)));
     const authorityOrder = order.filter((id) => authorityIncluded.has(id));
+    // One ancestor cache for this call, filled by the judge and read by the OR-set reducer, so no
+    // closure is computed twice and two copies of the ancestry are never live. Released after reduction.
     const ancCache = new Map();
+    const ancestorsOf = (id) => ancestors(id, byId, ancCache);
     const depthCache = new Map();
     const depthOf = (id) => depth(id, byId, depthCache);
     let authority;
@@ -135,9 +138,6 @@ export function materialize(schema, ops, included, carrierAuthorityReport = null
         quarantined.add(id);
         quarantineReasons.set(id, reason);
     }
-    // Judging is done with the shared ancestor cache. Release it before reduction, whose OR-set
-    // reducer builds its own, so two full copies of the ancestry are never live at once.
-    ancCache.clear();
     if (carrierAuthorityReport !== null) {
         const localIds = quarantine.filter((id) => carrierAuthorityReport.opIds.has(id) &&
             !structurallyQuarantined.has(id));
@@ -170,7 +170,7 @@ export function materialize(schema, ops, included, carrierAuthorityReport = null
             winners[field] = r.winner;
         }
         else if (spec.merge === "or_set") {
-            state[field] = orSet(fieldOps, byId, schema.name === "Treehouse.Space" || schema.name === "Treehouse.Thread"
+            state[field] = orSetWith(fieldOps, ancestorsOf, schema.name === "Treehouse.Space" || schema.name === "Treehouse.Thread"
                 ? compareTreehouseSetValues
                 : undefined);
         }
@@ -178,6 +178,7 @@ export function materialize(schema, ops, included, carrierAuthorityReport = null
             state[field] = causalList(fieldOps, depthOf);
         }
     }
+    ancCache.clear();
     return { state, quarantine, quarantineReasons, order, winners };
 }
 // Treehouse admits only binary strings and exact two-binary-key Thread maps
