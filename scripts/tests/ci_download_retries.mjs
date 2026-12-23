@@ -38,6 +38,8 @@ function sandbox(t, stubs = {}) {
     stub,
     calls: (prefix = "") => readFileSync(log, "utf8").split("\n").filter((line) => line && line.startsWith(prefix)),
     run(script, args = [], env = {}) {
+      // bash exits non-zero for a missing script, which would satisfy a test that expects a refusal.
+      assert.ok(existsSync(join(SCRIPTS, script)), `${script} is missing`);
       return spawnSync("bash", [join(SCRIPTS, script), ...args], {
         encoding: "utf8",
         timeout: 60_000,
@@ -129,6 +131,7 @@ test("sdk: fails when sdkmanager exits 0 but leaves no NDK", (t) => {
 test("sdk: fails when sdkmanager fails, even with an NDK already there", (t) => {
   const box = androidSandbox(t, `${UNPACK}\nexit 1`);
   assert.notEqual(box.install().status, 0);
+  assert.equal(box.calls("sdkmanager").length, 1);
 });
 
 test("sdk: clears an NDK directory without package.xml before installing, and keeps one with it", (t) => {
@@ -144,7 +147,9 @@ test("sdk: clears an NDK directory without package.xml before installing, and ke
 
 test("sdk: refuses to run without ANDROID_HOME", (t) => {
   const box = androidSandbox(t, UNPACK);
-  assert.notEqual(box.install({ ANDROID_HOME: "" }).status, 0);
+  const run = box.install({ ANDROID_HOME: "" });
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /ANDROID_HOME is not set/);
   assert.equal(box.calls("sdkmanager").length, 0);
 });
 
@@ -289,6 +294,7 @@ test("workflow: both Tauri prerequisite steps use the one script, under a timeou
   assert.deepEqual(runsOf(/libwebkit2gtk/), []);
   const callers = runsOf(/tauri_apt_install\.sh/);
   assert.deepEqual(callers.map(({ job }) => job).sort(), ["treehouse_native_variants", "unit"]);
+  // This bounds the download only. The dpkg install that follows gets what is left of the step cap.
   for (const { job, step } of callers) assertCapped(step, job, downloads);
 });
 
