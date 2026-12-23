@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const WORKFLOWS = fileURLToPath(new URL("../../.github/workflows/", import.meta.url));
 const SCRIPTS = fileURLToPath(new URL("../../.github/scripts/", import.meta.url));
 
@@ -360,5 +361,56 @@ test("workflow: every job that runs Gradle writes the retry properties first", (
       // A condition on the setup step must not be able to skip it while Gradle still runs.
       if (setup.step.if !== undefined) assert.equal(setup.step.if, later.step.if, `${name}: ${later.step.name}`);
     }
+  }
+});
+
+/** Steps that cache anything under a Gradle home. */
+const gradleCaches = steps.filter(({ step }) => String(step.with?.path ?? "").includes(".gradle"));
+const CACHE_SHA = "0057852bfaa89a56745cba8c7296529d2fc39830";
+const ANDROID_CACHE_JOBS = ["treehouse_android_launch", "treehouse_android_preview"];
+const byHalf = (half) => gradleCaches.filter(({ step }) => step.uses === `actions/cache/${half}@${CACHE_SHA}`);
+
+test("cache: only the Treehouse Android jobs cache Gradle, and only the preview job on main saves", () => {
+  const restores = byHalf("restore");
+  const saves = byHalf("save");
+  assert.equal(restores.length + saves.length, gradleCaches.length, "a Gradle cache uses another action");
+  assert.deepEqual(restores.map(({ job }) => job).sort(), ANDROID_CACHE_JOBS);
+  assert.deepEqual(saves.map(({ job }) => job), ["treehouse_android_preview"]);
+  const [save] = saves;
+  assert.equal(
+    save.step.if,
+    `github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gradle_cache.outputs.cache-hit != 'true'`,
+  );
+  assert.equal(save.step.with.key, "${{ steps.gradle_cache.outputs.cache-primary-key }}");
+});
+
+test("cache: both jobs restore the same path and exact key, before Gradle runs", () => {
+  const restores = byHalf("restore");
+  const [save] = byHalf("save");
+  // actions/cache derives the entry version from the path text, so save and restore must agree.
+  for (const { job, index, step } of restores) {
+    assert.equal(step.id, "gradle_cache", job);
+    assert.equal(step.with.path, save.step.with.path, job);
+    assert.equal(step.with.key, restores[0].step.with.key, job);
+    assert.equal(step.with["restore-keys"], undefined, job);
+    const first = runsOf(RUNS_GRADLE).find((later) => later.job === job);
+    assert.ok(index < first.index, job);
+  }
+  assert.equal(save.step.with.path.trim(), "~/.gradle/caches/modules-2");
+  assert.ok(runsOf(RUNS_GRADLE).every((run) => run.job !== save.job || run.index < save.index));
+  // An exclusion pattern does not reach inside a cached directory, so the lock files are removed.
+  const drop = steps.find((s) => s.job === save.job && s.index === save.index - 1);
+  assert.equal(drop.step.if, save.step.if);
+  for (const name of ["modules-2.lock", "gc.properties"]) assert.ok(drop.step.run.includes(`caches/modules-2/${name}`), name);
+});
+
+test("cache: every file pattern in the key matches a tracked file", () => {
+  const { key } = byHalf("restore")[0].step.with;
+  const patterns = [.../hashFiles\(([^)]*)\)/.exec(key)[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
+  assert.ok(patterns.length >= 6);
+  for (const pattern of patterns) {
+    const found = spawnSync("git", ["ls-files", "--", `:(glob)${pattern}`], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(found.status, 0, found.stderr);
+    assert.notEqual(found.stdout.trim(), "", `${pattern} matches no tracked file, so it would never change the key`);
   }
 });

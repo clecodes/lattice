@@ -2,6 +2,9 @@
 // deployment environment and read secrets, and it runs only on main. Every other job in every
 // workflow may do neither.
 //
+// The same job takes no cache either (row 707): what a cache restores was written by another run, and
+// this job signs what it builds. Its only cache input is setup-node's npm download cache.
+//
 // The workflows are parsed with the YAML parser in Ruby's standard library, because Node has none and
 // the repository has no YAML dependency. Ruby is on the hosted Ubuntu runner this test runs on. A file
 // the parser refuses (aliases included) is itself a violation.
@@ -134,6 +137,15 @@ function triggers(on) {
 
 const pinned = (uses) => typeof uses === "string" && (uses.startsWith("./") || /@[0-9a-f]{40}$/.test(uses));
 
+/** True when a step restores or saves a cache, other than setup-node's npm download cache. */
+function caches(step) {
+  if (!isMap(step)) return false;
+  const uses = String(step.uses ?? "").toLowerCase();
+  if (/^(actions\/cache([\/@]|$)|gradle\/actions[\/@]|actions\/setup-java@)/.test(uses)) return true;
+  const input = isMap(step.with) ? step.with.cache : undefined;
+  return input !== undefined && !(uses.startsWith("actions/setup-node@") && input === "npm");
+}
+
 /** Check parsed workflows; returns [{file, rule, detail}]. */
 export function violations(workflows) {
   const out = [];
@@ -152,6 +164,7 @@ export function violations(workflows) {
       const allowed = file === SECRET_JOB.file && name === SECRET_JOB.job;
       if (allowed) {
         if (!mainOnly(job.if)) add("main_only", name);
+        for (const step of job.steps ?? []) if (caches(step)) add("cache", `${name}: ${step.uses}`);
       } else {
         if ("environment" in job) add("environment", name);
         // `secrets:` on a job passes secrets to a reusable workflow (`inherit` passes all of them).
@@ -326,3 +339,23 @@ for (const [label, text] of [
 ]) {
   test(`a workflow the check cannot read is reported: ${label}`, () => assert.deepEqual(rules(text), ["layout"]));
 }
+
+const PIN = "0057852bfaa89a56745cba8c7296529d2fc39830";
+const withPilotStep = (step) => swap("      - run: sign\n", `${step}      - run: sign\n`);
+
+for (const [label, step] of [
+  ["the cache action", `      - uses: actions/cache@${PIN}\n`],
+  ["its restore half", `      - uses: actions/cache/restore@${PIN}\n`],
+  ["its save half", `      - uses: actions/cache/save@${PIN}\n`],
+  ["another letter case", `      - uses: Actions/Cache@${PIN}\n`],
+  ["a Gradle action", `      - uses: gradle/actions/setup-gradle@${PIN}\n`],
+  ["setup-java", `      - uses: actions/setup-java@${PIN}\n`],
+  ["a cache input", `      - uses: some/setup@${PIN}\n        with:\n          cache: gradle\n`],
+  ["a setup-node cache other than npm", `      - uses: actions/setup-node@${PIN}\n        with:\n          cache: yarn\n`],
+]) {
+  test(`a cache in the signing job is reported: ${label}`, () => assert.deepEqual(rules(withPilotStep(step)), ["cache"]));
+}
+
+test("the signing job may keep setup-node's npm cache", () => {
+  assert.deepEqual(rules(withPilotStep(`      - uses: actions/setup-node@${PIN}\n        with:\n          cache: npm\n`)), []);
+});

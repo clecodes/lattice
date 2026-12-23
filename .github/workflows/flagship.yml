@@ -1460,6 +1460,14 @@ jobs:
           npm --prefix clients/lattice-client ci
           npm --prefix clients/lattice-client run build
           npm --prefix clients/treehouse-tauri-shell ci
+      - name: Restore Gradle dependencies
+        # Downloaded dependencies only, under an exact key with no restore-keys (backlog row 707). The
+        # preview job on main writes the entry; no wrapper, NDK or build output is cached.
+        id: gradle_cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: ${{ runner.os }}-gradle-modules-${{ hashFiles('clients/treehouse-tauri-shell/src-tauri/gen/android/**/*.gradle.kts', 'clients/treehouse-tauri-shell/src-tauri/gen/android/settings.gradle', 'clients/treehouse-tauri-shell/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties', 'clients/treehouse-tauri-shell/src-tauri/gen/android/gradle/verification-metadata.xml', 'clients/treehouse-tauri-shell/src-tauri/Cargo.lock', 'tools/android-witness-validator/*.gradle.kts', 'tools/android-witness-validator/gradle/wrapper/gradle-wrapper.properties', 'tools/android-witness-validator/gradle/verification-metadata.xml') }}
       - name: Retry Gradle repository requests
         run: .github/scripts/gradle_download_retries.sh
       - name: Build debug Treehouse APK
@@ -1521,6 +1529,15 @@ jobs:
             clients/treehouse-tauri-shell/src-tauri/gen/android/app/build/test-results/
             clients/treehouse-tauri-shell/src-tauri/gen/android/app/build/reports/
             clients/treehouse-tauri-shell/src-tauri/gen/android/buildSrc/build/test-results/
+      - name: Drop Gradle lock files before saving the cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gradle_cache.outputs.cache-hit != 'true'
+        run: rm -f "$HOME/.gradle/caches/modules-2/modules-2.lock" "$HOME/.gradle/caches/modules-2/gc.properties"
+      - name: Save Gradle dependencies
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gradle_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: ${{ steps.gradle_cache.outputs.cache-primary-key }}
 
   treehouse_android_launch:
     # Row 192: the compile job never starts the app, so the wry main-pipe panic that killed every
@@ -1559,6 +1576,13 @@ jobs:
           npm --prefix clients/lattice-client ci
           npm --prefix clients/lattice-client run build
           npm --prefix clients/treehouse-tauri-shell ci
+      - name: Restore Gradle dependencies
+        # The entry the preview job on main writes (backlog row 707). This job never saves it.
+        id: gradle_cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: ${{ runner.os }}-gradle-modules-${{ hashFiles('clients/treehouse-tauri-shell/src-tauri/gen/android/**/*.gradle.kts', 'clients/treehouse-tauri-shell/src-tauri/gen/android/settings.gradle', 'clients/treehouse-tauri-shell/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties', 'clients/treehouse-tauri-shell/src-tauri/gen/android/gradle/verification-metadata.xml', 'clients/treehouse-tauri-shell/src-tauri/Cargo.lock', 'tools/android-witness-validator/*.gradle.kts', 'tools/android-witness-validator/gradle/wrapper/gradle-wrapper.properties', 'tools/android-witness-validator/gradle/verification-metadata.xml') }}
       - name: Retry Gradle repository requests
         run: .github/scripts/gradle_download_retries.sh
       - name: Build debug Treehouse APK for the emulator
