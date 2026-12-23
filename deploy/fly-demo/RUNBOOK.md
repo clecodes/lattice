@@ -615,8 +615,8 @@ It can:
 - Possibly fence slots. Locally (macOS, load average above 200, not Fly), filling all 16 slots
   at once from empty with about 40 KB ops to the 512 KiB cap made some relays pass the 4 s
   persistence deadline (`persistence_timeout`) in each of three runs; such a slot then answers
-  `unavailable` until it has proven its storage again (below). The same fill with a 64 KiB ceiling did not time out in
-  three runs, and one slot at a time stayed near 100 ms per relay. The cause is not isolated
+  `unavailable` until it has proven its storage again (below). The same fill with a 64 KiB
+  ceiling did not time out in three runs, and one slot at a time stayed near 100 ms per relay. The cause is not isolated
   and it is not measured on Fly.
 
 It cannot:

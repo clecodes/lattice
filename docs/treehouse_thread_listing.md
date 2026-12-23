@@ -104,10 +104,11 @@ acknowledged; resending it answers as a duplicate. There is no unfence command.
 
 An operator is still needed when the file holds any other history (the holder stays fenced
 and leaves it untouched), when the release gate is closed or invalid (no more retries in
-that incarnation), or when storage keeps failing. That takes a controlled release restart
-with verified disk restore in a new incarnation. Keep single-process ownership, stop the old VM before another process uses its paths,
-and preserve the failed attempt's evidence. A worker must reauthorize its old-owner lease
-after acquiring the target lock, so it cannot begin late effects under a replacement owner.
+that incarnation), when a holder exited while fenced or with a write in flight (the gate
+keeps refusing its replacement), or when storage keeps failing. That takes a controlled
+release restart with verified disk restore in a new incarnation. Keep single-process
+ownership, stop the old VM before another process uses its paths, and preserve the failed
+attempt's evidence. A worker must reauthorize its old-owner lease after acquiring the target lock, so it cannot begin late effects under a replacement owner.
 Do not claim a clean drain receipt for an ambiguous or still-running writer.
 
 `listed` is a checked observation at particular frontiers. Later admission, revocation,
