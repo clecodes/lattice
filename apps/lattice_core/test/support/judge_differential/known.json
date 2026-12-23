@@ -1,123 +1,11 @@
 [
   {
-    "class": "arity",
-    "kind": "cross",
-    "label": "reason",
-    "row": 767,
-    "records": 1,
-    "digest": "895c3258b23a44d0c08400ef4e73e741512c98efbb9c34406117ee9a4fa48632"
-  },
-  {
-    "class": "arity",
-    "kind": "cross",
-    "label": "reason+state",
-    "row": 767,
-    "records": 7,
-    "digest": "ac2a40eabd6d327abe9d89e2835b977afd08e68833cba06144c54da82a709a24"
-  },
-  {
-    "class": "arity",
-    "kind": "cross",
-    "label": "verdict+reason",
-    "row": 768,
-    "records": 20,
-    "digest": "ea9c89132b26ec048a420d3d949d8ecdde16507d6f56abffe3adac28c515996a"
-  },
-  {
-    "class": "arity",
-    "kind": "cross",
-    "label": "verdict+reason+state",
-    "row": 768,
-    "records": 20,
-    "digest": "64458fb05e35f47a5b913b428b02df66cd81d68456eb6dc441dcabba99933044"
-  },
-  {
-    "class": "cap",
-    "kind": "cross",
-    "label": "reason",
-    "row": 767,
-    "records": 32,
-    "digest": "0cde72b9f03aea652088c02d8839c1a82829c997639d338fcae17a1d9f312b0b"
-  },
-  {
-    "class": "cap",
-    "kind": "cross",
-    "label": "verdict+reason",
-    "row": 768,
-    "records": 36,
-    "digest": "fec6aedf9bf7b585c66e1f61362fb301079df02fa2541fd30b89ba28cb3494c7"
-  },
-  {
-    "class": "cap",
-    "kind": "cross",
-    "label": "verdict+reason+state",
-    "row": 768,
-    "records": 20,
-    "digest": "1f9af9ac0813994ff9b18b7605f9ea4e24028970e96a13d5c1425143e355da06"
-  },
-  {
-    "class": "delegation",
-    "kind": "cross",
-    "label": "decode+verdict+reason",
-    "row": 769,
-    "records": 1,
-    "digest": "bc69085ca573d7681f93442f7d66fe9c62eca4dadeaef5a4d903329083bd803f"
-  },
-  {
     "class": "delegation",
     "kind": "cross",
     "label": "decode+verdict+reason+state",
     "row": 769,
-    "records": 33,
-    "digest": "2ef24474c1fb2c04da5b230f8f5bb6cc3bd933e16db1bff46283936c63db8b93"
-  },
-  {
-    "class": "delegation",
-    "kind": "cross",
-    "label": "verdict+reason",
-    "row": 768,
-    "records": 15,
-    "digest": "011ab826f03ef65b5385f60cbe56d9b0ee026d561c5e7ddc57edcc3e052c4e82"
-  },
-  {
-    "class": "deps",
-    "kind": "beam_variant",
-    "label": "verdict+reason",
-    "row": 717,
-    "records": 1,
-    "digest": "eba1193c6e2696e6e2cd963279968c52e2a616990c70c27d836b4273c81dd532"
-  },
-  {
-    "class": "deps",
-    "kind": "peer_variant",
-    "label": "verdict+reason",
-    "row": 717,
-    "records": 1,
-    "digest": "eba1193c6e2696e6e2cd963279968c52e2a616990c70c27d836b4273c81dd532"
-  },
-  {
-    "class": "genesis",
-    "kind": "cross",
-    "label": "decode+verdict+reason+state",
-    "row": 767,
-    "records": 11,
-    "digest": "ccd72126df4caa7b79e43a928a2e51ed22c539c46edc4888e1f271ae5e969a11"
-  },
-  {
-    "class": "genesis",
-    "kind": "cross",
-    "label": "verdict+reason+state",
-    "row": 767,
-    "records": 22,
-    "digest": "ce5c9c8b6176671b78dd8c4f45a3ced3c019ed8995200ac434f4de63f6fe7385"
-  },
-  {
-    "class": "map",
-    "kind": "cross",
-    "label": "decode+verdict+reason+state",
-    "row": 767,
-    "records": 32,
-    "digest": "33c8dc762689978913dd7167ea956a29c23a1c30a2b7832e6af2ad5fe3e3623f"
+    "records": 28,
+    "digest": "455c6cab13146f7fb2f012906e4a79307f5969f48040242ccccb4a9059fabe99"
   },
   {
     "class": "map",
@@ -128,75 +16,27 @@
     "digest": "26e9e847e5c15f3e780e133a661c98f56d4898a9872d6e5402eab71fdf6c48c6"
   },
   {
-    "class": "map",
-    "kind": "peer_variant",
-    "label": "decode+verdict+reason+state",
-    "row": 767,
-    "records": 32,
-    "digest": "33c8dc762689978913dd7167ea956a29c23a1c30a2b7832e6af2ad5fe3e3623f"
-  },
-  {
-    "class": "text",
-    "kind": "cross",
-    "label": "decode",
-    "row": 767,
-    "records": 7,
-    "digest": "1ea1ab45c9cfb870399ce2ff76e01f6f4d80de5f6d1d26a2336a9bc751af8524"
-  },
-  {
-    "class": "text",
-    "kind": "cross",
-    "label": "reason",
-    "row": 767,
-    "records": 14,
-    "digest": "1a69f9a727c8d6e029ea7cc38d97a4dc58a3c45bbc384653049a11744d09cd14"
-  },
-  {
     "class": "text",
     "kind": "cross",
     "label": "state",
     "row": 770,
-    "records": 11,
-    "digest": "77618abb1479b7f092099c7ffe7a6e482348c7abe309715188d35860c8430c6c"
+    "records": 7,
+    "digest": "9e7cdb9f3fc16db59dde06c4452a74bb1ca571d94bfde9e703042ea5a3af4c73"
   },
   {
-    "class": "text",
+    "class": "uint",
     "kind": "cross",
     "label": "verdict+reason",
-    "row": 767,
-    "records": 10,
-    "digest": "244272cf1c1eaec63a279aa503d4453afe6f4eecd8c1691589b1aae29b8127e7"
+    "row": 769,
+    "records": 8,
+    "digest": "32230e4a2f33e9782037312a5cf69ff92704f90aaf19d0d7e26e4f1143d66e63"
   },
   {
-    "class": "text",
+    "class": "uint",
     "kind": "cross",
     "label": "verdict+reason+state",
-    "row": 767,
-    "records": 8,
-    "digest": "1aac341bf396796e2053920afa9d27d9ea52b02600f6bffe493fa62e12949396"
-  },
-  {
-    "class": "uint",
-    "kind": "cross",
-    "label": "decode+verdict+reason+state",
     "row": 769,
-    "records": 53,
-    "digest": "12d5796305d7d7bd4a588a08896640537803611db2779db8ae7640f37cf25171"
-  },
-  {
-    "class": "uint",
-    "kind": "cross",
-    "label": "reason",
-    "row": 767,
-    "records": 3,
-    "digest": "136fb7cffdcd03d327f899f8190c91ab8c0be582e4d16960e15d9b6c633dd811"
-  },
-  {
-    "class": "uint",
-    "kind": "cross",
-    "label": "verdict+reason",
-    "row": 767,
-    "records": 2,
-    "digest": "5f6a6124d58e3d3442d8f5bc90680cce0c6b0de3b0b56f6fcc9e40ebcce6fdbf"
+    "records": 12,
+    "digest": "ee771345f19fa4ae742e009bda25f9e3b2ade9c0262186e366a9441f6ea234a9"
   }
 ]

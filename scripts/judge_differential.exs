@@ -5,8 +5,7 @@
 # Options: --seeds 101,202  --class LABEL  --case ID  --known PATH|none  --out DIR
 #          --peer node|planted|beam
 #
-# --case replays one case id. A case of a seed outside the committed seed list needs that
-# seed as well: --seeds 909 --case 909/text/3.
+# --case replays one case id; the id names its own seed, inside the committed list or not.
 #
 # Exit codes: 0 every disagreement is pinned, 1 a disagreement, count or pinned document
 # digest outside the allowlist (with --case: any cross-runtime disagreement; the allowlist

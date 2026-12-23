@@ -25,7 +25,10 @@ defmodule JudgeDifferential.Runner do
     * why a frame is not authentic: a hash mismatch, a bad signature and a verifier that
       threw all appear as `authentic: false`;
     * the authority side tables (`holder_epochs`, `policies`, `audit`, `requests`);
-    * the materializer's winners and canonical order.
+    * the materializer's winners and canonical order;
+    * ops that do not depend on an op only one runtime admits: every later op of a case waits
+      for the odd op, so where one runtime refuses it, the later ones are pending there;
+    * the state an op wrote when a later op of the same case overwrites it.
 
   The summary holds only class labels, kinds, labels, counts, digests and case ids.
   Case ids go to `detail.json` in the run's own directory, whose path the summary prints;
@@ -58,14 +61,17 @@ defmodule JudgeDifferential.Runner do
   @spec declared() :: map()
   def declared, do: @declared
 
-  @doc "Run with command-line style `argv`. Returns `{exit_code, output_lines}`."
-  @spec run([String.t()]) :: {0 | 1 | 2, [String.t()]}
-  def run(argv) do
-    opts = parse(argv)
+  @doc """
+  Run with command-line style `argv`. Returns `{exit_code, output_lines}`. `clock` gives the
+  milliseconds the peer's deadline is measured in; a test passes its own.
+  """
+  @spec run([String.t()], (-> integer())) :: {0 | 1 | 2, [String.t()]}
+  def run(argv, clock \\ fn -> System.monotonic_time(:millisecond) end) do
+    opts = argv |> parse() |> Keyword.put(:clock, clock)
     out_dir = opts |> out_dir() |> Path.expand()
     work = work_dir(out_dir)
 
-    seeds = Enum.uniq(opts[:seeds] || load_seeds().seeds)
+    seeds = Enum.uniq(opts[:seeds] || case_seeds(opts[:case]) || load_seeds().seeds)
     filtered = opts[:class] != nil or opts[:case] != nil
 
     built =
@@ -163,6 +169,17 @@ defmodule JudgeDifferential.Runner do
     end)
     |> Keyword.update(:class, nil, &String.split(&1, ","))
     |> Keyword.put_new(:peer, "node")
+  end
+
+  # A seeded case id starts with its seed, so the id alone is enough to replay a case, also
+  # one of a seed outside the committed list. A fixed or planted case needs no seed.
+  defp case_seeds(nil), do: nil
+
+  defp case_seeds(id) do
+    case Integer.parse(id) do
+      {seed, "/" <> _} -> [seed]
+      _ -> []
+    end
   end
 
   defp out_dir(opts) do
@@ -268,7 +285,7 @@ defmodule JudgeDifferential.Runner do
     case opts[:peer] do
       "beam" -> {BeamJudge.judge_file(corpus_path, out_path), :ok}
       "planted" -> {PlantedPeer.transform(beam), :ok}
-      "node" -> run_node(opts[:node], corpus_path, out_path)
+      "node" -> run_node(opts, corpus_path, out_path)
     end
   end
 
@@ -282,9 +299,10 @@ defmodule JudgeDifferential.Runner do
     {beam, peer, status}
   end
 
-  defp run_node(node_path, corpus_path, out_path) do
+  defp run_node(opts, corpus_path, out_path) do
     File.rm(out_path)
-    node = node_path || System.find_executable("node")
+    clock = opts[:clock]
+    node = opts[:node] || System.find_executable("node")
 
     case node && spawn_peer(node, corpus_path, out_path) do
       nil ->
@@ -300,7 +318,7 @@ defmodule JudgeDifferential.Runner do
             _ -> nil
           end
 
-        status = await_port(port, os_pid, System.monotonic_time(:millisecond) + @peer_timeout)
+        status = await_port(port, os_pid, clock.() + @peer_timeout, clock)
 
         problem =
           case status do
@@ -330,18 +348,18 @@ defmodule JudgeDifferential.Runner do
   # The deadline is fixed when the peer starts and checked on every pass, and again when
   # the exit status arrives, so output already queued from a wedged peer cannot carry the
   # loop past it and a status seen after the deadline is not a clean exit.
-  defp await_port(port, os_pid, deadline) do
-    remaining = deadline - System.monotonic_time(:millisecond)
+  defp await_port(port, os_pid, deadline, clock) do
+    remaining = deadline - clock.()
 
     if remaining <= 0 do
       stop_port(port, os_pid)
     else
       receive do
         {^port, {:data, _}} ->
-          await_port(port, os_pid, deadline)
+          await_port(port, os_pid, deadline, clock)
 
         {^port, {:exit_status, status}} ->
-          if System.monotonic_time(:millisecond) > deadline, do: :late, else: status
+          if clock.() > deadline, do: :late, else: status
       after
         remaining -> stop_port(port, os_pid)
       end
@@ -489,7 +507,9 @@ defmodule JudgeDifferential.Runner do
     }
   end
 
-  defp compare(%{"cases" => cases}, beam, peer) do
+  # Public for the test that both kinds of record are kept for one variant.
+  @doc false
+  def compare(%{"cases" => cases}, beam, peer) do
     beam_by = index(beam)
     peer_by = index(peer)
 

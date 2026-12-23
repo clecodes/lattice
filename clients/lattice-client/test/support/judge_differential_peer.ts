@@ -5,8 +5,8 @@
 // The BEAM writes the corpus and judges it. This peer judges the same bytes with the
 // production TypeScript stages and appends one JSON Lines report line per case variant, as
 // it goes, so a crash loses one case and not the run. Each frame is the base64 of the exact
-// JSON text of one frame; it is parsed here with `JSON.parse`, so nothing crosses the
-// boundary already decoded.
+// JSON text of one frame; it is parsed here with the reader the client's pull path uses, so
+// nothing crosses the boundary already decoded.
 //
 // The projection functions are exported so a test can check them directly; `main` runs only
 // when this file is the entry point.
@@ -26,6 +26,7 @@ import {
   verifyEd25519,
 } from "../../src/index";
 import type {CarrierOpFrame, Op, ReplicaSchema} from "../../src/index";
+import {parseCarrierMessage} from "../../src/wire_json";
 
 interface Variant {name: string; frames: string[]}
 interface Case {id: string; class: string; profile: string; replica: string; variants: Variant[]}
@@ -144,12 +145,20 @@ function schemaFor(corpus: Corpus, profile: string): ReplicaSchema {
   return schema;
 }
 
+// The client reads frames as part of a carrier message, and its rule for number spellings
+// applies to a message that carries ops, so the frame text is read inside one.
+function parseFrame(text: string): unknown {
+  const {ops} = parseCarrierMessage(`{"type":"ops","ops":[${text}]}`) as {ops: unknown[]};
+  if (ops.length !== 1) throw new Error("not one JSON value");
+  return ops[0];
+}
+
 interface Admitted {entry: FrameEntry; frame: CarrierOpFrame | null}
 
 async function admit(text: string, profile: string): Promise<Admitted> {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
+    parsed = parseFrame(text);
   } catch {
     return {entry: {parse: false, admit: false, authentic: null, id: null}, frame: null};
   }

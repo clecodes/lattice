@@ -256,11 +256,10 @@ defmodule Lattice2.JudgeDifferentialTest do
     argv = ["--peer", "beam", "--class", "deps", "--seeds", "101,505", "--known", "none"]
     {code, lines, detail} = run(dir, argv)
 
-    # The kept history differs between its variants inside the BEAM (row 717), once.
-    assert code == 1
+    assert code == 0
     assert "corpus duplicates dropped=2" in lines
     assert detail["dropped"] == ["505/deps/0", "505/deps/15"]
-    assert "class deps: 30 cases, 1 disagreements" in lines
+    assert "class deps: 30 cases, 0 disagreements" in lines
   end
 
   test "a negative seed builds a corpus the BEAM judge agrees with itself on", %{tmp_dir: dir} do
@@ -315,6 +314,17 @@ defmodule Lattice2.JudgeDifferentialTest do
     assert code == 1
     assert "class chain: #{length(Corpus.chain_spec())} cases, 0 disagreements" in lines
     assert detail["harness"] == []
+  end
+
+  test "a case id of a seed outside the committed list is enough to replay it", %{tmp_dir: dir} do
+    refute 909 in seed_list()
+
+    for id <- ["909/text/3", "-1/baseline/0"] do
+      {code, lines, _} = run(dir, ["--peer", "beam", "--case", id])
+
+      assert code == 0
+      assert "case #{id}: no cross-runtime disagreement (allowlist not consulted)" in lines
+    end
   end
 
   test "an unpinned disagreement prints the record ids needed to replay it", %{tmp_dir: dir} do
@@ -419,6 +429,19 @@ defmodule Lattice2.JudgeDifferentialTest do
     assert doc["ops"] |> Map.values() |> Enum.all?(&(&1["verdict"] in ~w(honoured quarantined)))
   end
 
+  test "a value or key the BEAM projection cannot represent is a project crash, not a guess" do
+    texts = baseline_texts()
+
+    for state <- [%{title: 1.5}, %{title: [make_ref()]}, %{title: ~D[2026-01-01]}, %{7 => "x"}] do
+      steps = %{BeamJudge.steps() | state: fn _module, _log -> state end}
+      doc = BeamJudge.judge_texts(Township.Matter, texts.replica, texts.frames, steps)
+
+      assert doc["crash"] == "project"
+      assert doc["state"] == nil
+      assert doc["ops"] != %{}
+    end
+  end
+
   test "a key is tagged apart from text and other bytes, on the BEAM" do
     key = :binary.copy(<<7>>, 32)
     gated = BeamJudge.project_state(Toolshed.Tool, %{holder: key}, %{})["field"]["holder"]
@@ -449,6 +472,29 @@ defmodule Lattice2.JudgeDifferentialTest do
 
     assert in_analyze["ops"] |> Map.values() |> Enum.map(& &1["verdict"]) |> Enum.uniq() ==
              ["accepted"]
+  end
+
+  test "a cross-runtime difference is kept beside the variant differences inside each runtime" do
+    line = fn variant, title ->
+      state = %{"field" => %{"title" => ["b", title]}, "holder" => %{}}
+
+      %{"case" => "a/b/0", "variant" => variant, "crash" => nil}
+      |> Map.merge(%{"state" => state})
+      |> Map.merge(%{"frames" => [], "ops" => %{}})
+    end
+
+    variants = [%{"name" => "base"}, %{"name" => "other"}]
+    kase = %{"id" => "a/b/0", "class" => "baseline", "variants" => variants}
+    beam = [line.("base", "00"), line.("other", "01")]
+    peer = [line.("base", "00"), line.("other", "02")]
+
+    records = Runner.compare(%{"cases" => [kase]}, beam, peer).records
+
+    assert Enum.sort(Enum.map(records, &{&1["variant"], &1["kind"], &1["label"]})) == [
+             {"other", "beam_variant", "state"},
+             {"other", "cross", "state"},
+             {"other", "peer_variant", "state"}
+           ]
   end
 
   describe "a stand-in peer process" do
@@ -490,6 +536,58 @@ defmodule Lattice2.JudgeDifferentialTest do
 
       assert code == 2
       assert "harness: peer report: 1 lines without the report shape" in lines
+    end
+
+    test "that repeats a line is a harness failure", %{tmp_dir: dir} do
+      lines = baseline_lines()
+      script = stub_peer(dir, report(lines ++ [hd(lines)]))
+
+      {code, out, detail} = run(dir, stub_argv(script, @baseline_argv))
+
+      assert code == 2
+      assert detail["harness"] == ["peer report: 1 repeated variant lines"]
+      assert "harness: peer report: 1 repeated variant lines" in out
+    end
+
+    test "that writes a line for a variant not in the corpus is a harness failure",
+         %{tmp_dir: dir} do
+      lines = baseline_lines()
+
+      for unknown <- [%{"case" => "nothing/here/0"}, %{"variant" => "other"}] do
+        script = stub_peer(dir, report(lines ++ [Map.merge(hd(lines), unknown)]))
+        {code, _out, detail} = run(dir, stub_argv(script, @baseline_argv))
+
+        assert code == 2
+        assert detail["harness"] == ["peer report: 1 lines for no variant of the corpus"]
+      end
+    end
+
+    # The clock is the test's own, so neither test waits for or depends on real time.
+    test "whose exit status arrives after the deadline is a harness failure", %{tmp_dir: dir} do
+      script = stub_peer(dir, report(baseline_lines()))
+      argv = stub_argv(script, @baseline_argv) ++ ["--out", dir]
+
+      # Readings: the start, the wait for output, and the arrival of the exit status.
+      {code, lines} = Runner.run(argv, clock([0, 0, 600_001]))
+      assert code == 2
+      assert "harness: peer exited after the deadline" in lines
+
+      {code, _lines} = Runner.run(argv, clock([0, 0, 600_000]))
+      assert code == 0
+    end
+
+    test "that never stops writing is stopped at the deadline", %{tmp_dir: dir} do
+      script = Path.join(dir, "endless.sh")
+      sh = System.find_executable("sh")
+      File.write!(script, "#!#{sh}\nwhile echo output; do :; done\n")
+      File.chmod!(script, 0o755)
+
+      # Each reading is 100 seconds after the one before it, and output is always waiting.
+      argv = stub_argv(script, @baseline_argv) ++ ["--out", dir]
+      {code, lines} = Runner.run(argv, clock(Enum.map(0..7, &(&1 * 100_000))))
+
+      assert code == 2
+      assert "harness: peer exited with status :timeout" in lines
     end
 
     test "that omits a key whose value is null is a harness failure", %{tmp_dir: dir} do
@@ -609,49 +707,6 @@ defmodule Lattice2.JudgeDifferentialTest do
       assert [%{"kind" => "cross", "label" => "crash+decode+state"}] = detail["buckets"]
     end
 
-    test "a cross-runtime difference is reported beside a within-BEAM variant difference",
-         %{tmp_dir: dir} do
-      # A deps case whose base and some other variant already differ inside the BEAM.
-      lines = BeamJudge.judge_corpus(Corpus.build([101], classes: ["deps"]))
-      by = Enum.group_by(lines, & &1["case"])
-
-      {id, variant} =
-        Enum.find_value(by, fn {id, [base | rest]} ->
-          Enum.find_value(rest, fn other ->
-            if verdicts(other) != verdicts(base), do: {id, other["variant"]}
-          end)
-        end) || flunk("no deps case differs between variants inside the BEAM")
-
-      # The stand-in agrees with the BEAM everywhere except one verdict and one state field
-      # of that variant.
-      peer =
-        Enum.map(by[id], fn
-          %{"variant" => ^variant} = line ->
-            [op | _] = line["ops"] |> Map.keys() |> Enum.sort()
-            [field | _] = line["state"]["field"] |> Map.keys() |> Enum.sort()
-
-            line
-            |> put_in(["state", "field", field], ["b", "00"])
-            |> update_in(
-              ["ops", op, "verdict"],
-              &if(&1 == "honoured", do: "pending", else: "honoured")
-            )
-
-          line ->
-            line
-        end)
-
-      script = stub_peer(dir, report(peer))
-      {code, out, detail} = run(dir, stub_argv(script, ["--seeds", "101", "--case", id]))
-
-      assert code == 1
-      kinds = MapSet.new(detail["records"], &{&1["variant"], &1["kind"], &1["label"]})
-      assert Enum.any?(kinds, &match?({^variant, "beam_variant", _}, &1))
-      assert MapSet.member?(kinds, {variant, "cross", "verdict+state"})
-
-      assert "record case=#{id} variant=#{variant} kind=cross label=verdict+state" in out
-    end
-
     test "that cannot be started is a harness failure", %{tmp_dir: dir} do
       missing = Path.join(dir, "no-such-peer")
 
@@ -694,6 +749,51 @@ defmodule Lattice2.JudgeDifferentialTest do
         assert code == 0
         assert detail["records"] == []
         assert "class baseline: 8 cases, 0 disagreements" in lines
+      end
+    end
+
+    test "reads a number spelling in a frame as the BEAM does", ctx do
+      unless ctx[:skip] do
+        corpus = Corpus.build([101], classes: ["baseline"])
+        kase = Enum.find(corpus["cases"], &(&1["profile"] == "matter"))
+        [first | rest] = hd(kase["variants"])["frames"]
+        text = Base.decode64!(first)
+        spelled = String.replace(text, ~s("v":1}), ~s("v":1.0}))
+        assert spelled != text
+
+        variant = %{"name" => "base", "frames" => [Base.encode64(spelled) | rest]}
+        corpus = %{corpus | "cases" => [%{kase | "variants" => [variant]}]}
+
+        [beam] = BeamJudge.judge_corpus(corpus)
+        [peer] = run_peer(ctx, corpus)
+
+        assert hd(beam["frames"])["admit"] == false
+        assert peer["frames"] == beam["frames"]
+      end
+    end
+
+    test "names the stage that threw, and keeps the verdicts delivery reached", ctx do
+      unless ctx[:skip] do
+        corpus = Corpus.build([101], classes: ["baseline"])
+        kase = Enum.find(corpus["cases"], &(&1["profile"] == "matter"))
+        [honest] = run_peer(ctx, %{corpus | "cases" => [kase]})
+        assert honest["crash"] == nil
+
+        # A schema of a product whose command decoders were not used is refused by the
+        # judging; one with no fields at all breaks the call where no error names the stage.
+        for {schema, stage} <- [
+              {%{"name" => "Treehouse.Space", "fields" => %{}}, "analyze"},
+              {%{"name" => "T"}, "materialize"}
+            ] do
+          profiles = %{"matter" => %{"schema" => schema}}
+          [line] = run_peer(ctx, %{corpus | "cases" => [kase], "profiles" => profiles})
+
+          assert line["crash"] == stage
+          assert line["frames"] == honest["frames"]
+          assert line["state"] == nil
+          assert Map.keys(line["ops"]) == Map.keys(honest["ops"])
+          assert line["ops"] |> Map.values() |> Enum.all?(&(&1["verdict"] == "accepted"))
+        end
       end
     end
 
@@ -792,6 +892,35 @@ defmodule Lattice2.JudgeDifferentialTest do
     end
   end
 
+  # The report lines of the peer script itself for `corpus`.
+  defp run_peer(ctx, corpus) do
+    base = Path.join(ctx.tmp_dir, "peer-#{System.unique_integer([:positive])}")
+    File.write!(base <> ".json", Json.encode(Map.take(corpus, ["format", "cases", "profiles"])))
+    client = Path.expand("../../../../clients/lattice-client", __DIR__)
+    script = "test/support/judge_differential_peer.ts"
+    args = ["--import", "tsx", script, base <> ".json", base <> ".jsonl"]
+    {"", 0} = System.cmd(ctx.node, args, cd: client, stderr_to_stdout: true)
+    {lines, []} = Runner.read_lines(base <> ".jsonl")
+    lines
+  end
+
+  # A clock that returns `readings` in turn, then its last one again and again.
+  defp clock(readings) do
+    {:ok, agent} = Agent.start_link(fn -> readings end)
+
+    fn ->
+      Agent.get_and_update(agent, fn
+        [last] -> {last, [last]}
+        [now | rest] -> {now, rest}
+      end)
+    end
+  end
+
+  defp seed_list do
+    path = Path.expand("../support/judge_differential/seeds.json", __DIR__)
+    path |> File.read!() |> Jason.decode!() |> Map.fetch!("seeds")
+  end
+
   # Runs `body` in Node with `peer` (the peer module) and `input` (decoded from `input`)
   # bound, and decodes the JSON it prints.
   defp run_ts(ctx, input, body) do
@@ -823,8 +952,6 @@ defmodule Lattice2.JudgeDifferentialTest do
     frames = Enum.map(hd(kase["variants"])["frames"], &Base.decode64!/1)
     %{replica: kase["replica"], frames: frames}
   end
-
-  defp verdicts(line), do: Map.new(line["ops"], fn {id, v} -> {id, v["verdict"]} end)
 
   defp frames_of(corpus),
     do: for(c <- corpus["cases"], do: Enum.map(c["variants"], & &1["frames"]))

@@ -204,7 +204,7 @@ defmodule JudgeDifferential.BeamJudge do
   The state projection of `module`'s `state` and the analysis `holders`:
   `%{"field" => %{name => tree}, "holder" => %{role => tree}}`. Every key is kept, nothing
   is filtered by the schema, and a missing key is simply not there. Raises when two keys
-  would share one name.
+  would share one name, and for a key or a value of a kind `tree/1` has no exact form for.
   """
   @spec project_state(module(), map(), map()) :: map()
   def project_state(module, state, holders) do
@@ -235,8 +235,10 @@ defmodule JudgeDifferential.BeamJudge do
 
   defp to_text(name) when is_atom(name), do: Atom.to_string(name)
   defp to_text(name) when is_binary(name), do: name
-  defp to_text(name), do: inspect(name)
+  defp to_text(_name), do: raise(ArgumentError, "a state key that is not a name")
 
+  # Typed tree of a value. A value of any other kind has no exact form here, so it raises
+  # and the variant is a `project` crash, as in the TypeScript peer: never a best guess.
   @doc false
   def tree(nil), do: ["a", "nil"]
   def tree(value) when is_boolean(value), do: ["a", Atom.to_string(value)]
@@ -254,5 +256,5 @@ defmodule JudgeDifferential.BeamJudge do
     ["m", Enum.sort_by(pairs, fn [k, _] -> Json.encode(k) end)]
   end
 
-  def tree(value), do: ["x", inspect(value)]
+  def tree(_value), do: raise(ArgumentError, "a value the projection cannot represent")
 end

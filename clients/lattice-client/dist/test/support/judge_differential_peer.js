@@ -5,8 +5,8 @@
 // The BEAM writes the corpus and judges it. This peer judges the same bytes with the
 // production TypeScript stages and appends one JSON Lines report line per case variant, as
 // it goes, so a crash loses one case and not the run. Each frame is the base64 of the exact
-// JSON text of one frame; it is parsed here with `JSON.parse`, so nothing crosses the
-// boundary already decoded.
+// JSON text of one frame; it is parsed here with the reader the client's pull path uses, so
+// nothing crosses the boundary already decoded.
 //
 // The projection functions are exported so a test can check them directly; `main` runs only
 // when this file is the entry point.
@@ -14,6 +14,7 @@ import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { carrierOpsToSemanticOps, decodeCarrierCommandJudgeFrame, decodeCarrierOpFrame, materialize, TreehouseDecoderProductError, V01UnvalidatedAuthorityError, treehouseCommandDecoders, treehouseSpaceSchema, verifyCarrierOp, verifyEd25519, } from "../../src/index";
+import { parseCarrierMessage } from "../../src/wire_json";
 const verifier = {
     verify: async (author, bytes, signature) => verifyEd25519(signature, bytes, Buffer.from(author, "base64")),
 };
@@ -123,10 +124,18 @@ function schemaFor(corpus, profile) {
         throw new Error(`no schema for profile ${profile}`);
     return schema;
 }
+// The client reads frames as part of a carrier message, and its rule for number spellings
+// applies to a message that carries ops, so the frame text is read inside one.
+function parseFrame(text) {
+    const { ops } = parseCarrierMessage(`{"type":"ops","ops":[${text}]}`);
+    if (ops.length !== 1)
+        throw new Error("not one JSON value");
+    return ops[0];
+}
 async function admit(text, profile) {
     let parsed;
     try {
-        parsed = JSON.parse(text);
+        parsed = parseFrame(text);
     }
     catch {
         return { entry: { parse: false, admit: false, authentic: null, id: null }, frame: null };
