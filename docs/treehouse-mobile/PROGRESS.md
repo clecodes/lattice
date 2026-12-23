@@ -92,7 +92,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Review fixes not run on a device | the M1a.7 fix round (lifecycle reconcile, blocking carry-over, re-sync order, adoption notice, export guard, removed placeholder) is Core only; the stage 3 screenshots predate it. The M1 closing round's fixes (custody, re-sync pointer order, malformed-row Export, removed-phase footer and abilities, post-signing pre-judge, in-batch dedupe, re-invite phase, stale confirmation, stale re-sync alert, audit comparison and grant matching, demo label, self-check fence) are Core only, apart from what the closing simulator run lists in the Log | M1b |
 | A failed carry-over left behind by re-sync | after a confirmed re-sync the fresh store skips the M0 snapshot, so unsent M0 posts that failed their check stay only in the untouched M0 file | 04 |
 | ReplicaDb handles never closed | `openAppSession` opens one expo-sqlite handle per store and `close()`/`resync()` do not close it; repeated role switches or re-syncs leak handles | M1b |
-| Leaving an unjoined invitation (rows 666, 635, 661) is Core only | never seen on a Simulator or device (expo-sqlite, the button, the dialog). A key the admin admitted whose phone never saw it can still leave; a new invitation is then refused `already_admitted`, and pasting the first offer again is the way back. Unsent posts in rows a damaged store cannot read are not counted. A removed member whose record predates `wasMember`, was taken back by a replacement offer and has unreadable history could leave. Old store files are never reclaimed. A valid manifest naming a different Space than the held one still reaches `history_invalid` (Re-sync recovers) | rows 666, 635 |
+| Leaving an unjoined invitation (rows 666, 635, 661) is Core only | never seen on a Simulator or device (expo-sqlite, the button, the dialog). A key the admin admitted whose phone never saw it can still leave; a new invitation is then refused `already_admitted`, and pasting the first offer again is the way back. Unsent posts in rows a damaged store cannot read are not counted, and membership is not judged from a Space with an unreadable row or from a store that cannot open (also one that fails only this time). A removed member whose record predates `wasMember`, was taken back by a replacement offer and has unreadable history could leave. Old store files are never reclaimed. A valid manifest naming a different Space than the held one still reaches `history_invalid` (Re-sync recovers) | rows 666, 635 |
 | Dev detail line after re-sync | the demo bar's "store N" keeps the old epoch until relaunch (dev only) | M1b |
 | Carry-over re-verifies on every launch | idempotent, but re-verifies the whole store on top of the session's own verify-on-open; cost not measured | M1b |
 | Unsent posts in a failed store | re-sync opens a fresh store; unsent posts in the failed one are neither re-sent nor exported (D-31 covers the Space only). The confirmation copy says so | 04 |
@@ -200,6 +200,15 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 ## Log
 
 Newest first.
+
+### 2026-12-23 · fix(treehouse-mobile): judge a discard from the held frames when history fails (rows 661, 666, 635)
+
+- A damaged Thread row made the session `history_invalid`, which hid that the held Space showed this key a
+  member, and Leave succeeded. `AppSession.heldPhase()` now judges the key from the store's frames. A saved
+  Group whose open throws refuses `storage_failed` with nothing written, where it went on to discard.
+- Tests: the damaged-Thread case failed first. New cases cover the failed open, an offer under review while a
+  discard is unfinished, and another key's unsent entry; the admitted, ready and removed panels are now given
+  `canDiscard`. Ran: Core suite (594/594); `tsc --noEmit` clean. Tier: Core. Not run: Simulator, device.
 
 ### 2026-12-23 · test(treehouse-mobile): press an unfinished discard again (rows 666, 635)
 

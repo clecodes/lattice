@@ -78,7 +78,7 @@ const Down = class extends WebSocket {
   }
 } as unknown as typeof globalThis.WebSocket;
 
-async function launch(phone: Phone, fault = new FaultPlan(), opts: { relayDown?: boolean } = {}): Promise<Launched> {
+async function launch(phone: Phone, fault = new FaultPlan(), opts: { relayDown?: boolean; failOpen?: boolean } = {}): Promise<Launched> {
   const custody = keychainCustody(faultyKeys(phone.disks.keys, fault), { random: () => Uint8Array.from(phone.seed) });
   const local = faultyLocal(phone.disks.local, fault);
   const deps: AppSessionDeps = {
@@ -104,6 +104,11 @@ async function launch(phone: Phone, fault = new FaultPlan(), opts: { relayDown?:
     local,
     now: () => Date.now(),
     async openGroup(group) {
+      // One open that fails, as a store interrupted while opening does.
+      if (opts.failOpen) {
+        opts.failOpen = false;
+        throw new Error("replica_store_open_interrupted");
+      }
       const identity = custody.identity(group.localRealm);
       if (!identity) throw new Error("identity_unavailable");
       if (app) await app.close();
@@ -112,6 +117,7 @@ async function launch(phone: Phone, fault = new FaultPlan(), opts: { relayDown?:
     },
     freshStoreEpoch: (publicKey) => freshStoreEpoch(deps, publicKey),
     unsentCount: () => app?.unsentCount() ?? 0,
+    heldPhase: () => app?.heldPhase() ?? null,
   });
   await ceremony.resume();
   return {
@@ -419,6 +425,89 @@ test("held frames that show this key a member refuse the discard", { timeout: 18
   }
 });
 
+test("held frames that show this key a member refuse the discard when a Thread row is unreadable", { timeout: 180_000 }, async () => {
+  const w = await wrongGroup();
+  let joiner: Launched = w.joiner;
+  try {
+    assert.ok((await adminA.ceremony.scanAcceptance(joiner.ceremony.state().acceptance!)).ok);
+    assert.ok((await adminA.ceremony.admit(w.key)).ok);
+    for (let i = 0; i < 100; i++) {
+      const waited = await adminA.ceremony.waitAdmissionOnRelay(w.key);
+      if (waited.ok && waited.value) break;
+      await pause(100);
+    }
+    assert.ok((await joiner.ceremony.session()!.syncNow()).ok);
+    assert.equal(joiner.ceremony.session()!.read().status.phase, "member");
+    assert.equal(joiner.ceremony.state().step, "acceptance_shown");
+    await joiner.close();
+    const raw = nodeSqliteDb(join(w.phone.dir, replicaStoreName(w.key, 0)));
+    await raw.runAsync("UPDATE frame SET json = '{' WHERE replica = ?", a.group.thread.replica);
+    raw.close();
+    joiner = await launch(w.phone, new FaultPlan(), { relayDown: true });
+    assert.equal(joiner.ceremony.session()!.read().status.phase, "history_invalid");
+    await refusesDiscard(joiner, w.key);
+  } finally {
+    await joiner.close();
+  }
+});
+
+test("a saved Group that fails to open refuses the discard, and the next press reads it", { timeout: 120_000 }, async () => {
+  const w = await wrongGroup();
+  await w.joiner.close();
+  await queueUnsent(w.phone, w.slot);
+  // The relaunch's open fails, and then the first press's.
+  const opts = { relayDown: true, failOpen: true };
+  const joiner = await launch(w.phone, new FaultPlan(), opts);
+  try {
+    assert.equal(joiner.ceremony.session(), null);
+    opts.failOpen = true;
+    const before = saved(joiner, w.key);
+    assert.deepEqual(await joiner.ceremony.discardGroup(), { ok: false, reason: "storage_failed" });
+    assert.equal(saved(joiner, w.key), before, "group, record and epoch unchanged");
+    await refusesDiscard(joiner, w.key);
+    assert.equal(joiner.ceremony.state().discardBlocked, true);
+  } finally {
+    await joiner.close();
+  }
+});
+
+test("while a discard is unfinished, an offer under review is neither confirmed nor replaced", { timeout: 120_000 }, async () => {
+  const w = await wrongGroup();
+  const { joiner } = w;
+  try {
+    // Back before the acceptance, where only the discard's own guard refuses the same Group's offer.
+    const { acceptance: _dropped, ...record } = joiner.local.ceremony(JOINER_CEREMONY_ID)!;
+    await joiner.local.saveCeremony(JOINER_CEREMONY_ID, { ...record, step: "invitation_verified" });
+    assert.ok((await joiner.ceremony.reviewOffer(w.offerA)).ok, "under review");
+    joiner.local.setSetting = async () => {
+      throw new Error("disk");
+    };
+    assert.deepEqual(await joiner.ceremony.discardGroup(), { ok: false, reason: "storage_failed" });
+    const pending = saved(joiner, w.key);
+    assert.deepEqual(await joiner.ceremony.confirmOffer(), { ok: false, reason: "not_open" });
+    assert.equal(saved(joiner, w.key), pending, "the record is not rewritten");
+    assert.deepEqual(await joiner.ceremony.reviewOffer(w.offerA), { ok: false, reason: "not_open" });
+  } finally {
+    await joiner.close();
+  }
+});
+
+test("a key that does not match the held history is not offered the discard", { timeout: 120_000 }, async () => {
+  const w = await wrongGroup();
+  await w.joiner.close();
+  // An unsent entry authored by another key: identity_mismatch, judged before the unsent count.
+  await queueUnsent(w.phone, w.slot, poolIdentity(a.takeSlot()).signer);
+  const joiner = await launch(w.phone, new FaultPlan(), { relayDown: true });
+  try {
+    await refusesDiscard(joiner, w.key);
+    assert.equal(joiner.ceremony.state().discardBlocked, false);
+    assert.deepEqual(await joiner.ceremony.checkAdmitted(), { ok: false, reason: "identity_mismatch" });
+    assert.equal(joiner.ceremony.state().canDiscard, false);
+  } finally {
+    await joiner.close();
+  }
+});
+
 test("an admitted or ready record, and a removed member with a replacement offer, are never discarded", { timeout: 240_000 }, async () => {
   const slot = a.takeSlot();
   const phone = new Phone(slotSeed(slot));
@@ -455,7 +544,7 @@ test("an admitted or ready record, and a removed member with a replacement offer
 });
 
 /** A post signed by this phone's key that it never sent, saved straight into its Thread's outbox. */
-async function queueUnsent(phone: Phone, slot: number) {
+async function queueUnsent(phone: Phone, slot: number, signer = poolIdentity(slot).signer) {
   const store = new SqliteReplicaStore(async () => nodeSqliteDb(join(phone.dir, replicaStoreName(poolIdentity(slot).pubkey, 0))));
   await store.open();
   const frames = store.profile(a.group.thread.replica)!.frames;
@@ -465,7 +554,7 @@ async function queueUnsent(phone: Phone, slot: number) {
       product: "Treehouse.Thread",
       replica: a.group.thread.replica,
       deps: heads(frames),
-      signer: poolIdentity(slot).signer,
+      signer,
       capId: "never-granted",
       command: { command: "post", text: "not sent" },
     }),
@@ -514,7 +603,8 @@ test("the join screen offers to leave only an unjoined invitation, and only the 
     assert.equal(last(view(step, { canDiscard: true })), JOIN_DISCARD_GROUP_ACTION, step);
     assert.ok(!joinScreen(view(step)).actions.some((x) => x.id === JOIN_DISCARD_GROUP_ACTION), step);
   }
-  for (const v of [view("admitted"), view("ready"), view("admitted", { refusal: "member_removed" })])
+  const canDiscard = true;
+  for (const v of [view("admitted", { canDiscard }), view("ready", { canDiscard }), view("admitted", { canDiscard, refusal: "member_removed" })])
     assert.ok(!joinScreen(v).actions.some((x) => x.id === JOIN_DISCARD_GROUP_ACTION));
 
   let calls = 0;

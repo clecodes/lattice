@@ -95,6 +95,7 @@ export async function startOwnKeyJoiner(env: Pick<DemoCeremonyEnv, "admitOrigin"
     },
     freshStoreEpoch: async () => assert.fail("no discard in this environment"),
     unsentCount: () => 0,
+    heldPhase: () => null,
   });
   await ceremony.resume();
   const close = async () => {

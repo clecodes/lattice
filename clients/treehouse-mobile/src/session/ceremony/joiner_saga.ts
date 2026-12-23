@@ -5,6 +5,7 @@ import { ceremonyRefusal, ok, refuse } from "../outcomes";
 import type { Outcome } from "../outcomes";
 import type { KeyCustody } from "../ports";
 import { relayAccess } from "../projections/link_status";
+import type { SessionPhase } from "../projections/session_status";
 import type { TreehouseSession } from "../session";
 import { routesForOffer, validateJoinerRealm } from "./offer_routes";
 import { atOrAfter, JOINER_CEREMONY_ID, JOINER_STEPS } from "./types";
@@ -34,6 +35,8 @@ export interface JoinerPorts {
   freshStoreEpoch(publicKey: string): Promise<number>;
   /** Posts and other commands the open store holds that the relay has not acknowledged. */
   unsentCount(): number;
+  /** This key's phase as the open store's frames show it, also when history fails; null when they cannot say. */
+  heldPhase(): SessionPhase | null;
 }
 
 export interface OfferReview {
@@ -546,15 +549,23 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
         discardBlocked = false;
         if (!discarding()) {
           if (!discardable()) return refuse("not_open");
-          // Best effort: the newest frames may show this key admitted. A relay that refuses or is away, and a
-          // store that cannot open, do not keep a never-admitted key in the Group.
+          // An open that throws has read nothing, so nothing is judged and the discard waits for the next press. A
+          // store that cannot open is not this case: its session opens with history_invalid and holds nothing.
+          let opened: Outcome<TreehouseSession, CeremonyRefusal>;
           try {
-            const opened = await openSaved();
-            if (opened.ok) await sync(opened.value);
+            opened = await openSaved();
+          } catch {
+            return refuse("storage_failed");
+          }
+          if (!opened.ok) return opened;
+          // Best effort: the newest frames may show this key admitted. A relay that refuses or is away does not
+          // keep a never-admitted key in the Group.
+          try {
+            await sync(opened.value);
           } catch {
             // Judged below on whatever is held.
           }
-          const phase = session?.read().status.phase;
+          const phase = ports.heldPhase();
           if (phase === "member" || phase === "removed" || phase === "identity_mismatch") return refuse("not_open");
           if (ports.unsentCount() > 0) {
             discardBlocked = true;

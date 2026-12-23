@@ -181,6 +181,7 @@ async function connectJoiner(
     },
     freshStoreEpoch: (publicKey) => freshStoreEpoch(appDeps(store), publicKey),
     unsentCount: () => opened?.unsentCount() ?? 0,
+    heldPhase: () => opened?.heldPhase() ?? null,
   });
   // Resume opens the saved Group's session when the ceremony is at routes_saved or later.
   await ceremony.resume();

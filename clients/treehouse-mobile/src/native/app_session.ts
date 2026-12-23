@@ -4,6 +4,9 @@ import type { LocalStore, SavedGroup } from "../local/local_store";
 import { carryOverLegacyProfiles } from "../session/carry_over";
 import type { CarryOverResult } from "../session/carry_over";
 import type { Clock, HeldProfile, KeyCustody, RelayLink, RouteConfig, TreehouseProduct } from "../session/ports";
+import { viewReplica } from "../session/projections/replica_view";
+import { projectSessionStatus } from "../session/projections/session_status";
+import type { SessionPhase } from "../session/projections/session_status";
 import { createFeedRelayLink, createTreehouseSession, waitingIds } from "../session/session";
 import type { FeedRelayLinkOptions, TreehouseSession } from "../session/session";
 import { sessionRouteValidators, SPACE_PREFIX, THREAD_PREFIX } from "../session/route_validators";
@@ -98,6 +101,12 @@ export interface AppSession {
    * (which are empty when history fails). What an unreadable replica holds cannot be counted.
    */
   unsentCount(): number;
+  /**
+   * The session phase of this key as the held frames show it, also when history fails (the read models then report
+   * history_invalid before they look at the Space). Judged from the store and only used to refuse a discard, so it
+   * takes the frames unverified. Null when the held Space cannot be judged.
+   */
+  heldPhase(): SessionPhase | null;
   /** Closes the session, then the replica database handle once its queued writes have settled. */
   close(): Promise<void>;
 }
@@ -332,6 +341,21 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
       return run;
     },
     unsentCount: () => store.replicas().reduce((n, r) => n + waitingIds(store.profile(r.replica), null).length, 0),
+    heldPhase() {
+      const held = store.replicas().map((r) => ({ ...r, profile: store.profile(r.replica) }));
+      const space = held.find((r) => r.product === "Treehouse.Space");
+      try {
+        return projectSessionStatus({
+          custody: "available",
+          myKey: identity.publicKeyBase64,
+          history: { ok: true },
+          space: space ? viewReplica(space.replica, space.product, space.profile?.frames ?? []) : null,
+          held,
+        }).phase;
+      } catch {
+        return null;
+      }
+    },
     async close() {
       closed = true;
       await closeAll();

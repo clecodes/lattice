@@ -13,7 +13,7 @@ import { identityFromSeed } from "../support/group_fixture";
 
 const seed = () => new Uint8Array(randomBytes(32));
 /** No guard here leaves a Group. */
-const noDiscard = { freshStoreEpoch: async () => assert.fail("no discard"), unsentCount: () => 0 };
+const noDiscard = { freshStoreEpoch: async () => assert.fail("no discard"), unsentCount: () => 0, heldPhase: () => null };
 const SPACE = "replica:treehouse:space:AAAAAAAAAAAAAAAA";
 
 /** Disks holding another key's ceremony at acceptance_shown and the Group it saved. */

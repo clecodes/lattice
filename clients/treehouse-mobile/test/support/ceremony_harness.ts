@@ -191,6 +191,7 @@ export async function launchJoiner(disks: PhoneDisks, seed: Uint8Array, fault = 
     // Memory disks have no store epochs: a discard is tested over real files (join_discard.test.mts).
     freshStoreEpoch: async () => assert.fail("this harness cannot discard a Group"),
     unsentCount: () => 0,
+    heldPhase: () => null,
   });
   await ceremony.resume();
   return { ceremony, local, fault, close: () => ceremony.close() };

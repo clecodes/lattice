@@ -583,9 +583,11 @@ The phone side of the G-2 demo shortcut. It ships in no release build: only the 
   Treehouse replica's product from its name, so a stored row that contradicts it is read as the name says.
 - **Leaving an unjoined invitation (rows 666, 635, 661).** `JoinerCeremony.discardGroup()` serves a key that
   was never admitted: a record at `routes_saved`, `invitation_verified` or `acceptance_shown` without
-  `wasMember`, which `save()` sets from `admitted` on. It opens and syncs once, best effort, and refuses
-  `not_open` when the held frames show this key `member` or `removed`, or when the open store holds commands
-  the relay has not acknowledged. Then it writes, in order: the record with `discardTo` (the first later epoch
+  `wasMember`, which `save()` sets from `admitted` on. It opens the saved Group (an open that throws refuses
+  `storage_failed`), syncs once, best effort, and refuses `not_open` when the held frames show this key
+  `member`, `removed` or `identity_mismatch`, or when the open store holds commands the relay has not
+  acknowledged. `AppSession.heldPhase()` judges the key from the held Space frames in the store, so a damaged
+  Thread (`history_invalid`) does not hide it. Then it writes, in order: the record with `discardTo` (the first later epoch
   whose store holds no replica), `replicaStoreEpochs`, no saved Group, and the record at `request_shown`. A
   relaunch finishes a record that has `discardTo` before anything opens. No replica row, frame or key is
   deleted or rewritten; the old store file stays and the app has no way back to it. Both fields are in the
