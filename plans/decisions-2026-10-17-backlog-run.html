@@ -5149,6 +5149,27 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Reason</dt><dd>The repository is public, and the tool would show how to produce differences that are not fixed yet.</dd>
 <dt>Status</dt><dd>Assumed under delegation, following D-1005.</dd>
 </dl></section>
+<section id="d1019"><h2><span>D-1019</span> A demo slot answers a route only from its live listen socket</h2><dl>
+<dt>When</dt><dd>2026-12-23, rows 677 to 679 (PR #332)</dd>
+<dt>Decision</dt><dd>The route reads the port from the socket that Ranch holds, and answers 503 when it finds anything unexpected. This relies on private state of Ranch 2.2 and must be checked at each Ranch upgrade. Every boot syncs every directory above the slots directory. The runbook removes slot files only after a boot with slots off.</dd>
+<dt>Rejected</dt><dd>Asking Ranch for its status, which can say running without a socket.</dd>
+<dt>Left open</dt><dd>Rows 810 and 811. Slots stay off until rows 677 to 679 and 703 are done.</dd>
+<dt>Status</dt><dd>Assumed under delegation.</dd>
+</dl></section>
+<section id="d1020"><h2><span>D-1020</span> Re-runs never share a cancellation group with pull request pushes</h2><dl>
+<dt>When</dt><dd>2026-12-23, rows 688 and 725 (PR #333)</dd>
+<dt>Decision</dt><dd>In the formal and popcorn workflows, only the first attempt of a pull request run can be cancelled by a newer push. Every re-run, main run and manual run has its own group. Popcorn starts on every pull request and a short job decides whether its browser proof is needed. A change that touches nothing the Treehouse native matrix builds from skips that matrix.</dd>
+<dt>Cost</dt><dd>A newer push does not cancel a re-run, which can waste some CI minutes and loses no evidence.</dd>
+<dt>Waiting</dt><dd>The same rule for the flagship workflow needs the operator to approve one changed test block in the frozen Township client.</dd>
+<dt>Status</dt><dd>Assumed under delegation, except the flagship part, which waits for the operator.</dd>
+</dl></section>
+<section id="d1021"><h2><span>D-1021</span> A fenced holder proves its storage in place, then accepts writes again</h2><dl>
+<dt>When</dt><dd>2026-12-23, row 721 (PR #334)</dd>
+<dt>Decision</dt><dd>After a write with an unknown outcome, the holder retries from 1 second up to every 60 seconds. It accepts writes again only when the file equals the served log or that one write, byte for byte, and those bytes have been written and synced again. Any other content leaves the file alone and the holder fenced.</dd>
+<dt>Readiness</dt><dd>A fence in a published log during a readiness check answers 503. A fence after the last read is reported by the next check. Demo slots do not affect readiness.</dd>
+<dt>Rejected</dt><dd>Restarting the holder: the new one would serve whatever the file holds without comparing it to what was acknowledged, and would drop readers. An operator-only command, which still needs a person. Accepting any valid log found on disk, which could accept a rolled-back history.</dd>
+<dt>Status</dt><dd>Assumed under delegation. A third finding about a fence raised during a readiness check goes to the operator (rule 3).</dd>
+</dl></section>
 </main>
 </body>
 </html>
