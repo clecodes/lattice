@@ -469,6 +469,20 @@ async function founderWorld(threadCount, archive = []) {
         signer: leaseHolder, capId: leasedId, command: { command: "post", text: "late" } });
     assert.equal(observeTreehouse("Treehouse.Thread", opsOf("Treehouse.Thread", [...lapsedFrames, latePost])).quarantineReasons.get(latePost.id), "lease_expired");
     console.log("PASS a leased grant is never offered once a valid beacon passes its epoch");
+    // The member grant carries no lease, so a leased grant is no parent for it: refused before anything is signed.
+    {
+        let signs = 0;
+        const counted = { publicKey: founderSigner.publicKey, sign: (bytes) => { signs += 1; return founderSigner.sign(bytes); } };
+        const leasedFull = await authorTownshipDelegation({ replica: leaseThread, deps: frontier(opsOf("Treehouse.Thread", leaseBase)),
+            audiencePubkey: leaseHolder.publicKey, parentId: leaseRoot.id, ops: ["post", "author_edit", "author_tombstone"], roles: [], live: false,
+            expiresEpoch: 3, signer: founderSigner });
+        const threadFrames = { ...world.threads, [leaseThread]: [...leaseBase, leasedFull] };
+        assert.notEqual(memberCapability(threadFrames[leaseThread], leaseHolder.publicKey, leaseThread, { command: "post", product: "Treehouse.Thread" }), null);
+        await assert.rejects(authorTreehouseAdmitAndGrant({ signer: counted, replica: world.replica, frames: spaceFrames, threadFrames, acceptance,
+            threadSigners: { [leaseThread]: leaseHolder } }), /^Error: no_capability$/);
+        assert.equal(signs, 0);
+        console.log("PASS a leased Thread grant is not used as the parent of a member grant");
+    }
     // A delegation-shaped term nested inside a signed but inert authority body is not authority evidence: it
     // never counts as a member grant, so it cannot suppress the real grant, and it is never offered.
     const inertThread = admitted.grants.find((grant) => grant.replica !== revokedGrant.replica).replica;
