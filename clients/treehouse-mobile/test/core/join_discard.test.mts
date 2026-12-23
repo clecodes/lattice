@@ -306,7 +306,27 @@ for (const [tag, mode, old] of CRASHES)
     }
   });
 
-test("a discard that cannot write stays pending, opens nothing, and the next press finishes it", { timeout: 120_000 }, async () => {
+test("a press whose write fails leaves the discard pending, and the next press finishes it", { timeout: 120_000 }, async () => {
+  const w = await wrongGroup();
+  const { joiner } = w;
+  try {
+    const setSetting = joiner.local.setSetting;
+    joiner.local.setSetting = async () => {
+      throw new Error("disk");
+    };
+    assert.deepEqual(await joiner.ceremony.discardGroup(), { ok: false, reason: "storage_failed" });
+    assert.equal(joiner.local.ceremony(JOINER_CEREMONY_ID)?.discardTo, 1);
+    assert.equal(joiner.ceremony.state().canDiscard, true);
+    joiner.local.setSetting = setSetting;
+    assert.deepEqual(await joiner.ceremony.discardGroup(), { ok: true, value: null });
+    assert.equal(epochOf(joiner, w.key), 1, "the saved epoch is reused");
+    assert.equal(joiner.local.group(), null);
+  } finally {
+    await joiner.close();
+  }
+});
+
+test("a relaunch whose write fails opens nothing and stays pending", { timeout: 120_000 }, async () => {
   const w = await wrongGroup();
   await w.joiner.close();
   let joiner = await launch(w.phone, new FaultPlan({ tag: "epoch", mode: "before" }));

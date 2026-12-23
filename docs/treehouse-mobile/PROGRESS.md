@@ -201,6 +201,13 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-23 · test(treehouse-mobile): press an unfinished discard again (rows 666, 635)
+
+- One new `join_discard.test.mts` case presses Leave again after a failed write; the relaunch case is renamed
+  to what it does. No app code changed.
+- Ran: `join_discard.test.mts` (19/19), `tsc --noEmit` clean. The Core suite was not rerun for this commit
+  (589/589 was the commit before). Tier: Core.
+
 ### 2026-12-23 · feat(treehouse-mobile): leave an unjoined invitation from the join screen (rows 666, 635, 661)
 
 - A joiner that was never admitted can leave the saved Group (button, then a confirm) and join another in an
@@ -211,7 +218,7 @@ Newest first.
   after each of the four writes); it failed first on the missing exports. Core suite (589/589); `tsc --noEmit`
   clean. Tier: Core. Not run: Simulator, device, expo-sqlite, the dialog.
 
-### 2026-12-23 · fix(treehouse-mobile): take a replica product from its name (row 733)
+### 2026-12-23 · fix(treehouse-mobile): take a replica's product from its name (row 733)
 
 - Both replica stores read a Treehouse replica product from its name prefix on open, and refuse an adopt
   that contradicts it, the first one included. No SQL write changes a stored row.
