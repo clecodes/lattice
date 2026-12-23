@@ -52,9 +52,10 @@ jobs is visible to `required`.
   only `success:true:success` or `success:false:skipped` for (changes result, native output, variants result).
   An empty flag fails. `required_job_results.sh` is unchanged.
 - **Concurrency** (all three workflows):
-  `group: <name>-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}` and
-  `cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}`.
-  A re-run keeps the group but cancels nothing, because it may carry an older commit than the run in progress.
+  `group: <name>-${{ github.event_name == 'pull_request' && github.run_attempt == 1 && github.ref || github.run_id }}` and
+  `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`.
+  A re-run has a group of its own: it may carry an older commit, and even a waiting run evicts the pending one.
+  A newer push therefore does not cancel a re-run.
   A superseded PR run loses nothing: the newer run classifies the whole PR diff (PR base SHA).
 
 - **Changed-path lists** are NUL separated (`-z`), so Git quotes no name.
@@ -115,8 +116,8 @@ Commit `ci(688): cancel only superseded pull request runs in formal and popcorn`
 
 **5. BLOCKED on operator approval. Flagship concurrency.** Add `flagship.yml` to the step 4 assertion, apply
 the form with prefix `flagship-`, and re-pin lines 529-535: title "flagship cancels only superseded pull
-request runs", expected `group: "flagship-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}"`,
-`"cancel-in-progress": "${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}"`; keep the push-branches assertion.
+request runs", expected `group: "flagship-${{ github.event_name == 'pull_request' && github.run_attempt == 1 && github.ref || github.run_id }}"`,
+`"cancel-in-progress": "${{ github.event_name == 'pull_request' }}"`; keep the push-branches assertion.
 Commit `ci(688): cancel superseded pull request runs, keep every main run`.
 Consequence to accept: main runs no longer serialize, so two `android_pilot` runs may overlap; version codes
 come from first-parent count (`version_code.mjs`), so ordering by commit is unchanged.
