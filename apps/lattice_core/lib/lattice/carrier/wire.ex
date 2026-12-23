@@ -18,7 +18,8 @@ defmodule Lattice.Carrier.Wire do
   An op frame carries a delegation only in the shape the TypeScript client admits:
   `parent_id` present (null or text), `expires_epoch` absent or an integer in 0..2^53-1, and
   canonical base64 for every key, signature and binary term (row 214). Body integers keep
-  their uint64 range when read.
+  their uint64 range when read. In an op frame a map names each key once and a mapset each
+  element once, compared by decoded value (row 807).
 
   `decode_op/1` and `encode_op_checked/1` also read and serve operations a log already
   stores, so the narrower rule for a new operation (row 769) is separate:
