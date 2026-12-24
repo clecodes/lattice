@@ -1,6 +1,7 @@
 import { authorityRole, treehouseCommandDecoders, treehouseCommandOpStatus, treehouseCommandRoles, treehouseSpaceSchema, treehouseThreadSchema } from "@treetopdevs/lattice-client";
 import type { CarrierDelegation, Op, ReplicaSchema } from "@treetopdevs/lattice-client";
 import type { ReplicaView } from "./replica_view";
+import type { EndedRefusal } from "../outcomes";
 
 // Abilities (03): per held replica, per command, whether this key could author it now. Composed only from
 // synchronous lattice-client outputs, the way the Tauri shell's snapshot composes them:
@@ -17,7 +18,7 @@ import type { ReplicaView } from "./replica_view";
 // to memberCapability for every key and command over the vectors. Target-dependent checks (wrong author,
 // already tombstoned, invitation scope) are not per-command; the pipeline's pre-judge still runs.
 
-export type AbilityRefusal = "identity_unavailable" | "no_capability" | "not_holder" | "archived thread" | "removed";
+export type AbilityRefusal = "identity_unavailable" | "no_capability" | "not_holder" | "archived thread" | "removed" | EndedRefusal;
 
 export type Ability = { allowed: true } | { allowed: false; reason: AbilityRefusal };
 
@@ -86,7 +87,16 @@ function holderField(schema: ReplicaSchema, role: string): string | null {
   return Object.keys(schema.fields).find((field) => authorityRole(schema, field) === role) ?? null;
 }
 
+/**
+ * Row 805: the commands an ended log still takes, since the judge goes on honoring what a log held when it ended. Ending
+ * one stops writing, inviting and admitting; it never stops taking access away. A role transfer (below) is the same: it
+ * takes the role from the key that holds it, and a role holder cannot be removed.
+ */
+export const TAKES_ACCESS_AWAY: ReadonlySet<string> = new Set(["remove_member", "revoke_invitation"]);
+
 export function abilityOf(view: ReplicaView, myKey: string | null, command: string): Ability {
+  // Row 805: said before anything about the key, since no key can do this in an ended log.
+  if (view.ended !== null && !TAKES_ACCESS_AWAY.has(command)) return refused(view.ended);
   if (myKey === null) return refused("identity_unavailable");
   const roles = treehouseCommandRoles(view.product, command);
   const permits = view.live.some(

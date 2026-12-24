@@ -11,9 +11,11 @@ import {
 } from "@treetopdevs/lattice-client";
 import type { CarrierOpFrame, TreehouseCommand, TreehouseProduct } from "@treetopdevs/lattice-client";
 import { ok, quarantineReason, refuse } from "../outcomes";
-import type { Outcome, QuarantineReason } from "../outcomes";
+import type { EndedRefusal, Outcome, QuarantineReason } from "../outcomes";
 import type { KeyCustody, ReplicaStore } from "../ports";
+import { TAKES_ACCESS_AWAY } from "../projections/abilities";
 import type { Ability } from "../projections/abilities";
+import { endedRefusal } from "../projections/replica_view";
 
 // The one command pipeline (03): ability check, author, pre-judge, save, publish, nudge. Every step uses
 // lattice-client: grant selection is `memberCapability`, deps are `frontier`, the pre-judge is
@@ -40,7 +42,7 @@ export function holderRefusal(ctx: CommandContext, replica: string, command: str
   return ability !== null && !ability.allowed && ability.reason === "not_holder" ? "not_holder" : null;
 }
 
-export type PipelineRefusal = "identity_unavailable" | "no_capability" | "storage_failed" | QuarantineReason;
+export type PipelineRefusal = "identity_unavailable" | "no_capability" | "storage_failed" | EndedRefusal | QuarantineReason;
 
 export interface PipelineStep<R extends string> {
   replica: string;
@@ -104,6 +106,11 @@ async function runOne<R extends string>(
   const profile = ctx.store.profile(step.replica);
   if (!held || held.product !== step.product || !profile) return refuse("no_capability");
   const frames = profile.frames;
+  // Row 805: refused before custody signs; asked again below of the frames held just before the save.
+  const endedIn = (now: readonly CarrierOpFrame[]) =>
+    typeof step.command !== "function" && TAKES_ACCESS_AWAY.has(step.command.command) ? null : endedRefusal(step.replica, step.product, now);
+  const ended = endedIn(frames);
+  if (ended !== null) return refuse(ended);
   const early = step.refuseEarly?.(frames) ?? null;
   if (early !== null) return refuse(early);
   const command = typeof step.command === "function" ? step.command(frames) : step.command;
@@ -134,6 +141,8 @@ async function runOne<R extends string>(
   // 3. Pre-judge: refuse what the judge would quarantine, before it is saved. It judges the frames held now,
   // not the ones read before signing (closing review, Codex): a revoke merged while custody signed counts.
   const heldNow = ctx.store.profile(step.replica)?.frames ?? frames;
+  const endedNow = endedIn(heldNow);
+  if (endedNow !== null) return refuse(endedNow);
   const candidate = carrierOpsToSemanticOps([...heldNow, frame], {}, decoders);
   const verdict = materialize(schemaOf(step.product), candidate).quarantineReasons.get(frame.id);
   if (verdict !== undefined) return refuse(quarantineReason(verdict));

@@ -188,6 +188,8 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       Mix.shell().info("wrote #{path}")
     end
 
+    write_lifecycle(out)
+
     # Only a run into the committed vectors directory regenerates src/; a scratch --out
     # directory (the tests') has no side effect on the tree.
     if Path.expand(out) == @vectors_dir do
@@ -196,6 +198,169 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     end
 
     :ok
+  end
+
+  # Row 805: the ended-log predicate. A subdirectory, because conformance loads every
+  # top-level .json as a reducer vector.
+  defp write_lifecycle(out) do
+    path = Path.join([out, "lifecycle", "tombstoned.json"])
+    File.mkdir_p!(Path.dirname(path))
+    vector = %{generatedBy: "Lattice.Authority.tombstoned?/1", cases: lifecycle_cases()}
+    File.write!(path, Jason.encode!(vector, pretty: true))
+    Mix.shell().info("wrote #{path}")
+  end
+
+  defp lifecycle_cases do
+    [
+      lifecycle_root_thread(),
+      lifecycle_root_space(),
+      lifecycle_none(),
+      lifecycle_member(),
+      lifecycle_admin_not_root(),
+      lifecycle_other_root_key(),
+      lifecycle_foreign_replica(),
+      lifecycle_bad_signature(),
+      lifecycle_missing_dependency(),
+      lifecycle_later_posts(),
+      lifecycle_concurrent_posts(),
+      lifecycle_no_genesis()
+    ]
+  end
+
+  defp lifecycle_sim(module, name, realms \\ ["owner", "member"]) do
+    Sim.new(module, "replica:lifecycle:#{name}", realms, seed: "lifecycle")
+    |> Sim.create_replica(hd(realms))
+    |> elem(0)
+  end
+
+  defp lifecycle_end(sim, realm),
+    do: Sim.append(sim, realm, :tombstone, {:tombstone, sim.replica})
+
+  defp lifecycle_post(sim, realm, text),
+    do: Sim.append(sim, realm, :command, {:post, [text]}, cap: hd(sim.caps[realm]).id)
+
+  defp lifecycle_member_joins(sim) do
+    {sim, _} = Sim.grant(sim, "owner", "member", ops: [:post], roles: [])
+    Sim.sync_all(sim)
+  end
+
+  defp lifecycle_frames(sim, realm \\ "owner"), do: carrier_ops(Sim.log(sim, realm))
+
+  # `expected` is only ever the BEAM's answer for a log that accepted the listed frames;
+  # `intended` stops a fixture that no longer shows what its name says.
+  defp lifecycle_case(name, sim, frames, intended) do
+    log =
+      Enum.reduce(frames, Log.new(sim.replica), fn frame, log ->
+        {:ok, op} = CarrierWire.decode_op(frame)
+        log |> Log.accept(op) |> elem(1)
+      end)
+
+    expected = Lattice.Authority.tombstoned?(log)
+
+    if expected != intended do
+      raise "lifecycle case #{name}: BEAM answers #{expected}, intended #{intended}"
+    end
+
+    product = sim.module |> Module.split() |> Enum.join(".")
+    %{name: name, product: product, replica: sim.replica, frames: frames, expected: expected}
+  end
+
+  defp lifecycle_root_thread do
+    {sim, _} = lifecycle_sim(Treehouse.Thread, "root") |> lifecycle_end("owner")
+    lifecycle_case("root tombstone", sim, lifecycle_frames(sim), true)
+  end
+
+  defp lifecycle_root_space do
+    {sim, _} = lifecycle_sim(Treehouse.Space, "root-space") |> lifecycle_end("owner")
+    lifecycle_case("root tombstone of a Space", sim, lifecycle_frames(sim), true)
+  end
+
+  defp lifecycle_none do
+    sim = lifecycle_sim(Treehouse.Thread, "none")
+    lifecycle_case("no tombstone", sim, lifecycle_frames(sim), false)
+  end
+
+  defp lifecycle_member do
+    sim = lifecycle_sim(Treehouse.Thread, "member") |> lifecycle_member_joins()
+    {sim, _} = lifecycle_end(sim, "member")
+    lifecycle_case("non-root member tombstone", sim, lifecycle_frames(sim, "member"), false)
+  end
+
+  defp lifecycle_admin_not_root do
+    sim = lifecycle_sim(Treehouse.Space, "admin")
+    {sim, _} = Sim.transfer(sim, "owner", "member", :admin, ops: [:remove_member])
+    sim = Sim.sync_all(sim)
+
+    if Lattice.Authority.holder(Treehouse.Space, Sim.log(sim, "member"), :admin) !=
+         Sim.identity(sim, "member").pub,
+       do: raise("lifecycle admin transfer was not honored")
+
+    {sim, _} = lifecycle_end(sim, "member")
+    lifecycle_case("admin who is not root", sim, lifecycle_frames(sim, "member"), false)
+  end
+
+  defp lifecycle_other_root_key do
+    other = lifecycle_sim(Treehouse.Thread, "other", ["stranger"])
+
+    sim =
+      lifecycle_sim(Treehouse.Thread, "other-key", ["owner", "stranger"])
+      |> Sim.sync_all()
+
+    if Sim.identity(sim, "stranger").pub != Sim.identity(other, "stranger").pub,
+      do: raise("lifecycle stranger is not the other replica's root")
+
+    {sim, _} = lifecycle_end(sim, "stranger")
+    lifecycle_case("root key of another replica", sim, lifecycle_frames(sim, "stranger"), false)
+  end
+
+  defp lifecycle_foreign_replica do
+    sim = lifecycle_sim(Treehouse.Thread, "beside")
+    {foreign, _} = lifecycle_sim(Treehouse.Space, "beside-ended") |> lifecycle_end("owner")
+    frames = lifecycle_frames(sim) ++ lifecycle_frames(foreign)
+    lifecycle_case("foreign replica tombstone beside this log", sim, frames, false)
+  end
+
+  defp lifecycle_bad_signature do
+    {sim, tombstone} = lifecycle_sim(Treehouse.Thread, "signature") |> lifecycle_end("owner")
+    <<first, rest::binary>> = tombstone.sig
+    forged = carrier_frame(%{tombstone | sig: <<rem(first + 1, 256), rest::binary>>})
+
+    frames =
+      Enum.map(lifecycle_frames(sim), fn frame ->
+        if frame["id"] == tombstone.id, do: forged, else: frame
+      end)
+
+    lifecycle_case("root tombstone with a bad signature", sim, frames, false)
+  end
+
+  defp lifecycle_missing_dependency do
+    sim = lifecycle_sim(Treehouse.Thread, "missing")
+    {sim, post} = lifecycle_post(sim, "owner", "held back")
+    {sim, _} = lifecycle_end(sim, "owner")
+    frames = Enum.reject(lifecycle_frames(sim), &(&1["id"] == post.id))
+    lifecycle_case("root tombstone with an unheld dependency", sim, frames, false)
+  end
+
+  defp lifecycle_later_posts do
+    sim = lifecycle_sim(Treehouse.Thread, "later") |> lifecycle_member_joins()
+    {sim, _} = lifecycle_end(sim, "owner")
+    {sim, _} = sim |> Sim.sync_all() |> lifecycle_post("member", "after the end")
+    lifecycle_case("root tombstone then a later post", sim, lifecycle_frames(sim, "member"), true)
+  end
+
+  defp lifecycle_concurrent_posts do
+    sim = lifecycle_sim(Treehouse.Thread, "concurrent") |> lifecycle_member_joins()
+    {sim, _} = lifecycle_end(sim, "owner")
+    {sim, _} = lifecycle_post(sim, "member", "meanwhile")
+    sim = Sim.sync_all(sim)
+    lifecycle_case("root tombstone beside a concurrent post", sim, lifecycle_frames(sim), true)
+  end
+
+  defp lifecycle_no_genesis do
+    sim = lifecycle_sim(Treehouse.Thread, "no-genesis")
+    owner = Sim.identity(sim, "owner")
+    op = Op.new(owner, sim.replica, [], :tombstone, {:tombstone, sim.replica})
+    lifecycle_case("no genesis", sim, [carrier_frame(op)], false)
   end
 
   # The TypeScript runtime loads the same closed wire vocabulary the BEAM does (plan 190).

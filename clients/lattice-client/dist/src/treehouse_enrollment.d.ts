@@ -129,6 +129,7 @@ export interface TreehouseThreadGrant {
  * each parented on the founder's own Thread delegation. Everything is authored or nothing is: all reviews and
  * lookups run before the first signature. Parts already present in the frames are skipped, so a retry after a
  * partial landing authors only what is missing (`admit` is null when the admission is already honored).
+ * A Thread `isEnded` names gets no grant and needs none; it is asked again just before each grant is signed.
  */
 export declare function authorTreehouseAdmitAndGrant(input: {
     signer: CarrierOpSigner;
@@ -138,6 +139,8 @@ export declare function authorTreehouseAdmitAndGrant(input: {
     acceptance: TreehouseAcceptanceArtifact;
     /** Per-Thread authorized signers (for example child roots); defaults to the participant signer. */
     threadSigners?: Readonly<Record<string, CarrierOpSigner>>;
+    /** True for a Thread its root has ended, on the frames held now (row 805). */
+    isEnded?: (replica: string) => boolean;
 }): Promise<{
     admit: CarrierOpFrame | null;
     grants: TreehouseThreadGrant[];

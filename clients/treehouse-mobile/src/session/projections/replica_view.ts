@@ -1,5 +1,14 @@
-import { carrierOpsToSemanticOps, observeTreehouse, treehouseCommandDecoders, treehouseDelegationStates } from "@treetopdevs/lattice-client";
+import {
+  carrierOpsToSemanticOps,
+  observeTreehouse,
+  replicaTombstoned,
+  treehouseCommandDecoders,
+  treehouseDelegationStates,
+  treehouseSpaceSchema,
+  treehouseThreadSchema,
+} from "@treetopdevs/lattice-client";
 import type { CarrierDelegation, CarrierOpFrame, Op, TreehouseProduct } from "@treetopdevs/lattice-client";
+import type { EndedRefusal } from "../outcomes";
 
 // One decoded and judged replica, shared by every projection (03: recomputed once per change of its
 // inputs, never per render). Everything here is a lattice-client result: decoding, the judge's state and
@@ -25,6 +34,8 @@ export interface ReplicaView {
    * lattice-client derives it with a second materialize and a timeline does not need it.
    */
   readonly live: readonly CarrierDelegation[];
+  /** Row 805: why nothing new goes into this log, when its root has ended it; else null. Computed on first read. */
+  readonly ended: EndedRefusal | null;
   /**
    * Every delegation the judge honors here, once each, with lattice-client's reason an op authored now could
    * not cite it (null when usable; `live` is that subset). A delegation absent here was never honored.
@@ -32,11 +43,28 @@ export interface ReplicaView {
   readonly delegationStates: ReadonlyMap<string, { delegation: CarrierDelegation; refusal: "revoked_capability" | "lease_expired" | null }>;
 }
 
+const endedIn = (replica: string, product: TreehouseProduct, ops: Op[]): EndedRefusal | null =>
+  replicaTombstoned(product === "Treehouse.Space" ? treehouseSpaceSchema : treehouseThreadSchema, ops, replica)
+    ? product === "Treehouse.Space"
+      ? "group ended"
+      : "thread ended"
+    : null;
+
+/**
+ * Row 805: `ended` over held (verified) frames, for the commands, which ask about the frames held just before they
+ * save. A log with no tombstone frame, which is every log so far, is not decoded.
+ */
+export function endedRefusal(replica: string, product: TreehouseProduct, frames: readonly CarrierOpFrame[]): EndedRefusal | null {
+  if (!frames.some((frame) => frame.kind === "tombstone")) return null;
+  return endedIn(replica, product, carrierOpsToSemanticOps([...frames], {}, treehouseCommandDecoders(product)));
+}
+
 export function viewReplica(replica: string, product: TreehouseProduct, frames: readonly CarrierOpFrame[]): ReplicaView {
   const ops = carrierOpsToSemanticOps([...frames], {}, treehouseCommandDecoders(product));
   const observed = observeTreehouse(product, ops);
   let live: readonly CarrierDelegation[] | null = null;
   let states: ReplicaView["delegationStates"] | null = null;
+  let ended: EndedRefusal | null | undefined;
   const delegationStates = () => (states ??= new Map(treehouseDelegationStates(product, frames, replica).map((s) => [s.delegation.id, s])));
   return {
     replica,
@@ -51,6 +79,10 @@ export function viewReplica(replica: string, product: TreehouseProduct, frames: 
     get live() {
       live ??= [...delegationStates().values()].filter((s) => s.refusal === null).map((s) => s.delegation);
       return live;
+    },
+    get ended() {
+      if (ended === undefined) ended = endedIn(replica, product, ops);
+      return ended;
     },
     get delegationStates() {
       return delegationStates();

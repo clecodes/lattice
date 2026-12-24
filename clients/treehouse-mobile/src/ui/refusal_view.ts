@@ -19,6 +19,8 @@ export interface CannotPostInputs {
  * otherwise the judge's reason with who can fix it.
  */
 export function cannotPostLine({ postRefusal, phase, archived }: CannotPostInputs): string | null {
+  // Row 805: an ended thread says so before anything else, archived or removed included.
+  if (postRefusal === "thread ended") return cannotPostCopy[postRefusal];
   if (archived || postRefusal === "archived thread") return threadCopy.archived;
   // Removed from the group is enough on its own (closing review, Codex): a Thread grant whose revocation has
   // not arrived yet must not bring the composer back after the removal notice.
@@ -36,6 +38,7 @@ export type ThreadFooter = { kind: "composer" } | { kind: "archived" } | { kind:
  * composer when posting is allowed.
  */
 export function threadFooter({ timeline, phase }: { timeline: Pick<ThreadTimeline, "archived" | "postRefusal">; phase: SessionPhase }): ThreadFooter {
+  if (timeline.postRefusal === "thread ended") return { kind: "cannot_post", line: cannotPostCopy[timeline.postRefusal] };
   if (timeline.archived || timeline.postRefusal === "archived thread") return { kind: "archived" };
   const line = cannotPostLine({ postRefusal: timeline.postRefusal, phase, archived: false });
   return line === null ? { kind: "composer" } : { kind: "cannot_post", line };
