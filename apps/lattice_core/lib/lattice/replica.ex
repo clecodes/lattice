@@ -81,9 +81,12 @@ defmodule Lattice.Replica do
       field is restricted to exactly `op`'s causal past and built in
       causal/canonical order; `valid_beacons` projects the existing authority
       judge's accepted beacon records in ascending op-id order. A module that
-      also defines `command_index_key/1` (command op to a term, or nil) gets
-      `honored_index`, a `MapSet` of the keys of the honored commands in that
-      past, so it need not scan `visible_ops`. The default is
+      also defines `causal_index/0` (an empty index) and `causal_index/4` gets
+      `causal_index`, so it need not scan `visible_ops`: the judge folds
+      `causal_index(index, op_id, verdict, visible_ops)` over that past, one
+      call per op with `visible_ops` holding the ops folded so far (that op
+      included). An op may be folded before its dependencies, so the result
+      must not depend on the order. The default is
       a compatibility adapter that calls the module's `command_op_status/2`.
       Overriding replaces the default entirely, so an override must supply its
       own catch-all clause.

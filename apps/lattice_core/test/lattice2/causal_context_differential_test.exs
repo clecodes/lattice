@@ -99,6 +99,84 @@ defmodule Lattice2.CausalContextDifferentialTest do
     assert compare!(Treehouse.Thread, log) > 0
   end
 
+  test "Thread edit lineages: refused, malformed, unseen and foreign links at any depth" do
+    met =
+      for seed <- 1..60, {log, reasons} <- [lineage_log(seed)], reduce: MapSet.new() do
+        met ->
+          assert compare!(Treehouse.Thread, log) > 0
+          MapSet.union(met, reasons)
+      end
+
+    # Each of these was the verdict on an edit that a later command led back through.
+    for reason <- [
+          :honored,
+          :malformed_command,
+          :operation_not_granted,
+          :application_target_not_visible,
+          :application_target_quarantined,
+          :application_wrong_target,
+          :application_wrong_author,
+          :application_already_tombstoned
+        ] do
+      assert reason in met, "no lineage led through #{reason}"
+    end
+  end
+
+  test "an edit names an op its author had not seen, until a merge brings it in" do
+    {sim, grants} = lineage_founded()
+    [root] = Log.frontier(Sim.log(sim, "alice"))
+    say = &lineage_op(sim, grants, "alice", &1, &2, &3)
+
+    post = say.([root], :post, ["p"])
+    one = say.([post.id], :author_edit, [post.id, post.id, "1"])
+    # Neither sees its target; `three` waits for `two`, which waits for `one`.
+    two = say.([post.id], :author_edit, [post.id, one.id, "2"])
+    three = say.([post.id], :author_edit, [post.id, two.id, "3"])
+    early = say.([three.id, two.id], :author_edit, [post.id, three.id, "early"])
+    merged = say.([early.id, one.id], :author_edit, [post.id, three.id, "merged"])
+
+    log = lineage_log_of(sim, [post, one, two, three, early, merged])
+    reasons = Authority.analyze(Treehouse.Thread, log).reasons
+
+    assert reasons[one.id] == nil
+    assert reasons[early.id] == :application_target_not_visible
+    # Every link is there now, and the middle ones were refused.
+    assert reasons[merged.id] == :application_target_quarantined
+    assert compare!(Treehouse.Thread, log) > 0
+  end
+
+  test "a Space admission is refused after an honored revocation it saw, and only then" do
+    sim =
+      Treehouse.Space
+      |> Sim.new("causal:space", @realms, seed: "causal-space")
+      |> Sim.create_replica("root")
+      |> elem(0)
+      |> Sim.sync_all()
+
+    alice = Sim.identity(sim, "alice")
+    recipient = Base.encode64(alice.pub)
+    {sim, _} = Sim.command(sim, "root", :create_thread, ["thread:a", "a"])
+    {sim, invite} = Sim.command(sim, "root", :issue_invitation, [recipient, ["thread:a"]])
+    admit = [invite.id, recipient, "member", Invitation.accept(alice, sim.replica, invite)]
+
+    sim = Sim.sync_all(sim)
+    # bob holds nothing, so his revocation is retained but not honored.
+    {sim, refused} = Sim.command(sim, "bob", :revoke_invitation, [invite.id])
+    sim = Sim.sync_all(sim)
+    {sim, before} = Sim.command(sim, "root", :admit_member, admit)
+    {sim, revoked} = Sim.command(sim, "root", :revoke_invitation, [invite.id])
+    {sim, later} = Sim.command(sim, "root", :admit_member, admit)
+
+    log = Sim.log(sim, "root")
+    reasons = Authority.analyze(Treehouse.Space, log).reasons
+
+    assert reasons[refused.id] != nil
+    assert reasons[before.id] == nil
+    assert reasons[revoked.id] == nil
+    assert reasons[later.id] == :application_invalid_invitation
+    assert compare!(Treehouse.Space, log) > 0
+  end
+
   # --- comparison ----------------------------------------------------------
 
   test "an op stored under a key that is not its id is judged, not raised on" do
@@ -110,6 +188,45 @@ defmodule Lattice2.CausalContextDifferentialTest do
 
     assert %{reasons: %{}} = analysis = Lattice.Authority.analyze(Treehouse.Thread, log)
     assert Map.has_key?(analysis.reasons, later.id)
+  end
+
+  test "a target that is no op at all, or the post itself being an edit" do
+    {sim, grants} = lineage_founded()
+    [root] = Log.frontier(Sim.log(sim, "alice"))
+    say = &lineage_op(sim, grants, "alice", &1, &2, &3)
+
+    post = say.([root], :post, ["p"])
+    odd = say.([post.id], :author_edit, [post.id, nil, "m"])
+    next = say.([odd.id], :author_edit, [post.id, odd.id, "x"])
+    assert compare!(Treehouse.Thread, lineage_log_of(sim, [post, odd, next])) > 0
+
+    # Hand-numbered: the walk stops at the post, whatever that op itself names.
+    self = %{say.([root], :author_edit, ["P", "missing", "p"]) | id: "P"}
+    last = say.(["P"], :author_edit, ["P", "P", "x"])
+    log = lineage_log_of(sim, [self, last])
+    assert compare!(Treehouse.Thread, log) > 0
+
+    assert Authority.analyze(Treehouse.Thread, log).reasons[last.id] ==
+             :application_target_quarantined
+  end
+
+  test "a log that files an edit under another key is judged by the full walk" do
+    {sim, grants} = lineage_founded()
+    [root] = Log.frontier(Sim.log(sim, "alice"))
+    say = &lineage_op(sim, grants, &1, &2, &3, &4)
+
+    post = say.("alice", [root], :post, ["p"])
+    refused = say.("carol", [post.id], :author_edit, [post.id, post.id, "not granted"])
+    edit = say.("alice", [refused.id], :author_edit, [post.id, refused.id, "misfiled"])
+    deps = [post.id, refused.id, "misfiled"]
+    last = say.("alice", deps, :author_edit, [post.id, "misfiled", "last"])
+
+    log = lineage_log_of(sim, [post, refused, last])
+    log = Log.from_ops(log.replica, Map.put(Log.ops(log), "misfiled", edit))
+    reasons = Authority.analyze(Treehouse.Thread, log).reasons
+
+    # The misfiled edit's own refusal is recorded under its id, not its key.
+    assert reasons[last.id] == :application_target_quarantined
   end
 
   defp compare!(schema, log) do
@@ -134,7 +251,7 @@ defmodule Lattice2.CausalContextDifferentialTest do
       }
 
       assert visible == ancestors
-      assert Map.delete(context, :honored_index) === expected
+      assert Map.delete(context, :causal_index) === expected
 
       # A context without the index makes a schema scan `visible_ops`, as before.
       assert schema.command_op_status(op, visible, context) ==
@@ -179,6 +296,76 @@ defmodule Lattice2.CausalContextDifferentialTest do
   end
 
   # --- generated histories -------------------------------------------------
+
+  defp lineage_founded do
+    sim =
+      Treehouse.Thread
+      |> Sim.new("causal:lineage", @realms, seed: "causal-lineage")
+      |> Sim.create_replica("root")
+      |> elem(0)
+
+    all = [:post, :author_edit, :author_tombstone]
+
+    {sim, grants} =
+      Enum.reduce([{"alice", all}, {"bob", all}, {"carol", [:post]}], {sim, %{}}, fn
+        {realm, ops}, {sim, grants} ->
+          {sim, grant} = Sim.grant(sim, "root", realm, ops: ops)
+          {sim, Map.put(grants, realm, grant)}
+      end)
+
+    {Sim.sync_all(sim), grants}
+  end
+
+  defp lineage_op(sim, grants, realm, deps, command, args) do
+    Op.new(Sim.identity(sim, realm), sim.replica, Enum.sort(deps), :command, {command, args},
+      cap: grants[realm].id
+    )
+  end
+
+  defp lineage_log_of(sim, ops) do
+    founded = Log.ops(Sim.log(sim, "alice"))
+    Log.from_ops(sim.replica, Map.merge(founded, Map.new(ops, &{&1.id, &1})))
+  end
+
+  # Two posts and long lineages of edits over them, each edit naming any earlier edit,
+  # seen or not. Returns the log and the verdicts of the edits some later command names.
+  defp lineage_log(seed) do
+    :rand.seed(:exsss, {seed, 11, 7})
+    {sim, grants} = lineage_founded()
+    root = Log.frontier(Sim.log(sim, "alice"))
+    one = lineage_op(sim, grants, "alice", root, :post, ["one"])
+    two = lineage_op(sim, grants, "bob", [one.id], :post, ["two"])
+
+    ops =
+      Enum.reduce(1..40, [two, one], fn step, ops ->
+        deps = ops |> Enum.take(4) |> Enum.take_random(:rand.uniform(2)) |> Enum.map(& &1.id)
+        # Mostly the first post and its own author, so that lineages grow long.
+        post = if :rand.uniform(6) == 1, do: two, else: one
+        realm = pick(["alice", "alice", "alice", "alice", "bob", "carol"])
+        target = pick(Enum.take(ops, 3) ++ [post])
+
+        {command, args} =
+          case :rand.uniform(30) do
+            1 -> {:author_tombstone, [post.id, target.id]}
+            2 -> {:author_edit, [post.id, target.id, step]}
+            3 -> {:post, ["more"]}
+            _ -> {:author_edit, [post.id, target.id, "edit"]}
+          end
+
+        [lineage_op(sim, grants, realm, deps, command, args) | ops]
+      end)
+
+    log = lineage_log_of(sim, ops)
+    verdicts = Authority.analyze(Treehouse.Thread, log).reasons
+
+    named =
+      for %Op{body: {_, [_, target | _]}} <- ops,
+          %Op{body: {:author_edit, _}} <- [Log.ops(log)[target]],
+          into: MapSet.new(),
+          do: Map.get(verdicts, target, :honored)
+
+    {log, named}
+  end
 
   # The converged log, one realm's unconverged view, and a slice with missing
   # dependencies.
