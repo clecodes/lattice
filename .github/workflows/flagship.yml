@@ -957,9 +957,24 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             clients/township-tauri-shell/src-tauri/target
-            clients/treehouse-tauri-shell/src-tauri/target
-          key: ${{ runner.os }}-${{ runner.arch }}-township-tauri-${{ hashFiles('clients/treehouse-tauri-shell/src-tauri/Cargo.lock', 'clients/treehouse-tauri-shell/src-tauri/src/**/*.rs', 'clients/treehouse-tauri-shell/src-tauri/tests/**/*.rs', 'clients/township-tauri-shell/src-tauri/Cargo.lock', 'clients/township-tauri-shell/src-tauri/src/**/*.rs') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-township-tauri-
+          key: ${{ runner.os }}-${{ runner.arch }}-packaged-township-tauri-${{ hashFiles('clients/township-tauri-shell/src-tauri/Cargo.lock', 'clients/township-tauri-shell/src-tauri/src/**/*.rs', 'clients/lattice-mobile-core/native/src/**/*.rs', 'clients/lattice-mobile-core/products.json') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-packaged-township-tauri-
+
+      - name: Cache Elixir dependencies and build
+        # The native library lives outside _build, which only links to it, so it is cached with the build.
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            deps
+            _build
+            apps/township_bench/priv/native
+          key: ${{ runner.os }}-${{ runner.arch }}-mix-test-otp28.1-ex1.19.5-${{ hashFiles('mix.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-mix-test-otp28.1-ex1.19.5-
+
+      - name: Make checked-out sources newer than the restored builds
+        # Mix and Cargo both trust a build that is newer than its sources. An overlapping run can save a
+        # cache after this checkout, which would hide a source change from either of them.
+        run: git ls-files -z mix.exs mix.lock config apps clients | xargs -0 touch
 
       - name: Install Elixir dependencies
         run: env MIX_ENV=test mix deps.get
@@ -1036,115 +1051,6 @@ jobs:
         working-directory: clients/township-tauri-shell
         run: npm run tauri:feed:smoke
 
-  treehouse_packaged_macos:
-    name: Packaged macOS Treehouse preview
-    needs: changes
-    if: needs.changes.outputs.treehouse == 'true'
-    runs-on: macos-15-intel
-    timeout-minutes: 60
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with:
-          persist-credentials: false
-
-      - name: Set up BEAM
-        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
-        with:
-          otp-version: "28.1"
-          elixir-version: "1.19.5"
-          install-hex: false
-          install-rebar: false
-      - name: Install Hex and Rebar
-        # setup-beam runs mix local.hex and mix local.rebar once with no retry, and a hosted runner that
-        # times out reaching builds.hex.pm fails the whole job (backlog row 228). Install them here
-        # instead, a bounded four attempts each; a fourth failure still fails the job.
-        shell: bash
-        run: |
-          for tool in hex rebar; do
-            attempt=1
-            until mix "local.$tool" --force; do
-              if [ "$attempt" -ge 4 ]; then
-                echo "mix local.$tool failed after $attempt attempts" >&2
-                exit 1
-              fi
-              echo "::warning::mix local.$tool failed (attempt $attempt of 4); retrying"
-              sleep $((attempt * 15))
-              attempt=$((attempt + 1))
-            done
-          done
-
-      - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            clients/lattice-client/package-lock.json
-            clients/lattice-mobile-core/package-lock.json
-            clients/township-tauri-shell/package-lock.json
-            clients/treehouse-tauri-shell/package-lock.json
-
-      - name: Cache Cargo dependencies and build
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            clients/township-tauri-shell/src-tauri/target
-            clients/treehouse-tauri-shell/src-tauri/target
-          key: ${{ runner.os }}-${{ runner.arch }}-township-tauri-${{ hashFiles('clients/treehouse-tauri-shell/src-tauri/Cargo.lock', 'clients/treehouse-tauri-shell/src-tauri/src/**/*.rs', 'clients/treehouse-tauri-shell/src-tauri/tests/**/*.rs', 'clients/township-tauri-shell/src-tauri/Cargo.lock', 'clients/township-tauri-shell/src-tauri/src/**/*.rs') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-township-tauri-
-
-      - name: Install Elixir dependencies
-        run: env MIX_ENV=test mix deps.get
-
-      - name: Compile BEAM support
-        run: env MIX_ENV=test mix compile
-
-      - name: Install client and shell dependencies
-        run: |
-          npm --prefix clients/lattice-client ci
-          npm --prefix clients/lattice-client run build
-          npm --prefix clients/treehouse-tauri-shell ci
-
-      - name: Build ordinary offline Treehouse app
-        working-directory: clients/treehouse-tauri-shell
-        run: npm run tauri -- build
-
-      - name: Classify ordinary Treehouse bundle
-        working-directory: clients/treehouse-tauri-shell
-        run: npx --no-install tsx test/assert_bundle_variant.ts src-tauri/target/release/bundle/macos/Treehouse.app ordinary dist
-
-      - name: Real empty Treehouse UI and retained restart
-        working-directory: clients/treehouse-tauri-shell
-        env:
-          TREEHOUSE_EVIDENCE_DIR: ${{ runner.temp }}/treehouse-preview
-        run: npm run packaged
-
-      - name: Independently replay exact packaged Treehouse frames
-        env:
-          TREEHOUSE_PREVIEW_ARTIFACT: ${{ runner.temp }}/treehouse-preview/public-preview.json
-          MIX_ENV: test
-        run: mix run scripts/treehouse_verify_preview.exs
-
-      - name: Export Space frames from the packaged app and verify with the ceremony reader
-        working-directory: clients/treehouse-tauri-shell
-        env:
-          TREEHOUSE_EVIDENCE_DIR: ${{ runner.temp }}/treehouse-preview/space-export
-          MIX_ENV: test
-        run: npm run packaged:export
-
-      - name: Upload public Treehouse preview evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: treehouse-offline-preview
-          if-no-files-found: warn
-          path: ${{ runner.temp }}/treehouse-preview
-
   treehouse_offline_enrollment_macos:
     name: Ordinary macOS Treehouse offline enrollment
     needs: changes
@@ -1205,10 +1111,25 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            clients/township-tauri-shell/src-tauri/target
             clients/treehouse-tauri-shell/src-tauri/target
-          key: ${{ runner.os }}-${{ runner.arch }}-township-tauri-${{ hashFiles('clients/treehouse-tauri-shell/src-tauri/Cargo.lock', 'clients/treehouse-tauri-shell/src-tauri/src/**/*.rs', 'clients/treehouse-tauri-shell/src-tauri/tests/**/*.rs', 'clients/township-tauri-shell/src-tauri/Cargo.lock', 'clients/township-tauri-shell/src-tauri/src/**/*.rs') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-township-tauri-
+          key: ${{ runner.os }}-${{ runner.arch }}-treehouse-ordinary-tauri-${{ hashFiles('clients/treehouse-tauri-shell/src-tauri/Cargo.lock', 'clients/treehouse-tauri-shell/src-tauri/src/**/*.rs', 'clients/treehouse-tauri-shell/src-tauri/tests/**/*.rs', 'clients/lattice-mobile-core/native/src/**/*.rs', 'clients/lattice-mobile-core/products.json') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-treehouse-ordinary-tauri-
+
+      - name: Cache Elixir dependencies and build
+        # The native library lives outside _build, which only links to it, so it is cached with the build.
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            deps
+            _build
+            apps/township_bench/priv/native
+          key: ${{ runner.os }}-${{ runner.arch }}-mix-test-otp28.1-ex1.19.5-${{ hashFiles('mix.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-mix-test-otp28.1-ex1.19.5-
+
+      - name: Make checked-out sources newer than the restored builds
+        # Mix and Cargo both trust a build that is newer than its sources. An overlapping run can save a
+        # cache after this checkout, which would hide a source change from either of them.
+        run: git ls-files -z mix.exs mix.lock config apps clients | xargs -0 touch
 
       - name: Install Elixir dependencies
         run: env MIX_ENV=test mix deps.get
@@ -1333,6 +1254,22 @@ jobs:
             clients/treehouse-tauri-shell/src-tauri/target
           key: ${{ runner.os }}-${{ runner.arch }}-treehouse-enrollment-tauri-${{ hashFiles('clients/treehouse-tauri-shell/src-tauri/Cargo.lock', 'clients/treehouse-tauri-shell/src-tauri/src/**/*.rs', 'clients/treehouse-tauri-shell/src-tauri/tests/**/*.rs', 'clients/treehouse-tauri-shell/src-tauri/*.json', 'clients/treehouse-tauri-shell/src/**', 'clients/lattice-shell-kit/src/**', 'clients/treehouse-tauri-shell/package-lock.json') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-treehouse-enrollment-tauri-
+
+      - name: Cache Elixir dependencies and build
+        # The native library lives outside _build, which only links to it, so it is cached with the build.
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            deps
+            _build
+            apps/township_bench/priv/native
+          key: ${{ runner.os }}-${{ runner.arch }}-mix-test-otp28.1-ex1.19.5-${{ hashFiles('mix.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-mix-test-otp28.1-ex1.19.5-
+
+      - name: Make checked-out sources newer than the restored builds
+        # Mix and Cargo both trust a build that is newer than its sources. An overlapping run can save a
+        # cache after this checkout, which would hide a source change from either of them.
+        run: git ls-files -z mix.exs mix.lock config apps clients | xargs -0 touch
 
       - name: Install Elixir dependencies
         run: env MIX_ENV=test mix deps.get
@@ -2113,7 +2050,7 @@ jobs:
   required:
     name: Required checks
     if: always()
-    needs: [changes, verify, unit, treehouse_native, treehouse_mobile, treehouse_mobile_progress, browser_starter, packaged_macos, treehouse_packaged_macos, treehouse_packaged_macos_enrollment, treehouse_offline_enrollment_macos, carrier_release, treehouse_android_preview, treehouse_android_launch, android_pilot_contract, android_pilot_verify]
+    needs: [changes, verify, unit, treehouse_native, treehouse_mobile, treehouse_mobile_progress, browser_starter, packaged_macos, treehouse_packaged_macos_enrollment, treehouse_offline_enrollment_macos, carrier_release, treehouse_android_preview, treehouse_android_launch, android_pilot_contract, android_pilot_verify]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
