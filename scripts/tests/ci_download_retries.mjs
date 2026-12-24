@@ -90,6 +90,7 @@ test("retry: sudo stays outside timeout, so the signal reaches the root process"
 
 for (const [label, args] of [
   ["no command", ["Thing", "3", "30"]],
+  ["sudo with no command", ["Thing", "3", "30", "sudo"]],
   ["zero attempts", ["Thing", "0", "30", "fetch"]],
   ["a limit that is not a number", ["Thing", "3", "1m", "fetch"]],
   ["a zero limit, which would mean no limit", ["Thing", "3", "0", "fetch"]],
@@ -99,6 +100,7 @@ for (const [label, args] of [
     const run = box.run("retry_download.sh", args);
     assert.equal(run.status, 64);
     assert.equal(box.calls("fetch").length, 0);
+    assert.equal(box.calls("sudo").length, 0);
   });
 }
 
@@ -111,9 +113,14 @@ function androidSandbox(t, body) {
   const tools = join(home, "cmdline-tools/latest/bin");
   mkdirSync(tools, { recursive: true });
   box.stub(join(tools, "sdkmanager"), `read -r answer\necho "sdkmanager $answer $*" >> "$CALL_LOG"\n${body}`);
-  return { ...box, ndk: join(home, NDK), install: (env = {}) => box.run("android_sdk_install.sh", [], { ANDROID_HOME: home, ...env }) };
+  return { ...box, home, install: (env = {}) => box.run("android_sdk_install.sh", [], { ANDROID_HOME: home, ...env }) };
 }
-const UNPACK = `mkdir -p "$ANDROID_HOME/${NDK}" && touch "$ANDROID_HOME/${NDK}/source.properties"`;
+const PACKAGE_DIRS = [NDK, "platforms/android-36", "build-tools/36.0.0"];
+/** What sdkmanager does for one package it has installed in full. */
+const unpack = (dir) =>
+  `mkdir -p "$ANDROID_HOME/${dir}" && touch "$ANDROID_HOME/${dir}/package.xml"` +
+  (dir === NDK ? ` "$ANDROID_HOME/${dir}/source.properties"` : "");
+const UNPACK = PACKAGE_DIRS.map(unpack).join("\n");
 
 test("sdk: accepts the licences, installs the three packages and finds the NDK", (t) => {
   const box = androidSandbox(t, UNPACK);
@@ -122,11 +129,13 @@ test("sdk: accepts the licences, installs the three packages and finds the NDK",
   assert.deepEqual(box.calls("sdkmanager"), ["sdkmanager y --install ndk;27.1.12297006 platforms;android-36 build-tools;36.0.0"]);
 });
 
-test("sdk: fails when sdkmanager exits 0 but leaves no NDK", (t) => {
-  const box = androidSandbox(t, "exit 0");
-  assert.notEqual(box.install().status, 0);
-  assert.equal(box.calls("sdkmanager").length, 1);
-});
+for (const missing of PACKAGE_DIRS) {
+  test(`sdk: fails when sdkmanager exits 0 but leaves no ${missing}`, (t) => {
+    const box = androidSandbox(t, PACKAGE_DIRS.filter((dir) => dir !== missing).map(unpack).join("\n"));
+    assert.notEqual(box.install().status, 0);
+    assert.equal(box.calls("sdkmanager").length, 1);
+  });
+}
 
 test("sdk: fails when sdkmanager fails, even with an NDK already there", (t) => {
   const box = androidSandbox(t, `${UNPACK}\nexit 1`);
@@ -134,16 +143,19 @@ test("sdk: fails when sdkmanager fails, even with an NDK already there", (t) => 
   assert.equal(box.calls("sdkmanager").length, 1);
 });
 
-test("sdk: clears an NDK directory without package.xml before installing, and keeps one with it", (t) => {
-  for (const [complete, kept] of [[false, false], [true, true]]) {
-    const box = androidSandbox(t, UNPACK);
-    mkdirSync(box.ndk, { recursive: true });
-    writeFileSync(join(box.ndk, "leftover"), "");
-    if (complete) writeFileSync(join(box.ndk, "package.xml"), "");
-    assert.equal(box.install().status, 0);
-    assert.equal(existsSync(join(box.ndk, "leftover")), kept);
-  }
-});
+for (const dir of PACKAGE_DIRS) {
+  test(`sdk: clears ${dir} without package.xml before installing, and keeps it with one`, (t) => {
+    for (const complete of [false, true]) {
+      const box = androidSandbox(t, UNPACK);
+      const path = join(box.home, dir);
+      mkdirSync(path, { recursive: true });
+      writeFileSync(join(path, "leftover"), "");
+      if (complete) writeFileSync(join(path, "package.xml"), "");
+      assert.equal(box.install().status, 0);
+      assert.equal(existsSync(join(path, "leftover")), complete);
+    }
+  });
+}
 
 test("sdk: refuses to run without ANDROID_HOME", (t) => {
   const box = androidSandbox(t, UNPACK);
@@ -178,7 +190,7 @@ const sources = [
     .map((name) => ({ where: name, text: readFileSync(join(SCRIPTS, name), "utf8") })),
 ];
 
-const INVOCATION = /retry_download\.sh"?\s+"[^"]+"\s+(\d+)\s+(\d+)\s+(.+?)\s*$/;
+const INVOCATION = /retry_download\.sh"?\s+"[^"]+"\s+([1-9]\d*)\s+([1-9]\d*)\s+(.+?)\s*$/;
 
 /** Each use of the helper: its attempts, limit and wrapped command. A use it cannot read has no command. */
 function uses(list) {
@@ -197,7 +209,7 @@ function uses(list) {
 // Downloads that are safe to run again. A build or a test never belongs here: a retry hides its failure.
 const ALLOWED = [
   "bash .github/scripts/android_sdk_install.sh",
-  "sudo apt-get update",
+  "sudo apt-get update --error-on=any",
   "sudo apt-get install -y --download-only \"${packages[@]}\"",
 ];
 const notAllowed = (list) => uses(list).filter((use) => !ALLOWED.includes(use.command));
@@ -218,8 +230,10 @@ test("workflow: the helper wraps the allowed downloads and nothing else", () => 
 
 for (const [label, text] of [
   ["a test run", '.github/scripts/retry_download.sh "Tests" 3 600 mix test'],
-  ["a build behind an allowed command", '.github/scripts/retry_download.sh "x" 3 60 sudo apt-get update && ./gradlew check'],
+  ["a build behind an allowed command", '.github/scripts/retry_download.sh "x" 3 60 sudo apt-get update --error-on=any && ./gradlew check'],
   ["a continued line", '.github/scripts/retry_download.sh "x" 2 60 \\\n  npm run build'],
+  ["zero attempts", '.github/scripts/retry_download.sh "x" 0 60 sudo apt-get update --error-on=any'],
+  ["a zero limit", '.github/scripts/retry_download.sh "x" 3 0 sudo apt-get update --error-on=any'],
   ["a helper held in a variable", "retry=.github/scripts/retry_download.sh"],
 ]) {
   test(`workflow: a wrapped command outside the allowlist is reported: ${label}`, () => {
@@ -280,9 +294,26 @@ test("tauri: a failing install runs once, because retrying dpkg is not safe", (t
   assert.equal(box.calls("apt-get install -y --no-download").length, 1);
 });
 
+// Without --error-on=any, apt-get update only warns on a transient fetch error, keeps the old index and
+// exits 0. The stub does the same.
+test("apt index: a transient fetch error is retried, then fails", (t) => {
+  const box = sandbox(t, {
+    "apt-get": [
+      'echo "apt-get $*" >> "$CALL_LOG"',
+      'echo "W: Failed to fetch" >&2',
+      'case " $* " in *" --error-on=any "*) exit 100 ;; esac',
+    ].join("\n"),
+    tee: "cat > /dev/null",
+  });
+  const run = box.run("apt_archive_cache.sh", [], { APT_ARCHIVE_CACHE: join(box.dir, "apt"), RUNNER_TEMP: box.dir });
+  assert.notEqual(run.status, 0);
+  assert.equal(box.calls("apt-get").length, 3);
+  assert.match(run.stdout, /^::error::apt index update: gave up after 3 attempts/m);
+});
+
 test("workflow: every apt index verification step has a timeout that fits the retries", () => {
   const update = uses(sources).filter((use) => use.where === "apt_archive_cache.sh");
-  assert.deepEqual(update.map((use) => use.command), ["sudo apt-get update"]);
+  assert.deepEqual(update.map((use) => use.command), ["sudo apt-get update --error-on=any"]);
   const callers = runsOf(/apt_archive_cache\.sh/);
   assert.deepEqual(callers.map(({ job }) => job).sort(), ["treehouse_native_variants", "unit", "verify"]);
   for (const { job, step } of callers) assertCapped(step, job, update);

@@ -4,14 +4,20 @@
 set -euo pipefail
 
 : "${ANDROID_HOME:?ANDROID_HOME is not set}"
-ndk="$ANDROID_HOME/ndk/27.1.12297006"
+# sdkmanager names: the path of each under ANDROID_HOME is the name with ';' as '/'.
+packages=("ndk;27.1.12297006" "platforms;android-36" "build-tools;36.0.0")
 
 # A precaution against an unzip killed part way: a directory without package.xml is not an installed
 # package, so fetch it again. Not observed on a hosted runner.
-if [ -d "$ndk" ] && [ ! -f "$ndk/package.xml" ]; then
-  rm -rf "$ndk"
-fi
-echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-  "ndk;27.1.12297006" "platforms;android-36" "build-tools;36.0.0" > /dev/null
-# sdkmanager can exit 0 without having unpacked the NDK.
-test -f "$ndk/source.properties"
+for package in "${packages[@]}"; do
+  dir="$ANDROID_HOME/${package/;//}"
+  if [ -d "$dir" ] && [ ! -f "$dir/package.xml" ]; then
+    rm -rf "$dir"
+  fi
+done
+echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "${packages[@]}" > /dev/null
+# sdkmanager can exit 0 without having unpacked a package.
+for package in "${packages[@]}"; do
+  test -f "$ANDROID_HOME/${package/;//}/package.xml"
+done
+test -f "$ANDROID_HOME/ndk/27.1.12297006/source.properties"

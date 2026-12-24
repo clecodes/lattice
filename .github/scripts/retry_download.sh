@@ -18,6 +18,10 @@ label=$1
 attempts=$2
 limit=$3
 shift 3
+if [ "$*" = sudo ]; then
+  echo "retry_download.sh: sudo needs a command after it" >&2
+  exit 64
+fi
 
 # `timeout` goes inside `sudo`: an unprivileged timeout cannot signal the root process.
 if [ "$1" = sudo ]; then
