@@ -400,8 +400,9 @@ function threadStatus(op: Op, visible: ReadonlySet<string>, context: CommandOpSt
   if (op.command === "post") return archiveStatus(context);
   if (!["author_edit", "author_tombstone", "moderator_tombstone"].includes(op.command ?? "")) return allowed;
   const [post, target] = op.commandArgs as [string, string];
-  const targets = threadTargets(post, target, (id) => context.visibleOps.get(id));
-  if ([...targets].some((id) => !visible.has(id))) return refused("application_target_not_visible");
+  const targets = context.lineageVisible === undefined
+    ? threadTargets(post, target, (id) => context.visibleOps.get(id)) : new Set([post, target]);
+  if (context.lineageVisible === false || [...targets].some((id) => !visible.has(id))) return refused("application_target_not_visible");
   if ([...targets].some((id) => context.verdicts.get(id) !== "honored")) return refused("application_target_quarantined");
   const original = context.visibleOps.get(post)!;
   if (original.replica !== op.replica || original.kind !== "command" || original.command !== "post" ||
@@ -426,6 +427,7 @@ function bytesBase64(bytes: Uint8Array): string {
   return encode(String.fromCharCode(...bytes));
 }
 
+// As for `threadStatus`: a rule here that reads another op must add it to space_context.ts.
 function spaceStatus(op: Op, visible: ReadonlySet<string>, context: CommandOpStatusContext): CommandOpStatus {
   if (op.command === "attest_member_key_v1") return memberContinuityCommandStatus(op, visible, context);
   if (op.command === "catalog_bootstrap_v1") {

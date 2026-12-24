@@ -80,14 +80,16 @@ export function isQuarantined(op, schema, byId, authority, ancCache = new Map(),
     // own verdict — including one decided earlier in this very walk — is
     // already final by the time a policy consults it.
     if (policyScope !== undefined && hasApplicationPolicy(schema)) {
-        const candidates = policyScope.contextCandidates?.(op);
+        const { contextCandidates, included } = policyScope;
+        const inPast = contextCandidates === undefined ? undefined : pastOf(op.id, byId, ancCache);
+        const visible = (id) => included.has(id) && inPast(id);
+        const candidates = contextCandidates?.(op, visible);
         let visibleIds;
         if (candidates === undefined) {
-            visibleIds = new Set([...ancestors(op.id, byId, ancCache)].filter((id) => policyScope.included.has(id)));
+            visibleIds = new Set([...ancestors(op.id, byId, ancCache)].filter((id) => included.has(id)));
         }
         else {
-            const inPast = pastOf(op.id, byId, ancCache);
-            visibleIds = new Set(candidates.filter((id) => policyScope.included.has(id) && inPast(id)));
+            visibleIds = new Set(candidates.ids.filter(visible));
         }
         const visibleOps = new Map();
         const verdicts = new Map();
@@ -103,6 +105,7 @@ export function isQuarantined(op, schema, byId, authority, ancCache = new Map(),
             visibleOps,
             verdicts,
             validBeacons,
+            ...(candidates?.lineageVisible === undefined ? {} : { lineageVisible: candidates.lineageVisible }),
         });
         if (!status.ok)
             return { quarantined: true, reason: status.reason };

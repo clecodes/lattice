@@ -15,6 +15,11 @@ export interface CommandOpStatusContext {
         opId: string;
         epoch: number | string;
     }>[];
+    /**
+     * Set only by the judge, for a Thread edit or tombstone whose earlier target edits it left out of
+     * `visibleOps`: whether all of them are visible. Without it the policy walks them itself.
+     */
+    lineageVisible?: boolean;
 }
 export type CommandOpStatus = {
     ok: true;

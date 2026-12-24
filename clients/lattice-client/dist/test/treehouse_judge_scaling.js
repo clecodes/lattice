@@ -1,13 +1,13 @@
-// Judging a Treehouse Thread grows about linearly in entries built, not quadratically.
+// Judging a Treehouse Thread or Space grows about linearly in entries built, not quadratically.
 //
 // Counted: Set.prototype.add and Map.prototype.set calls during one `materialize`, which covers the
 // ancestor closure sets and the per-command causal context. Not counted: the word ORs of the judge's
-// bitset ancestry index (about n^2/64 on a chain) or CPU time. Not covered: beacons, transfers and
+// bitset ancestry and edit-lineage indexes (each about n^2/64 on a chain) or CPU time. Not covered: beacons, transfers and
 // other authority ops, whose checks still build ancestor sets.
 import assert from "node:assert/strict";
-import { materialize, treehouseThreadSchema } from "../src/index";
-import { threadHistory } from "./support/treehouse_thread_history";
-function entriesBuilt(ops) {
+import { materialize, treehouseSpaceSchema, treehouseThreadSchema } from "../src/index";
+import { spaceHistory, threadHistory } from "./support/treehouse_thread_history";
+function entriesBuilt(schema, ops) {
     const add = Set.prototype.add;
     const set = Map.prototype.set;
     let count = 0;
@@ -20,7 +20,7 @@ function entriesBuilt(ops) {
             count++;
             return set.call(this, key, value);
         };
-        const result = materialize(treehouseThreadSchema, ops);
+        const result = materialize(schema, ops);
         return { count, result };
     }
     finally {
@@ -57,15 +57,46 @@ async function chain(mixed) {
     }
     return history;
 }
-for (const mixed of [false, true]) {
-    const history = await chain(mixed);
+/** One post, then edits that each name the one before; the member may not edit that post. */
+async function edits(by) {
+    const history = await threadHistory();
+    await history.admit();
+    const postId = await history.add({ command: "post", text: "p" }, [history.frames.at(-1).id]);
+    let targetId = postId;
+    while (history.frames.length < sizes.at(-1)) {
+        targetId = await history.add({ command: "author_edit", postId, targetId, text: "e" }, [targetId], by);
+    }
+    return history;
+}
+/** One Thread, then invitations that are each accepted. */
+async function admissions() {
+    const history = await spaceHistory();
+    await history.admit();
+    const { recipient } = history;
+    let tip = await history.add({ command: "create_thread", title: "t", threadReplica: "thread:a" }, [history.frames.at(-1).id]);
+    while (history.frames.length < sizes.at(-1)) {
+        const invitationId = await history.add({ command: "issue_invitation", recipient, threads: ["thread:a"] }, [tip]);
+        const acceptance = await history.accept(invitationId);
+        tip = await history.add({ command: "admit_member", invitationId, recipient, level: "member", acceptance }, [invitationId]);
+    }
+    return history;
+}
+const cases = [
+    ["posts", await chain(false), () => 0, treehouseThreadSchema],
+    // Only the intruder's archive is refused.
+    ["mixed", await chain(true), () => 1, treehouseThreadSchema],
+    ["edits", await edits("founder"), () => 0, treehouseThreadSchema],
+    // All but the genesis, the grant and the post.
+    ["refused edits", await edits("member"), (n) => n - 3, treehouseThreadSchema],
+    ["admissions", await admissions(), () => 0, treehouseSpaceSchema],
+];
+for (const [name, history, refused, schema] of cases) {
     const counts = sizes.map((n) => {
-        const { count, result } = entriesBuilt(history.ops(n));
+        const { count, result } = entriesBuilt(schema, history.ops(n));
         assert.equal(result.order.length, n);
-        assert.equal(result.quarantine.length, mixed ? 1 : 0, "only the intruder's archive is refused");
+        assert.equal(result.quarantine.length, refused(n), name);
         return count;
     });
-    const name = mixed ? "mixed" : "posts";
     console.log(`${name}: entries built at n=${sizes.join("/")}: ${counts.join("/")}`);
     for (let i = 1; i < counts.length; i++) {
         const growth = counts[i] / counts[i - 1];

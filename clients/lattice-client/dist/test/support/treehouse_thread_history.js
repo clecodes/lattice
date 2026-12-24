@@ -1,20 +1,22 @@
-// Signed Treehouse Thread histories for the judge tests.
+// Signed Treehouse Thread and Space histories for the judge tests.
 import { createHash } from "node:crypto";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { authorCarrierDelegation, authorCarrierOp, authorTownshipGenesis, authorTreehouseCommand, carrierDelegationsFromFrames, carrierOpsToSemanticOps, treehouseCommandDecoders, } from "../../src/index";
+import { authorCarrierDelegation, authorCarrierOp, authorTownshipGenesis, authorTreehouseCommand, carrierDelegationsFromFrames, carrierOpsToSemanticOps, acceptTreehouseInvitation, treehouseCommandDecoders, } from "../../src/index";
 import { townshipRevokeBody } from "../../src/township";
-const product = "Treehouse.Thread";
 function signer(name) {
     const seed = createHash("sha256").update(name).digest();
     return { publicKey: ed25519.getPublicKey(seed), sign: (bytes) => ed25519.sign(bytes, seed) };
 }
-export async function threadHistory() {
+export const threadHistory = () => history("Treehouse.Thread");
+export const spaceHistory = () => history("Treehouse.Space");
+async function history(product) {
+    const space = product === "Treehouse.Space";
     const founder = signer("founder");
     const member = signer("member");
     const intruder = signer("intruder");
-    const replica = `replica:treehouse:thread:t1#root:${createHash("sha256").update(founder.publicKey).digest("base64url")}`;
+    const replica = `replica:treehouse:${space ? "space" : "thread"}:t1#root:${createHash("sha256").update(founder.publicKey).digest("base64url")}`;
     const genesis = await authorTownshipGenesis({
-        replica, signer: founder, ops: [...treehouseCommandDecoders(product).keys()], roles: ["moderator"], live: false,
+        replica, signer: founder, ops: [...treehouseCommandDecoders(product).keys()], roles: space ? ["admin", "moderator"] : ["moderator"], live: false,
     });
     const capId = carrierDelegationsFromFrames([genesis])[0].id;
     const frames = [genesis];
@@ -23,7 +25,7 @@ export async function threadHistory() {
     async function admit(expiresEpoch) {
         const delegation = await authorCarrierDelegation({
             replica, signer: founder, audiencePubkey: member.publicKey, parentId: capId,
-            ops: ["author_edit", "author_tombstone", "post"], roles: [], ...(expiresEpoch === undefined ? {} : { expiresEpoch }),
+            ops: space ? ["create_thread", "issue_invitation"] : ["author_edit", "author_tombstone", "post"], roles: space ? ["admin"] : [], ...(expiresEpoch === undefined ? {} : { expiresEpoch }),
         });
         memberCapId = delegation.id;
         frames.push(await authorCarrierOp({
@@ -40,6 +42,11 @@ export async function threadHistory() {
         /** Withdraws the member's grant. */
         revoke: (deps) => authority(townshipRevokeBody(memberCapId), deps),
         beacon: (epoch, deps) => authority(["tuple", [["atom", "beacon"], ["int", epoch]]], deps),
+        recipient: Buffer.from(member.publicKey).toString("base64"),
+        /** The member's acceptance of an invitation in this history. */
+        accept(invitation) {
+            return acceptTreehouseInvitation(replica, this.ops().find((op) => op.id === invitation), member);
+        },
         /** Hands the moderator role to the member. */
         async transfer(deps) {
             const delegation = await authorCarrierDelegation({
