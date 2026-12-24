@@ -34,16 +34,79 @@ defmodule Treehouse.Thread do
   command(:archive_thread, [], do: [{:archived, {:write, true}}])
 
   @doc false
-  # The honored commands `command_op_status/3` asks about, as the judge indexes
-  # them in `context.honored_index`. Each clause mirrors one scan below.
-  @spec command_index_key(Op.t()) :: :archived | {:tombstoned, term()} | nil
-  def command_index_key(%Op{body: {:archive_thread, []}}), do: :archived
+  # What `command_op_status/3` asks of a causal past, kept up to date by the judge
+  # so that no command walks or scans it again. Each part mirrors one walk below.
+  #
+  #   * `archived`, `tombstoned` - from the honored archives and tombstones.
+  #   * `gaps` - for an edit whose target lineage was not all there when it was added, an op
+  #     that was missing from it, with every link before that op there. The op may have been
+  #     added since, so `whole?/4` goes on from it; adding an edit never does.
+  @spec causal_index() :: map()
+  def causal_index,
+    do: %{archived: false, tombstoned: MapSet.new(), gaps: %{}}
 
-  def command_index_key(%Op{body: {command, [post, _]}})
-      when command in [:author_tombstone, :moderator_tombstone],
-      do: {:tombstoned, post}
+  @doc false
+  @spec causal_index(map(), Op.id(), atom(), %{Op.id() => Op.t()}) :: map()
+  def causal_index(index, id, verdict, visible_ops) do
+    op = Map.fetch!(visible_ops, id)
+    index = if verdict == :honored, do: note_honored(index, op), else: index
 
-  def command_index_key(_op), do: nil
+    case op do
+      # A malformed signed edit ends a lineage: its arguments did not become product semantics.
+      %Op{kind: :command, body: {:author_edit, [post, previous, _]}}
+      when verdict != :malformed_command ->
+        note_gap(index, id, previous, post, visible_ops)
+
+      _ ->
+        index
+    end
+  end
+
+  defp note_honored(index, %Op{kind: :command, body: {:archive_thread, []}}),
+    do: %{index | archived: true}
+
+  defp note_honored(index, %Op{kind: :command, body: {command, [post, _]}})
+       when command in [:author_tombstone, :moderator_tombstone],
+       do: %{index | tombstoned: MapSet.put(index.tombstoned, post)}
+
+  defp note_honored(index, _op), do: index
+
+  defp note_gap(index, _id, post, post, _visible_ops), do: index
+
+  defp note_gap(index, id, previous, _post, visible_ops)
+       when not is_map_key(visible_ops, previous),
+       do: %{index | gaps: Map.put(index.gaps, id, previous)}
+
+  # The target may be another post's edit, which ends this lineage whatever its own gap.
+  defp note_gap(index, id, previous, post, visible_ops) do
+    case {visible_ops[previous], index.gaps} do
+      {%Op{kind: :command, body: {:author_edit, [^post, _, _]}}, %{^previous => missing}} ->
+        %{index | gaps: Map.put(index.gaps, id, missing)}
+
+      _ ->
+        index
+    end
+  end
+
+  # Whether the lineage of a command on `post` that targets `id` is all in `visible_ops`. It
+  # ends at the post; an edit of the same post carries it on, and anything else ends it.
+  defp whole?(_index, post, post, _visible_ops), do: true
+
+  defp whole?(index, id, post, visible_ops) do
+    case visible_ops do
+      %{^id => %Op{kind: :command, body: {:author_edit, [^post, _, _]}}} ->
+        case index.gaps do
+          %{^id => missing} -> whole?(index, missing, post, visible_ops)
+          _ -> true
+        end
+
+      %{^id => _other} ->
+        true
+
+      _missing ->
+        false
+    end
+  end
 
   defp edit(post, target, text) when is_binary(post) and is_binary(target) do
     text!(target)
@@ -65,11 +128,10 @@ defmodule Treehouse.Thread do
 
   def command_op_status(%Op{body: {command, [post, target | _]}} = op, visible, context)
       when command in [:author_edit, :author_tombstone, :moderator_tombstone] do
-    targets =
-      lineage_targets(target, post, context.visible_ops, context.verdicts, MapSet.new([post]))
+    {whole?, targets} = lineage(target, post, context)
 
     cond do
-      Enum.any?(targets, &(not MapSet.member?(visible, &1))) ->
+      not whole? or Enum.any?(targets, &(not MapSet.member?(visible, &1))) ->
         {:error, :application_target_not_visible}
 
       Enum.any?(targets, &(context.verdicts[&1] != :honored)) ->
@@ -93,6 +155,20 @@ defmodule Treehouse.Thread do
   end
 
   def command_op_status(_op, _visible, _context), do: :ok
+
+  # The ops a command on `post` that targets `target` is judged on, and whether they are all
+  # there. With the index that is the post and the target alone: an honored target edit was
+  # itself judged on every earlier edit it leads back to, and a refused one refuses this
+  # command whatever they are.
+  defp lineage(target, post, %{causal_index: index} = context) do
+    {whole?(index, target, post, context.visible_ops), MapSet.new([post, target])}
+  end
+
+  # A context built without the index is walked and scanned instead.
+  defp lineage(target, post, context) do
+    {true,
+     lineage_targets(target, post, context.visible_ops, context.verdicts, MapSet.new([post]))}
+  end
 
   defp lineage_targets(target, post, ops, verdicts, seen) do
     if MapSet.member?(seen, target) do
@@ -131,9 +207,7 @@ defmodule Treehouse.Thread do
       end)
   end
 
-  # A context built without the index is scanned instead.
-  defp tombstoned?(post, %{honored_index: %MapSet{} = index}),
-    do: MapSet.member?(index, {:tombstoned, post})
+  defp tombstoned?(post, %{causal_index: index}), do: MapSet.member?(index.tombstoned, post)
 
   defp tombstoned?(post, context) do
     Enum.any?(context.visible_ops, fn
@@ -150,7 +224,7 @@ defmodule Treehouse.Thread do
     if archived?(context), do: {:error, :application_archived_thread}, else: :ok
   end
 
-  defp archived?(%{honored_index: %MapSet{} = index}), do: MapSet.member?(index, :archived)
+  defp archived?(%{causal_index: index}), do: index.archived
 
   defp archived?(context) do
     Enum.any?(context.visible_ops, fn
