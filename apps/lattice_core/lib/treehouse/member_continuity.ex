@@ -140,6 +140,8 @@ defmodule Treehouse.MemberContinuity do
         &Dag.ancestors(context.visible_ops, &1)
       )
 
+    # An honored index would still describe the verdicts from before this.
+    context = Map.delete(context, :honored_index)
     %{context | verdicts: Map.merge(context.verdicts, denied)}
   end
 
