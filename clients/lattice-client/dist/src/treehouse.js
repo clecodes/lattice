@@ -376,8 +376,9 @@ function threadStatus(op, visible, context) {
     if (!["author_edit", "author_tombstone", "moderator_tombstone"].includes(op.command ?? ""))
         return allowed;
     const [post, target] = op.commandArgs;
-    const targets = threadTargets(post, target, (id) => context.visibleOps.get(id));
-    if ([...targets].some((id) => !visible.has(id)))
+    const targets = context.lineageVisible === undefined
+        ? threadTargets(post, target, (id) => context.visibleOps.get(id)) : new Set([post, target]);
+    if (context.lineageVisible === false || [...targets].some((id) => !visible.has(id)))
         return refused("application_target_not_visible");
     if ([...targets].some((id) => context.verdicts.get(id) !== "honored"))
         return refused("application_target_quarantined");
@@ -410,6 +411,7 @@ function bytesBase64(bytes) {
         throw new Error("base64 encoding unavailable");
     return encode(String.fromCharCode(...bytes));
 }
+// As for `threadStatus`: a rule here that reads another op must add it to space_context.ts.
 function spaceStatus(op, visible, context) {
     if (op.command === "attest_member_key_v1")
         return memberContinuityCommandStatus(op, visible, context);

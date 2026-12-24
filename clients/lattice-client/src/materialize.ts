@@ -5,6 +5,7 @@ import type { ReplicaSchema } from "./schema";
 import { index, depth, ancestors, canonicalOrder } from "./dag";
 import { isQuarantined } from "./quarantine";
 import { indexAncestors } from "./reach";
+import { spaceContextCandidates } from "./space_context";
 import { threadContextCandidates } from "./thread_context";
 import { lww, orSetWith, causalList } from "./crdt/reducers";
 import { analyzeAuthority } from "./authority";
@@ -156,16 +157,20 @@ export function materialize(
     );
   }
 
-  // A Thread judges from an ancestry index and a context of only the ops its policy reads. An
-  // included id with no op keeps the full-context path, and its errors.
-  const contextCandidates = schema.name === "Treehouse.Thread"
-    ? threadContextCandidates(authorityIncluded, byId)
-    : undefined;
+  const quarantineReasons = new Map(authority.quarantineReasons);
+
+  // A Thread or Space judges from an ancestry index and a context of only the ops its policy
+  // needs. An included id with no op keeps the full-context path, and its errors. So does an op
+  // given twice, which can put a command before its dependencies in `order`.
+  const contextCandidates = byId.size !== ops.length ? undefined : schema.name === "Treehouse.Thread"
+    ? threadContextCandidates(authorityIncluded, byId, quarantineReasons, ancCache)
+    : schema.name === "Treehouse.Space"
+      ? spaceContextCandidates(authorityIncluded, byId, quarantineReasons)
+      : undefined;
   if (contextCandidates !== undefined) indexAncestors(ancCache, byId);
 
   // 1. quarantine pass (deps-decidable, over the included set)
   const quarantine: string[] = [];
-  const quarantineReasons = new Map(authority.quarantineReasons);
   for (const id of structurallyQuarantined) {
     quarantineReasons.set(id, "malformed_term");
   }

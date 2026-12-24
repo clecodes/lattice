@@ -8,6 +8,7 @@ import type { AuthorityAnalysis } from "./authority";
 import { capabilityQuarantine } from "./capability";
 import { consentQuarantine } from "./consent";
 import { commandOpStatus, hasApplicationPolicy } from "./policy";
+import type { ContextCandidates } from "./thread_context";
 
 /**
  * Plan 158 Wave A2 — the current materialization's log view, for the causal
@@ -22,10 +23,10 @@ export interface CommandPolicyScope {
   included: ReadonlySet<string>;
   reasonsSoFar: ReadonlyMap<string, string>;
   /**
-   * The ids in an op's causal past that its policy reads, or a superset; the visible causal past
-   * is used where this is absent or returns undefined.
+   * What an op's policy needs of its causal past; the whole visible causal past is used where this
+   * is absent or returns undefined.
    */
-  contextCandidates?: (op: Op) => readonly string[] | undefined;
+  contextCandidates?: ContextCandidates;
 }
 
 /**
@@ -112,13 +113,15 @@ export function isQuarantined(
   // own verdict — including one decided earlier in this very walk — is
   // already final by the time a policy consults it.
   if (policyScope !== undefined && hasApplicationPolicy(schema)) {
-    const candidates = policyScope.contextCandidates?.(op);
+    const { contextCandidates, included } = policyScope;
+    const inPast = contextCandidates === undefined ? undefined : pastOf(op.id, byId, ancCache);
+    const visible = (id: string) => included.has(id) && inPast!(id);
+    const candidates = contextCandidates?.(op, visible);
     let visibleIds: Set<string>;
     if (candidates === undefined) {
-      visibleIds = new Set([...ancestors(op.id, byId, ancCache)].filter((id) => policyScope.included.has(id)));
+      visibleIds = new Set([...ancestors(op.id, byId, ancCache)].filter((id) => included.has(id)));
     } else {
-      const inPast = pastOf(op.id, byId, ancCache);
-      visibleIds = new Set(candidates.filter((id) => policyScope.included.has(id) && inPast(id)));
+      visibleIds = new Set(candidates.ids.filter(visible));
     }
     const visibleOps = new Map<string, Op>();
     const verdicts = new Map<string, string>();
@@ -134,6 +137,7 @@ export function isQuarantined(
       visibleOps,
       verdicts,
       validBeacons,
+      ...(candidates?.lineageVisible === undefined ? {} : { lineageVisible: candidates.lineageVisible }),
     });
     if (!status.ok) return { quarantined: true, reason: status.reason };
   }
