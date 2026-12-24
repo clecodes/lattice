@@ -1,0 +1,207 @@
+// `materialize`'s Thread shortcuts (ancestry bitsets, narrowed command context) decide what the
+// exported `isQuarantined` decides over its own `ancestors` Sets and the full causal past.
+import assert from "node:assert/strict";
+import {
+  analyzeAuthority, ancestors, canonicalOrder, DagCycleError, index, isQuarantined, materialize, treehouseThreadSchema,
+} from "../src/index";
+import type { Op } from "../src/index";
+import { indexAncestors, pastOf } from "../src/reach";
+import { threadHistory } from "./support/treehouse_thread_history";
+
+let seed = 7;
+const rnd = (n: number) => {
+  seed = (seed * 1103515245 + 12345) % 2147483648;
+  return Math.floor((seed / 2147483648) * n);
+};
+
+function outcome<T>(run: () => T): { ok: T } | { threw: string; at?: string } {
+  try {
+    return { ok: run() };
+  } catch (error) {
+    assert.ok(error instanceof Error);
+    return { threw: error.constructor.name, ...(error instanceof DagCycleError ? { at: error.id } : {}) };
+  }
+}
+
+/** `materialize`'s judging walk over plain caches: no index, no context candidates. */
+function reference(ops: Op[], included = new Set(ops.map((op) => op.id))) {
+  const byId = index(ops);
+  const order = canonicalOrder(ops.filter((op) => included.has(op.id)), byId);
+  const malformed = ops.filter((op) => included.has(op.id) && op.structuralError !== undefined).map((op) => op.id);
+  const authorityIncluded = new Set([...included].filter((id) => !malformed.includes(id)));
+  const cache = new Map<string, Set<string>>();
+  const authority = analyzeAuthority(treehouseThreadSchema, ops, authorityIncluded,
+    order.filter((id) => authorityIncluded.has(id)), byId, undefined, cache);
+  const reasons = new Map(authority.quarantineReasons);
+  for (const id of malformed) reasons.set(id, "malformed_term");
+  const refused = new Set([...authority.quarantinedWrites, ...malformed]);
+  const quarantine: string[] = [];
+  for (const id of order) {
+    if (!refused.has(id)) {
+      const verdict = isQuarantined(byId.get(id)!, treehouseThreadSchema, byId, authority, cache,
+        { included: authorityIncluded, reasonsSoFar: reasons });
+      if (!verdict.quarantined) continue;
+      refused.add(id);
+      if (verdict.reason !== undefined) reasons.set(id, verdict.reason);
+    }
+    quarantine.push(id);
+  }
+  return { order, quarantine, reasons: [...reasons] };
+}
+
+function judged(ops: Op[], included?: Set<string>) {
+  const { order, quarantine, quarantineReasons } = materialize(treehouseThreadSchema, ops, included);
+  return { order, quarantine, reasons: [...quarantineReasons] };
+}
+
+const tally = new Map<string, number>();
+function compare(label: string, ops: Op[], included?: Set<string>) {
+  const want = outcome(() => reference(ops, included));
+  assert.deepEqual(outcome(() => judged(ops, included)), want, label);
+  const reasons = "ok" in want ? want.ok.reasons.map(([, reason]) => reason) : [want.threw];
+  for (const reason of reasons) tally.set(reason, (tally.get(reason) ?? 0) + 1);
+}
+
+// Random signed histories: archives by the moderator and an intruder, concurrent with and before
+// posts; edits of earlier edits and of other posts; tombstones of posts and of edits; a revoke, epoch
+// beacons past the member's lease and a moderator hand-over; partial and dangling included sets.
+for (let round = 0; round < 60; round++) {
+  const history = await threadHistory();
+  const { frames } = history;
+  await history.admit(2);
+  const posts: string[] = [];
+  const edits: { post: string; edit: string }[] = [];
+  const tips = () => {
+    const picked = new Set<string>();
+    for (let k = 1 + rnd(2); k > 0; k--) picked.add(frames[Math.max(0, frames.length - 1 - rnd(5))]!.id);
+    return [...picked].sort();
+  };
+  for (let i = 8 + rnd(30); i > 0; i--) {
+    const who = rnd(8);
+    const by = who === 0 ? "intruder" : who <= 2 ? "member" : "founder";
+    const roll = rnd(16);
+    const post = posts[rnd(posts.length || 1)];
+    if (rnd(12) === 0) {
+      const authority = rnd(4);
+      if (authority === 0) await history.revoke(tips());
+      else if (authority === 1) await history.transfer(tips());
+      else await history.beacon(1 + rnd(4), tips());
+      continue;
+    }
+    if (roll === 0) await history.add({ command: "archive_thread" }, tips(), by);
+    else if (roll <= 3 && post !== undefined) {
+      const prior = edits.filter((edit) => edit.post === post);
+      const targetId = rnd(8) === 0 ? posts[rnd(posts.length)]! : prior.length && rnd(2) ? prior[rnd(prior.length)]!.edit : post;
+      edits.push({ post, edit: await history.add({ command: "author_edit", postId: post, targetId, text: "e" }, tips(), by) });
+    } else if (roll <= 5 && post !== undefined) {
+      const command = rnd(2) ? "author_tombstone" : "moderator_tombstone";
+      const prior = edits.filter((edit) => edit.post === post);
+      const targetId = prior.length && rnd(2) ? prior[rnd(prior.length)]!.edit : post;
+      await history.add({ command, postId: post, targetId }, tips(), by);
+    } else posts.push(await history.add({ command: "post", text: `p ${i}` }, tips(), by));
+  }
+  const ops = history.ops();
+  const closed = new Set<string>();
+  for (const op of frames) if (rnd(6) !== 0 && op.deps.every((dep) => closed.has(dep))) closed.add(op.id);
+  compare(`round ${round}`, ops);
+  compare(`round ${round}: closed subset`, ops, closed);
+  compare(`round ${round}: any subset`, ops, new Set(ops.filter(() => rnd(8) !== 0).map((op) => op.id)));
+  const archive = ops.find((op) => op.command === "archive_thread");
+  if (archive !== undefined) {
+    compare(`round ${round}: malformed archive`, ops.map((op) => op === archive ? { ...op, structuralError: "malformed_term" } : op));
+  }
+  // An included id with no op, named as a dependency: the full-context path and its TypeError.
+  const victim = ops.filter((op) => op.kind === "command" && op.command !== "create_thread").at(rnd(3) - 3);
+  if (victim !== undefined) {
+    const dangling = ops.map((op) => op === victim ? { ...op, deps: [...op.deps, "absent-op"] } : op);
+    compare(`round ${round}: dangling`, dangling, new Set([...ops.map((op) => op.id), "absent-op"]));
+    compare(`round ${round}: absent dependency`, dangling);
+  }
+}
+// A tombstone that names the last of a chain of edits is judged on the whole chain.
+for (const [first, refusal] of [["founder", undefined], ["intruder", "application_target_quarantined"]] as const) {
+  for (const command of ["author_tombstone", "moderator_tombstone"] as const) {
+    const history = await threadHistory();
+    const post = await history.add({ command: "post", text: "p" }, [history.frames[0]!.id]);
+    const one = await history.add({ command: "author_edit", postId: post, targetId: post, text: "a" }, [post], first);
+    const two = await history.add({ command: "author_edit", postId: post, targetId: one, text: "b" }, [one]);
+    const three = await history.add({ command: "author_edit", postId: post, targetId: two, text: "c" }, [two]);
+    const tombstone = await history.add({ command, postId: post, targetId: three }, [three]);
+    const ops = history.ops();
+    assert.equal(new Map(judged(ops).reasons).get(tombstone), refusal, `${command} after an edit by ${first}`);
+    compare(`${command} after an edit by ${first}`, ops);
+  }
+}
+
+// Hand-built arguments: an edit that names no post and targets a refused edit without arguments,
+// outside its causal past. The rule stops at what it cannot see, so this must not throw.
+{
+  const history = await threadHistory();
+  const root = history.frames[0]!.id;
+  const post = await history.add({ command: "post", text: "p" }, [root]);
+  const unseen = await history.add({ command: "author_edit", postId: post, targetId: post, text: "a" }, [post], "intruder");
+  const edit = await history.add({ command: "author_edit", postId: post, targetId: post, text: "b" }, [post]);
+  const ops = history.ops().map((op) => op.id === unseen ? { ...op, commandArgs: undefined }
+    : op.id === edit ? { ...op, commandArgs: [undefined, unseen] } : op) as Op[];
+  assert.ok("ok" in outcome(() => reference(ops)), "the full-context path judges it");
+  compare("unseen edit without arguments", ops);
+  for (const commandArgs of [undefined, { 0: post, 1: post }]) {
+    compare("edit arguments that are not an array", ops.map((op) => op.id === edit ? { ...op, commandArgs } : op) as Op[]);
+  }
+}
+
+for (const reason of ["application_archived_thread", "application_already_tombstoned", "application_wrong_target",
+  "application_wrong_author", "application_target_not_visible", "application_target_quarantined", "malformed_term",
+  "revoked_capability", "lease_expired", "stale_holder", "capability_not_visible", "TypeError"]) {
+  assert.ok((tally.get(reason) ?? 0) > 0, `no history produced ${reason}`);
+}
+
+// The index answers as the Set does, over missing and repeated dependencies, cycles and
+// dependencies that are not arrays, sharing its cache with `ancestors` calls.
+let cycles = 0;
+let typeErrors = 0;
+let members = 0;
+for (let round = 0; round < 400; round++) {
+  const n = 3 + rnd(70);
+  const id = (i: number) => `n${i}`;
+  const ops = Array.from({ length: n }, (_, i) => {
+    const deps: string[] = [];
+    for (let k = rnd(4); k > 0; k--) {
+      deps.push(rnd(12) === 0 ? `missing${rnd(3)}` : round % 5 === 0 && rnd(15) === 0 ? id(rnd(n)) : i === 0 ? "missing0" : id(i - 1 - rnd(Math.min(i, 5))));
+    }
+    const odd = round % 7 === 0 && rnd(20) === 0;
+    return { id: id(i), deps: odd ? (rnd(2) ? new Set(deps) : 5) : deps } as unknown as Op;
+  });
+  const byId = index(ops);
+  const shared = new Map<string, Set<string>>();
+  indexAncestors(shared, byId);
+  const names = [...byId.keys(), "missing0", "missing1", "missing2", "never"];
+  for (let step = 0; step < 25; step++) {
+    const from = names[rnd(names.length)]!;
+    if (rnd(5) === 0) outcome(() => ancestors(from, byId, shared));
+    const want = outcome(() => ancestors(from, byId));
+    const got = outcome(() => pastOf(from, byId, shared));
+    if ("threw" in want) {
+      assert.deepEqual(got, want, `round ${round}: ${from}`);
+      if (want.threw === "DagCycleError") cycles++;
+      else typeErrors++;
+      continue;
+    }
+    assert.ok("ok" in got, `round ${round}: ${from} threw`);
+    for (const name of names) {
+      assert.equal(got.ok(name), want.ok.has(name), `round ${round}: ${name} before ${from}`);
+      if (want.ok.has(name)) members++;
+    }
+  }
+}
+// An index answers only for the ops it was built over.
+{
+  const over = (deps: string[]) => index([{ id: "a", deps }, { id: "b", deps: [] }, { id: "c", deps: [] }] as unknown as Op[]);
+  const cache = new Map<string, Set<string>>();
+  indexAncestors(cache, over(["b"]));
+  const past = pastOf("a", over(["c"]), cache);
+  assert.deepEqual([past("b"), past("c")], [false, true]);
+}
+assert.ok(cycles > 0 && typeErrors > 0 && members > 0, "the random graphs cover cycles, bad deps and members");
+
+console.log("treehouse_judge_parity ok", Object.fromEntries(tally));

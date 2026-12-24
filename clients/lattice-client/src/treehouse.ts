@@ -19,6 +19,7 @@ import { catalogBootstrapFromDecodedTerm, catalogBootstrapToCarrierTerm, catalog
 import type { CatalogBootstrap } from "./treehouse_catalog_codec";
 import { memberContinuityCertificateFromDecodedArguments, memberContinuityClaimFromDecodedTerm } from "./treehouse_member_continuity_codec";
 import { memberContinuityCommandStatus } from "./treehouse_member_continuity";
+import { threadTargets } from "./thread_context";
 
 export type TreehouseProduct = "Treehouse.Space" | "Treehouse.Thread";
 
@@ -388,6 +389,8 @@ export function treehouseCommandOpStatus(schema: ReplicaSchema, op: Op, visible:
   return schema.name === "Treehouse.Thread" ? threadStatus(op, visible, context) : spaceStatus(op, visible, context);
 }
 
+// A rule here that reads another op must add it to thread_context.ts: the judge's context holds only
+// the ops listed there.
 function archiveStatus(context: CommandOpStatusContext): CommandOpStatus {
   return [...context.visibleOps.values()].some((op) => op.kind === "command" && op.command === "archive_thread" && honored(context, op))
     ? refused("application_archived_thread") : allowed;
@@ -397,14 +400,7 @@ function threadStatus(op: Op, visible: ReadonlySet<string>, context: CommandOpSt
   if (op.command === "post") return archiveStatus(context);
   if (!["author_edit", "author_tombstone", "moderator_tombstone"].includes(op.command ?? "")) return allowed;
   const [post, target] = op.commandArgs as [string, string];
-  const targets = new Set([post]);
-  let next = target;
-  while (!targets.has(next)) {
-    targets.add(next);
-    const prior = context.visibleOps.get(next);
-    if (prior?.kind !== "command" || prior.command !== "author_edit" || prior.commandArgs?.[0] !== post) break;
-    next = prior.commandArgs[1] as string;
-  }
+  const targets = threadTargets(post, target, (id) => context.visibleOps.get(id));
   if ([...targets].some((id) => !visible.has(id))) return refused("application_target_not_visible");
   if ([...targets].some((id) => context.verdicts.get(id) !== "honored")) return refused("application_target_quarantined");
   const original = context.visibleOps.get(post)!;
