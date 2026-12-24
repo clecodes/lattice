@@ -1,6 +1,6 @@
 import { verifyEd25519 } from "./signature";
 import { base64ToBytes, canonicalTerm } from "./carrier";
-import { ancestors } from "./dag";
+import { pastOf } from "./reach";
 const consentDomainTag = "lattice-custody-consent-v1";
 /** The domain-tagged canonical bytes the recipient signs (ADR 0007). */
 export function custodyConsentPayload(replica, requestOpId, fromPub, toPub) {
@@ -23,7 +23,7 @@ export function consentQuarantine(op, schema, byId, ancCache = new Map()) {
     if (evidence === undefined || evidence.sig === null || evidence.sig === "") {
         return { quarantined: true, reason: "missing_consent" };
     }
-    if (!ancestors(op.id, byId, ancCache).has(evidence.requestOpId)) {
+    if (!pastOf(op.id, byId, ancCache)(evidence.requestOpId)) {
         return { quarantined: true, reason: "invalid_consent" };
     }
     const payload = custodyConsentPayload(op.replica, evidence.requestOpId, base64ToBytes(evidence.authorPub), base64ToBytes(evidence.toPub));

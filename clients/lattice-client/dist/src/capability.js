@@ -1,4 +1,4 @@
-import { ancestors } from "./dag";
+import { pastOf } from "./reach";
 import { effectsFor } from "./op";
 import { gatedBy, validCommandEffects } from "./schema";
 /**
@@ -29,12 +29,12 @@ export function capabilityQuarantine(op, schema, byId, security, ancCache = new 
     if (delegation.replica !== op.replica) {
         return { quarantined: true, reason: "wrong_replica" };
     }
-    const visible = ancestors(op.id, byId, ancCache);
+    const visible = pastOf(op.id, byId, ancCache);
     const honoredSuccessionVisible = !record.validation.valid &&
         record.validation.reason === "succession_candidate" &&
         record.validation.successionRootId !== undefined &&
         (security.honoredSuccessionIntroductions.get(record.validation.successionRootId) ?? [])
-            .some((opId) => visible.has(opId));
+            .some((opId) => visible(opId));
     if (!record.validation.valid && !honoredSuccessionVisible) {
         return { quarantined: true, reason: "invalid_capability" };
     }
@@ -44,7 +44,7 @@ export function capabilityQuarantine(op, schema, byId, security, ancCache = new 
     if (op.command === undefined || !delegation.ops.includes(op.command)) {
         return { quarantined: true, reason: "operation_not_granted" };
     }
-    if (!record.introductionOpIds.some((opId) => visible.has(opId))) {
+    if (!record.introductionOpIds.some((opId) => visible(opId))) {
         return { quarantined: true, reason: "capability_not_visible" };
     }
     const roles = effectsFor(op).map((effect) => gatedBy(schema, effect.field));
@@ -78,7 +78,7 @@ export function delegationFrontierRefusal(delegationId, security) {
 export function revokedAsOf(op, delegationId, byId, security, ancCache) {
     const chainIds = delegationChainIds(delegationId, security);
     return security.effectiveRevokes.some((revoke) => chainIds.has(revoke.delegationId) &&
-        !ancestors(revoke.opId, byId, ancCache).has(op.id));
+        !pastOf(revoke.opId, byId, ancCache)(op.id));
 }
 function delegationChainIds(delegationId, security) {
     const ids = new Set();
@@ -98,7 +98,7 @@ function expiredAsOf(op, delegationId, byId, security, ancCache) {
         const expires = security.delegations.get(id)?.delegation?.expiresEpoch;
         if (expires == null)
             continue;
-        const lapsed = security.validBeacons.some((beacon) => BigInt(beacon.epoch) > BigInt(expires) && !ancestors(beacon.opId, byId, ancCache).has(op.id));
+        const lapsed = security.validBeacons.some((beacon) => BigInt(beacon.epoch) > BigInt(expires) && !pastOf(beacon.opId, byId, ancCache)(op.id));
         if (lapsed)
             return true;
     }

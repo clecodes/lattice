@@ -1752,57 +1752,153 @@ defmodule Lattice.Authority do
   # --- Command validation -------------------------------------------------
 
   defp validate_commands(module, ops, ordered, ancestors, cap_evidence, base_reasons) do
-    Enum.reduce(ordered, {%{}, [], []}, fn op, {quarantine, audit, requests} ->
-      cond do
-        op.kind == :inbox and match?({:request, _ref, _payload}, op.body) ->
-          {:request, ref, payload} = op.body
+    # A log built by hand can hold an op under a key that is not its id. Its commands are
+    # judged without an index, which would mix up the two names.
+    index =
+      if function_exported?(module, :causal_index, 4) and
+           Enum.all?(ops, fn {id, op} -> id == op.id end),
+         do: module
 
-          {quarantine, audit,
-           requests ++ [%{op: op.id, author: op.author, ref: ref, payload: payload}]}
+    # `waiting` counts the children each op still has to serve; `pasts` keeps
+    # an op's causal past (the op included) only while that count is positive.
+    {quarantine, audit, requests, _waiting, _pasts} =
+      Enum.reduce(ordered, {%{}, [], [], child_counts(ops), %{}}, fn
+        op, {quarantine, audit, requests, waiting, pasts} ->
+          reason_of = &(Map.get(base_reasons, &1) || Map.get(quarantine, &1) || :honored)
+          needed? = op.kind == :command or is_map_key(waiting, op.id)
 
-        op.kind == :command ->
-          context =
-            causal_context(op, ops, ancestors, base_reasons, quarantine, cap_evidence.beacons)
+          past =
+            if needed?, do: causal_past(op, ops, pasts, reason_of, index)
 
-          case validate_command(module, op, ancestors, cap_evidence, context) do
-            :ok ->
-              {quarantine, audit, requests}
+          {quarantine, audit, requests} =
+            cond do
+              op.kind == :inbox and match?({:request, _ref, _payload}, op.body) ->
+                {:request, ref, payload} = op.body
 
-            {:error, reason} ->
-              {Map.put(quarantine, op.id, reason),
-               audit ++ [%{event: :command_quarantine, op: op.id, reason: reason}], requests}
-          end
+                {quarantine, audit,
+                 [%{op: op.id, author: op.author, ref: ref, payload: payload} | requests]}
 
-        true ->
-          {quarantine, audit, requests}
+              op.kind == :command ->
+                context = causal_context(op, ancestors, past, cap_evidence.beacons)
+
+                case validate_command(module, op, ancestors, cap_evidence, context) do
+                  :ok ->
+                    {quarantine, audit, requests}
+
+                  {:error, reason} ->
+                    {Map.put(quarantine, op.id, reason),
+                     [%{event: :command_quarantine, op: op.id, reason: reason} | audit], requests}
+                end
+
+              true ->
+                {quarantine, audit, requests}
+            end
+
+          {waiting, pasts} = release_deps(op, ops, waiting, pasts)
+
+          pasts =
+            if is_map_key(waiting, op.id) do
+              # The op's own verdict is final only now.
+              reason = Map.get(base_reasons, op.id) || Map.get(quarantine, op.id) || :honored
+              Map.put(pasts, op.id, include_op(past, op.id, op, reason, index))
+            else
+              pasts
+            end
+
+          {quarantine, audit, requests, waiting, pasts}
+      end)
+
+    {quarantine, Enum.reverse(audit), Enum.reverse(requests)}
+  end
+
+  defp present_deps(op, ops), do: op.deps |> Enum.uniq() |> Enum.filter(&is_map_key(ops, &1))
+
+  defp child_counts(ops) do
+    Enum.reduce(ops, %{}, fn {_id, op}, counts ->
+      Enum.reduce(present_deps(op, ops), counts, fn dep, counts ->
+        Map.update(counts, dep, 1, &(&1 + 1))
+      end)
+    end)
+  end
+
+  defp release_deps(op, ops, waiting, pasts) do
+    Enum.reduce(present_deps(op, ops), {waiting, pasts}, fn dep, {waiting, pasts} ->
+      case Map.fetch!(waiting, dep) do
+        1 -> {Map.delete(waiting, dep), Map.delete(pasts, dep)}
+        count -> {Map.put(waiting, dep, count - 1), pasts}
       end
     end)
   end
 
-  # Plan 158 Wave A2: the causal context handed to `command_op_status/3` —
-  # `visible_ops`, `verdicts`, and the existing judge's `valid_beacons`
-  # restricted to exactly `op`'s causal past (never `op` itself, never a
-  # concurrent or future op). Topo order
-  # guarantees every ancestor was already folded into `quarantine_so_far`
-  # (if it was itself a command op) or is independently decided in
-  # `base_reasons` (every other reason never depends on command_op_status),
-  # so every id's verdict here is final by the time `op` consults it.
-  defp causal_context(op, ops, ancestors, base_reasons, quarantine_so_far, beacons) do
-    anc = Map.get(ancestors, op.id, MapSet.new())
-    visible_ops = Map.take(ops, MapSet.to_list(anc))
+  # The verdicts of exactly `op`'s causal past (never `op` itself, never a
+  # concurrent or future op). It starts from the dependency with the largest past
+  # and walks back only over what that one has not seen, so persistent maps share
+  # the rest. Topo order makes every ancestor's verdict final before this.
+  defp causal_past(op, ops, pasts, reason_of, index) do
+    deps = present_deps(op, ops)
 
-    verdicts =
-      Map.new(anc, fn id ->
-        reason = Map.get(base_reasons, id) || Map.get(quarantine_so_far, id)
-        {id, reason || :honored}
+    # A log built by hand can hold an op under a key that is not its id. That
+    # dependency has no kept past, and the walk below covers it.
+    base =
+      deps
+      |> Enum.flat_map(&List.wrap(Map.get(pasts, &1)))
+      |> Enum.max_by(&map_size(&1.visible_ops), fn ->
+        empty = %{visible_ops: %{}, verdicts: %{}}
+        if index, do: Map.put(empty, :causal_index, index.causal_index()), else: empty
       end)
+
+    # Earliest first on a plain chain, which keeps an index that follows references short.
+    deps
+    |> missing_ancestors(base.visible_ops, ops, [], MapSet.new())
+    |> Enum.reduce(base, fn {id, op}, past ->
+      include_op(past, id, op, reason_of.(id), index)
+    end)
+  end
+
+  # `held` is closed under dependencies, so the walk stops at any op it holds.
+  defp missing_ancestors([], _held, _ops, found, _seen), do: found
+
+  defp missing_ancestors([id | rest], held, ops, found, seen) do
+    case ops do
+      %{^id => op} when not is_map_key(held, id) ->
+        if MapSet.member?(seen, id),
+          do: missing_ancestors(rest, held, ops, found, seen),
+          else:
+            missing_ancestors(
+              op.deps ++ rest,
+              held,
+              ops,
+              [{id, op} | found],
+              MapSet.put(seen, id)
+            )
+
+      _held_or_outside_the_set ->
+        missing_ancestors(rest, held, ops, found, seen)
+    end
+  end
+
+  defp include_op(past, id, op, reason, index) do
+    visible_ops = Map.put(past.visible_ops, id, op)
+    past = %{past | visible_ops: visible_ops, verdicts: Map.put(past.verdicts, id, reason)}
+
+    if index,
+      do: %{past | causal_index: index.causal_index(past.causal_index, id, reason, visible_ops)},
+      else: past
+  end
+
+  # Plan 158 Wave A2: the causal context handed to `command_op_status/3` —
+  # `visible_ops`, `verdicts`, and the existing judge's `valid_beacons`, all
+  # restricted to `op`'s causal past. A schema that defines `causal_index/4` also
+  # gets the `causal_index` it folded over that past.
+  defp causal_context(op, ancestors, past, beacons) do
+    anc = Map.get(ancestors, op.id, MapSet.new())
 
     valid_beacons =
       beacons
       |> Enum.filter(&MapSet.member?(anc, &1.op_id))
       |> Enum.sort_by(& &1.op_id)
 
-    %{visible_ops: visible_ops, verdicts: verdicts, valid_beacons: valid_beacons}
+    Map.put(past, :valid_beacons, valid_beacons)
   end
 
   defp validate_command(module, op, ancestors, cap_evidence, context) do

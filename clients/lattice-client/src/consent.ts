@@ -1,6 +1,6 @@
 import {verifyEd25519} from "./signature";
 import { base64ToBytes, canonicalTerm } from "./carrier";
-import { ancestors } from "./dag";
+import { pastOf } from "./reach";
 import type { Op } from "./op";
 import type { ReplicaSchema } from "./schema";
 
@@ -56,7 +56,7 @@ export function consentQuarantine(
   if (evidence === undefined || evidence.sig === null || evidence.sig === "") {
     return { quarantined: true, reason: "missing_consent" };
   }
-  if (!ancestors(op.id, byId, ancCache).has(evidence.requestOpId)) {
+  if (!pastOf(op.id, byId, ancCache)(evidence.requestOpId)) {
     return { quarantined: true, reason: "invalid_consent" };
   }
 
