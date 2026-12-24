@@ -350,6 +350,35 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
   end
 
   @tag :tmp_dir
+  test "reads follow the log that recovery adopts", %{tmp_dir: dir} do
+    put_env(:fence_recovery_initial_ms, 600_000)
+    put_env(:fence_recovery_max_ms, 600_000)
+    {holder, _path, author} = holder(dir, gate!())
+
+    for index <- 1..3 do
+      text = "#{index}: #{String.duplicate("x", 30_000)}"
+      assert {:ok, _} = Holder.relay(holder, "author", op(author, text))
+    end
+
+    Fault.arm(dir, :after)
+    adopted = op(author, "adopted")
+    assert {:error, {:persistence_failed, _}} = Holder.relay(holder, "author", adopted)
+
+    # Fenced reads still serve the log that was acknowledged.
+    assert {:ok, %{"next_cursor" => cursor}} = Holder.read_page(holder, :pull, [], nil)
+    assert {:ok, _} = Holder.read_page(holder, :pull, [], cursor)
+
+    Fault.clear(dir)
+    send(holder, :recover_fence)
+    await_ready(holder)
+
+    assert {:error, :stale_cursor} = Holder.read_page(holder, :pull, [], cursor)
+    have = holder |> Holder.op_ids() |> List.delete(adopted.id)
+    assert {:ok, %{"ops" => [%{"id" => id}]}} = Holder.read_page(holder, :pull, have, nil)
+    assert id == adopted.id
+  end
+
+  @tag :tmp_dir
   test "readiness of a manifest instance follows the fence", %{tmp_dir: dir} do
     put_env(:storage_check_ttl_ms, 0)
     instance = boot!(dir, nil)
