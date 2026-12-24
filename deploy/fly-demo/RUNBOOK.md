@@ -72,6 +72,9 @@ measured on the Fly machine.
 | Authenticated connections per source, across logs | 64 | `unavailable` |
 | Holder reads per peer, across sockets | 16,384, refilled at 800 a second | `rate_limited` |
 
+The connection and read limits are on because the entrypoint sets the source header; a relay started
+without it, or without `peer_limits`, has neither.
+
 A peer is a demo key across all logs, or, for a manifest persona, one log, persona and source.
 The global bounds below still apply. Admit and claim rate buckets are held in memory. A group
 start takes 2 admits and 2 claims on the starting phone and 1 admit per joining phone, so more

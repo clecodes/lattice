@@ -9,7 +9,7 @@ defmodule LatticeCarrierServer.AbuseBoundsTest do
 
   alias Lattice.{Identity, Log, Op}
   alias Lattice.Carrier.{Session, WebSocket, Wire}
-  alias LatticeCarrierServer.{DemoAdmission, DemoSlots, Holder, RelayBudget}
+  alias LatticeCarrierServer.{DemoAdmission, DemoSlots, Holder, PeerBounds, RelayBudget}
   alias LatticeCarrierServer.{Runtime, Source}
   alias LatticeCarrierServer.WebSocket, as: ServerSocket
 
@@ -297,6 +297,32 @@ defmodule LatticeCarrierServer.AbuseBoundsTest do
     end
   end
 
+  describe "a relay configured without these limits" do
+    test "bounds neither the connections nor the reads of one persona", %{
+      space: space,
+      manifest: manifest
+    } do
+      boot!(manifest, nil, nil)
+
+      for _ <- 1..70,
+          do: assert({_state, "carrier_hello"} = socket(space, space.founder, nil))
+
+      peer = PeerBounds.peer(false, "space", space.founder.realm_id, :local)
+      for _ <- 1..40_000, do: assert(:ok = PeerBounds.read(peer))
+    end
+  end
+
+  describe "the counting process" do
+    for how <- [:crash, :normal_stop] do
+      test "ends the connections it counted on a #{how}, and counts again after", %{
+        space: space,
+        manifest: manifest
+      } do
+        restarts_counter(space, manifest, unquote(how))
+      end
+    end
+  end
+
   describe "reads per peer" do
     test "two sockets of one peer share a bucket; another source still reads", %{
       manifest: manifest
@@ -332,6 +358,22 @@ defmodule LatticeCarrierServer.AbuseBoundsTest do
       RelayBudget.sweep(now + 31_000)
       assert :ok = take.(now)
     end
+  end
+
+  defp restarts_counter(space, manifest, how) do
+    Application.put_env(:lattice_carrier_server, :peer_limits, connections: 1)
+    boot!(manifest, admission(), nil)
+    key = disposable()
+    assert {:ok, first} = connect_demo(space, key)
+    refute match?({:error, _closed}, WebSocket.pull(first, MapSet.new()))
+    assert {:error, {:peer_error, "unavailable"}} = connect_demo(space, key)
+
+    [{_id, counter, _type, _modules}] = Supervisor.which_children(PeerBounds.Registry)
+    if how == :crash, do: Process.exit(counter, :kill), else: GenServer.stop(counter)
+
+    await(fn -> match?({:error, _closed}, WebSocket.pull(first, MapSet.new())) end)
+    await(fn -> match?({:ok, _}, connect_demo(space, key)) end)
+    assert {:error, {:peer_error, "unavailable"}} = connect_demo(space, key)
   end
 
   # --- sockets ---------------------------------------------------------------------------

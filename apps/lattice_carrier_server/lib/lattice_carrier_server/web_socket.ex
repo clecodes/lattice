@@ -15,8 +15,8 @@ defmodule LatticeCarrierServer.WebSocket do
   answers `rate_limited` without a Holder call, and the same message succeeds
   once the bucket refills.
 
-  Row 703 bounds the authenticated connections and the reads of one peer across
-  its sockets (`LatticeCarrierServer.PeerBounds`). A challenge past the
+  Where configured, row 703 bounds the authenticated connections and the reads of
+  one peer across its sockets (`LatticeCarrierServer.PeerBounds`). A challenge past the
   connection bound answers `unavailable` and the socket stays as it was, so an
   unauthenticated one ends at its authentication deadline.
   """
@@ -167,6 +167,12 @@ defmodule LatticeCarrierServer.WebSocket do
 
   def websocket_info(:authentication_deadline, state) do
     {:ok, Map.delete(state, :authentication_timer)}
+  end
+
+  # The registry that counts this connection restarted without it: the socket
+  # ends rather than live on uncounted, and its client reconnects.
+  def websocket_info({:DOWN, ref, :process, _pid, _reason}, %{peer_slots: slots} = state) do
+    if PeerBounds.lost?(slots, ref), do: {:stop, state}, else: {:ok, state}
   end
 
   def websocket_info(_message, state), do: {:ok, state}
