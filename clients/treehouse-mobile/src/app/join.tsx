@@ -121,6 +121,11 @@ export default function Join(): React.JSX.Element {
     [joiner, artifact, finishJoin, retry, advance],
   );
 
+  // An admission that arrives while the confirmation is open closes it, and it does not come back by itself.
+  useEffect(() => {
+    if (!view.canDiscard) setLeaving(false);
+  }, [view.canDiscard]);
+
   useEffect(() => {
     if (notice) AccessibilityInfo.announceForAccessibility(notice);
   }, [notice]);
@@ -137,7 +142,7 @@ export default function Join(): React.JSX.Element {
       {screen.actions.map((a, i) => (
         <Button key={a.id} testID={`join-${a.id}`} primary={i === 0} label={a.label} disabled={a.disabled} onPress={() => void act(a.id)} />
       ))}
-      <Modal visible={leaving} transparent animationType="fade" onRequestClose={() => setLeaving(false)}>
+      <Modal visible={leaving && view.canDiscard && !discarded} transparent animationType="fade" onRequestClose={() => setLeaving(false)}>
         <View style={styles.modalRoot} accessibilityViewIsModal onAccessibilityEscape={() => setLeaving(false)}>
           <View style={styles.backdrop} accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden />
           <View style={[styles.holder, { paddingBottom: 12 + bottom }]}>

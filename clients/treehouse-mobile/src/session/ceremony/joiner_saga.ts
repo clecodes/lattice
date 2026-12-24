@@ -146,6 +146,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   let discardBlocked = false;
   let session: TreehouseSession | null = null;
   let openedFor: string | null = null;
+  let unwatch: (() => void) | null = null;
   /** Set by close(), for good: the provider drops a closed ceremony and connects a new one. */
   let closed = false;
   /**
@@ -164,10 +165,12 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   };
   const savedStep = (): JoinerStep | null => (record()?.step as JoinerStep | undefined) ?? null;
   const discarding = (): boolean => record()?.discardTo !== undefined;
-  /** Never for a key that was ever admitted, nor one that does not match the held history. */
+  /** Never for a key that was ever admitted, by the record or the held frames, nor one that does not match the held history. */
   const discardable = (): boolean => {
     const saved = record();
-    return saved !== null && DISCARDABLE.has(saved.step) && !saved.wasMember && refusal !== "identity_mismatch";
+    if (saved === null || !DISCARDABLE.has(saved.step) || saved.wasMember || refusal === "identity_mismatch") return false;
+    const phase = session ? ports.heldPhase() : null;
+    return phase !== "member" && phase !== "removed" && phase !== "identity_mismatch";
   };
   /** A joiner record for another key (or for a key this phone no longer holds) that already saved a Group. */
   const otherKeyBound = (): boolean => {
@@ -269,6 +272,8 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     // or the verify after it) must not leave a session, and its replica handle, that nobody closes.
     if (closed) return refuse("not_open");
     if (session && openedFor === key) return ok(session);
+    unwatch?.();
+    unwatch = null;
     if (session) await session.close();
     session = null;
     // close() waits for this, so a session that opens while the ceremony is being dropped is still closed.
@@ -279,6 +284,13 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     );
     session = await open;
     openedFor = key;
+    // Frames that arrive between steps may show this key admitted: the leave button goes away then too.
+    unwatch = session.subscribe(
+      (models) => models,
+      () => {
+        if (!closed && (discarding() || discardable()) !== view.canDiscard) publish();
+      },
+    );
     return ok(session);
   }
 
@@ -337,6 +349,8 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     } catch {
       return refuse("storage_failed");
     }
+    unwatch?.();
+    unwatch = null;
     const open = session;
     session = null;
     openedFor = null;
@@ -354,6 +368,8 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     async close() {
       closed = true;
       await opening;
+      unwatch?.();
+      unwatch = null;
       const open = session;
       session = null;
       openedFor = null;
@@ -558,6 +574,16 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
             return refuse("storage_failed");
           }
           if (!opened.ok) return opened;
+          // Refused on what is held already, before anything dials or changes; asked again after the pull, and
+          // once more next to the write, since the feed may deliver an admission while the fresh store is opened.
+          const stopped = (): Outcome<null, CeremonyRefusal> | null => {
+            if (!discardable()) return refuse("not_open");
+            discardBlocked = ports.unsentCount() > 0;
+            return discardBlocked ? refuse("not_open") : null;
+          };
+          const held = stopped();
+          if (held) return held;
+          const paused = !opened.value.read().linkStatus.syncEnabled;
           // Best effort: the newest frames may show this key admitted. A relay that refuses or is away does not
           // keep a never-admitted key in the Group.
           try {
@@ -565,14 +591,14 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
           } catch {
             // Judged below on whatever is held.
           }
-          const phase = ports.heldPhase();
-          if (phase === "member" || phase === "removed" || phase === "identity_mismatch") return refuse("not_open");
-          if (ports.unsentCount() > 0) {
-            discardBlocked = true;
-            return refuse("not_open");
-          }
+          // The pull above turns a paused sync on; the setting is the person's, so it is put back.
+          if (paused) await opened.value.goOffline().catch(() => undefined);
+          const pulled = stopped();
+          if (pulled) return pulled;
           try {
             const discardTo = await ports.freshStoreEpoch(publicKey!);
+            const last = stopped();
+            if (last) return last;
             await local.saveCeremony(JOINER_CEREMONY_ID, { ...record()!, discardTo });
           } catch {
             return refuse("storage_failed");

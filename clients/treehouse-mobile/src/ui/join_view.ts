@@ -133,7 +133,11 @@ export function reconnectFailedScreen(error: string): JoinScreen {
 }
 
 export function joinScreen(view: JoinerView): JoinScreen {
-  const refusal = view.discardBlocked ? joinFlow.discardBlocked : view.refusal ? ceremonyRefusalCopy[view.refusal] : null;
+  // Not once leaving is no longer offered (the key was admitted meanwhile), nor over a refusal that says the
+  // invitation is dead, whose copy asks for a new one. A failed background check does not replace the line.
+  const dead = view.refusal !== null && REPLACEABLE_INVITATION.has(view.refusal);
+  const blocked = view.discardBlocked && view.canDiscard && !dead;
+  const refusal = blocked ? joinFlow.discardBlocked : view.refusal ? ceremonyRefusalCopy[view.refusal] : null;
   const busy = view.busy;
   const leave = view.canDiscard ? [{ id: JOIN_DISCARD_GROUP_ACTION, label: joinFlow.discardGroup, disabled: busy }] : [];
   const base = { refusal, hosting: null as string | null };

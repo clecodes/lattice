@@ -290,6 +290,9 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
   let resyncing: Promise<AppSession> | null = null;
   let closed = false;
 
+  // The held Space as heldPhase() last judged it. Frames are only ever added, so the count says whether it changed.
+  let judged: { replica: string; count: number; view: ReturnType<typeof viewReplica> } | null = null;
+
   const opened: AppSession = {
     session,
     carryOver,
@@ -347,7 +350,10 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
       const space = held.find((r) => r.product === "Treehouse.Space");
       try {
         const me = identity.publicKeyBase64;
-        const view = space ? viewReplica(space.replica, space.product, space.profile?.frames ?? []) : null;
+        const frames = space?.profile?.frames ?? [];
+        if (space && (judged?.replica !== space.replica || judged.count !== frames.length))
+          judged = { replica: space.replica, count: frames.length, view: viewReplica(space.replica, space.product, frames) };
+        const view = space ? judged!.view : null;
         const { phase } = projectSessionStatus({ custody: "available", myKey: me, history: { ok: true }, space: view, held });
         if (view === null || phase === "member") return phase;
         // A key removed and then invited again reads as joining; it was still a member of this Group.

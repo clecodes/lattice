@@ -14,7 +14,7 @@ import type { JoinerView } from "../../src/session/ceremony/joiner_saga";
 import { JOINER_CEREMONY_ID } from "../../src/session/ceremony/types";
 import { JOIN_CONFIRM_DISCARD_GROUP_ACTION, JOIN_DISCARD_GROUP_ACTION, joinScreen, runDiscardAction } from "../../src/ui/join_view";
 import type { DiscardActionPorts, DiscardPhase } from "../../src/ui/join_view";
-import { joinFlow } from "../../src/ui/strings";
+import { ceremonyRefusalCopy, joinFlow } from "../../src/ui/strings";
 import {
   drive,
   faultyKeys,
@@ -78,7 +78,7 @@ const Down = class extends WebSocket {
   }
 } as unknown as typeof globalThis.WebSocket;
 
-async function launch(phone: Phone, fault = new FaultPlan(), opts: { relayDown?: boolean; failOpen?: boolean } = {}): Promise<Launched> {
+async function launch(phone: Phone, fault = new FaultPlan(), opts: { relayDown?: boolean; failOpen?: boolean; beforeFresh?: () => Promise<void> } = {}): Promise<Launched> {
   const custody = keychainCustody(faultyKeys(phone.disks.keys, fault), { random: () => Uint8Array.from(phone.seed) });
   const local = faultyLocal(phone.disks.local, fault);
   const deps: AppSessionDeps = {
@@ -115,7 +115,10 @@ async function launch(phone: Phone, fault = new FaultPlan(), opts: { relayDown?:
       app = await openSavedGroup(deps, identity, group);
       return app.session;
     },
-    freshStoreEpoch: (publicKey) => freshStoreEpoch(deps, publicKey),
+    async freshStoreEpoch(publicKey) {
+      await opts.beforeFresh?.();
+      return freshStoreEpoch(deps, publicKey);
+    },
     unsentCount: () => app?.unsentCount() ?? 0,
     heldPhase: () => app?.heldPhase() ?? null,
   });
@@ -425,6 +428,67 @@ test("held frames that show this key a member refuse the discard", { timeout: 18
   }
 });
 
+/** The admin admits the shown acceptance; the admission is on its relay when this returns. */
+async function admitOnRelay(joiner: JoinerPhone, key: string) {
+  assert.ok((await adminA.ceremony.scanAcceptance(joiner.ceremony.state().acceptance!)).ok);
+  assert.ok((await adminA.ceremony.admit(key)).ok);
+  for (let i = 0; i < 100; i++) {
+    const waited = await adminA.ceremony.waitAdmissionOnRelay(key);
+    if (waited.ok && waited.value) return;
+    await pause(100);
+  }
+  assert.fail("the admission never reached the relay");
+}
+
+test("an admission that arrives while the fresh store is opened refuses the discard", { timeout: 180_000 }, async () => {
+  const w = await wrongGroup();
+  await w.joiner.close();
+  let arrived = false;
+  const opts = {
+    async beforeFresh() {
+      await admitOnRelay(joiner, w.key);
+      assert.ok((await joiner.ceremony.session()!.syncNow()).ok);
+      arrived = true;
+    },
+  };
+  const joiner: Launched = await launch(w.phone, new FaultPlan(), opts);
+  try {
+    await refusesDiscard(joiner, w.key);
+    assert.ok(arrived, "after the check that follows the pull");
+    assert.equal(joiner.ceremony.state().canDiscard, false);
+  } finally {
+    await joiner.close();
+  }
+});
+
+test("the leave button goes away when the feed delivers the admission, with no step run", { timeout: 180_000 }, async () => {
+  const w = await wrongGroup();
+  try {
+    assert.equal(w.joiner.ceremony.state().canDiscard, true);
+    await admitOnRelay(w.joiner, w.key);
+    assert.ok((await w.joiner.ceremony.session()!.syncNow()).ok);
+    assert.equal(w.joiner.ceremony.state().step, "acceptance_shown");
+    assert.equal(w.joiner.ceremony.state().canDiscard, false);
+  } finally {
+    await w.joiner.close();
+  }
+});
+
+test("a refused discard leaves a paused sync paused", { timeout: 180_000 }, async () => {
+  const w = await wrongGroup();
+  try {
+    assert.ok((await w.joiner.ceremony.session()!.goOffline()).ok);
+    assert.equal(w.joiner.local.setting("syncEnabled"), false);
+    await admitOnRelay(w.joiner, w.key);
+    // The pull for this press is what finds the admission.
+    await refusesDiscard(w.joiner, w.key);
+    assert.equal(w.joiner.ceremony.session()!.read().status.phase, "member");
+    assert.equal(w.joiner.local.setting("syncEnabled"), false);
+  } finally {
+    await w.joiner.close();
+  }
+});
+
 for (const invitedAgain of [false, true])
   test(`a key admitted and removed before this phone saw either refuses the discard${invitedAgain ? ", also once invited again" : ""}`, { timeout: 240_000 }, async () => {
     const w = await wrongGroup();
@@ -437,6 +501,7 @@ for (const invitedAgain of [false, true])
       assert.equal(w.joiner.ceremony.state().step, "acceptance_shown", "this phone saved neither");
       assert.equal(w.joiner.local.ceremony(JOINER_CEREMONY_ID)?.wasMember, undefined);
       await refusesDiscard(w.joiner, w.key);
+      assert.equal(w.joiner.ceremony.state().canDiscard, false, "nor offered again");
     } finally {
       await w.joiner.close();
     }
@@ -462,6 +527,7 @@ test("held frames that show this key a member refuse the discard when a Thread r
     raw.close();
     joiner = await launch(w.phone, new FaultPlan(), { relayDown: true });
     assert.equal(joiner.ceremony.session()!.read().status.phase, "history_invalid");
+    assert.equal(joiner.ceremony.state().canDiscard, false);
     await refusesDiscard(joiner, w.key);
   } finally {
     await joiner.close();
@@ -623,6 +689,12 @@ test("the join screen offers to leave only an unjoined invitation, and only the 
   const canDiscard = true;
   for (const v of [view("admitted", { canDiscard }), view("ready", { canDiscard }), view("admitted", { canDiscard, refusal: "member_removed" })])
     assert.ok(!joinScreen(v).actions.some((x) => x.id === JOIN_DISCARD_GROUP_ACTION));
+
+  // The unsent-posts line gives way to a dead invitation, and is gone once the key is admitted.
+  const blocked = { canDiscard, discardBlocked: true };
+  assert.equal(joinScreen(view("acceptance_shown", { ...blocked, refusal: "relay_refused" })).refusal, joinFlow.discardBlocked);
+  assert.equal(joinScreen(view("acceptance_shown", { ...blocked, refusal: "revoked" })).refusal, ceremonyRefusalCopy.revoked);
+  assert.equal(joinScreen(view("admitted", { discardBlocked: true })).refusal, null);
 
   let calls = 0;
   let phase: DiscardPhase = "idle";

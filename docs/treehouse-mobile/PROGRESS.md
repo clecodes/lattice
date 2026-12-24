@@ -201,6 +201,17 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-23 · fix(treehouse-mobile): judge a discard at its write, and stop offering a refused one (rows 666, 635)
+
+- The two reviews found that an admission arriving while the fresh store opened was missed, that Leave stayed on offer
+  to a key the held Space already showed admitted or removed, and that a refused discard turned a paused sync back on.
+  Membership and unsent posts are now judged before the pull, after it and next to the first write; the button follows
+  the held frames as they arrive; a paused sync is paused again.
+- An open confirmation closes when leaving stops being possible, and the unsent-posts line gives way to a refusal that
+  says the invitation is dead.
+- Ran: `join_discard.test.mts` 28/28 (each of the first three fails with its fix taken out), `tsc --noEmit`. The
+  confirmation closing is typecheck only. Tier: Core. Not run: Simulator, device.
+
 ### 2026-12-23 · fix(treehouse-mobile): once a member, never offered a fresh start (rows 666, 635)
 
 - `heldPhase()` also reads the honored admissions and removals: a key admitted and removed before this phone saved either
