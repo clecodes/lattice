@@ -1,0 +1,42 @@
+[
+  {
+    "class": "delegation",
+    "kind": "cross",
+    "label": "decode+verdict+reason+state",
+    "row": 769,
+    "records": 28,
+    "digest": "455c6cab13146f7fb2f012906e4a79307f5969f48040242ccccb4a9059fabe99"
+  },
+  {
+    "class": "map",
+    "kind": "cross",
+    "label": "state",
+    "row": 770,
+    "records": 22,
+    "digest": "26e9e847e5c15f3e780e133a661c98f56d4898a9872d6e5402eab71fdf6c48c6"
+  },
+  {
+    "class": "text",
+    "kind": "cross",
+    "label": "state",
+    "row": 770,
+    "records": 7,
+    "digest": "9e7cdb9f3fc16db59dde06c4452a74bb1ca571d94bfde9e703042ea5a3af4c73"
+  },
+  {
+    "class": "uint",
+    "kind": "cross",
+    "label": "verdict+reason",
+    "row": 769,
+    "records": 8,
+    "digest": "32230e4a2f33e9782037312a5cf69ff92704f90aaf19d0d7e26e4f1143d66e63"
+  },
+  {
+    "class": "uint",
+    "kind": "cross",
+    "label": "verdict+reason+state",
+    "row": 769,
+    "records": 12,
+    "digest": "ee771345f19fa4ae742e009bda25f9e3b2ade9c0262186e366a9441f6ea234a9"
+  }
+]
