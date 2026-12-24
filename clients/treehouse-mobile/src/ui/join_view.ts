@@ -9,6 +9,9 @@ import { ceremonyRefusalCopy, HOSTING_SENTENCE, joinFlow } from "./strings";
 /** The action ids the unknown-step screen and the discarded-then-failed screen emit; src/app/join.tsx handles both. */
 export const JOIN_DISCARD_ACTION = "discard_saved" as const;
 export const JOIN_RECONNECT_ACTION = "reconnect" as const;
+/** Leaving an unjoined invitation (rows 666, 635): the button only asks; the confirmation discards. */
+export const JOIN_DISCARD_GROUP_ACTION = "discard_group" as const;
+export const JOIN_CONFIRM_DISCARD_GROUP_ACTION = "confirm_discard_group" as const;
 
 export type JoinPanel = "request" | "review" | "checking" | "acceptance" | "waiting" | "ready" | "none";
 
@@ -21,7 +24,7 @@ export interface JoinScreen {
   /** The hosting sentence, shown with the offer review (who can read and who can withhold). */
   hosting: string | null;
   actions: {
-    id: "share" | "copy" | "paste" | "confirm" | "cancel" | "retry" | "sync" | "open" | typeof JOIN_DISCARD_ACTION | typeof JOIN_RECONNECT_ACTION;
+    id: "share" | "copy" | "paste" | "confirm" | "cancel" | "retry" | "sync" | "open" | typeof JOIN_DISCARD_ACTION | typeof JOIN_RECONNECT_ACTION | typeof JOIN_DISCARD_GROUP_ACTION;
     label: string;
     disabled: boolean;
   }[];
@@ -56,13 +59,13 @@ export interface DiscardActionPorts {
   /** Read synchronously (a ref), so a second press dispatched in the same batch sees the first's phase. */
   phase(): DiscardPhase;
   advance(event: DiscardEvent): void;
-  joiner: { discardUnrecognized(): Promise<{ ok: boolean }> } | null;
+  joiner: { discardUnrecognized(): Promise<{ ok: boolean }>; discardGroup(): Promise<{ ok: boolean }> } | null;
   /** The provider's retry(): clears its error and reconnects. */
   retry(): void;
 }
 
 /**
- * Run JOIN_DISCARD_ACTION or JOIN_RECONNECT_ACTION; false for any other id. The Join screen calls this before its
+ * Run JOIN_DISCARD_ACTION, JOIN_CONFIRM_DISCARD_GROUP_ACTION or JOIN_RECONNECT_ACTION; false for any other id. The Join screen calls this before its
  * `joiner` guard: the reconnect action runs with no joiner (a failed connect clears it) and calls the provider's
  * retry() while a discard is reconnecting. The discard runs from "idle" only; once the record is deleted, the phase
  * moves on and retry() is called in the same synchronous step (one update with the cleared error). A delete that is
@@ -73,12 +76,13 @@ export async function runDiscardAction(id: string, ports: DiscardActionPorts): P
     if (ports.phase() === "reconnecting") ports.retry();
     return true;
   }
-  if (id !== JOIN_DISCARD_ACTION) return false;
-  if (!ports.joiner || ports.phase() !== "idle") return true;
+  if (id !== JOIN_DISCARD_ACTION && id !== JOIN_CONFIRM_DISCARD_GROUP_ACTION) return false;
+  const joiner = ports.joiner;
+  if (!joiner || ports.phase() !== "idle") return true;
   ports.advance("press");
   let ok = false;
   try {
-    ok = (await ports.joiner.discardUnrecognized()).ok;
+    ok = (await (id === JOIN_DISCARD_ACTION ? joiner.discardUnrecognized() : joiner.discardGroup())).ok;
   } catch {
     ok = false;
   }
@@ -129,8 +133,13 @@ export function reconnectFailedScreen(error: string): JoinScreen {
 }
 
 export function joinScreen(view: JoinerView): JoinScreen {
-  const refusal = view.refusal ? ceremonyRefusalCopy[view.refusal] : null;
+  // Not once leaving is no longer offered (the key was admitted meanwhile), nor over a refusal that says the
+  // invitation is dead, whose copy asks for a new one. A failed background check does not replace the line.
+  const dead = view.refusal !== null && REPLACEABLE_INVITATION.has(view.refusal);
+  const blocked = view.discardBlocked && view.canDiscard && !dead;
+  const refusal = blocked ? joinFlow.discardBlocked : view.refusal ? ceremonyRefusalCopy[view.refusal] : null;
   const busy = view.busy;
+  const leave = view.canDiscard ? [{ id: JOIN_DISCARD_GROUP_ACTION, label: joinFlow.discardGroup, disabled: busy }] : [];
   const base = { refusal, hosting: null as string | null };
   switch (view.step) {
     case "key_ready":
@@ -178,6 +187,7 @@ export function joinScreen(view: JoinerView): JoinScreen {
           { id: "retry", label: joinFlow.tryAgain, disabled: busy },
           // After a refusal a new offer can be pasted (a new invitation from the admin).
           ...(view.refusal ? [{ id: "paste" as const, label: joinFlow.paste, disabled: busy }] : []),
+          ...leave,
         ],
       };
     case "acceptance_shown":
@@ -192,6 +202,7 @@ export function joinScreen(view: JoinerView): JoinScreen {
           { id: "sync", label: joinFlow.syncNow, disabled: busy },
           // The invitation can no longer admit this key: a new offer from the admin can be pasted.
           ...(view.refusal && REPLACEABLE_INVITATION.has(view.refusal) ? [{ id: "paste" as const, label: joinFlow.paste, disabled: busy }] : []),
+          ...leave,
         ],
       };
     case "admitted":

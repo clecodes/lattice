@@ -5,6 +5,7 @@ import { ceremonyRefusal, ok, refuse } from "../outcomes";
 import type { Outcome } from "../outcomes";
 import type { KeyCustody } from "../ports";
 import { relayAccess } from "../projections/link_status";
+import type { SessionPhase } from "../projections/session_status";
 import type { TreehouseSession } from "../session";
 import { routesForOffer, validateJoinerRealm } from "./offer_routes";
 import { atOrAfter, JOINER_CEREMONY_ID, JOINER_STEPS } from "./types";
@@ -30,6 +31,12 @@ export interface JoinerPorts {
   /** Opens the one session for the saved Group (the app's app session; a memory session in tests). */
   openGroup(group: SavedGroup): Promise<TreehouseSession>;
   now(): number;
+  /** A replica store epoch above this key's current one whose store holds no replica. */
+  freshStoreEpoch(publicKey: string): Promise<number>;
+  /** Posts and other commands the open store holds that the relay has not acknowledged. */
+  unsentCount(): number;
+  /** This key's phase as the open store's frames show it, also when history fails; null when they cannot say. */
+  heldPhase(): SessionPhase | null;
 }
 
 export interface OfferReview {
@@ -59,6 +66,10 @@ export interface JoinerView {
   refusal: CeremonyRefusal | null;
   /** True while a step is running. */
   busy: boolean;
+  /** This key was never admitted, so the saved Group may be left (rows 666, 635); also while a discard is unfinished. */
+  canDiscard: boolean;
+  /** The last discard was refused because this phone holds commands that were not sent. */
+  discardBlocked: boolean;
 }
 
 export interface JoinerCeremony {
@@ -80,6 +91,12 @@ export interface JoinerCeremony {
    * newer build). Any known step refuses with "not_open" and nothing is deleted.
    */
   discardUnrecognized(): Promise<Outcome<null, CeremonyRefusal>>;
+  /**
+   * Leave the saved Group of a key that was never admitted, for a fresh replica store (rows 666, 635, 661): no
+   * replica row, frame or key is deleted or rewritten. Refuses "not_open" for a key that is or was a member, or
+   * while commands are unsent. Once it succeeds this ceremony saves nothing again.
+   */
+  discardGroup(): Promise<Outcome<null, CeremonyRefusal>>;
   /** The session opened for the saved Group, once one is open. */
   session(): TreehouseSession | null;
   /** Close the opened session, for good: a closed ceremony opens no session again (a relaunch makes a new one). */
@@ -115,6 +132,9 @@ function readOffer(text: string): { review: OfferReview; group: SavedGroup } {
   };
 }
 
+/** The saved steps a Group may be left at: confirmed, and not yet admitted. */
+const DISCARDABLE: ReadonlySet<string> = new Set<JoinerStep>(["routes_saved", "invitation_verified", "acceptance_shown"]);
+
 export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   const { custody, local } = ports;
   const listeners = new Set<(view: JoinerView) => void>();
@@ -123,25 +143,35 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   let pending: { text: string; review: OfferReview; group: SavedGroup } | null = null;
   let refusal: CeremonyRefusal | null = null;
   let busy = false;
+  let discardBlocked = false;
   let session: TreehouseSession | null = null;
   let openedFor: string | null = null;
+  let unwatch: (() => void) | null = null;
   /** Set by close(), for good: the provider drops a closed ceremony and connects a new one. */
   let closed = false;
   /**
-   * Set once discardUnrecognized() deleted the saved record, for good: this ceremony saves nothing again (a step
+   * Set once discardUnrecognized() or discardGroup() dropped the saved record, for good: this ceremony saves nothing again (a step
    * queued or started after the discard, such as the request the Join screen asks for at key_ready, must not write
    * a new record). The provider reconnects and the next ceremony starts from what the store holds.
    */
   let discarded = false;
   /** The openGroup in flight (settled, never rejected). */
   let opening: Promise<void> | null = null;
-  let view: JoinerView = { step: "no_key", publicKey: null, review: null, acceptance: null, refusal: null, busy: false };
+  let view: JoinerView = { step: "no_key", publicKey: null, review: null, acceptance: null, refusal: null, busy: false, canDiscard: false, discardBlocked: false };
 
   const record = (): CeremonyRecord | null => {
     const saved = local.ceremony(JOINER_CEREMONY_ID);
     return saved && saved.side === "joiner" && saved.recipient === publicKey ? saved : null;
   };
   const savedStep = (): JoinerStep | null => (record()?.step as JoinerStep | undefined) ?? null;
+  const discarding = (): boolean => record()?.discardTo !== undefined;
+  /** Never for a key that was ever admitted, by the record or the held frames, nor one that does not match the held history. */
+  const discardable = (): boolean => {
+    const saved = record();
+    if (saved === null || !DISCARDABLE.has(saved.step) || saved.wasMember || refusal === "identity_mismatch") return false;
+    const phase = session ? ports.heldPhase() : null;
+    return phase !== "member" && phase !== "removed" && phase !== "identity_mismatch";
+  };
   /** A joiner record for another key (or for a key this phone no longer holds) that already saved a Group. */
   const otherKeyBound = (): boolean => {
     const saved = local.ceremony(JOINER_CEREMONY_ID);
@@ -155,7 +185,8 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     const known = saved === null || JOINER_STEPS.includes(saved) ? saved : UNRECOGNIZED_STEP;
     const step: JoinerView["step"] =
       custodyState === "unavailable" ? "key_unavailable" : publicKey === null ? "no_key" : pending ? "offer_reviewed" : (known ?? "key_ready");
-    view = { step, publicKey, review: pending?.review ?? null, acceptance: record()?.acceptance ?? null, refusal, busy };
+    const canDiscard = discarding() || discardable();
+    view = { step, publicKey, review: pending?.review ?? null, acceptance: record()?.acceptance ?? null, refusal, busy, canDiscard, discardBlocked };
     for (const listener of [...listeners]) listener(view);
   }
 
@@ -213,7 +244,10 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
       const { refusal: _dropped, acceptance, ...rest } = base;
       // An acceptance belongs to its invitation: going back before acceptance_shown (a replacement offer) drops it.
       const kept = acceptance !== undefined && atOrAfter(JOINER_STEPS, next, "acceptance_shown") ? { acceptance } : {};
-      await local.saveCeremony(JOINER_CEREMONY_ID, { ...rest, ...kept, ...extra, step: next });
+      // Admission is remembered through a later replacement offer, which takes the step back (rows 666, 635). The
+      // saved step is read too: a record written before the field may still say admitted.
+      const admitted = [base.step as JoinerStep, next].some((s) => atOrAfter(JOINER_STEPS, s, "admitted"));
+      await local.saveCeremony(JOINER_CEREMONY_ID, { ...rest, ...kept, ...extra, ...(admitted ? { wasMember: true as const } : {}), step: next });
       return null;
     } catch {
       return "storage_failed";
@@ -223,7 +257,8 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   /** The saved Group for the confirmed offer, rewritten when missing; then the one session over it. */
   async function openSaved(): Promise<Outcome<TreehouseSession, CeremonyRefusal>> {
     const saved = record();
-    if (!saved?.offer) return refuse("not_open");
+    // While a discard is unfinished nothing opens: the Group write below would bring the left Group back.
+    if (!saved?.offer || discarding()) return refuse("not_open");
     const { group } = readOffer(saved.offer);
     if (JSON.stringify(local.group()) !== JSON.stringify(group)) {
       try {
@@ -237,6 +272,8 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     // or the verify after it) must not leave a session, and its replica handle, that nobody closes.
     if (closed) return refuse("not_open");
     if (session && openedFor === key) return ok(session);
+    unwatch?.();
+    unwatch = null;
     if (session) await session.close();
     session = null;
     // close() waits for this, so a session that opens while the ceremony is being dropped is still closed.
@@ -247,6 +284,13 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     );
     session = await open;
     openedFor = key;
+    // Frames that arrive between steps may show this key admitted: the leave button goes away then too.
+    unwatch = session.subscribe(
+      (models) => models,
+      () => {
+        if (!closed && (discarding() || discardable()) !== view.canDiscard) publish();
+      },
+    );
     return ok(session);
   }
 
@@ -289,6 +333,31 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     return !reviewed.ok && REPLACEABLE_INVITATION.has(reviewed.reason);
   }
 
+  /**
+   * The writes after a discard's first (the record naming the new epoch): the store pointer, the saved Group, then
+   * the record, which is never deleted (a Group with no record launches as a finished Group). Each is safe to
+   * repeat, so a relaunch or a second press finishes what a crash or a failed write left.
+   */
+  async function finishDiscard(): Promise<Outcome<null, CeremonyRefusal>> {
+    const saved = record();
+    if (publicKey === null || saved?.discardTo === undefined) return refuse("not_open");
+    try {
+      const epochs = local.setting("replicaStoreEpochs");
+      await local.setSetting("replicaStoreEpochs", { ...epochs, [publicKey]: saved.discardTo });
+      await local.saveGroup(null);
+      await local.saveCeremony(JOINER_CEREMONY_ID, { side: "joiner", step: "request_shown", recipient: publicKey });
+    } catch {
+      return refuse("storage_failed");
+    }
+    unwatch?.();
+    unwatch = null;
+    const open = session;
+    session = null;
+    openedFor = null;
+    await open?.close().catch(() => undefined);
+    return ok(null);
+  }
+
   return {
     state: () => view,
     subscribe(listener) {
@@ -299,6 +368,8 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     async close() {
       closed = true;
       await opening;
+      unwatch?.();
+      unwatch = null;
       const open = session;
       session = null;
       openedFor = null;
@@ -314,6 +385,11 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
       const at = savedStep();
       publish();
       if (publicKey === null || refusal !== null || !atOrAfter(JOINER_STEPS, at, "routes_saved")) return;
+      // A discard a crash interrupted is finished before anything opens.
+      if (discarding()) {
+        await step(finishDiscard);
+        return;
+      }
       const opened = await step(openSaved);
       // A relaunch at routes_saved checks the invitation again before anything is shown.
       if (opened.ok && at === "routes_saved") await this.verify();
@@ -371,9 +447,10 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
       }),
     reviewOffer: (text) =>
       step(async () => {
+        discardBlocked = false;
         if (publicKey === null) return refuse("identity_unavailable");
         const at = savedStep();
-        if (at === "ready") return refuse("not_open");
+        if (at === "ready" || discarding()) return refuse("not_open");
         // After the acceptance was shown (or admission was saved), only a replacement for an invitation that can
         // no longer admit this key: revoked, stale, or admitted and then removed (row 624 review round 2).
         const replacing = atOrAfter(JOINER_STEPS, at, "acceptance_shown");
@@ -382,7 +459,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
         if (replacing && read.review.invitationId === record()!.invitationId) return refuse("not_open");
         // One Group per saved ceremony, from the first confirmed offer: this key's replica store then holds that
         // Group's Space, and a second Space in it fails the history check. Replacing a Group that never verified
-        // needs a fresh store first (plans row 666); until then another Group's offer refuses.
+        // takes a fresh store first (discardGroup, row 666); until then another Group's offer refuses.
         const held = local.group();
         if (held && atOrAfter(JOINER_STEPS, savedStep(), "routes_saved") && held.space !== read.group.space) return refuse("wrong_replica");
         pending = { text: text.trim(), ...read };
@@ -390,7 +467,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
       }),
     confirmOffer: () =>
       step(async () => {
-        if (!pending) return refuse("not_open");
+        if (!pending || discarding()) return refuse("not_open");
         const { text, review } = pending;
         // The record first: a crash before the Group write is repaired on resume from the saved offer.
         const failed = await save("routes_saved", { offer: text, invitationId: review.invitationId, threads: review.threads.map((t) => t.replica) });
@@ -401,6 +478,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
       }),
     verify: () =>
       step(async () => {
+        discardBlocked = false;
         if (!atOrAfter(JOINER_STEPS, savedStep(), "routes_saved")) return refuse("not_open");
         const opened = await openSaved();
         if (!opened.ok) return opened;
@@ -483,11 +561,61 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
         discarded = true;
         return ok(null);
       }),
+    discardGroup: () =>
+      step(async () => {
+        // Cleared by the next thing the person does, not by a background check, so the line stays on screen.
+        discardBlocked = false;
+        if (!discarding()) {
+          if (!discardable()) return refuse("not_open");
+          // An open that throws has read nothing, so nothing is judged and the discard waits for the next press. A
+          // store that cannot open is not this case: its session opens with history_invalid and holds nothing.
+          let opened: Outcome<TreehouseSession, CeremonyRefusal>;
+          try {
+            opened = await openSaved();
+          } catch {
+            return refuse("storage_failed");
+          }
+          if (!opened.ok) return opened;
+          // Refused on what is held already, before anything dials or changes; asked again after the pull, and
+          // once more next to the write, since the feed may deliver an admission while the fresh store is opened.
+          const stopped = (): Outcome<null, CeremonyRefusal> | null => {
+            if (!discardable()) return refuse("not_open");
+            discardBlocked = ports.unsentCount() > 0;
+            return discardBlocked ? refuse("not_open") : null;
+          };
+          const held = stopped();
+          if (held) return held;
+          // Best effort: the newest frames may show this key admitted. A relay that refuses or is away does not
+          // keep a never-admitted key in the Group. Not while the person has sync paused: sync() would turn the
+          // saved setting on, and a refusal must change nothing.
+          if (opened.value.read().linkStatus.syncEnabled) {
+            try {
+              await sync(opened.value);
+            } catch {
+              // Judged below on whatever is held.
+            }
+          }
+          const pulled = stopped();
+          if (pulled) return pulled;
+          try {
+            const discardTo = await ports.freshStoreEpoch(publicKey!);
+            const last = stopped();
+            if (last) return last;
+            await local.saveCeremony(JOINER_CEREMONY_ID, { ...record()!, discardTo });
+          } catch {
+            return refuse("storage_failed");
+          }
+        }
+        const finished = await finishDiscard();
+        if (finished.ok) discarded = true;
+        return finished;
+      }),
     cancel() {
       // The refusal clears at once, as before; a step still queued or running sets its own. The offer under review is
       // dropped at once when no step is queued, otherwise in call order, after the steps pressed before it (a Confirm
       // pressed just before Cancel still saves the offer it was pressed for).
       refusal = null;
+      discardBlocked = false;
       const drop = () => {
         pending = null;
         publish();
