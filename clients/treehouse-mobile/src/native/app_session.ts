@@ -4,7 +4,7 @@ import type { LocalStore, SavedGroup } from "../local/local_store";
 import { carryOverLegacyProfiles } from "../session/carry_over";
 import type { CarryOverResult } from "../session/carry_over";
 import type { Clock, HeldProfile, KeyCustody, RelayLink, RouteConfig, TreehouseProduct } from "../session/ports";
-import { viewReplica } from "../session/projections/replica_view";
+import { honoredCommands, viewReplica } from "../session/projections/replica_view";
 import { projectSessionStatus } from "../session/projections/session_status";
 import type { SessionPhase } from "../session/projections/session_status";
 import { createFeedRelayLink, createTreehouseSession, waitingIds } from "../session/session";
@@ -104,7 +104,8 @@ export interface AppSession {
   /**
    * The session phase of this key as the held frames show it, also when history fails (the read models then report
    * history_invalid before they look at the Space). Judged from the store and only used to refuse a discard, so it
-   * takes the frames unverified. Null when the held Space cannot be judged.
+   * takes the frames unverified. A key ever admitted there and not a member now reads as removed, also once invited
+   * again. Null when the held Space cannot be judged.
    */
   heldPhase(): SessionPhase | null;
   /** Closes the session, then the replica database handle once its queued writes have settled. */
@@ -345,13 +346,15 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
       const held = store.replicas().map((r) => ({ ...r, profile: store.profile(r.replica) }));
       const space = held.find((r) => r.product === "Treehouse.Space");
       try {
-        return projectSessionStatus({
-          custody: "available",
-          myKey: identity.publicKeyBase64,
-          history: { ok: true },
-          space: space ? viewReplica(space.replica, space.product, space.profile?.frames ?? []) : null,
-          held,
-        }).phase;
+        const me = identity.publicKeyBase64;
+        const view = space ? viewReplica(space.replica, space.product, space.profile?.frames ?? []) : null;
+        const { phase } = projectSessionStatus({ custody: "available", myKey: me, history: { ok: true }, space: view, held });
+        if (view === null || phase === "member") return phase;
+        // A key removed and then invited again reads as joining; it was still a member of this Group.
+        const wasIn =
+          honoredCommands(view, "admit_member").some((op) => op.commandArgs?.[1] === me) ||
+          honoredCommands(view, "remove_member").some((op) => op.commandArgs?.[0] === me);
+        return wasIn ? "removed" : phase;
       } catch {
         return null;
       }

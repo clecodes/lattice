@@ -425,6 +425,23 @@ test("held frames that show this key a member refuse the discard", { timeout: 18
   }
 });
 
+for (const invitedAgain of [false, true])
+  test(`a key admitted and removed before this phone saw either refuses the discard${invitedAgain ? ", also once invited again" : ""}`, { timeout: 240_000 }, async () => {
+    const w = await wrongGroup();
+    try {
+      assert.ok((await adminA.ceremony.scanAcceptance(w.joiner.ceremony.state().acceptance!)).ok);
+      assert.ok((await adminA.ceremony.admit(w.key)).ok);
+      assert.ok((await adminA.session.removeMember(w.key)).ok);
+      assert.ok((await adminA.session.syncNow()).ok);
+      if (invitedAgain) await offerFrom(adminA, await requestOf(w.joiner), poolRealm(w.slot));
+      assert.equal(w.joiner.ceremony.state().step, "acceptance_shown", "this phone saved neither");
+      assert.equal(w.joiner.local.ceremony(JOINER_CEREMONY_ID)?.wasMember, undefined);
+      await refusesDiscard(w.joiner, w.key);
+    } finally {
+      await w.joiner.close();
+    }
+  });
+
 test("held frames that show this key a member refuse the discard when a Thread row is unreadable", { timeout: 180_000 }, async () => {
   const w = await wrongGroup();
   let joiner: Launched = w.joiner;
