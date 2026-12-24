@@ -828,6 +828,7 @@ SEC-01 and CRYPTO-01 entries above should be read as "now plan 184".
 | 817 | The Tauri apt cache on hosted CI restores, but most of its archives are dropped and downloaded again. Find why and make a hit save the download | P3 | S | 730 | TODO (filed 2026-12-23 from row 730) |
 | 818 | Downloads row 730 left alone: the ffmpeg and Playwright apt steps are not retried, and the Gradle wrapper has no `distributionSha256Sum` | P3 | S | 730 | TODO (filed 2026-12-23 from row 730) |
 | 819 | Reclaim idle demo slots: decide what counts as idle, whether the old log is deleted or archived, who may claim the slot again, and what a phone on the old route sees; then build it | P2 | M | 703 | BLOCKED (product decision for the operator) |
+| 820 | The prepare-script relay test (`demo_ecosystem_prepare_script_test.exs`) picks free ports and the relay binds them later, so another process can take one in between (`eaddrinuse` on PR #353, run 51485255513). Retry the boot on new ports, for that error only | P3 | S | — | TODO (filed 2026-12-24) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (one-line reason) | PARKED (one-line reason: a STOP condition fired; resumes on a named operator decision) | REJECTED (one-line rationale)
 
