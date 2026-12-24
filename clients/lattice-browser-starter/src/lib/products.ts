@@ -15,6 +15,7 @@ import {
   materialize,
   observeTreehouse,
   refuseHighIntegers,
+  replicaTombstoned,
   townshipCapTerm,
   treehouseCommandDecoders,
   treehouseSpaceSchema,
@@ -595,6 +596,11 @@ export function framesToOps(
   realmByPubkey: Record<string, string>,
 ): Op[] {
   return carrierOpsToSemanticOps(frames, realmByPubkey, decodersForProduct(product));
+}
+
+/** True when the replica whose verified frames these are has been ended by its root. */
+export function logEnded(product: DemoProduct, replica: string, frames: CarrierOpFrame[]): boolean {
+  return replicaTombstoned(schemaForProduct(product), framesToOps(product, frames, {}), replica);
 }
 
 export function frontierIds(frames: CarrierOpFrame[]): string[] {

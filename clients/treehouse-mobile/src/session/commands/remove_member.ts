@@ -115,6 +115,8 @@ export function planRemoval(
   const removedByMe = honoredCommands(spaceView, "remove_member").some((op) => op.commandArgs?.[0] === pubkey && authorOf(op) === key);
   if (!member && !removedByMe) return refuse("not_a_member");
   if (pubkey === spaceRoot(spaceView)) return refuse("is_root");
+  // Row 805: ended Threads and an ended Space count like live ones. The judge goes on honoring a grant or a role held
+  // there, so skipping one would report a removal that left access behind.
   if (spaceView.state.admin === pubkey || spaceView.state.moderator === pubkey || views.threads.some((t) => t.state.moderator === pubkey))
     return refuse("holds_role");
   if (views.missing.length > 0) return refuse("thread_not_available");

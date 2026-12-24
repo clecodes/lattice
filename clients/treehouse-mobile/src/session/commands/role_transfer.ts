@@ -121,6 +121,8 @@ function recipientRefusal(ctx: CommandContext, space: ReplicaView, pubkey: strin
 function moderatorTargets(ctx: CommandContext, space: string, pubkey: string): Outcome<Target[], RoleTransferRefusal> {
   const views = heldViews(ctx, space);
   if (views.space === null) return refuse("no_space");
+  // Row 805: ended logs are handed over like live ones; a role left behind there would still count for the judge and
+  // would block removing its holder.
   const early = recipientRefusal(ctx, views.space, pubkey);
   if (early !== null) return refuse(early);
   // Review round 1: a Thread the Space references but this phone does not hold with frames would keep the old

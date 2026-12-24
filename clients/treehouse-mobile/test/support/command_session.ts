@@ -31,13 +31,16 @@ export interface CommandPhone {
   close(): Promise<void>;
 }
 
-function counting(signer: CarrierOpSigner, onSign?: (count: number) => Promise<void>): { custody: KeyCustody; signs: { count: number } } {
+function counting(signer: CarrierOpSigner, onSign?: (count: number) => Promise<void>, onStatus?: () => Promise<void>): { custody: KeyCustody; signs: { count: number } } {
   const inner = MemoryKeyCustody.holding(signer);
   const signs = { count: 0 };
   return {
     signs,
     custody: {
-      status: () => inner.status(),
+      status: async () => {
+        await onStatus?.();
+        return inner.status();
+      },
       publicKey: () => inner.publicKey(),
       create: () => inner.create(),
       async sign(bytes) {
@@ -58,6 +61,8 @@ export async function openPhone(
     local?: LocalStore;
     link?: () => RelayLink;
     onSign?: (count: number) => Promise<void>;
+    /** Runs while custody is asked whether it can sign. */
+    onStatus?: () => Promise<void>;
     /** False: the Thread is not adopted, so its frames are not held (default true). */
     holdThread?: boolean;
   } = {},
@@ -72,7 +77,7 @@ export async function openPhone(
     await store.adopt(group.thread.replica, "Treehouse.Thread");
     await store.mergeSync(group.thread.replica, group.thread.frames, []);
   }
-  const { custody, signs } = counting(who.signer, opts.onSign);
+  const { custody, signs } = counting(who.signer, opts.onSign, opts.onStatus);
   let link!: RelayLink;
   let host!: SessionHost;
   const session = createTreehouseSession({

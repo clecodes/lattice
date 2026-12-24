@@ -8,7 +8,8 @@ import { adminStepLabel, inviteFlow, people } from "./strings";
 // the admin ceremonies on this phone. Invite and the ceremonies in progress show only to a key that can issue
 // an invitation now: the LocalStore is shared by the demo roles, so another role's records stay hidden. An
 // outstanding invitation that has no ceremony on this phone (made elsewhere, or its ceremony was cancelled) is
-// listed once, never when revoked, with Revoke only for a key that can sign revoke_invitation.
+// listed once, never when revoked, with Revoke only for a key that can sign revoke_invitation. A key that can revoke but
+// not invite (an ended Group, row 805) sees every open invitation there, and no ceremony to resume.
 
 export interface PeopleRow {
   pubkey: string;
@@ -91,9 +92,9 @@ export function peopleScreen(
       revoke: canRevoke && c.invitationId !== null && !c.invitationRevoked && !c.invitationAdmitted && c.step !== "admission_saved",
     }),
   );
-  const tracked = new Set(admin.map((c) => c.invitationId).filter((id): id is string => id !== null));
+  const tracked = new Set((canInvite ? admin : []).map((c) => c.invitationId).filter((id): id is string => id !== null));
   const seen = new Set<string>();
-  const outstanding = canInvite
+  const outstanding = canInvite || canRevoke
     ? models.invitations.outstandingInvitations
         .filter((i) => !i.revoked && !tracked.has(i.id) && !seen.has(i.id) && (seen.add(i.id), true))
         .map((i): OutstandingRow => ({ invitationId: i.id, recipient: i.recipient, name: name(i.recipient, null), revoke: canRevoke }))
