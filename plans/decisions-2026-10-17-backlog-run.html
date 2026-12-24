@@ -5222,6 +5222,28 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Not changed</dt><dd>If a thread ends in the middle of signing one grant, the second of its two signatures is still made and the grant is then dropped: never saved, never sent. A reviewer asked for a check between the two; it would protect nothing more.</dd>
 <dt>Status</dt><dd>Assumed under delegation; reversible.</dd>
 </dl></section>
+<section id="d1030"><h2><span>D-1030</span> CI retries downloads only, never builds or tests</h2><dl>
+<dt>When</dt><dd>2026-12-23, rows 730, 301, 302, 707, 230</dd>
+<dt>Decision</dt><dd>A download gets a fixed number of attempts, each with its own time limit. A contract test holds the list of commands that may be retried. A failed artifact upload is still handled by rerunning the job.</dd>
+<dt>Reason</dt><dd>Retrying a build or a test would hide real failures.</dd>
+<dt>Limits</dt><dd>The signing job gets no shared cache, so nothing another job saved can reach it.</dd>
+<dt>Status</dt><dd>Assumed under delegation; reversible.</dd>
+</dl></section>
+<section id="d1031"><h2><span>D-1031</span> Relay limits per visitor ship first, and only where they are switched on</h2><dl>
+<dt>When</dt><dd>2026-12-23, row 703</dd>
+<dt>Decision</dt><dd>Limits on keys, slots, connections and reads per visitor go ahead on their own. The separate write budget waits and is measured again after PR #349.</dd>
+<dt>Applies to</dt><dd>The public demo, whose entrypoint names the visitor header. Any other relay keeps the limits it had.</dd>
+<dt>Reason</dt><dd>Without that header every visitor behind a proxy looks like one person, so a per-visitor limit would hit everyone at once.</dd>
+<dt>Left open</dt><dd>Reclaiming idle slots is a product decision (row 819).</dd>
+<dt>Status</dt><dd>Assumed under delegation; reversible.</dd>
+</dl></section>
+<section id="d1032"><h2><span>D-1032</span> A joiner can leave a group only if this phone never saw them admitted</h2><dl>
+<dt>When</dt><dd>2026-12-23, rows 666, 635, 661</dd>
+<dt>Decision</dt><dd>Anyone the saved group data shows as admitted, removed, or removed and invited again cannot use Leave on the join screen. Unsent posts also block it.</dd>
+<dt>Nothing deleted</dt><dd>Leaving moves the phone to a fresh store. The old one stays on the phone.</dd>
+<dt>Paused sync</dt><dd>Leaving never turns sync on. If sync is paused, an admission the phone has not received yet can be missed; pasting the first invitation again brings the person back.</dd>
+<dt>Status</dt><dd>Assumed under delegation; reversible.</dd>
+</dl></section>
 </main>
 </body>
 </html>
