@@ -159,10 +159,16 @@ defmodule LatticeCarrierServer.DemoSlots do
 
   @doc """
   The defaults. Configuration may only lower them, except a per-source bound,
-  which may be set up to the matching global default.
+  which may be set up to the matching global default. Without a source header
+  every visitor behind a proxy is one source, so there it is the global default.
   """
   @spec defaults() :: map()
-  def defaults, do: Map.merge(@defaults, @source_defaults)
+  def defaults do
+    source =
+      if LatticeCarrierServer.Source.configured?(), do: @source_defaults, else: @source_caps
+
+    Map.merge(@defaults, source)
+  end
 
   @doc "The instance term of slot `n`."
   @spec instance(pos_integer()) :: {:demo_slot, pos_integer()}
@@ -234,12 +240,7 @@ defmodule LatticeCarrierServer.DemoSlots do
   defp port_origin(_origin, _port), do: :error
 
   defp parse_limits(config) do
-    # Without a source header every visitor behind a proxy is one source, so a
-    # relay not configured with one keeps only the global bounds.
-    unset = if LatticeCarrierServer.Source.configured?(), do: %{}, else: @source_caps
-
     defaults()
-    |> Map.merge(unset)
     |> Enum.reduce_while({:ok, %{}}, fn {key, default}, {:ok, acc} ->
       case Keyword.get(config, key, default) do
         value when is_integer(value) and value >= 0 ->

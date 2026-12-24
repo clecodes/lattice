@@ -123,10 +123,16 @@ defmodule LatticeCarrierServer.DemoAdmission do
 
   @doc """
   The defaults. Configuration may only lower them, except a per-source bound,
-  which may be set up to the matching global default.
+  which may be set up to the matching global default. Without a source header
+  every visitor behind a proxy is one source, so there it is the global default.
   """
   @spec defaults() :: map()
-  def defaults, do: Map.merge(@defaults, @source_defaults)
+  def defaults do
+    source =
+      if LatticeCarrierServer.Source.configured?(), do: @source_defaults, else: @source_caps
+
+    Map.merge(@defaults, source)
+  end
 
   @doc "The realm an admitted key must authenticate under."
   @spec realm_for(<<_::256>>) :: String.t()
@@ -454,13 +460,8 @@ defmodule LatticeCarrierServer.DemoAdmission do
   defp parse_limits(config) do
     allowed = Map.keys(defaults()) ++ [:instances, :port]
 
-    # Without a source header every visitor behind a proxy is one source, so a
-    # relay not configured with one keeps only the global bounds.
-    unset = if LatticeCarrierServer.Source.configured?(), do: %{}, else: @source_caps
-
     if Enum.all?(Keyword.keys(config), &(&1 in allowed)) do
       defaults()
-      |> Map.merge(unset)
       |> Enum.reduce_while({:ok, %{}}, fn {key, default}, {:ok, acc} ->
         case Keyword.get(config, key, default) do
           value when is_integer(value) and value >= 0 ->
