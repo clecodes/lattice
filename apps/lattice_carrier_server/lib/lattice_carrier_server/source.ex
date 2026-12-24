@@ -14,6 +14,10 @@ defmodule LatticeCarrierServer.Source do
 
   @type t :: String.t() | :unknown
 
+  @doc "Whether the relay was told which header names its visitors."
+  @spec configured?() :: boolean()
+  def configured?, do: Application.get_env(:lattice_carrier_server, :source_header) != nil
+
   @doc "The source key of a Cowboy request."
   @spec of(:cowboy_req.req()) :: t()
   def of(req) do

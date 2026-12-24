@@ -45,7 +45,8 @@ defmodule LatticeCarrierServer.DemoSlots do
       and 6 held slots. `claims.json` keeps the SHA-256 of the claiming source
       (not anonymisation), so the held cap survives a restart; an entry
       written before row 703 names none and counts for nobody. Each may be
-      configured up to the global default.
+      configured up to the global default, which is also its value when no
+      `:source_header` is set.
     * 8 KiB claim body.
     * Per-slot log ceiling (row 642): 512 KiB or 500 entries (served plus
       structurally quarantined), whichever comes first. It is a hard cap
@@ -233,7 +234,12 @@ defmodule LatticeCarrierServer.DemoSlots do
   defp port_origin(_origin, _port), do: :error
 
   defp parse_limits(config) do
+    # Without a source header every visitor behind a proxy is one source, so a
+    # relay not configured with one keeps only the global bounds.
+    unset = if LatticeCarrierServer.Source.configured?(), do: %{}, else: @source_caps
+
     defaults()
+    |> Map.merge(unset)
     |> Enum.reduce_while({:ok, %{}}, fn {key, default}, {:ok, acc} ->
       case Keyword.get(config, key, default) do
         value when is_integer(value) and value >= 0 ->
@@ -931,14 +937,14 @@ defmodule LatticeCarrierServer.DemoSlots do
         state.fenced ->
           {{:error, :unavailable}, state}
 
+        free_slot(state) == nil ->
+          {{:error, :full}, state}
+
         held(state, claim.source) >= state.limits.source_slots ->
           {{:error, :full}, state}
 
         bucket.tokens < 1 ->
           {{:error, {:rate_limited, source_retry_after_s(bucket, state.limits)}}, state}
-
-        free_slot(state) == nil ->
-          {{:error, :full}, state}
 
         state.tokens < 1 ->
           {{:error, {:rate_limited, retry_after_s(state)}}, state}

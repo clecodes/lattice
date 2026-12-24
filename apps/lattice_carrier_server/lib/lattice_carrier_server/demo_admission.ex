@@ -39,7 +39,7 @@ defmodule LatticeCarrierServer.DemoAdmission do
       global bounds so that a refusal spends nothing: a burst of 8 new rows
       refilled at 8 per minute, and 48 live rows. A direct caller with no
       request is the source `:local`. Each may be configured up to the global
-      default.
+      default, which is also its value when no `:source_header` is set.
     * 32 KiB of accepted durable log growth per row; exhaustion is
       `read_only`, never `rate_limited`. Before the write the Holder measures
       the exact bytes the candidate would persist and refuses a relay whose
@@ -454,8 +454,13 @@ defmodule LatticeCarrierServer.DemoAdmission do
   defp parse_limits(config) do
     allowed = Map.keys(defaults()) ++ [:instances, :port]
 
+    # Without a source header every visitor behind a proxy is one source, so a
+    # relay not configured with one keeps only the global bounds.
+    unset = if LatticeCarrierServer.Source.configured?(), do: %{}, else: @source_caps
+
     if Enum.all?(Keyword.keys(config), &(&1 in allowed)) do
       defaults()
+      |> Map.merge(unset)
       |> Enum.reduce_while({:ok, %{}}, fn {key, default}, {:ok, acc} ->
         case Keyword.get(config, key, default) do
           value when is_integer(value) and value >= 0 ->
@@ -644,14 +649,14 @@ defmodule LatticeCarrierServer.DemoAdmission do
         :ets.select_count(table, [{{:"$1", :_, :_, :_, :_}, [{:is_binary, :"$1"}], [true]}])
 
       cond do
+        live >= state.limits.max_keys ->
+          {{:error, :full}, state}
+
         length(bucket.expiries) >= state.limits.source_live_keys ->
           {{:error, {:rate_limited, until_expiry_s(bucket, now)}}, state}
 
         bucket.tokens < 1 ->
           {{:error, {:rate_limited, source_retry_after_s(bucket, state.limits)}}, state}
-
-        live >= state.limits.max_keys ->
-          {{:error, :full}, state}
 
         state.tokens < 1 ->
           {{:error, {:rate_limited, retry_after_s(state)}}, state}

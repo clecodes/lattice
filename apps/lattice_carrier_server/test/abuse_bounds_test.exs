@@ -310,6 +310,20 @@ defmodule LatticeCarrierServer.AbuseBoundsTest do
       peer = PeerBounds.peer(false, "space", space.founder.realm_id, :local)
       for _ <- 1..40_000, do: assert(:ok = PeerBounds.read(peer))
     end
+
+    test "gives one address the whole global admit burst and claim hour", %{
+      manifest: manifest,
+      slots_dir: slots_dir
+    } do
+      boot!(manifest, admission(), slots(slots_dir, []))
+      keys = admitted(List.duplicate(nil, 10))
+      assert {429, _, _} = admit(disposable(), nil)
+
+      for key <- Enum.take(keys, 6),
+          do: assert({200, _, _} = claim(space_genesis(key).genesis, nil))
+
+      assert {429, _, _} = claim(space_genesis(Enum.at(keys, 6)).genesis, nil)
+    end
   end
 
   describe "the counting process" do
