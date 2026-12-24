@@ -3,7 +3,7 @@ defmodule LatticeCarrierServer.Application do
 
   use Application
 
-  alias LatticeCarrierServer.{DemoAdmission, DemoSlots, Health, Runtime}
+  alias LatticeCarrierServer.{DemoAdmission, DemoSlots, Health, PeerBounds, Runtime}
 
   @impl Application
   def start(_type, _args) do
@@ -49,6 +49,7 @@ defmodule LatticeCarrierServer.Application do
       [
         {LatticeCarrierServer.ProbeRealm.Owner, []},
         {LatticeCarrierServer.RelayBudget.Owner, []},
+        PeerBounds.registry_spec(),
         {Health.StorageCache, []},
         {Registry, keys: :unique, name: LatticeCarrierServer.Registry}
       ] ++

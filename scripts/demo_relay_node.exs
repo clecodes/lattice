@@ -6,6 +6,12 @@
 #   mix run --no-start scripts/demo_relay_node.exs <manifest.json> \
 #     --admit-instances <name,name> --admit-port <port> \
 #     [--slots-dir <path> [--slot-base-port <0 or 1..65519>] [--slot-public-origin <https origin>]]
+#     [--source-header <name>]
+#
+# --source-header (row 703) is for a relay behind a local reverse proxy that sets that request
+# header to the visitor's address on every proxied request: the per-source limits then key on
+# it, but only when the direct peer is loopback (`LatticeCarrierServer.Source`). Without it
+# they key on the socket peer, so every visitor behind a proxy shares one source.
 #
 # This is the only path that enables `LatticeCarrierServer.DemoAdmission`. It sets the
 # application env and then runs the unchanged `pilot_node.exs` against the manifest. The
@@ -35,6 +41,7 @@ usage = fn ->
     "usage: demo_relay_node.exs <manifest.json> --admit-instances <name,name> " <>
       "--admit-port <0..65535> [--slots-dir <path> [--slot-base-port <0 or 1..65519>] " <>
       "[--slot-public-origin <https origin>, needs a non-zero slot base port]] " <>
+      "[--source-header <name set by a local proxy>] " <>
       "(demo scaffolding; loopback admit endpoint)"
   )
 
@@ -48,7 +55,8 @@ end
       admit_port: :integer,
       slots_dir: :string,
       slot_base_port: :integer,
-      slot_public_origin: :string
+      slot_public_origin: :string,
+      source_header: :string
     ]
   )
 
@@ -88,6 +96,13 @@ slots =
         else: nil
   end
 
+source_header =
+  case Keyword.fetch(opts, :source_header) do
+    {:ok, ""} -> usage.()
+    {:ok, name} -> name
+    :error -> nil
+  end
+
 # Intern the product schemas' command and role atoms before `Log.restore/1` (`[:safe]`)
 # and wire decoding run in this fresh VM, as `demo_ecosystem_relay.sh` does.
 Enum.each(
@@ -98,6 +113,9 @@ Enum.each(
 Application.put_env(:lattice_carrier_server, :demo_admission, instances: instances, port: port)
 
 if slots, do: Application.put_env(:lattice_carrier_server, :demo_slots, slots)
+
+if source_header,
+  do: Application.put_env(:lattice_carrier_server, :source_header, source_header)
 
 # pilot_node.exs blocks after PILOT_READY, so the admit port is reported from here.
 spawn(fn ->

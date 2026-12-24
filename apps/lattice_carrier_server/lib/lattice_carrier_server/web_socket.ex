@@ -14,12 +14,17 @@ defmodule LatticeCarrierServer.WebSocket do
   (`frontier`, `pull`, `state`), refilled at 200 a second. A read past it
   answers `rate_limited` without a Holder call, and the same message succeeds
   once the bucket refills.
+
+  Row 703 bounds the authenticated connections and the reads of one peer across
+  its sockets (`LatticeCarrierServer.PeerBounds`). A challenge past the
+  connection bound answers `unavailable` and the socket stays as it was, so an
+  unauthenticated one ends at its authentication deadline.
   """
 
   @behaviour :cowboy_websocket
 
   alias Lattice.Carrier.{Session, Telemetry, Wire}
-  alias LatticeCarrierServer.{DemoAdmission, Holder, ProbeRealm, RelayBudget}
+  alias LatticeCarrierServer.{DemoAdmission, Holder, PeerBounds, ProbeRealm, RelayBudget, Source}
 
   @max_frame_size 64_000
   @availability_coalesce_ms 50
@@ -60,7 +65,7 @@ defmodule LatticeCarrierServer.WebSocket do
 
   @impl :cowboy_websocket
   def init(req, state) do
-    {:cowboy_websocket, req, state,
+    {:cowboy_websocket, req, Map.put(state, :source, Source.of(req)),
      %{idle_timeout: @authenticated_idle_timeout_ms, max_frame_size: @max_frame_size}}
   end
 
@@ -181,6 +186,7 @@ defmodule LatticeCarrierServer.WebSocket do
              expected_server_nonce: state.server_nonce,
              expected_wire_version: Wire.version()
            ),
+         {:ok, peer_slots} <- take_connection(state, peer_realm, grant),
          :ok <- consume_grant(state, grant) do
       response = Session.respond(challenge, identity, identity.realm_id)
 
@@ -192,6 +198,7 @@ defmodule LatticeCarrierServer.WebSocket do
         |> Map.put(:authenticated?, true)
         |> Map.put(:peer_realm, peer_realm)
         |> Map.put(:realm, identity.realm_id)
+        |> Map.put(:peer_slots, peer_slots)
 
       # The last step before the socket counts as authenticated: signing and
       # session setup (a synchronous telemetry handler, an unsubscribe) can
@@ -212,10 +219,38 @@ defmodule LatticeCarrierServer.WebSocket do
       :authentication_expired ->
         {:stop, state}
 
+      :peer_full ->
+        {holder_unavailable_reply(), state}
+
       reason ->
         authentication_failure(reason, challenge, state)
     end
   end
+
+  # Probe sessions are single-use and hold no place; a socket that becomes one
+  # gives up what it held.
+  defp take_connection(state, peer_realm, grant) do
+    held = Map.get(state, :peer_slots, [])
+
+    case grant do
+      ref when not is_nil(ref) and not is_tuple(ref) ->
+        PeerBounds.release(held)
+        {:ok, []}
+
+      _peer ->
+        demo? = match?({:demo, _, _}, grant)
+
+        case PeerBounds.connect(peer(state, demo?, peer_realm), source(state), held) do
+          {:ok, held} -> {:ok, held}
+          :error -> :peer_full
+        end
+    end
+  end
+
+  defp peer(state, demo?, peer_realm),
+    do: PeerBounds.peer(demo?, Map.get(state, :instance), peer_realm, source(state))
+
+  defp source(state), do: Map.get(state, :source, :local)
 
   # Cowboy handles every frame already buffered before the queued
   # :authentication_deadline message, so the deadline is also checked here: an
@@ -329,9 +364,11 @@ defmodule LatticeCarrierServer.WebSocket do
 
     # Taken before reset_subscription/1, whose Holder call can be slow.
     deadline = start_authentication_deadline()
+    PeerBounds.release(Map.get(state, :peer_slots, []))
 
     {%{type: "error", reason: "unauthenticated"},
      state
+     |> Map.delete(:peer_slots)
      |> reset_subscription()
      |> cancel_demo_expiry()
      |> Map.delete(:demo_admission)
@@ -431,7 +468,7 @@ defmodule LatticeCarrierServer.WebSocket do
   defp authenticated_request(type, message, state) when type in @read_types do
     if holder_read?(type, message) do
       case take_read_token(state) do
-        {:ok, state} -> holder_request(type, message, state)
+        {:ok, state} -> peer_read(type, message, state)
         :error -> rate_limited(state, :read)
       end
     else
@@ -441,6 +478,17 @@ defmodule LatticeCarrierServer.WebSocket do
 
   defp authenticated_request(type, message, state) do
     {handle_message(type, message, state), state}
+  end
+
+  # The peer bucket is asked after the socket's own; its refusal keeps the
+  # socket's debit.
+  defp peer_read(type, message, state) do
+    demo? = Map.get(state, :demo?, false)
+
+    case PeerBounds.read(peer(state, demo?, Map.get(state, :peer_realm))) do
+      :ok -> holder_request(type, message, state)
+      {:error, :rate_limited} -> rate_limited(state, :read)
+    end
   end
 
   defp holder_request(type, message, state) do

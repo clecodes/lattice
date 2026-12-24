@@ -1,7 +1,8 @@
 defmodule LatticeCarrierServer.RelayBudget do
   @moduledoc """
   Relay token bucket per (instance, realm), shared by every connection of that
-  realm so a reconnect never restores a spent budget.
+  realm so a reconnect never restores a spent budget. `take_from/4` runs the
+  same bucket with other sizes, which row 703 uses for the reads of one peer.
 
   Rows live in a public ETS table owned by `RelayBudget.Owner`. A take reads the
   row, computes the refill and swaps the exact old row with `:ets.select_replace/2`,
@@ -11,10 +12,11 @@ defmodule LatticeCarrierServer.RelayBudget do
 
   @table __MODULE__
   @burst 120
+  @refill_per_second 12
   @unit 1_000
-  @capacity @burst * @unit
-  @refill_units_per_ms 12
+  # A row is kept at least this long after its last take.
   @idle_ms 10_000
+  @never_refills_ms 1_000_000_000_000
   # Only a successful take writes the row, so every lost swap means another
   # take was granted: lost races are bounded by the grants. The backstop only
   # fails closed if that reasoning is ever broken.
@@ -30,27 +32,50 @@ defmodule LatticeCarrierServer.RelayBudget do
   @doc false
   @spec take(term(), term(), integer()) :: :ok | {:error, :rate_limited}
   def take(instance, realm, now_ms) do
-    attempt(:erlang.term_to_binary({instance, realm}), now_ms, @max_attempts)
+    take_from({instance, realm}, @burst, @refill_per_second, now_ms)
+  end
+
+  @doc """
+  Take one token from the bucket of `key`, which holds `burst` tokens and is
+  refilled at `per_second`.
+  """
+  @spec take_from(term(), non_neg_integer(), non_neg_integer(), integer()) ::
+          :ok | {:error, :rate_limited}
+  def take_from(key, burst, per_second, now_ms \\ now())
+
+  def take_from(_key, 0, _per_second, _now_ms), do: {:error, :rate_limited}
+
+  def take_from(key, burst, per_second, now_ms) do
+    # A token is 1,000 units, so the units refilled per millisecond are the
+    # tokens per second.
+    bucket = {burst * @unit, per_second, idle_ms(burst, per_second)}
+    attempt(:erlang.term_to_binary(key), bucket, now_ms, @max_attempts)
   rescue
     ArgumentError -> {:error, :rate_limited}
   end
 
-  defp attempt(_key, _now, 0), do: {:error, :rate_limited}
+  # A row may be deleted only once it would have refilled to full.
+  defp idle_ms(_burst, 0), do: @never_refills_ms
 
-  defp attempt(key, now_ms, attempts) do
+  defp idle_ms(burst, per_second),
+    do: max(@idle_ms, div(burst * @unit + per_second - 1, per_second))
+
+  defp attempt(_key, _bucket, _now, 0), do: {:error, :rate_limited}
+
+  defp attempt(key, {capacity, rate, idle} = bucket, now_ms, attempts) do
     case :ets.lookup(@table, key) do
       [] ->
-        if :ets.insert_new(@table, {key, @capacity - @unit, now_ms}),
+        if :ets.insert_new(@table, {key, capacity - @unit, now_ms, idle}),
           do: :ok,
-          else: attempt(key, now_ms, attempts - 1)
+          else: attempt(key, bucket, now_ms, attempts - 1)
 
-      [{^key, units, refilled_at} = old] ->
+      [{^key, units, refilled_at, _idle} = old] ->
         elapsed = max(now_ms - refilled_at, 0)
-        available = min(@capacity, units + elapsed * @refill_units_per_ms)
+        available = min(capacity, units + elapsed * rate)
 
         if available >= @unit do
-          new = {key, available - @unit, max(now_ms, refilled_at)}
-          swap(old, new, key, now_ms, attempts)
+          new = {key, available - @unit, max(now_ms, refilled_at), idle}
+          swap(old, new, bucket, now_ms, attempts)
         else
           # A refused take writes nothing: the row keeps its clock, so the
           # refill stays computed from the last grant.
@@ -59,17 +84,18 @@ defmodule LatticeCarrierServer.RelayBudget do
     end
   end
 
-  defp swap(old, new, key, now_ms, attempts) do
+  defp swap(old, {key, _units, _at, _idle} = new, bucket, now_ms, attempts) do
     case :ets.select_replace(@table, [{old, [], [{:const, new}]}]) do
       1 -> :ok
-      _lost -> attempt(key, now_ms, attempts - 1)
+      _lost -> attempt(key, bucket, now_ms, attempts - 1)
     end
   end
 
-  @doc "Delete rows idle for 10 seconds; they have refilled to full."
+  @doc "Delete rows idle long enough to have refilled to full (at least 10 seconds)."
   @spec sweep(integer()) :: non_neg_integer()
   def sweep(now_ms \\ now()) do
-    :ets.select_delete(@table, [{{:_, :_, :"$1"}, [{:<, :"$1", now_ms - @idle_ms}], [true]}])
+    spec = [{{:_, :_, :"$1", :"$2"}, [{:<, {:+, :"$1", :"$2"}, now_ms}], [true]}]
+    :ets.select_delete(@table, spec)
   rescue
     ArgumentError -> 0
   end

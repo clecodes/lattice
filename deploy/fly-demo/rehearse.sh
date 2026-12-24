@@ -349,9 +349,15 @@ CANON_GROUPS='([.. | objects | select(has("group")) | .group] | reduce .[] as $g
 READYZ_HANDLERS='[.. | objects | select(has("match")) | select([.match[] | (.path // [])[]] | index("/readyz")) | .. | objects | select(has("handler") and .handler != "subroute") | if .handler == "static_response" then "static_response \(.status_code)" else .handler end]'
 check "handlers on the /readyz route in the old config" "$(jq -c "$READYZ_HANDLERS" "$WORK/old.json")" '["reverse_proxy"]'
 check "handlers on the /readyz route in the new config" "$(jq -c "$READYZ_HANDLERS" "$WORK/new.json")" '["static_response 404"]'
+# Row 703: every proxy to the admit port or a carrier port replaces X-Lattice-Source. Its count is
+# asserted on the new config and the setting is stripped before comparing, so any other change to a
+# proxy still shows.
+SOURCE_PROXIES="$(jq '[.. | objects | select(.handler? == "reverse_proxy") | select(.headers.request.set["X-Lattice-Source"] != null)] | length' "$WORK/new.json")"
+check "proxies that replace X-Lattice-Source in the new config" "$SOURCE_PROXIES" "23"
+NO_SOURCE_HEADER='walk(if type == "object" and .handler? == "reverse_proxy" then del(.headers.request.set["X-Lattice-Source"]) | if .headers.request.set? == {} then del(.headers.request.set) else . end | if .headers.request? == {} then del(.headers.request) else . end | if .headers? == {} then del(.headers) else . end else . end)'
 # Drops the routes matching any listed path, then renames the groups (see CANON_GROUPS).
 without_routes() { # <json file> <jq boolean over a path string>
-  jq -S "walk(if type == \"array\" then map(select((type != \"object\") or (((.match // []) | map(.path // []) | flatten | map(select($2)) | length) == 0))) else . end) | $CANON_GROUPS" "$1"
+  jq -S "$NO_SOURCE_HEADER | walk(if type == \"array\" then map(select((type != \"object\") or (((.match // []) | map(.path // []) | flatten | map(select($2)) | length) == 0))) else . end) | $CANON_GROUPS" "$1"
 }
 # Row 763: the seed routes differ by design (steward replaces founder; any other seed path is 404),
 # so they are dropped from both configs and asserted on the new one below.
