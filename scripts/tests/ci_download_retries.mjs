@@ -137,6 +137,12 @@ for (const missing of PACKAGE_DIRS) {
   });
 }
 
+test("sdk: fails when the NDK has package.xml but no source.properties", (t) => {
+  const box = androidSandbox(t, `${UNPACK}\nrm "$ANDROID_HOME/${NDK}/source.properties"`);
+  assert.notEqual(box.install().status, 0);
+  assert.equal(box.calls("sdkmanager").length, 1);
+});
+
 test("sdk: fails when sdkmanager fails, even with an NDK already there", (t) => {
   const box = androidSandbox(t, `${UNPACK}\nexit 1`);
   assert.notEqual(box.install().status, 0);
