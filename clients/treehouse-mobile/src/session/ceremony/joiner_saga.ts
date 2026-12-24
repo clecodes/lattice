@@ -447,6 +447,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
       }),
     reviewOffer: (text) =>
       step(async () => {
+        discardBlocked = false;
         if (publicKey === null) return refuse("identity_unavailable");
         const at = savedStep();
         if (at === "ready" || discarding()) return refuse("not_open");
@@ -477,6 +478,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
       }),
     verify: () =>
       step(async () => {
+        discardBlocked = false;
         if (!atOrAfter(JOINER_STEPS, savedStep(), "routes_saved")) return refuse("not_open");
         const opened = await openSaved();
         if (!opened.ok) return opened;
@@ -561,7 +563,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
       }),
     discardGroup: () =>
       step(async () => {
-        // Cleared only by the next press, not by a background check, so the line stays on screen.
+        // Cleared by the next thing the person does, not by a background check, so the line stays on screen.
         discardBlocked = false;
         if (!discarding()) {
           if (!discardable()) return refuse("not_open");
@@ -583,16 +585,16 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
           };
           const held = stopped();
           if (held) return held;
-          const paused = !opened.value.read().linkStatus.syncEnabled;
           // Best effort: the newest frames may show this key admitted. A relay that refuses or is away does not
-          // keep a never-admitted key in the Group.
-          try {
-            await sync(opened.value);
-          } catch {
-            // Judged below on whatever is held.
+          // keep a never-admitted key in the Group. Not while the person has sync paused: sync() would turn the
+          // saved setting on, and a refusal must change nothing.
+          if (opened.value.read().linkStatus.syncEnabled) {
+            try {
+              await sync(opened.value);
+            } catch {
+              // Judged below on whatever is held.
+            }
           }
-          // The pull above turns a paused sync on; the setting is the person's, so it is put back.
-          if (paused) await opened.value.goOffline().catch(() => undefined);
           const pulled = stopped();
           if (pulled) return pulled;
           try {
@@ -613,6 +615,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
       // dropped at once when no step is queued, otherwise in call order, after the steps pressed before it (a Confirm
       // pressed just before Cancel still saves the offer it was pressed for).
       refusal = null;
+      discardBlocked = false;
       const drop = () => {
         pending = null;
         publish();

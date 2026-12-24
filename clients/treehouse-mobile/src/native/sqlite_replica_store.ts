@@ -106,9 +106,10 @@ export class SqliteReplicaStore implements ReplicaStore {
     );
     const held = new Map<string, Held>();
     for (const r of replicas) {
-      if (r.product !== "Treehouse.Space" && r.product !== "Treehouse.Thread") throw new Error(`unknown_product ${r.product}`);
       // The name states the product (row 733): a stored value that contradicts it is read as the name says.
-      held.set(r.replica, { product: productOfReplica(r.replica) ?? r.product, frames: [], outbox: [], acked: [], firstSeen: new Map(), nextSeq: 0 });
+      const product = productOfReplica(r.replica) ?? r.product;
+      if (product !== "Treehouse.Space" && product !== "Treehouse.Thread") throw new Error(`unknown_product ${product}`);
+      held.set(r.replica, { product, frames: [], outbox: [], acked: [], firstSeen: new Map(), nextSeq: 0 });
     }
     // A row whose JSON does not parse makes its replica unreadable, not the whole store (closing review,
     // Codex): the intact replicas are still published for reading, so the problem card's Export can offer an

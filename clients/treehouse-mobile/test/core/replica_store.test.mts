@@ -144,6 +144,22 @@ test("a replica product is the one its name says, whatever row is stored (row 73
   }
 });
 
+test("a stored product no build writes is read by the replica name, or refused without one (row 733)", async () => {
+  const { SqliteReplicaStore } = await import("../../src/native/sqlite_replica_store");
+  for (const [replica, opens] of [["replica:treehouse:space:odd", true], ["replica:other:odd", false]] as const) {
+    const path = tempDb();
+    await new SqliteReplicaStore(async () => nodeSqliteDb(path)).open();
+    const raw = new DatabaseSync(path);
+    raw.prepare("INSERT INTO replica (replica, product) VALUES (?, ?)").run(replica, "Space");
+    raw.close();
+    const store = new SqliteReplicaStore(async () => nodeSqliteDb(path));
+    if (opens) {
+      await store.open();
+      assert.deepEqual(store.replicas(), [{ replica, product: "Treehouse.Space" }]);
+    } else await assert.rejects(store.open(), /unknown_product Space/);
+  }
+});
+
 test("a first adopt that contradicts the replica name is refused (row 733)", async () => {
   const { SqliteReplicaStore } = await import("../../src/native/sqlite_replica_store");
   const { MemoryReplicaStore } = await import("../../src/session/memory/replica_store");

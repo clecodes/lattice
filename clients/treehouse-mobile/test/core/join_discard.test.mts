@@ -474,20 +474,29 @@ test("the leave button goes away when the feed delivers the admission, with no s
   }
 });
 
-test("a refused discard leaves a paused sync paused", { timeout: 180_000 }, async () => {
-  const w = await wrongGroup();
-  try {
-    assert.ok((await w.joiner.ceremony.session()!.goOffline()).ok);
-    assert.equal(w.joiner.local.setting("syncEnabled"), false);
-    await admitOnRelay(w.joiner, w.key);
-    // The pull for this press is what finds the admission.
-    await refusesDiscard(w.joiner, w.key);
-    assert.equal(w.joiner.ceremony.session()!.read().status.phase, "member");
-    assert.equal(w.joiner.local.setting("syncEnabled"), false);
-  } finally {
-    await w.joiner.close();
-  }
-});
+for (const seen of [false, true])
+  test(`a discard with sync paused never turns it on: ${seen ? "a held admission refuses it" : "one this phone never saw does not"}`, { timeout: 180_000 }, async () => {
+    const w = await wrongGroup();
+    try {
+      const session = w.joiner.ceremony.session()!;
+      // Paused first when it must stay unseen: a live feed delivers it by itself.
+      if (!seen) assert.ok((await session.goOffline()).ok);
+      await admitOnRelay(w.joiner, w.key);
+      if (seen) {
+        assert.ok((await session.syncNow()).ok);
+        assert.ok((await session.goOffline()).ok);
+      }
+      let dials = 0;
+      const goOnline = session.goOnline;
+      session.goOnline = () => (dials++, goOnline());
+      if (seen) await refusesDiscard(w.joiner, w.key);
+      else assert.deepEqual(await w.joiner.ceremony.discardGroup(), { ok: true, value: null });
+      assert.equal(dials, 0);
+      assert.equal(w.joiner.local.setting("syncEnabled"), false);
+    } finally {
+      await w.joiner.close();
+    }
+  });
 
 for (const invitedAgain of [false, true])
   test(`a key admitted and removed before this phone saw either refuses the discard${invitedAgain ? ", also once invited again" : ""}`, { timeout: 240_000 }, async () => {
@@ -663,6 +672,8 @@ for (const damaged of [false, true])
       // The Join screen checks for admission every few seconds; the line stays until the next press.
       await joiner.ceremony.checkAdmitted();
       assert.equal(joinScreen(joiner.ceremony.state()).refusal, joinFlow.discardBlocked, "still said after a background check");
+      assert.equal((await joiner.ceremony.reviewOffer("not an offer")).ok, false);
+      assert.equal(joiner.ceremony.state().discardBlocked, false, "a pasted offer gets its own answer");
     } finally {
       await joiner.close();
     }
