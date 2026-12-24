@@ -178,6 +178,7 @@ jobs:
             ${{ runner.os }}-apt-verify-
 
       - name: Point apt at the cache and verify its contents against the index
+        timeout-minutes: 10
         run: .github/scripts/apt_archive_cache.sh
 
       - name: Install Playwright browser
@@ -371,6 +372,8 @@ jobs:
         run: node --test scripts/tests/workflow_secret_boundary.mjs
       - name: CI routing contract
         run: node --test scripts/tests/flagship_routing.mjs
+      - name: CI download retry contract
+        run: node --test scripts/tests/ci_download_retries.mjs
       - name: Committed TS client dist matches build
         # The package exports and the shells' file: dependency resolve to dist/src/index.js, so a src
         # edit committed without its rebuilt dist leaves them running the old code (c9a8748ec). The step
@@ -572,26 +575,16 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/apt-archives
-          key: ${{ runner.os }}-apt-tauri-${{ steps.image.outputs.key }}-${{ hashFiles('.github/workflows/flagship.yml', '.github/scripts/apt_archive_cache.sh') }}
+          key: ${{ runner.os }}-apt-tauri-${{ steps.image.outputs.key }}-${{ hashFiles('.github/workflows/flagship.yml', '.github/scripts/apt_archive_cache.sh', '.github/scripts/tauri_apt_install.sh', '.github/scripts/retry_download.sh') }}
           restore-keys: |
             ${{ runner.os }}-apt-tauri-${{ steps.image.outputs.key }}-
             ${{ runner.os }}-apt-tauri-
       - name: Point apt at the cache and verify its contents against the index
+        timeout-minutes: 10
         run: .github/scripts/apt_archive_cache.sh
       - name: Install Tauri Linux prerequisites
         timeout-minutes: 15
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev
+        run: .github/scripts/tauri_apt_install.sh
       - name: Hand the apt archive directory to the runner user
         if: always() && steps.apt_cache.outputs.cache-primary-key != '' && steps.apt_cache.outputs.cache-hit != 'true'
         continue-on-error: true
@@ -747,26 +740,16 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/apt-archives
-          key: ${{ runner.os }}-apt-treehouse-native-${{ steps.image.outputs.key }}-${{ hashFiles('.github/workflows/flagship.yml', '.github/scripts/apt_archive_cache.sh') }}
+          key: ${{ runner.os }}-apt-treehouse-native-${{ steps.image.outputs.key }}-${{ hashFiles('.github/workflows/flagship.yml', '.github/scripts/apt_archive_cache.sh', '.github/scripts/tauri_apt_install.sh', '.github/scripts/retry_download.sh') }}
           restore-keys: |
             ${{ runner.os }}-apt-treehouse-native-${{ steps.image.outputs.key }}-
             ${{ runner.os }}-apt-treehouse-native-
       - name: Point apt at the cache and verify its contents against the index
+        timeout-minutes: 10
         run: .github/scripts/apt_archive_cache.sh
       - name: Install Tauri Linux prerequisites
         timeout-minutes: 15
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev
+        run: .github/scripts/tauri_apt_install.sh
       - name: Hand the apt archive directory to the runner user
         if: always() && steps.apt_cache.outputs.cache-primary-key != '' && steps.apt_cache.outputs.cache-hit != 'true'
         continue-on-error: true
@@ -1466,9 +1449,9 @@ jobs:
             clients/lattice-client/package-lock.json
             clients/treehouse-tauri-shell/package-lock.json
       - name: Install Android NDK and Rust target
+        timeout-minutes: 15
         run: |
-          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "ndk;27.1.12297006" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          .github/scripts/retry_download.sh "Android SDK install" 3 240 bash .github/scripts/android_sdk_install.sh
           rustup target add aarch64-linux-android
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
@@ -1477,6 +1460,16 @@ jobs:
           npm --prefix clients/lattice-client ci
           npm --prefix clients/lattice-client run build
           npm --prefix clients/treehouse-tauri-shell ci
+      - name: Restore Gradle dependencies
+        # Downloaded dependencies only, under an exact key with no restore-keys (backlog row 707). The
+        # preview job on main writes the entry; no wrapper, NDK or build output is cached.
+        id: gradle_cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: ${{ runner.os }}-gradle-modules-${{ hashFiles('clients/treehouse-tauri-shell/src-tauri/gen/android/**/*.gradle.kts', 'clients/treehouse-tauri-shell/src-tauri/gen/android/settings.gradle', 'clients/treehouse-tauri-shell/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties', 'clients/treehouse-tauri-shell/src-tauri/gen/android/gradle/verification-metadata.xml', 'clients/treehouse-tauri-shell/src-tauri/Cargo.lock', 'tools/android-witness-validator/*.gradle.kts', 'tools/android-witness-validator/gradle/wrapper/gradle-wrapper.properties', 'tools/android-witness-validator/gradle/verification-metadata.xml') }}
+      - name: Retry Gradle repository requests
+        run: .github/scripts/gradle_download_retries.sh
       - name: Build debug Treehouse APK
         shell: bash
         working-directory: clients/treehouse-tauri-shell
@@ -1536,6 +1529,15 @@ jobs:
             clients/treehouse-tauri-shell/src-tauri/gen/android/app/build/test-results/
             clients/treehouse-tauri-shell/src-tauri/gen/android/app/build/reports/
             clients/treehouse-tauri-shell/src-tauri/gen/android/buildSrc/build/test-results/
+      - name: Drop Gradle lock files before saving the cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gradle_cache.outputs.cache-hit != 'true'
+        run: rm -f "$HOME/.gradle/caches/modules-2/modules-2.lock" "$HOME/.gradle/caches/modules-2/gc.properties"
+      - name: Save Gradle dependencies
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gradle_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: ${{ steps.gradle_cache.outputs.cache-primary-key }}
 
   treehouse_android_launch:
     # Row 192: the compile job never starts the app, so the wry main-pipe panic that killed every
@@ -1563,9 +1565,9 @@ jobs:
             clients/lattice-client/package-lock.json
             clients/treehouse-tauri-shell/package-lock.json
       - name: Install Android NDK and Rust target
+        timeout-minutes: 15
         run: |
-          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "ndk;27.1.12297006" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          .github/scripts/retry_download.sh "Android SDK install" 3 240 bash .github/scripts/android_sdk_install.sh
           rustup target add x86_64-linux-android
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
@@ -1574,6 +1576,15 @@ jobs:
           npm --prefix clients/lattice-client ci
           npm --prefix clients/lattice-client run build
           npm --prefix clients/treehouse-tauri-shell ci
+      - name: Restore Gradle dependencies
+        # The entry the preview job on main writes (backlog row 707). This job never saves it.
+        id: gradle_cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: ${{ runner.os }}-gradle-modules-${{ hashFiles('clients/treehouse-tauri-shell/src-tauri/gen/android/**/*.gradle.kts', 'clients/treehouse-tauri-shell/src-tauri/gen/android/settings.gradle', 'clients/treehouse-tauri-shell/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties', 'clients/treehouse-tauri-shell/src-tauri/gen/android/gradle/verification-metadata.xml', 'clients/treehouse-tauri-shell/src-tauri/Cargo.lock', 'tools/android-witness-validator/*.gradle.kts', 'tools/android-witness-validator/gradle/wrapper/gradle-wrapper.properties', 'tools/android-witness-validator/gradle/verification-metadata.xml') }}
+      - name: Retry Gradle repository requests
+        run: .github/scripts/gradle_download_retries.sh
       - name: Build debug Treehouse APK for the emulator
         shell: bash
         working-directory: clients/treehouse-tauri-shell
@@ -1678,9 +1689,9 @@ jobs:
             clients/township-tauri-shell/package-lock.json
 
       - name: Install Android NDK and Rust target
+        timeout-minutes: 15
         run: |
-          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "ndk;27.1.12297006" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          .github/scripts/retry_download.sh "Android SDK install" 3 240 bash .github/scripts/android_sdk_install.sh
           rustup target add aarch64-linux-android
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
@@ -1707,6 +1718,9 @@ jobs:
           EPHEMERAL_SHA=$(openssl x509 -in "$RUNNER_TEMP/ephemeral-cert.pem" -outform DER | sha256sum | cut -d' ' -f1)
           echo "EPHEMERAL_CERT_SHA256=$EPHEMERAL_SHA" >> "$GITHUB_ENV"
           echo "TOWNSHIP_PILOT_KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
+
+      - name: Retry Gradle repository requests
+        run: .github/scripts/gradle_download_retries.sh
 
       - name: Build signed release APK (ephemeral verification path)
         working-directory: clients/township-tauri-shell
@@ -1873,9 +1887,9 @@ jobs:
 
       - name: Install Android NDK and Rust target
         if: steps.pilot.outputs.present == 'true'
+        timeout-minutes: 15
         run: |
-          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "ndk;27.1.12297006" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          .github/scripts/retry_download.sh "Android SDK install" 3 240 bash .github/scripts/android_sdk_install.sh
           rustup target add aarch64-linux-android
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
@@ -1896,6 +1910,10 @@ jobs:
           KS="$RUNNER_TEMP/township-signing.jks"
           (umask 077; printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS")
           echo "TOWNSHIP_PILOT_KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
+
+      - name: Retry Gradle repository requests
+        if: steps.pilot.outputs.present == 'true'
+        run: .github/scripts/gradle_download_retries.sh
 
       - name: Build signed release APK (pilot path)
         if: steps.pilot.outputs.present == 'true'
