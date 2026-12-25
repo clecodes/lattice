@@ -1,5 +1,5 @@
 import type { AuthoritySecurityProjection } from "./authority";
-import { ancestors } from "./dag";
+import { pastOf } from "./reach";
 import type { Op } from "./op";
 import { effectsFor } from "./op";
 import { gatedBy, validCommandEffects } from "./schema";
@@ -47,7 +47,7 @@ export function capabilityQuarantine(
     return { quarantined: true, reason: "wrong_replica" };
   }
 
-  const visible = ancestors(op.id, byId, ancCache);
+  const visible = pastOf(op.id, byId, ancCache);
   const honoredSuccessionVisible =
     !record.validation.valid &&
     record.validation.reason === "succession_candidate" &&
@@ -55,7 +55,7 @@ export function capabilityQuarantine(
     (security.honoredSuccessionIntroductions.get(
       record.validation.successionRootId,
     ) ?? [])
-      .some((opId) => visible.has(opId));
+      .some((opId) => visible(opId));
   if (!record.validation.valid && !honoredSuccessionVisible) {
     return { quarantined: true, reason: "invalid_capability" };
   }
@@ -66,7 +66,7 @@ export function capabilityQuarantine(
     return { quarantined: true, reason: "operation_not_granted" };
   }
 
-  if (!record.introductionOpIds.some((opId) => visible.has(opId))) {
+  if (!record.introductionOpIds.some((opId) => visible(opId))) {
     return { quarantined: true, reason: "capability_not_visible" };
   }
 
@@ -116,7 +116,7 @@ export function revokedAsOf(
   return security.effectiveRevokes.some(
     (revoke) =>
       chainIds.has(revoke.delegationId) &&
-      !ancestors(revoke.opId, byId, ancCache).has(op.id),
+      !pastOf(revoke.opId, byId, ancCache)(op.id),
   );
 }
 
@@ -151,7 +151,7 @@ function expiredAsOf(
     if (expires == null) continue;
     const lapsed = security.validBeacons.some(
       (beacon) =>
-        BigInt(beacon.epoch) > BigInt(expires) && !ancestors(beacon.opId, byId, ancCache).has(op.id),
+        BigInt(beacon.epoch) > BigInt(expires) && !pastOf(beacon.opId, byId, ancCache)(op.id),
     );
     if (lapsed) return true;
   }

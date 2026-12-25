@@ -30,6 +30,14 @@ esac
 export DEMO_ADMISSION="$ADMIT"
 ADMIT_PORT=4210
 
+# Row 703: the visitor address Caddy puts in X-Lattice-Source for the relay's per-source limits.
+# On Fly the direct peer of Caddy is Fly's proxy, which names the client in Fly-Client-IP.
+if [[ -n "${FLY_APP_NAME:-}" ]]; then
+  export LATTICE_SOURCE_VALUE='{http.request.header.Fly-Client-IP}'
+else
+  export LATTICE_SOURCE_VALUE='{http.request.remote.host}'
+fi
+
 # Demo slots (row 623, demo scaffolding), parsed exactly like DEMO_ADMISSION. Slots ride on the
 # admit listener, so DEMO_SLOTS=1 with admission off stays off. fly.toml does not set it.
 case "${DEMO_SLOTS:-0}" in
@@ -105,11 +113,13 @@ if [[ "$DEMO_ADMISSION" == 1 ]]; then
   fi
   mix run --no-compile --no-start scripts/demo_relay_node.exs "${DEMO_DIR}/manifest.json" \
     --admit-instances treehouse_space,treehouse_thread --admit-port "$ADMIT_PORT" \
+    --source-header x-lattice-source \
     ${SLOT_ARGS[@]+"${SLOT_ARGS[@]}"} < "$RELAY_IN" &
 else
   echo "Demo admission off."
   mix run --no-compile --no-start -e '
   Enum.each([Treehouse.Space, Treehouse.Thread, Township.Matter, Toolshed.Shed, Toolshed.Tool], &Code.ensure_loaded!/1)
+  Application.put_env(:lattice_carrier_server, :source_header, "x-lattice-source")
   Code.require_file("apps/lattice_carrier_server/priv/pilot_node.exs")
 ' -- "${DEMO_DIR}/manifest.json" < "$RELAY_IN" &
 fi

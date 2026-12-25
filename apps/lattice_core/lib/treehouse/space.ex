@@ -633,6 +633,29 @@ defmodule Treehouse.Space do
       else: raise(ArgumentError, "recipient is not a canonical public key")
   end
 
+  @doc false
+  # What an invitation or admission asks of its whole causal past, kept up to date by the
+  # judge: the honored Thread references and the honored invitation revocations.
+  @spec causal_index() :: map()
+  def causal_index, do: %{threads: MapSet.new(), revoked: MapSet.new()}
+
+  @doc false
+  @spec causal_index(map(), Op.id(), atom(), %{Op.id() => Op.t()}) :: map()
+  def causal_index(index, id, :honored, visible_ops) do
+    case visible_ops[id] do
+      %Op{kind: :command, body: {:create_thread, [replica, _]}} ->
+        %{index | threads: MapSet.put(index.threads, replica)}
+
+      %Op{kind: :command, body: {:revoke_invitation, [invitation]}} ->
+        %{index | revoked: MapSet.put(index.revoked, invitation)}
+
+      _ ->
+        index
+    end
+  end
+
+  def causal_index(index, _id, _refused, _visible_ops), do: index
+
   def command_conflicts(ops, verdicts, ancestors),
     do: Treehouse.MemberContinuity.command_conflicts(ops, verdicts, ancestors)
 
@@ -740,6 +763,9 @@ defmodule Treehouse.Space do
       )
   end
 
+  # A context built without the index is scanned instead, here and in `revoked?/2`.
+  defp thread_scope(%{causal_index: index}), do: Enum.sort(index.threads)
+
   defp thread_scope(context) do
     for(
       {id, %Op{kind: :command, body: {:create_thread, [replica, _]}}} <- context.visible_ops,
@@ -749,6 +775,9 @@ defmodule Treehouse.Space do
     |> Enum.uniq()
     |> Enum.sort()
   end
+
+  defp revoked?(invitation_id, %{causal_index: index}),
+    do: MapSet.member?(index.revoked, invitation_id)
 
   defp revoked?(invitation_id, context) do
     Enum.any?(context.visible_ops, fn

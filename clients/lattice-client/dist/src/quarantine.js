@@ -1,5 +1,6 @@
 import { cmpHash } from "./op";
 import { ancestors } from "./dag";
+import { pastOf } from "./reach";
 import { fieldEffects, gatedBy } from "./schema";
 import { capabilityQuarantine } from "./capability";
 import { consentQuarantine } from "./consent";
@@ -49,12 +50,12 @@ export function isQuarantined(op, schema, byId, authority, ancCache = new Map(),
         if (role === null)
             continue;
         const acquires = authority.acquiresByRole.get(role) ?? [];
-        const visible = ancestors(op.id, byId, ancCache);
+        const visible = pastOf(op.id, byId, ancCache);
         let holderAtDeps;
         let lastOwnIndex = -1;
         for (let i = 0; i < acquires.length; i++) {
             const acquire = acquires[i];
-            if (!visible.has(acquire.opId))
+            if (!visible(acquire.opId))
                 continue;
             holderAtDeps = acquire.holder;
             if (acquire.holder === op.author)
@@ -64,7 +65,7 @@ export function isQuarantined(op, schema, byId, authority, ancCache = new Map(),
             return { quarantined: true, reason: "not_holder" };
         }
         const next = lastOwnIndex >= 0 ? acquires[lastOwnIndex + 1] : undefined;
-        if (next !== undefined && !ancestors(next.opId, byId, ancCache).has(op.id)) {
+        if (next !== undefined && !pastOf(next.opId, byId, ancCache)(op.id)) {
             return { quarantined: true, reason: "stale_holder" };
         }
     }
@@ -74,12 +75,22 @@ export function isQuarantined(op, schema, byId, authority, ancCache = new Map(),
     if (consent.quarantined)
         return consent;
     // Plan 158 Wave A2: the replica's causal-context application-policy
-    // conjunct, judged last. visibleIds/verdicts cover exactly op's causal past
-    // (bounded to policyScope.included), in causal order, so every ancestor's
+    // conjunct, judged last. visibleIds/verdicts cover op's causal past (bounded to
+    // policyScope.included, and to contextCandidates when given), so every ancestor's
     // own verdict — including one decided earlier in this very walk — is
     // already final by the time a policy consults it.
     if (policyScope !== undefined && hasApplicationPolicy(schema)) {
-        const visibleIds = new Set([...ancestors(op.id, byId, ancCache)].filter((id) => policyScope.included.has(id)));
+        const { contextCandidates, included } = policyScope;
+        const inPast = contextCandidates === undefined ? undefined : pastOf(op.id, byId, ancCache);
+        const visible = (id) => included.has(id) && inPast(id);
+        const candidates = contextCandidates?.(op, visible);
+        let visibleIds;
+        if (candidates === undefined) {
+            visibleIds = new Set([...ancestors(op.id, byId, ancCache)].filter((id) => included.has(id)));
+        }
+        else {
+            visibleIds = new Set(candidates.ids.filter(visible));
+        }
         const visibleOps = new Map();
         const verdicts = new Map();
         for (const id of visibleIds) {
@@ -94,6 +105,7 @@ export function isQuarantined(op, schema, byId, authority, ancCache = new Map(),
             visibleOps,
             verdicts,
             validBeacons,
+            ...(candidates?.lineageVisible === undefined ? {} : { lineageVisible: candidates.lineageVisible }),
         });
         if (!status.ok)
             return { quarantined: true, reason: status.reason };

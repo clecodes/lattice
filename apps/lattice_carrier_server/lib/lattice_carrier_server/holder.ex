@@ -197,6 +197,8 @@ defmodule LatticeCarrierServer.Holder do
          unresolved: nil,
          recovery_delay_ms: nil,
          relay_blocked: stored_op_report(log, relay_realms, Keyword.get(opts, :release_route)),
+         # Page orderings of one log value, built by the first paged read of it.
+         snapshot: nil,
          # The running total the wire-bytes cap is checked against, measured once here.
          wire_bytes: RelayBounds.wire_bytes(log),
          courier_durability_proven: match?({:path, _}, source) and relay_realms != [],
@@ -218,11 +220,13 @@ defmodule LatticeCarrierServer.Holder do
   defp startup_complete(owner, lease, key), do: ReleaseGate.complete(owner, lease, key, self())
 
   # Crash reports and `:sys.get_status/1` must never render the private key:
-  # replace the identity's priv bytes in any formatted state.
+  # replace the identity's priv bytes in any formatted state. The read snapshot
+  # only repeats the log, so it is left out.
   @impl GenServer
   def format_status(status) do
     Map.new(status, fn
       {:state, %{identity: %Identity{} = identity} = state} ->
+        state = Map.delete(state, :snapshot)
         {:state, %{state | identity: %{identity | priv: :redacted}}}
 
       other ->
@@ -251,7 +255,9 @@ defmodule LatticeCarrierServer.Holder do
   end
 
   def handle_call({:read_page, kind, have_ids, cursor}, _from, state) do
-    {:reply, build_read_page(state.log, kind, have_ids, cursor), state}
+    snapshot = Map.get(state, :snapshot)
+    {reply, snapshot} = build_read_page(state.log, snapshot, kind, have_ids, cursor)
+    {:reply, reply, Map.put(state, :snapshot, snapshot)}
   end
 
   def handle_call(:state_report, _from, %{state_reporter: nil} = state) do
@@ -828,24 +834,55 @@ defmodule LatticeCarrierServer.Holder do
   defp serve(state, log) do
     subscribers = notify_subscribers(state.subscribers, availability(log))
     wire_bytes = RelayBounds.wire_bytes_after(state.log, log, state.wire_bytes)
-    %{state | log: log, wire_bytes: wire_bytes, subscribers: subscribers}
+    # Dropping the snapshot releases the replaced log before the next read.
+    %{state | log: log, wire_bytes: wire_bytes, subscribers: subscribers, snapshot: nil}
   end
 
-  defp build_read_page(log, kind, have_ids, cursor) do
+  defp build_read_page(log, snapshot, kind, have_ids, cursor) do
     if is_list(have_ids) and Enum.all?(have_ids, &is_binary/1) do
-      ids = log |> Log.op_ids() |> Enum.sort()
+      snapshot = snapshot |> read_snapshot(log) |> prepare_snapshot(kind)
       have = have_ids |> Enum.uniq() |> Enum.sort()
-      snapshot = page_digest({:carrier_page_v1, kind, log.replica, ids})
-      token = %{"version" => 1, "snapshot" => snapshot}
+      token = %{"version" => 1, "snapshot" => Map.fetch!(snapshot.digests, kind)}
       token = if kind == :pull, do: Map.put(token, "have", page_digest(have)), else: token
-      entries = if kind == :pull, do: Sync.missing(log, MapSet.new(have)), else: ids
+      entries = page_entries(snapshot, kind, have)
 
-      with {:ok, offset} <- page_offset(cursor, token, entries, kind) do
-        fill_read_page(Enum.drop(entries, offset), kind, token, offset, [], 0)
-      end
+      reply =
+        with {:ok, offset} <- page_offset(cursor, token, entries, kind) do
+          fill_read_page(Enum.drop(entries, offset), kind, token, offset, [], 0)
+        end
+
+      {reply, snapshot}
     else
-      {:error, :malformed}
+      {{:error, :malformed}, snapshot}
     end
+  end
+
+  # Matched on the log value itself, so a snapshot never answers for another one.
+  # On the unchanged term the comparison is constant time.
+  defp read_snapshot(%{log: held} = snapshot, log) when held === log, do: snapshot
+
+  defp read_snapshot(_snapshot, log) do
+    %{log: log, ids: log |> Log.op_ids() |> Enum.sort(), digests: %{}, topo: nil}
+  end
+
+  # Each part is built by the first read that needs it: only a pull sorts the DAG.
+  defp prepare_snapshot(%{log: log, ids: ids} = snapshot, kind) do
+    digests =
+      Map.put_new_lazy(snapshot.digests, kind, fn ->
+        page_digest({:carrier_page_v1, kind, log.replica, ids})
+      end)
+
+    topo = if kind == :pull, do: snapshot.topo || Log.topo_ops(log), else: snapshot.topo
+    %{snapshot | digests: digests, topo: topo}
+  end
+
+  defp page_entries(%{ids: ids}, :frontier, _have), do: ids
+  defp page_entries(%{topo: topo}, :pull, []), do: topo
+
+  # The same filter as `Sync.missing/2`, over the kept ordering.
+  defp page_entries(%{topo: topo}, :pull, have) do
+    have = MapSet.new(have)
+    Enum.reject(topo, &MapSet.member?(have, &1.id))
   end
 
   defp page_offset(nil, _token, _entries, _kind), do: {:ok, 0}

@@ -49,12 +49,12 @@ test("every CeremonyRefusal has one line of copy", async () => {
   assert.equal(ceremonyRefusal(new Error("something_new")), "quarantined");
   assert.equal(ceremonyRefusal(new Error("stale_scope")), "stale_scope");
   const { joinScreen } = await import("../../src/ui/join_view");
-  const shown = joinScreen({ step: "routes_saved", publicKey: "k", review: null, acceptance: null, refusal: "relay_refused", busy: false });
+  const shown = joinScreen({ step: "routes_saved", publicKey: "k", review: null, acceptance: null, refusal: "relay_refused", busy: false, canDiscard: false, discardBlocked: false });
   assert.equal(shown.refusal, ceremonyRefusalCopy.relay_refused);
   assert.deepEqual(shown.actions.map((a) => a.id), ["retry", "paste"], "after a refusal: Try again, or paste a new offer");
   // After the acceptance: Paste only once the saved invitation can no longer admit (row 624).
   const at = (step: "acceptance_shown" | "admitted", refusal: (typeof CEREMONY_REFUSALS)[number] | null) =>
-    joinScreen({ step, publicKey: "k", review: null, acceptance: "a", refusal, busy: false });
+    joinScreen({ step, publicKey: "k", review: null, acceptance: "a", refusal, busy: false, canDiscard: false, discardBlocked: false });
   assert.deepEqual(at("acceptance_shown", null).actions.map((a) => a.id), ["share", "copy", "sync"]);
   assert.deepEqual(at("acceptance_shown", "revoked").actions.map((a) => a.id), ["share", "copy", "sync", "paste"]);
   assert.deepEqual(at("acceptance_shown", "stale_scope").actions.map((a) => a.id), ["share", "copy", "sync", "paste"]);
@@ -105,6 +105,8 @@ test("Review lists the offered threads, not only their count (#267 review)", asy
       acceptance: null,
       refusal: null,
       busy: false,
+      canDiscard: false,
+      discardBlocked: false,
     }).body;
   const a = { replica: "replica:treehouse:thread:AaaaNonce0001", archived: false };
   const b = { replica: "replica:treehouse:thread:BbbbNonce0002", archived: true };

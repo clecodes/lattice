@@ -35,6 +35,11 @@ defmodule LatticeCarrierServer.DemoAdmission do
     * 1,024 live rows, 10 new rows per minute (the bucket starts full, so
       also a burst of 10), 24 hours per row from first admission; re-posting
       a live key is idempotent and free. These rows live in memory only.
+    * Per source (row 703, `LatticeCarrierServer.Source`), checked before the
+      global bounds so that a refusal spends nothing: a burst of 8 new rows
+      refilled at 8 per minute, and 48 live rows. A direct caller with no
+      request is the source `:local`. Each may be configured up to the global
+      default, which is also its value when no `:source_header` is set.
     * 32 KiB of accepted durable log growth per row; exhaustion is
       `read_only`, never `rate_limited`. Before the write the Holder measures
       the exact bytes the candidate would persist and refuses a relay whose
@@ -93,6 +98,15 @@ defmodule LatticeCarrierServer.DemoAdmission do
     admitted_cutoff_ops: 1_000
   }
 
+  # Row 703: per-source bounds. Each may be configured up to the matching
+  # global default, so it may also be raised from its own default.
+  @source_defaults %{source_admits_burst: 8, source_admits_per_minute: 8, source_live_keys: 48}
+  @source_caps %{
+    source_admits_burst: @defaults.admits_per_minute,
+    source_admits_per_minute: @defaults.admits_per_minute,
+    source_live_keys: @defaults.max_keys
+  }
+
   @type admitted :: %{
           realm: String.t(),
           expires_in_s: non_neg_integer(),
@@ -107,9 +121,18 @@ defmodule LatticeCarrierServer.DemoAdmission do
   @spec table() :: atom()
   def table, do: @table
 
-  @doc "The defaults; configuration may only lower them."
+  @doc """
+  The defaults. Configuration may only lower them, except a per-source bound,
+  which may be set up to the matching global default. Without a source header
+  every visitor behind a proxy is one source, so there it is the global default.
+  """
   @spec defaults() :: map()
-  def defaults, do: @defaults
+  def defaults do
+    source =
+      if LatticeCarrierServer.Source.configured?(), do: @source_defaults, else: @source_caps
+
+    Map.merge(@defaults, source)
+  end
 
   @doc "The realm an admitted key must authenticate under."
   @spec realm_for(<<_::256>>) :: String.t()
@@ -344,12 +367,16 @@ defmodule LatticeCarrierServer.DemoAdmission do
 
   def charge(_realm, _admission, _bytes), do: :ok
 
-  @doc "Admit a public key, or return the live row for it unchanged."
-  @spec admit(binary()) ::
+  @doc """
+  Admit a public key, or return the live row for it unchanged. `source` is the
+  requester's `LatticeCarrierServer.Source` key, whose own bounds are checked
+  before the global ones.
+  """
+  @spec admit(binary(), LatticeCarrierServer.Source.t() | :local) ::
           {:ok, admitted()}
           | {:error, :key_in_use | :full | :unavailable | {:rate_limited, pos_integer()}}
-  def admit(<<_::256>> = pubkey) do
-    GenServer.call(@owner, {:admit, pubkey})
+  def admit(<<_::256>> = pubkey, source \\ :local) do
+    GenServer.call(@owner, {:admit, pubkey, source})
   catch
     :exit, _reason -> {:error, :unavailable}
   end
@@ -431,14 +458,14 @@ defmodule LatticeCarrierServer.DemoAdmission do
   # then clamped to half the effective ceiling, so lowering the ceiling alone
   # never erases the manifest realms' reserve.
   defp parse_limits(config) do
-    allowed = Map.keys(@defaults) ++ [:instances, :port]
+    allowed = Map.keys(defaults()) ++ [:instances, :port]
 
     if Enum.all?(Keyword.keys(config), &(&1 in allowed)) do
-      @defaults
+      defaults()
       |> Enum.reduce_while({:ok, %{}}, fn {key, default}, {:ok, acc} ->
         case Keyword.get(config, key, default) do
           value when is_integer(value) and value >= 0 ->
-            {:cont, {:ok, Map.put(acc, key, min(value, default))}}
+            {:cont, {:ok, Map.put(acc, key, min(value, Map.get(@source_caps, key, default)))}}
 
           _invalid ->
             {:halt, :error}
@@ -569,7 +596,9 @@ defmodule LatticeCarrierServer.DemoAdmission do
          %{
            limits: parsed.limits,
            tokens: parsed.limits.admits_per_minute * 1.0,
-           refilled_at: DemoAdmission.now()
+           refilled_at: DemoAdmission.now(),
+           # source => %{tokens, refilled_at, expiries of its live rows}
+           sources: %{}
          }}
       else
         {:error, reason} -> {:stop, {:demo_admission_refused, reason}}
@@ -584,8 +613,8 @@ defmodule LatticeCarrierServer.DemoAdmission do
     end
 
     @impl GenServer
-    def handle_call({:admit, pubkey}, _from, state) do
-      {reply, state} = admit(pubkey, state)
+    def handle_call({:admit, pubkey, source}, _from, state) do
+      {reply, state} = admit(pubkey, source, state)
       DemoAdmission.telemetry(:admit, outcome(reply))
       {:reply, reply, state}
     end
@@ -594,7 +623,7 @@ defmodule LatticeCarrierServer.DemoAdmission do
     defp outcome({:error, {:rate_limited, _seconds}}), do: :rate_limited
     defp outcome({:error, reason}), do: reason
 
-    defp admit(pubkey, state) do
+    defp admit(pubkey, source, state) do
       realm = DemoAdmission.realm_for(pubkey)
       now = DemoAdmission.now()
       table = DemoAdmission.table()
@@ -609,12 +638,13 @@ defmodule LatticeCarrierServer.DemoAdmission do
 
         true ->
           sweep(table, now)
-          fresh(realm, pubkey, now, table, state)
+          fresh(realm, pubkey, source, now, table, state)
       end
     end
 
-    defp fresh(realm, pubkey, now, table, state) do
-      state = refill(state, now)
+    defp fresh(realm, pubkey, source, now, table, state) do
+      state = state |> refill(now) |> prune_sources(now)
+      bucket = bucket(state, source, now)
 
       live =
         :ets.select_count(table, [{{:"$1", :_, :_, :_, :_}, [{:is_binary, :"$1"}], [true]}])
@@ -622,6 +652,12 @@ defmodule LatticeCarrierServer.DemoAdmission do
       cond do
         live >= state.limits.max_keys ->
           {{:error, :full}, state}
+
+        length(bucket.expiries) >= state.limits.source_live_keys ->
+          {{:error, {:rate_limited, until_expiry_s(bucket, now)}}, state}
+
+        bucket.tokens < 1 ->
+          {{:error, {:rate_limited, source_retry_after_s(bucket, state.limits)}}, state}
 
         state.tokens < 1 ->
           {{:error, {:rate_limited, retry_after_s(state)}}, state}
@@ -631,10 +667,58 @@ defmodule LatticeCarrierServer.DemoAdmission do
           admission = System.unique_integer([:positive, :monotonic])
           :ets.insert(table, {realm, pubkey, expires_at, 0, admission})
 
+          bucket = %{
+            bucket
+            | tokens: bucket.tokens - 1,
+              expiries: [expires_at | bucket.expiries]
+          }
+
           {{:ok, admitted(realm, expires_at, 0, now, state.limits)},
-           %{state | tokens: state.tokens - 1}}
+           %{state | tokens: state.tokens - 1, sources: Map.put(state.sources, source, bucket)}}
       end
     end
+
+    # A source is remembered only after a successful admit. One with no live
+    # row and a full bucket is the same as an unknown one, so it is dropped.
+    defp prune_sources(%{limits: limits} = state, now) do
+      sources =
+        for {source, bucket} <- state.sources,
+            bucket = refill_source(bucket, limits, now),
+            bucket.expiries != [] or bucket.tokens < limits.source_admits_burst,
+            into: %{},
+            do: {source, bucket}
+
+      %{state | sources: sources}
+    end
+
+    defp bucket(%{limits: limits, sources: sources}, source, now) do
+      Map.get(sources, source, %{
+        tokens: limits.source_admits_burst * 1.0,
+        refilled_at: now,
+        expiries: []
+      })
+    end
+
+    defp refill_source(bucket, limits, now) do
+      elapsed = max(now - bucket.refilled_at, 0)
+      refilled = bucket.tokens + elapsed * limits.source_admits_per_minute / 60_000
+
+      %{
+        tokens: min(limits.source_admits_burst * 1.0, refilled),
+        refilled_at: now,
+        expiries: Enum.filter(bucket.expiries, &(&1 > now))
+      }
+    end
+
+    defp until_expiry_s(%{expiries: []}, _now), do: 60
+    defp until_expiry_s(%{expiries: expiries}, now), do: ceil_s(Enum.min(expiries) - now)
+
+    defp ceil_s(ms), do: max(div(ms + 999, 1_000), 1)
+
+    defp source_retry_after_s(_bucket, %{source_admits_per_minute: 0}), do: 60
+
+    defp source_retry_after_s(bucket, %{source_admits_per_minute: rate}),
+      do: max(ceil((1 - bucket.tokens) * 60 / rate), 1)
 
     defp admitted(realm, expires_at, used, now, limits) do
       %{
@@ -666,7 +750,7 @@ defmodule LatticeCarrierServer.DemoAdmission do
   defmodule Http do
     @moduledoc false
 
-    alias LatticeCarrierServer.{DemoAdmission, DemoSlots, SocketOpts}
+    alias LatticeCarrierServer.{DemoAdmission, DemoSlots, SocketOpts, Source}
 
     @body_limit 256
 
@@ -743,7 +827,7 @@ defmodule LatticeCarrierServer.DemoAdmission do
     end
 
     defp admit(pubkey, req) do
-      case DemoAdmission.admit(pubkey) do
+      case DemoAdmission.admit(pubkey, Source.of(req)) do
         {:ok, admitted} ->
           reply(req, 200, Map.put(admitted, :scaffolding, "demo"))
 

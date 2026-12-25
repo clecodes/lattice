@@ -42,7 +42,7 @@ Persistent, measured from each Treehouse log on `/data`:
 **What abuse can and cannot do.**
 - It can exhaust admitted keys as a class: about 25 fresh keys, a few minutes at 10 per minute,
   reach the 1,000-entry cutoff, and admitted keys then stay `read_only` until an operator
-  restore or wipe. The rate limit is a speed bump; the cutoff is the protection.
+  restore or wipe. The rate limits are a speed bump; the cutoff is the protection.
 - It can fill the admission table for 24 h.
 - Anyone holding a published persona seed (steward, neighbor or observer, served at
   `/demo-seed/steward|neighbor|observer`; every other `/demo-seed/*` path is a 404) can spend
@@ -55,6 +55,45 @@ Persistent, measured from each Treehouse log on `/data`:
 - Admitted keys cannot lock the steward and neighbor out of the Treehouse logs, and cannot grow
   either Treehouse log past the 1,000-entry / 4 MiB cutoff, so the volume growth from
   admission is bounded.
+
+**Per-source and per-peer limits (row 703).** The relay learns a visitor's address from
+`X-Lattice-Source`, which Caddy sets on every proxy to the admit port and the carrier ports,
+replacing anything the client sent. On Fly the value is `Fly-Client-IP`. IPv6 is counted by /64.
+A missing or unreadable value puts the request in one shared `unknown` bucket. None of these is
+measured on the Fly machine.
+
+| Bound | Default | Refusal |
+|---|---|---|
+| New keys per source | 8 at once, refilled at 8 per minute | 429 `rate_limited` with `retry-after` |
+| Live keys per source | 48 | 429 `rate_limited` with `retry-after` |
+| New slot claims per source | 4 per hour | 429 `rate_limited` with `retry-after` |
+| Slots held per source | 6, kept across restarts | 503 `full` |
+| Authenticated connections per peer | 32 | `unavailable` |
+| Authenticated connections per source, across logs | 64 | `unavailable` |
+| Holder reads per peer, across sockets | 16,384, refilled at 800 a second | `rate_limited` |
+
+These limits are on because the entrypoint sets the source header. A relay started without it keeps
+only the global bounds, unless it sets a limit itself.
+
+A peer is a demo key across all logs, or, for a manifest persona, one log, persona and source.
+The global bounds below still apply. Admit and claim rate buckets are held in memory. A group
+start takes 2 admits and 2 claims on the starting phone and 1 admit per joining phone, so more
+than 8 phones behind one address are admitted over about a minute, and one address can start 3
+groups until a slot reset.
+
+Check after a deploy that the address header is not client controlled (operator only, not run).
+On an idle relay, send 9 admits with fresh keys within a few seconds, each with a different
+made-up `Fly-Client-IP` header. The 9th must answer 429. A 200 means the client controls the
+value: keep slots off.
+
+```sh
+for n in 1 2 3 4 5 6 7 8 9; do
+  curl -s -o /dev/null -w "%{http_code}\n" -X POST -H 'content-type: application/json' \
+    -H "Fly-Client-IP: 198.51.100.$n" \
+    -d "{\"pubkey\":\"$(head -c 32 /dev/urandom | base64)\"}" \
+    https://lattice-demo-wss.fly.dev/demo/admit
+done
+```
 
 **Evidence tier.** The rehearsal below runs the real images in local Docker containers. That
 is Simulator-tier evidence of the wiring and log compatibility, not a Fly run. It runs arm64
@@ -578,7 +617,8 @@ is `{scaffolding: "demo", slot, product, replica, url, peer_realm, peer_pubkey, 
 - 16 slots, one loopback listener each; no automatic reclaim.
 - One claim per key, recorded in `slots/claims.json`, so it survives restarts. A repeat claim
   of the same replica by the same key returns the same slot.
-- 6 new claims per hour, bucket starts full (held in memory, so a restart refills it).
+- 6 new claims per hour, bucket starts full (held in memory, so a restart refills it), and per
+  source 4 per hour and 6 held slots (row 703, above).
 - Each slot log has its own, lower limits (row 642): a ceiling of 512 KiB or 500 entries,
   whichever comes first, and an admitted cutoff of 256 KiB or 250 entries (always at most half
   the ceiling). The per-key budget (32 KiB) is the one shared with the Treehouse logs. Each
@@ -609,19 +649,20 @@ is `{scaffolding: "demo", slot, product, replica, url, peer_realm, peer_pubkey, 
   (max 141 ms) on an 8,356,180 B / 1,999-entry Treehouse-shaped log, over four runs on a
   laptop whose load average was above 200. The persistence deadline that fences a holder is
   4 s. The Fly figure is not measured.
-- A deliberate claimant fills all 16 slots in under 3 hours (6 per hour). The rate limit is a
-  speed bump; recovery is the slot-only reset below.
+- One source holds at most 6 slots. Claimants at three or more addresses fill all 16 slots in
+  under 3 hours (6 claims per hour in all). The limits slow this; recovery is the slot-only
+  reset below.
 
 **What an abuser can and cannot do to a slot.**
 
 It can:
 - Cut off joiners on every slot in about a minute. Through the documented budget race one key
-  spends up to 32 KiB on every scoped log at once, so 8 fresh keys (within the admission burst
-  of 10) reach the 256 KiB cutoff on all 16 slots. Joiners then stay `read_only` until the
+  spends up to 32 KiB on every scoped log at once, so 8 fresh keys (within one address's burst
+  of 8) reach the 256 KiB cutoff on all 16 slots. Joiners then stay `read_only` until the
   reset.
-- Be a root. Anyone can admit a key and claim, so in under 3 hours (6 claims per hour) one
-  abuser can hold all 16 slots and fill each to its 512 KiB hard cap. The pool bound above is
-  therefore exactly what one abuser can reach.
+- From three or more addresses, be the root of all 16 slots (6 per address, 6 claims per hour
+  in all) and fill each to its 512 KiB hard cap. The pool bound above is therefore what such an
+  abuser can reach.
 - Fill its own slot to the cap, after which that slot is `read_only` for everyone.
 - Possibly fence slots. Locally (macOS, load average above 200, not Fly), filling all 16 slots
   at once from empty with about 40 KB ops to the 512 KiB cap made some relays pass the 4 s

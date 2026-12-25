@@ -2,6 +2,9 @@ import { cmpHash, compareUtf8 } from "./op";
 import { fieldEffects, isAuthorityField } from "./schema";
 import { index, depth, ancestors, canonicalOrder } from "./dag";
 import { isQuarantined } from "./quarantine";
+import { indexAncestors } from "./reach";
+import { spaceContextCandidates } from "./space_context";
+import { threadContextCandidates } from "./thread_context";
 import { lww, orSetWith, causalList } from "./crdt/reducers";
 import { analyzeAuthority } from "./authority";
 import { commandConflicts } from "./policy";
@@ -92,9 +95,19 @@ export function materialize(schema, ops, included, carrierAuthorityReport = null
         const role = authorityFailureRole(schema, ops, authorityIncluded);
         throw new V01UnvalidatedAuthorityError(role, authorityWriteCount(schema, ops, authorityIncluded), error);
     }
+    const quarantineReasons = new Map(authority.quarantineReasons);
+    // A Thread or Space judges from an ancestry index and a context of only the ops its policy
+    // needs. An included id with no op keeps the full-context path, and its errors. So does an op
+    // given twice, which can put a command before its dependencies in `order`.
+    const contextCandidates = byId.size !== ops.length ? undefined : schema.name === "Treehouse.Thread"
+        ? threadContextCandidates(authorityIncluded, byId, quarantineReasons, ancCache)
+        : schema.name === "Treehouse.Space"
+            ? spaceContextCandidates(authorityIncluded, byId, quarantineReasons)
+            : undefined;
+    if (contextCandidates !== undefined)
+        indexAncestors(ancCache, byId);
     // 1. quarantine pass (deps-decidable, over the included set)
     const quarantine = [];
-    const quarantineReasons = new Map(authority.quarantineReasons);
     for (const id of structurallyQuarantined) {
         quarantineReasons.set(id, "malformed_term");
     }
@@ -111,6 +124,7 @@ export function materialize(schema, ops, included, carrierAuthorityReport = null
         const q = isQuarantined(op, schema, byId, authority, ancCache, {
             included: authorityIncluded,
             reasonsSoFar: quarantineReasons,
+            ...(contextCandidates === undefined ? {} : { contextCandidates }),
         });
         if (q.quarantined) {
             quarantine.push(id);

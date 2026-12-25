@@ -4,8 +4,12 @@ import type { LocalStore, SavedGroup } from "../local/local_store";
 import { carryOverLegacyProfiles } from "../session/carry_over";
 import type { CarryOverResult } from "../session/carry_over";
 import type { Clock, HeldProfile, KeyCustody, RelayLink, RouteConfig, TreehouseProduct } from "../session/ports";
-import { createFeedRelayLink, createTreehouseSession } from "../session/session";
+import { honoredCommands, viewReplica } from "../session/projections/replica_view";
+import { projectSessionStatus } from "../session/projections/session_status";
+import type { SessionPhase } from "../session/projections/session_status";
+import { createFeedRelayLink, createTreehouseSession, waitingIds } from "../session/session";
 import type { FeedRelayLinkOptions, TreehouseSession } from "../session/session";
+import { sessionRouteValidators, SPACE_PREFIX, THREAD_PREFIX } from "../session/route_validators";
 import type { MobileIdentity } from "./custody";
 import { legacyNamespaceOf } from "./legacy_snapshot";
 import { replicaDbName, SqliteReplicaStore } from "./sqlite_replica_store";
@@ -63,7 +67,7 @@ export type CarryOverReport = CarryOverResult | { ok: false; replica: null; reas
 export interface AppSession {
   session: TreehouseSession;
   carryOver: CarryOverReport;
-  /** Routes whose replica could not be adopted (for example a product that conflicts with the held one). */
+  /** Thread routes whose replica could not be adopted; they are not configured. A Space that cannot rejects the open. */
   adoptFailed: { replica: string; reason: string }[];
   /** Which store this key opened: 0 first, one more after each re-sync. */
   epoch: number;
@@ -92,6 +96,18 @@ export interface AppSession {
    * pointer, which then names a store that opened with verified history.
    */
   resync(current?: () => boolean): Promise<AppSession>;
+  /**
+   * The commands this store holds that the relay has not acknowledged, counted from the store, not the read models
+   * (which are empty when history fails). What an unreadable replica holds cannot be counted.
+   */
+  unsentCount(): number;
+  /**
+   * The session phase of this key as the held frames show it, also when history fails (the read models then report
+   * history_invalid before they look at the Space). Judged from the store and only used to refuse a discard, so it
+   * takes the frames unverified. A key ever admitted there and not a member now reads as removed, also once invited
+   * again. Null when the held Space cannot be judged.
+   */
+  heldPhase(): SessionPhase | null;
   /** Closes the session, then the replica database handle once its queued writes have settled. */
   close(): Promise<void>;
 }
@@ -139,8 +155,46 @@ export function epochFor(local: LocalStore, publicKeyBase64: string): number {
   return typeof epoch === "number" && Number.isSafeInteger(epoch) && epoch >= 0 ? epoch : 0;
 }
 
+/**
+ * Refuses, before any store is opened, a route set the link would refuse, and a route whose product disagrees with
+ * its replica name (row 661): the link counts Spaces by name and the store by product, so both are checked. A
+ * refused set leaves no row behind.
+ */
+function checkRoutes(routes: readonly AppRoute[]): void {
+  sessionRouteValidators().validateRoutes(
+    routes.map(({ replica, url, expectedPeerRealm, expectedPeerPubkey }) => ({ replica, url, expectedPeerRealm, expectedPeerPubkey })),
+  );
+  for (const { replica, product } of routes)
+    if (!replica.startsWith(product === "Treehouse.Space" ? SPACE_PREFIX : THREAD_PREFIX)) throw new Error("replica_product_mismatch");
+}
+
+/** How many epochs above the current one are tried for a store holding no replica. */
+const FRESH_STORE_TRIES = 32;
+
+/**
+ * The first store epoch above this key's current one whose store opens and holds no replica (rows 666, 635): a
+ * discard moves there, so the Group left behind is neither rewritten nor read again. A failed re-sync can leave
+ * rows one above the current epoch, which is why each is looked into.
+ */
+export async function freshStoreEpoch(deps: AppSessionDeps, publicKeyBase64: string): Promise<number> {
+  const current = epochFor(deps.local, publicKeyBase64);
+  for (let epoch = current + 1; epoch <= current + FRESH_STORE_TRIES; epoch++) {
+    const store = new SqliteReplicaStore(() => deps.openReplicaDb(replicaStoreName(publicKeyBase64, epoch)), deps.clock);
+    try {
+      await store.open();
+      if (store.replicas().length === 0) return epoch;
+    } catch {
+      // A store that cannot open is not an empty one.
+    } finally {
+      await store.close().catch(() => undefined);
+    }
+  }
+  throw new Error("no_fresh_store");
+}
+
 export async function openAppSession(deps: AppSessionDeps, config: AppSessionConfig, atEpoch?: number): Promise<AppSession> {
   const { identity } = config;
+  checkRoutes(config.routes);
   // A re-sync opens its fresh store by epoch before the pointer names it (closing review, Codex).
   const epoch = atEpoch ?? epochFor(deps.local, identity.publicKeyBase64);
   const storeName = replicaStoreName(identity.publicKeyBase64, epoch);
@@ -192,9 +246,11 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     link: (host) => (link = createFeedRelayLink(host, deps.link)),
     blockedHistory: blocked,
   });
+  // A route whose replica could not be adopted has no row to sync into, so it is not dialled.
+  const routes = config.routes.filter((route) => !adoptFailed.some((failed) => failed.replica === route.replica));
   const routeConfig: RouteConfig = {
     localRealm: config.transportRealm ?? identity.realm,
-    routes: config.routes.map(({ replica, url, expectedPeerRealm, expectedPeerPubkey }) => ({
+    routes: routes.map(({ replica, url, expectedPeerRealm, expectedPeerPubkey }) => ({
       replica,
       url,
       expectedPeerRealm,
@@ -216,6 +272,9 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     // without them. Refuse the session instead (closed below); the caller's next connect opens the store again
     // and runs both. A store that still cannot open is history_invalid as before, not this.
     if (!storeOpened && session.read().history.ok) throw new Error("replica_store_open_interrupted");
+    // Without its Space the Group cannot be read or checked: no session, so the next connect adopts again.
+    const space = adoptFailed.find((failed) => failed.replica.startsWith(SPACE_PREFIX));
+    if (space) throw new Error(`route_adopt_failed: ${space.reason}`);
     await link!.configure(routeConfig);
     // History that failed its check never goes online (04); nor does a key that does not match it, nor a phone
     // whose person turned sync off (the saved setting, read before goOnline would set it).
@@ -231,13 +290,16 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
   let resyncing: Promise<AppSession> | null = null;
   let closed = false;
 
+  // The held Space as heldPhase() last judged it. Frames are only ever added, so the count says whether it changed.
+  let judged: { replica: string; count: number; view: ReturnType<typeof viewReplica> } | null = null;
+
   const opened: AppSession = {
     session,
     carryOver,
     adoptFailed,
     epoch,
     storeName,
-    relayAddresses: relayOrigins(config.routes),
+    relayAddresses: relayOrigins(routes),
     routeConfig,
     resync(current) {
       if (closed) return Promise.reject(new Error("session_closed"));
@@ -281,6 +343,27 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
       };
       run.then(settle, settle);
       return run;
+    },
+    unsentCount: () => store.replicas().reduce((n, r) => n + waitingIds(store.profile(r.replica), null).length, 0),
+    heldPhase() {
+      const held = store.replicas().map((r) => ({ ...r, profile: store.profile(r.replica) }));
+      const space = held.find((r) => r.product === "Treehouse.Space");
+      try {
+        const me = identity.publicKeyBase64;
+        const frames = space?.profile?.frames ?? [];
+        if (space && (judged?.replica !== space.replica || judged.count !== frames.length))
+          judged = { replica: space.replica, count: frames.length, view: viewReplica(space.replica, space.product, frames) };
+        const view = space ? judged!.view : null;
+        const { phase } = projectSessionStatus({ custody: "available", myKey: me, history: { ok: true }, space: view, held });
+        if (view === null || phase === "member") return phase;
+        // A key removed and then invited again reads as joining; it was still a member of this Group.
+        const wasIn =
+          honoredCommands(view, "admit_member").some((op) => op.commandArgs?.[1] === me) ||
+          honoredCommands(view, "remove_member").some((op) => op.commandArgs?.[0] === me);
+        return wasIn ? "removed" : phase;
+      } catch {
+        return null;
+      }
     },
     async close() {
       closed = true;

@@ -19,7 +19,10 @@ Acquire::Retries "3";
 Acquire::http::Timeout "30";
 Acquire::https::Timeout "30";
 CONF
-sudo apt-get update
+# Bounded and retried: an index update has hung for 47 minutes (backlog row 302). The calling
+# steps set timeout-minutes above the retries. Without --error-on=any a transient fetch error only
+# warns, keeps the old index and exits 0, so nothing would be retried.
+"$(dirname "$0")/retry_download.sh" "apt index update" 3 60 sudo apt-get update --error-on=any
 
 staged="${RUNNER_TEMP:-/tmp}/apt-staged"
 rm -rf "$staged"

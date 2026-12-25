@@ -369,6 +369,7 @@ async function authorScopedInvitation(input, available, unavailable) {
  * each parented on the founder's own Thread delegation. Everything is authored or nothing is: all reviews and
  * lookups run before the first signature. Parts already present in the frames are skipped, so a retry after a
  * partial landing authors only what is missing (`admit` is null when the admission is already honored).
+ * A Thread `isEnded` names gets no grant and needs none; it is asked again just before each grant is signed.
  */
 export async function authorTreehouseAdmitAndGrant(input) {
     const { acceptance } = input;
@@ -390,6 +391,8 @@ export async function authorTreehouseAdmitAndGrant(input) {
     if (!signed)
         throw new Error("invalid_acceptance");
     const plans = review.threads.map((replica) => {
+        if (input.isEnded?.(replica) === true)
+            return null;
         const frames = requireFrames(input.threadFrames[replica], replica);
         const delegations = honoredDelegations("Treehouse.Thread", frames, replica);
         const full = (delegation) => MEMBER_OPS.every((name) => delegation.ops.includes(name));
@@ -421,7 +424,7 @@ export async function authorTreehouseAdmitAndGrant(input) {
     }
     const grants = [];
     for (const plan of plans) {
-        if (plan === null)
+        if (plan === null || input.isEnded?.(plan.replica) === true)
             continue;
         const frame = await authorTownshipDelegation({ replica: plan.replica, deps: frontier(opsOf("Treehouse.Thread", plan.frames)),
             audiencePubkey: acceptance.recipient, parentId: plan.parent.id, ops: [...MEMBER_OPS], roles: [], live: false, signer: plan.signer });

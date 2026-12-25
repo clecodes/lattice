@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -92,6 +93,9 @@ export async function startOwnKeyJoiner(env: Pick<DemoCeremonyEnv, "admitOrigin"
       app = await ownKey.openGroup(identity, group);
       return app.session;
     },
+    freshStoreEpoch: async () => assert.fail("no discard in this environment"),
+    unsentCount: () => 0,
+    heldPhase: () => null,
   });
   await ceremony.resume();
   const close = async () => {

@@ -40,6 +40,13 @@ defmodule LatticeCarrierServer.DemoSlots do
     * One claim per key, persisted in `claims.json`, so it survives restarts.
     * 6 new claims per hour; the bucket starts full. An idempotent re-claim
       of the same replica by the same key is free.
+    * Per source (row 703, `LatticeCarrierServer.Source`), checked before the
+      global bounds so that a refusal spends nothing: 4 new claims per hour
+      and 6 held slots. `claims.json` keeps the SHA-256 of the claiming source
+      (not anonymisation), so the held cap survives a restart; an entry
+      written before row 703 names none and counts for nobody. Each may be
+      configured up to the global default, which is also its value when no
+      `:source_header` is set.
     * 8 KiB claim body.
     * Per-slot log ceiling (row 642): 512 KiB or 500 entries (served plus
       structurally quarantined), whichever comes first. It is a hard cap
@@ -121,6 +128,10 @@ defmodule LatticeCarrierServer.DemoSlots do
     admitted_cutoff_ops: 250
   }
 
+  # Row 703: per-source bounds, configurable up to the matching global default.
+  @source_defaults %{source_claims_per_hour: 4, source_slots: 6}
+  @source_caps %{source_claims_per_hour: 6, source_slots: @max_slots}
+
   @log_limit_keys [:ceiling_bytes, :ceiling_ops, :admitted_cutoff_bytes, :admitted_cutoff_ops]
 
   # The bound on an empty slot log's dump (its replica id came from a claim
@@ -146,9 +157,18 @@ defmodule LatticeCarrierServer.DemoSlots do
   @spec body_limit() :: pos_integer()
   def body_limit, do: @body_limit
 
-  @doc "The defaults; configuration may only lower them."
+  @doc """
+  The defaults. Configuration may only lower them, except a per-source bound,
+  which may be set up to the matching global default. Without a source header
+  every visitor behind a proxy is one source, so there it is the global default.
+  """
   @spec defaults() :: map()
-  def defaults, do: @defaults
+  def defaults do
+    source =
+      if LatticeCarrierServer.Source.configured?(), do: @source_defaults, else: @source_caps
+
+    Map.merge(@defaults, source)
+  end
 
   @doc "The instance term of slot `n`."
   @spec instance(pos_integer()) :: {:demo_slot, pos_integer()}
@@ -170,7 +190,7 @@ defmodule LatticeCarrierServer.DemoSlots do
   @doc false
   @spec parse_config(term()) :: {:ok, map()} | :error
   def parse_config(config) when is_list(config) do
-    allowed = [:dir, :base_port, :public_origin | Map.keys(@defaults)]
+    allowed = [:dir, :base_port, :public_origin | Map.keys(defaults())]
 
     with true <- Keyword.keyword?(config),
          true <- Enum.all?(Keyword.keys(config), &(&1 in allowed)),
@@ -220,11 +240,11 @@ defmodule LatticeCarrierServer.DemoSlots do
   defp port_origin(_origin, _port), do: :error
 
   defp parse_limits(config) do
-    @defaults
+    defaults()
     |> Enum.reduce_while({:ok, %{}}, fn {key, default}, {:ok, acc} ->
       case Keyword.get(config, key, default) do
         value when is_integer(value) and value >= 0 ->
-          {:cont, {:ok, Map.put(acc, key, min(value, default))}}
+          {:cont, {:ok, Map.put(acc, key, min(value, Map.get(@source_caps, key, default)))}}
 
         _invalid ->
           {:halt, :error}
@@ -360,12 +380,15 @@ defmodule LatticeCarrierServer.DemoSlots do
 
   @doc """
   The stateful claim for a genesis that passed `check_genesis/1`. Only the
-  replica id and the author's public key reach the owner.
+  replica id, the author's public key and the hash of the requester's
+  `LatticeCarrierServer.Source` key reach the owner.
   """
-  @spec claim(Op.t(), product()) :: {:ok, map()} | {:error, claim_error()}
-  def claim(%Op{replica: replica, author: <<_::256>> = root}, product)
+  @spec claim(Op.t(), product(), LatticeCarrierServer.Source.t() | :local) ::
+          {:ok, map()} | {:error, claim_error()}
+  def claim(%Op{replica: replica, author: <<_::256>> = root}, product, source \\ :local)
       when product in [:space, :thread] do
-    GenServer.call(@owner, {:claim, replica, root, product}, 60_000)
+    hash = :crypto.hash(:sha256, to_string(source))
+    GenServer.call(@owner, {:claim, replica, root, product, hash}, 60_000)
   catch
     :exit, _reason -> {:error, :unavailable}
   end
@@ -453,6 +476,8 @@ defmodule LatticeCarrierServer.DemoSlots do
             pubs: %{},
             tokens: parsed.limits.claims_per_hour * 1.0,
             refilled_at: DemoAdmission.now(),
+            # source hash => %{tokens, refilled_at}
+            sources: %{},
             fenced: false,
             durability: durability
           })
@@ -673,19 +698,34 @@ defmodule LatticeCarrierServer.DemoSlots do
       end)
     end
 
-    defp decode_entry(%{"slot" => n, "replica" => replica, "root" => root, "product" => product})
+    defp decode_entry(
+           %{"slot" => n, "replica" => replica, "root" => root, "product" => product} = entry
+         )
          when is_integer(n) and n in 1..16 and is_binary(replica) and is_binary(root) and
                 product in ["space", "thread"] do
-      case Base.decode64(root) do
-        {:ok, <<_::256>> = pub} ->
-          {:ok, n, %{replica: replica, root: pub, product: String.to_existing_atom(product)}}
-
-        _invalid ->
-          :error
+      with {:ok, <<_::256>> = pub} <- Base.decode64(root),
+           {:ok, source} <- decode_source(Map.fetch(entry, "source")) do
+        claim = %{replica: replica, root: pub, product: String.to_existing_atom(product)}
+        {:ok, n, Map.put(claim, :source, source)}
+      else
+        _invalid -> :error
       end
     end
 
     defp decode_entry(_entry), do: :error
+
+    # An entry written before row 703 has no source. A present but malformed
+    # one is damaged state, refused like any other damaged field.
+    defp decode_source(:error), do: {:ok, nil}
+
+    defp decode_source({:ok, encoded}) when is_binary(encoded) do
+      case Base.decode64(encoded) do
+        {:ok, <<_::256>> = hash} -> {:ok, hash}
+        _invalid -> :error
+      end
+    end
+
+    defp decode_source({:ok, _other}), do: :error
 
     # An owner restart under the slots supervisor finds the previous owner's
     # instances still running; stop them so every claimed slot is restored
@@ -841,8 +881,8 @@ defmodule LatticeCarrierServer.DemoSlots do
     end
 
     @impl GenServer
-    def handle_call({:claim, replica, root, product}, _from, state) do
-      {reply, state} = claim(replica, root, product, state)
+    def handle_call({:claim, replica, root, product, source}, _from, state) do
+      {reply, state} = claim(replica, root, product, source, state)
       DemoAdmission.telemetry(:claim, outcome(reply))
       {:reply, reply, state}
     end
@@ -859,7 +899,7 @@ defmodule LatticeCarrierServer.DemoSlots do
     defp outcome({:error, {:rate_limited, _seconds}}), do: :rate_limited
     defp outcome({:error, reason}), do: reason
 
-    defp claim(replica, root, product, state) do
+    defp claim(replica, root, product, source, state) do
       existing =
         Enum.find(state.claims, fn {_n, c} -> c.replica == replica and c.root == root end)
 
@@ -878,7 +918,7 @@ defmodule LatticeCarrierServer.DemoSlots do
           {{:error, :replica_claimed}, state}
 
         true ->
-          fresh(%{replica: replica, root: root, product: product}, state)
+          fresh(%{replica: replica, root: root, product: product, source: source}, state)
       end
     end
 
@@ -890,7 +930,9 @@ defmodule LatticeCarrierServer.DemoSlots do
     end
 
     defp fresh(claim, state) do
-      state = refill(state, DemoAdmission.now())
+      now = DemoAdmission.now()
+      state = state |> refill(now) |> prune_sources(now)
+      bucket = bucket(state, claim.source, now)
 
       cond do
         state.fenced ->
@@ -899,12 +941,50 @@ defmodule LatticeCarrierServer.DemoSlots do
         free_slot(state) == nil ->
           {{:error, :full}, state}
 
+        held(state, claim.source) >= state.limits.source_slots ->
+          {{:error, :full}, state}
+
+        bucket.tokens < 1 ->
+          {{:error, {:rate_limited, source_retry_after_s(bucket, state.limits)}}, state}
+
         state.tokens < 1 ->
           {{:error, {:rate_limited, retry_after_s(state)}}, state}
 
         true ->
           commit(free_slot(state), claim, state)
       end
+    end
+
+    defp held(state, source),
+      do: Enum.count(state.claims, fn {_n, c} -> c.source == source end)
+
+    defp bucket(%{limits: limits, sources: sources}, source, now) do
+      Map.get(sources, source, %{tokens: limits.source_claims_per_hour * 1.0, refilled_at: now})
+    end
+
+    # A source with a full bucket is the same as an unknown one.
+    defp prune_sources(%{limits: %{source_claims_per_hour: rate}} = state, now) do
+      sources =
+        for {source, bucket} <- state.sources,
+            elapsed = max(now - bucket.refilled_at, 0),
+            tokens = min(rate * 1.0, bucket.tokens + elapsed * rate / 3_600_000),
+            tokens < rate,
+            into: %{},
+            do: {source, %{tokens: tokens, refilled_at: now}}
+
+      %{state | sources: sources}
+    end
+
+    defp source_retry_after_s(_bucket, %{source_claims_per_hour: 0}), do: 3_600
+
+    defp source_retry_after_s(bucket, %{source_claims_per_hour: rate}),
+      do: max(ceil((1 - bucket.tokens) * 3_600 / rate), 1)
+
+    # One claim token, global and the source's, once the claim is on disk.
+    defp spend(state, source) do
+      bucket = bucket(state, source, DemoAdmission.now())
+      sources = Map.put(state.sources, source, %{bucket | tokens: bucket.tokens - 1})
+      %{state | tokens: state.tokens - 1, sources: sources}
     end
 
     defp free_slot(state),
@@ -924,7 +1004,7 @@ defmodule LatticeCarrierServer.DemoSlots do
 
       with :ok <- write_slot(n, claim, state),
            :ok <- write_claims(state, claims) do
-        state = %{state | claims: claims, tokens: state.tokens - 1}
+        state = spend(%{state | claims: claims}, claim.source)
 
         case start_slot(n, claim, state, :claim) do
           {:ok, pub} ->
@@ -942,8 +1022,7 @@ defmodule LatticeCarrierServer.DemoSlots do
           IO.puts(line)
           down(n, {:unsynced, reason})
 
-          {{:error, :unavailable},
-           %{state | claims: claims, tokens: state.tokens - 1, fenced: true}}
+          {{:error, :unavailable}, spend(%{state | claims: claims, fenced: true}, claim.source)}
 
         {:error, reason} ->
           Logger.error("demo slot #{DemoSlots.label(n)} not written: #{inspect(reason)}")
@@ -1002,12 +1081,14 @@ defmodule LatticeCarrierServer.DemoSlots do
         claims
         |> Enum.sort()
         |> Enum.map(fn {n, c} ->
-          %{
+          entry = %{
             "slot" => n,
             "replica" => c.replica,
             "root" => Base.encode64(c.root),
             "product" => Atom.to_string(c.product)
           }
+
+          if c.source, do: Map.put(entry, "source", Base.encode64(c.source)), else: entry
         end)
 
       json = Jason.encode!(%{"version" => 1, "claims" => entries})
@@ -1093,7 +1174,7 @@ defmodule LatticeCarrierServer.DemoSlots do
   defmodule Http do
     @moduledoc false
 
-    alias LatticeCarrierServer.{DemoAdmission, DemoSlots}
+    alias LatticeCarrierServer.{DemoAdmission, DemoSlots, Source}
 
     @doc false
     def init(req, :claim) do
@@ -1135,7 +1216,7 @@ defmodule LatticeCarrierServer.DemoSlots do
     end
 
     defp claim(op, product, req) do
-      case DemoSlots.claim(op, product) do
+      case DemoSlots.claim(op, product, Source.of(req)) do
         {:ok, reply} ->
           reply(req, 200, reply)
 

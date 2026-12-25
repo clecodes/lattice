@@ -1,6 +1,7 @@
 import type { Op } from "./op";
 import type { ReplicaSchema } from "./schema";
 import type { AuthorityAnalysis } from "./authority";
+import type { ContextCandidates } from "./thread_context";
 /**
  * Plan 158 Wave A2 — the current materialization's log view, for the causal
  * application-policy conjunct: `included` bounds `visibleIds`/`visibleOps` and
@@ -13,6 +14,11 @@ import type { AuthorityAnalysis } from "./authority";
 export interface CommandPolicyScope {
     included: ReadonlySet<string>;
     reasonsSoFar: ReadonlyMap<string, string>;
+    /**
+     * What an op's policy needs of its causal past; the whole visible causal past is used where this
+     * is absent or returns undefined.
+     */
+    contextCandidates?: ContextCandidates;
 }
 /**
  * The ONE quarantine predicate (V-01).

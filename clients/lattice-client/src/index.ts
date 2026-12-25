@@ -83,3 +83,5 @@ export * from "./treehouse_public_frames";
 export * from "./treehouse_offline_enrollment";
 
 export { verifyEd25519 } from "./signature";
+
+export { replicaTombstoned } from "./lifecycle";

@@ -12,6 +12,8 @@ import { identityFromSeed } from "../support/group_fixture";
 // no doc prose is read.
 
 const seed = () => new Uint8Array(randomBytes(32));
+/** No guard here leaves a Group. */
+const noDiscard = { freshStoreEpoch: async () => assert.fail("no discard"), unsentCount: () => 0, heldPhase: () => null };
 const SPACE = "replica:treehouse:space:AAAAAAAAAAAAAAAA";
 
 /** Disks holding another key's ceremony at acceptance_shown and the Group it saved. */
@@ -123,7 +125,7 @@ test("overlapping Create key taps leave one key, and the join request already sh
   let n = 0;
   const custody = keychainCustody(keys, { random: (k) => new Uint8Array(k).fill(++n) });
   const local = await openMemoryLocalStore();
-  const ceremony = createJoinerCeremony({ custody, local, now: () => 0, openGroup: async () => assert.fail("no group in this test") });
+  const ceremony = createJoinerCeremony({ ...noDiscard, custody, local, now: () => 0, openGroup: async () => assert.fail("no group in this test") });
   await ceremony.resume();
   holdAt = reads + 1; // the status read, then create's read
   const second = ceremony.createKey();
@@ -162,7 +164,7 @@ test("a ceremony closed while Confirm waits on its save opens no session (#267 r
   }) as typeof inner;
   let opens = 0;
   const custody = keychainCustody(new MemoryKeyStore(), { random: () => new Uint8Array(randomBytes(32)) });
-  const ceremony = createJoinerCeremony({
+  const ceremony = createJoinerCeremony({ ...noDiscard,
     custody,
     local,
     now: () => 0,
@@ -198,7 +200,7 @@ test("two joiner steps in flight open one session, and closing the saga closes i
   const local = await openMemoryLocalStore();
   const custody = keychainCustody(new MemoryKeyStore(), { random: () => new Uint8Array(randomBytes(32)) });
   // First launch: save the offer at routes_saved, with an openGroup that fails so no session is held.
-  const first = createJoinerCeremony({ custody, local, now: () => 0, openGroup: async () => { throw new Error("not_yet"); } });
+  const first = createJoinerCeremony({ ...noDiscard, custody, local, now: () => 0, openGroup: async () => { throw new Error("not_yet"); } });
   await first.resume();
   assert.ok((await first.createKey()).ok);
   assert.ok((await first.joinRequest()).ok);
@@ -221,7 +223,7 @@ test("two joiner steps in flight open one session, and closing the saga closes i
     syncNow: async () => ({ ok: false, reason: "link_failed" }),
     close: async () => void closes++,
   } as unknown as import("../../src/session/session").TreehouseSession;
-  const ceremony = createJoinerCeremony({
+  const ceremony = createJoinerCeremony({ ...noDiscard,
     custody,
     local,
     now: () => 0,
@@ -253,7 +255,7 @@ async function ceremonyWithOffer(nonce: string) {
   const { encodeTreehouseOffer } = await import("@treetopdevs/lattice-client");
   const local = await openMemoryLocalStore();
   const custody = keychainCustody(new MemoryKeyStore(), { random: () => new Uint8Array(randomBytes(32)) });
-  const ceremony = createJoinerCeremony({ custody, local, now: () => 0, openGroup: async () => { throw new Error("no_relay_here"); } });
+  const ceremony = createJoinerCeremony({ ...noDiscard, custody, local, now: () => 0, openGroup: async () => { throw new Error("no_relay_here"); } });
   await ceremony.resume();
   assert.ok((await ceremony.createKey()).ok);
   assert.ok((await ceremony.joinRequest()).ok);
