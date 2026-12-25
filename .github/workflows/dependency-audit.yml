@@ -2,30 +2,15 @@ name: Dependency audit
 
 # Audits every tracked lockfile with npm audit, cargo audit and mix hex.audit (backlog row 765).
 # npm is audited for production dependencies only; development dependencies are not checked.
-# An advisory can appear without a commit here, hence the timer. This is not a required check: a
-# path-filtered workflow that never starts would block the merge.
+# It runs for every pull request and push to main: a path filter looks only at the first 300 changed files,
+# so it can skip a changed lockfile. An advisory can appear without a commit here, hence the timer. This is
+# not a required check, so a newly published advisory does not block unrelated merges.
 
 on:
   push:
     branches:
       - main
-    paths:
-      - "**/package-lock.json"
-      - "**/Cargo.lock"
-      - "**/mix.lock"
-      - .github/workflows/dependency-audit.yml
-      - .github/dependency-audit-allowlist.json
-      - .cargo/audit.toml
-      - scripts/dependency_audit.mjs
   pull_request:
-    paths:
-      - "**/package-lock.json"
-      - "**/Cargo.lock"
-      - "**/mix.lock"
-      - .github/workflows/dependency-audit.yml
-      - .github/dependency-audit-allowlist.json
-      - .cargo/audit.toml
-      - scripts/dependency_audit.mjs
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:

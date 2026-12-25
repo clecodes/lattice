@@ -3,10 +3,10 @@
 // npm is audited for production dependencies only (--omit=dev).
 //
 // A finding fails the run unless .github/dependency-audit-allowlist.json accepts it for that lockfile and the
-// entry is not past its review date. A report that is missing or cannot be read fails too. No audit
-// command is retried; rerun the job.
+// entry is not past its review date. A report that is missing or cannot be read fails too, and so does a
+// tool that would read some other file than the lockfile named here. No audit command is retried; rerun the job.
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,7 +27,21 @@ function run(command, args, { cwd = ROOT, env = process.env } = {}) {
 function lockfiles() {
   const listed = run("git", ["ls-files", "-z"]);
   if (listed.status !== 0) throw new Error(`git ls-files failed: ${listed.stderr}`);
-  return listed.stdout.split("\0").filter((path) => Object.hasOwn(TOOLS, basename(path)));
+  const paths = listed.stdout.split("\0");
+  // npm reads a shrinkwrap instead of a package-lock.json, and none is audited by name here.
+  for (const path of paths) if (basename(path) === "npm-shrinkwrap.json") fail(path, "npm-shrinkwrap.json is not audited");
+  return paths.filter((path) => Object.hasOwn(TOOLS, basename(path)));
+}
+
+const isMap = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** Whether two paths name one file or directory; false when either cannot be read. */
+function samePath(a, b) {
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return false;
+  }
 }
 
 const date = (text) => {
@@ -93,18 +107,28 @@ function report(lockfile, result) {
     fail(lockfile, `the audit did not finish (${result.error?.message ?? `exit ${result.status}`}) ${result.stderr ?? ""}`);
     return null;
   }
+  let body = null;
   try {
-    return JSON.parse(result.stdout);
+    body = JSON.parse(result.stdout);
   } catch {
-    fail(lockfile, `the audit wrote no report: ${(result.stderr || result.stdout).slice(0, 2000)}`);
-    return null;
+    // Reported below, with every other output that is not a report.
   }
+  if (isMap(body)) return body;
+  fail(lockfile, `the audit wrote no report: ${(result.stderr || result.stdout).slice(0, 2000)}`);
+  return null;
 }
 
-const isMap = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-
 function npmAudit(lockfile, entries) {
-  const result = run("npm", ["audit", "--omit=dev", "--package-lock-only", "--json"], { cwd: join(ROOT, dirname(lockfile)) });
+  const cwd = join(ROOT, dirname(lockfile));
+  if (existsSync(join(cwd, "npm-shrinkwrap.json"))) {
+    return fail(lockfile, "npm would read the npm-shrinkwrap.json beside it instead");
+  }
+  // In a workspace npm reads the lockfile of the root, which it reports as its prefix.
+  const prefix = run("npm", ["prefix"], { cwd });
+  if (prefix.status !== 0 || !samePath((prefix.stdout ?? "").trim(), cwd)) {
+    return fail(lockfile, `npm would not read this lockfile: its prefix is ${(prefix.stdout ?? "").trim()}`);
+  }
+  const result = run("npm", ["audit", "--omit=dev", "--package-lock-only", "--json"], { cwd });
   const body = report(lockfile, result);
   if (!body) return;
   if (body.auditReportVersion !== 2 || !isMap(body.vulnerabilities)) {
@@ -124,6 +148,9 @@ function npmAudit(lockfile, entries) {
   judge(lockfile, findings.filter((f) => f.id), entries);
 }
 
+// cargo audit reports these kinds only when the setting names them.
+const WARNING_KINDS = ["notice", "unmaintained", "unsound"];
+
 /**
  * An audit.toml can drop advisories before they reach this script, so the settings cargo audit reports must be
  * the ones it has without one. An unknown or missing setting fails too.
@@ -135,7 +162,9 @@ function defaultSettings(settings) {
     isMap(settings) &&
     Object.keys(settings).every((key) => known.includes(key)) &&
     empty.every((key) => Array.isArray(settings[key]) && settings[key].length === 0) &&
-    settings.severity === null
+    settings.severity === null &&
+    Array.isArray(settings.informational_warnings) &&
+    WARNING_KINDS.every((kind) => settings.informational_warnings.includes(kind))
   );
 }
 
@@ -151,9 +180,16 @@ function cargoAudit(lockfile, entries) {
     return fail(lockfile, `cargo audit settings are not the defaults: ${JSON.stringify(body.settings)}`);
   }
   if (result.status !== 0 && list.length === 0) return fail(lockfile, "cargo audit failed but lists no advisory");
-  const warnings = Object.entries(body.warnings).map(([kind, found]) => `${kind} ${found.length}`);
-  if (warnings.length > 0) console.log(`${lockfile}: warnings: ${warnings.join(", ")}`);
-  judge(lockfile, list.map((v) => ({ id: v.advisory?.id, name: v.package?.name })), entries);
+  const findings = list.map((v) => ({ id: v.advisory?.id, name: v.package?.name }));
+  // A warning that carries an advisory (unsound, unmaintained, notice) is judged like a vulnerability. A
+  // yanked release has no advisory and is only printed.
+  for (const [kind, found] of Object.entries(body.warnings)) {
+    if (!Array.isArray(found)) return fail(lockfile, `unexpected cargo audit warnings: ${kind}`);
+    console.log(`${lockfile}: warnings: ${kind} ${found.length}`);
+    if (kind !== "yanked") findings.push(...found.map((w) => ({ id: w?.advisory?.id, name: w?.package?.name })));
+  }
+  for (const bad of findings.filter((f) => !f.id)) fail(lockfile, `a finding with no advisory id: ${bad.name}`);
+  judge(lockfile, findings.filter((f) => f.id), entries);
 }
 
 function hexAudit(lockfile, entries) {
@@ -168,11 +204,27 @@ function hexAudit(lockfile, entries) {
   }
   // Hex reads `hex: [ignore_advisories: ..]` and `ignore_retirements` in mix.exs only when the matching
   // variable is unset. Both are always set, to the allowlist or to a name that matches nothing.
+  // mix.exs can point Mix at another lockfile, which is then what both commands read.
+  const asked = run(
+    "mix",
+    ["eval", "--no-deps-check", "--no-compile", "--no-archives-check", "IO.puts(Path.expand(Mix.Project.config()[:lockfile]))"],
+    { cwd, env },
+  );
+  const used = (asked.stdout ?? "").trim().split("\n").at(-1);
+  if (asked.status !== 0 || !samePath(used, join(ROOT, lockfile))) {
+    return fail(lockfile, `Mix would not read this lockfile (exit ${asked.status}, ${used}) ${asked.stderr ?? ""}`);
+  }
   env.HEX_IGNORE_ADVISORIES = mine.map((e) => e.id).join(",") || "none";
   env.HEX_IGNORE_RETIREMENTS = "none-0";
   const result = run("mix", ["hex.audit"], { cwd, env });
-  console.log(`${lockfile}: ${(result.stdout ?? "").trim()}`);
+  const out = (result.stdout ?? "").replace(/\x1b\[[0-9;]*m/g, "").trim();
+  console.log(`${lockfile}: ${out}`);
   if (result.status !== 0) return fail(lockfile, `mix hex.audit exited ${result.status} ${result.stderr ?? ""}`);
+  // Exit 0 alone is not a report. Hex 2.8 ends with this line when it found nothing, and with the listing
+  // of what it ignored when that was all it found.
+  const clean = out.split("\n").includes("No retired or security advisory packages found");
+  const ignored = out.startsWith("Ignored advisories:") && mine.some((e) => out.includes(e.id));
+  if (!clean && !ignored) return fail(lockfile, "mix hex.audit wrote no report");
   // hex.audit only warns about an ignored id that matches nothing, so these are not checked for use.
   for (const entry of mine) accepted(entry);
 }

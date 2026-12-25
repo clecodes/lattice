@@ -67,13 +67,17 @@ const cargoReport = (list = [], extra = {}) => ({
 });
 const cargoFinding = cargoReport([{ advisory: { id: "RUSTSEC-2000-0001" }, package: { name: "crab" } }]);
 
+// What `mix hex.audit` of Hex 2.8.0 prints when it finds nothing, and when all it finds is ignored.
+const HEX_CLEAN = "No retired or security advisory packages found\n";
+const hexIgnored = (id) => `Ignored advisories:\n  plug 1.20.6 - ${id} (LOW)\n    https://osv.dev/vulnerability/${id}\n`;
+
 const FIXTURE_LOCKS = ["web/package-lock.json", "other/package-lock.json", "native/Cargo.lock", "mix.lock"];
 
 /**
  * A repository holding `locks` and `allow`, and stubs that answer with `reports`. A report is keyed by
  * "tool directory" for npm and mix and by "cargo lockfile"; each is `[exit status, stdout]`.
  */
-function audit(t, { locks = FIXTURE_LOCKS, allow = [], reports = {}, env = {} } = {}) {
+function audit(t, { locks = FIXTURE_LOCKS, allow = [], reports = {}, env = {}, extra = [] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "dependency-audit-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const repo = join(dir, "repo");
@@ -81,13 +85,13 @@ function audit(t, { locks = FIXTURE_LOCKS, allow = [], reports = {}, env = {} } 
     mkdirSync(dirname(join(repo, path)), { recursive: true });
     writeFileSync(join(repo, path), content);
   };
-  for (const lock of locks) put(lock, "");
+  for (const lock of [...locks, ...extra]) put(lock, "");
   if (allow !== null) put(ALLOWLIST, typeof allow === "string" ? allow : JSON.stringify(allow));
   mkdirSync(join(repo, "scripts"), { recursive: true });
   copyFileSync(SCRIPT, join(repo, "scripts/dependency_audit.mjs"));
   // An untracked lockfile, as node_modules holds: never audited.
   put("web/node_modules/x/package-lock.json", "");
-  for (const args of [["init", "-q"], ["add", "-f", ...locks, "scripts"]]) {
+  for (const args of [["init", "-q"], ["add", "-f", ...locks, "scripts", ...extra]]) {
     assert.equal(spawnSync("git", args, { cwd: repo, env: ENV }).status, 0);
   }
 
@@ -106,8 +110,10 @@ fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ tool, args, at, ignor
 const reports = JSON.parse(fs.readFileSync(${JSON.stringify(join(dir, "reports.json"))}, "utf8"));
 const key = tool === "cargo" ? "cargo " + args.at(-1) : tool === "mix" ? args[0] + " " + at : tool + " " + at;
 const clean = tool === "npm" ? [0, ${JSON.stringify(JSON.stringify(npmClean))}]
-  : tool === "cargo" ? [0, ${JSON.stringify(JSON.stringify(cargoReport()))}] : [0, ""];
-const [status, out] = reports[key] ?? clean;
+  : tool === "cargo" ? [0, ${JSON.stringify(JSON.stringify(cargoReport()))}]
+  : [0, args[0] === "hex.audit" ? ${JSON.stringify(HEX_CLEAN)} : ""];
+const [status, out] = reports[tool === "npm" && args[0] === "prefix" ? "prefix " + at : tool === "mix" && args[0] === "eval" ? "eval " + at : key]
+  ?? (args[0] === "prefix" ? [0, process.cwd() + "\\n"] : args[0] === "eval" ? [0, path.join(process.cwd(), "mix.lock") + "\\n"] : clean);
 process.stdout.write(typeof out === "string" ? out : JSON.stringify(out));
 process.exitCode = status;
 `;
@@ -135,7 +141,7 @@ test("every tracked lockfile of the repository is audited, each once, and an unt
   const run = audit(t, { locks });
   assert.equal(run.status, 0, run.text);
   const audited = run.calls.flatMap(({ tool, args, at }) => {
-    if (tool === "npm") return [join(at, "package-lock.json")];
+    if (tool === "npm") return args[0] === "audit" ? [join(at, "package-lock.json")] : [];
     if (tool === "cargo") return [args.at(-1)];
     return args[0] === "hex.audit" ? [join(at, "mix.lock")] : [];
   });
@@ -146,9 +152,10 @@ test("the audit commands read the lockfile alone, and mix fetches the locked ver
   const run = audit(t);
   assert.equal(run.status, 0, run.text);
   const argv = (tool) => run.calls.filter((call) => call.tool === tool).map((call) => call.args.join(" "));
-  assert.deepEqual([...new Set(argv("npm"))], ["audit --omit=dev --package-lock-only --json"]);
+  assert.deepEqual([...new Set(argv("npm"))], ["prefix", "audit --omit=dev --package-lock-only --json"]);
   assert.deepEqual(argv("cargo"), ["audit --json --file native/Cargo.lock"]);
-  assert.deepEqual(argv("mix"), ["deps.get --check-locked", "hex.audit"]);
+  assert.deepEqual(run.calls.filter((c) => c.tool === "mix").map((c) => c.args[0]), ["deps.get", "eval", "hex.audit"]);
+  assert.equal(argv("mix")[0], "deps.get --check-locked");
 });
 
 test("a repository with no lockfile fails", (t) => fails(audit(t, { locks: [] }), /no lockfile/));
@@ -188,6 +195,7 @@ test("hex gets the entries of its own lockfile, or a stand-in that replaces any 
     locks,
     allow: [entry({ tool: "hex", lockfile: "browser/mix.lock", id: "EEF-CVE-2000-1" })],
     env: { HEX_IGNORE_ADVISORIES: "EEF-CVE-2000-2", HEX_IGNORE_RETIREMENTS: "plug", HEX_OFFLINE: "1" },
+    reports: { "hex.audit browser": [0, hexIgnored("EEF-CVE-2000-1")] },
   });
   assert.equal(run.status, 0, run.text);
   // Hex reads a `hex:` ignore list in mix.exs only when the variable is unset, so neither is ever unset.
@@ -196,7 +204,7 @@ test("hex gets the entries of its own lockfile, or a stand-in that replaces any 
   );
   assert.deepEqual(seen, { ".": ["none", "none-0"], browser: ["EEF-CVE-2000-1", "none-0"] });
   // Offline, hex audits its cache, which can miss a newer advisory.
-  assert.deepEqual(run.calls.filter((c) => c.tool === "mix").map((c) => c.offline), [null, null, null, null]);
+  assert.deepEqual(run.calls.filter((c) => c.tool === "mix").map((c) => c.offline), Array(6).fill(null));
   assert.match(run.stdout, /accepted: browser\/mix\.lock EEF-CVE-2000-1/);
 });
 
@@ -226,8 +234,13 @@ for (const [label, over] of [
   ["reviewed 90 days after it was added", () => ({ added: day(0), review_by: day(90) })],
 ]) {
   test(`an entry still accepts its finding ${label}`, (t) => {
-    // The dates are read here, not when the file loads, so that a run across 00:00 UTC does not fail.
-    const run = audit(t, { allow: [entry(over())], reports: { "npm web": [1, npmFinding] } });
+    // The script reads its own date, so a run that spans 00:00 UTC is repeated with the new one.
+    let run;
+    let today;
+    do {
+      today = day(0);
+      run = audit(t, { allow: [entry(over())], reports: { "npm web": [1, npmFinding] } });
+    } while (day(0) !== today);
     assert.equal(run.status, 0, run.text);
   });
 }
@@ -270,6 +283,8 @@ for (const [label, key, report, pattern] of [
   settingsRow("a cargo setting this script does not know", cargoSettings({ only: [] })),
   settingsRow("a missing cargo setting", cargoSettings({ severity: undefined })),
   settingsRow("no cargo settings", undefined),
+  settingsRow("cargo warnings turned off", cargoSettings({ informational_warnings: [] })),
+  ["a cargo warning list that is not a list", "cargo native/Cargo.lock", [0, cargoReport([], { warnings: { unsound: 1 } })], cargo("unexpected cargo audit warnings")],
   ["a cargo failure with no advisory", "cargo native/Cargo.lock", [1, cargoReport()], cargo("cargo audit failed but lists no advisory")],
 ]) {
   test(`an unreadable or missing report fails: ${label}`, (t) => {
@@ -277,13 +292,69 @@ for (const [label, key, report, pattern] of [
   });
 }
 
-test("cargo warnings are counted and do not fail", (t) => {
+const warning = (id, name) => ({ advisory: id === null ? null : { id }, package: { name } });
+
+for (const kind of ["unsound", "unmaintained", "notice"]) {
+  test(`a cargo ${kind} warning with an advisory needs an entry`, (t) => {
+    const reports = { "cargo native/Cargo.lock": [0, cargoReport([], { warnings: { [kind]: [warning("RUSTSEC-2000-0002", "crab")] } })] };
+    fails(audit(t, { reports }), cargo("RUSTSEC-2000-0002 \\(crab\\) is not accepted"));
+    const listed = audit(t, {
+      reports,
+      allow: [entry({ tool: "cargo", lockfile: "native/Cargo.lock", id: "RUSTSEC-2000-0002", package: "crab" })],
+    });
+    assert.equal(listed.status, 0, listed.text);
+  });
+}
+
+test("a yanked release, which has no advisory, is counted and does not fail", (t) => {
   const run = audit(t, {
-    reports: { "cargo native/Cargo.lock": [0, cargoReport([], { warnings: { unmaintained: [{}, {}], unsound: [{}] } })] },
+    reports: { "cargo native/Cargo.lock": [0, cargoReport([], { warnings: { yanked: [warning(null, "crab")] } })] },
   });
   assert.equal(run.status, 0, run.text);
-  assert.match(run.stdout, /native\/Cargo\.lock: warnings: unmaintained 2, unsound 1/);
+  assert.match(run.stdout, /native\/Cargo\.lock: warnings: yanked 1/);
 });
+
+for (const tool of ["npm", "cargo"]) {
+  const key = tool === "npm" ? "npm web" : "cargo native/Cargo.lock";
+  for (const json of ["null", "false", "0", "[]", JSON.stringify("x")]) {
+    for (const status of [0, 1]) {
+      test(`${tool} printing ${json} at exit ${status} is not a report`, (t) => {
+        fails(audit(t, { reports: { [key]: [status, json] } }), (tool === "npm" ? npm : cargo)("the audit wrote no report"));
+      });
+    }
+  }
+}
+
+for (const [label, out] of [
+  ["nothing", ""],
+  ["some other text", "Hex is up to date\n"],
+  ["an ignored advisory that no entry names", hexIgnored("EEF-CVE-2000-9")],
+]) {
+  test(`hex.audit exiting 0 with ${label} is not a report`, (t) => {
+    fails(audit(t, { reports: { "hex.audit .": [0, out] } }), /mix\.lock: mix hex\.audit wrote no report/);
+  });
+}
+
+test("a shrinkwrap beside a package-lock.json fails, tracked or not", (t) => {
+  for (const extra of [["web/npm-shrinkwrap.json"], ["elsewhere/npm-shrinkwrap.json"]]) {
+    fails(audit(t, { extra }), /npm-shrinkwrap\.json/);
+  }
+});
+
+test("an npm that would read the lockfile of another directory fails", (t) => {
+  fails(audit(t, { reports: { "prefix web": [0, "/"] } }), npm("npm would not read this lockfile"));
+});
+
+for (const [label, report] of [
+  ["another lockfile", [0, "/tmp/elsewhere.lock\n"]],
+  ["no answer", [1, ""]],
+]) {
+  test(`a Mix that names ${label} fails`, (t) => {
+    const run = audit(t, { reports: { "eval .": report } });
+    fails(run, /mix\.lock: Mix would not read this lockfile/);
+    assert.ok(!run.calls.some((call) => call.args[0] === "hex.audit"));
+  });
+}
 
 // The workflow, parsed with the YAML parser in Ruby, as the sibling workflow tests do.
 function workflow() {
@@ -296,33 +367,20 @@ function workflow() {
   return JSON.parse(run.stdout);
 }
 
-/** A workflow path filter as a regular expression: `**\/` is zero or more directories. */
-const glob = (pattern) =>
-  new RegExp(
-    `^${pattern
-      .split(/(\*\*\/|\*\*|\*)/)
-      .map((part) => ({ "**/": "(?:.*/)?", "**": ".*", "*": "[^/]*" })[part] ?? part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-      .join("")}$`,
-  );
-
-test("the workflow starts on every lockfile, on its own inputs and on a weekly timer", () => {
+test("the workflow has no filter that could skip a lockfile change, and runs on a weekly timer", () => {
   // Ruby reads the YAML 1.1 key `on` as a boolean.
   const doc = workflow();
   const on = doc.on ?? doc.true;
-  const inputs = [
-    ...tracked(ROOT),
-    ".github/workflows/dependency-audit.yml",
-    "scripts/dependency_audit.mjs",
-    ALLOWLIST,
-    ".cargo/audit.toml",
-  ];
-  for (const event of ["pull_request", "push"]) {
-    const patterns = on[event].paths.map(glob);
-    for (const path of inputs) assert.ok(patterns.some((pattern) => pattern.test(path)), `${event}: ${path}`);
-  }
-  assert.deepEqual(on.push.branches, ["main"]);
+  // A path filter reads only the first 300 changed files.
+  assert.equal(on.pull_request, null);
+  assert.deepEqual(on.push, { branches: ["main"] });
   assert.equal(on.schedule.length, 1);
   assert.match(on.schedule[0].cron, /^\d+ \d+ \* \* [0-6]$/);
   assert.ok(Object.hasOwn(on, "workflow_dispatch"));
-  assert.ok(Object.values(doc.jobs).some((job) => job.steps.some((step) => step.run?.trim() === "node scripts/dependency_audit.mjs")));
+  const jobs = Object.values(doc.jobs);
+  assert.ok(
+    jobs.some(
+      (job) => job.if === undefined && job.steps.some((step) => step.run?.trim() === "node scripts/dependency_audit.mjs" && step.if === undefined),
+    ),
+  );
 });
