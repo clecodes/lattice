@@ -204,6 +204,16 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-25 · test(treehouse-mobile): cover the comparison reset on a new subscription (row 658)
+
+- Test only; no source change. Review found that removing the comparison reset at subscribe left the Core suite green.
+  A test now records a comparison while the Thread is reconnecting (the fake feed link can hold a connect) and checks
+  that the new subscription starts without it, and that a route that is not live does not stamp. A second test checks
+  that a state with no new comparison leaves the last sync time where it was.
+- Ran: nine single-line mutations of the comparison and stamp guards against `relay_status.test.mts`, each failing at
+  least one test; the Core suite (628 of 628); `tsc --noEmit`. Shell-kit, Tauri shell and browser starter: not run,
+  their files are unchanged. Tier: Core.
+
 ### 2026-12-24 · fix(treehouse): report a stopped link as idle after an in-flight sync (rows 658, 659)
 
 - Review of the two entries below. Going to the background or offline during a Sync now left the screen showing a live,

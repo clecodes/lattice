@@ -180,6 +180,55 @@ test("a reconnected subscription does not show the old comparison before its fir
   }
 });
 
+test("a comparison recorded while reconnecting does not count for the new subscription (row 658)", async () => {
+  const s = await setup();
+  let release = () => {};
+  let fresh = () => {};
+  try {
+    release = s.feed.holdConnect(s.thread);
+    s.feed.drop(s.thread);
+    await until(() => s.route().connection === "reconnecting", "the drop");
+    assert.equal(s.route().comparison, null, "the drop ends the old comparison");
+    s.clock.advance(60_000);
+    await s.link.syncNow();
+    assert.notEqual(s.route().comparison, null, "a sync completed with no subscription");
+    assert.equal(s.lastSync(), START, "a route that is not live does not stamp");
+    assert.equal(s.audited().comparisonCurrent, false);
+
+    const hold = holdAdvertise(s.relay);
+    fresh = hold.releaseAll;
+    release();
+    await until(() => s.route().connection === "live" && hold.held.length === 1, "the new subscription's first sync");
+    assert.equal(s.route().comparison, null);
+    assert.equal(s.audited().comparisonCurrent, false);
+    assert.equal(s.lastSync(), START);
+
+    hold.releaseAll();
+    await until(() => s.audited().comparisonCurrent, "compared again");
+    assert.equal(s.lastSync(), START + 60_000);
+  } finally {
+    release();
+    fresh();
+    await s.session.close();
+  }
+});
+
+test("a state with no new comparison leaves the last sync time where it was (row 659)", async () => {
+  const s = await setup();
+  try {
+    // Registered after the session's own listener: time passes between the link's state and the recompute
+    // that follows the command, which sees the same comparisons.
+    const off = s.link.onState(() => s.clock.advance(1_000));
+    s.clock.advance(60_000);
+    assert.ok((await s.session.syncNow()).ok);
+    off();
+    assert.ok(s.clock.now() > START + 60_000, "time passed after the comparison");
+    assert.equal(s.lastSync(), START + 60_000);
+  } finally {
+    await s.session.close();
+  }
+});
+
 test("a sync begun before a reconnect does not count as that subscription's comparison (row 658)", async () => {
   const s = await setup();
   try {
