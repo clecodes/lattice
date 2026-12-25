@@ -1,7 +1,7 @@
 defmodule LatticeCarrierServer.Operator.InitialBundleTest do
   use ExUnit.Case, async: false
   alias Lattice.Sim
-  alias LatticeCarrierServer.Operator.{Fixture, InitialBundle}
+  alias LatticeCarrierServer.Operator.{Fixture, InitialBundle, Staging}
 
   setup do
     {:ok, f} = Fixture.new(second_member: true)
@@ -100,6 +100,32 @@ defmodule LatticeCarrierServer.Operator.InitialBundleTest do
       InitialBundle.encode(verified.space, child, verified.bootstrap.id, verified.reference.id)
 
     assert {:error, :invalid_initial_bundle} = InitialBundle.decode(bytes)
+  end
+
+  test "a revoked parent of the reviewed grants refuses", f do
+    {:ok, verified} = InitialBundle.decode(f.bytes)
+
+    artifact = %{
+      replica: f.child.replica,
+      op_id: verified.child_genesis,
+      review: verified.child_review
+    }
+
+    assert :ok = Staging.verify_child_log(f.child, artifact)
+    assert :ok = Staging.verify_current_child_log(f.child, artifact)
+
+    {:genesis, parent, _} = f.child.ops[verified.child_genesis].body
+    {changed, _} = Sim.revoke(f.fixture[:child], "creator", parent.id)
+    child = Sim.log(changed, "creator")
+
+    bytes =
+      InitialBundle.encode(verified.space, child, verified.bootstrap.id, verified.reference.id)
+
+    assert {:error, :invalid_initial_bundle} = InitialBundle.decode(bytes)
+
+    for check <- [&Staging.verify_child_log/2, &Staging.verify_current_child_log/2] do
+      assert {:error, :invalid_staged_signed_artifact} = check.(child, artifact)
+    end
   end
 
   test "a pin with an unreviewed beacon policy refuses before import", _f do
