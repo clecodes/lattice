@@ -803,7 +803,7 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
   # Prepares and boots a relay, again when a port was taken between the probe and the bind. Each
   # attempt has its own directory, since a prepared one refuses another base port, and a port range
   # that no earlier attempt used.
-  defp boot_relay!(dir, opts \\ []) do
+  defp boot_relay!(dir, opts) do
     port = Keyword.get(opts, :port, &free_port/0)
     boot = Keyword.get(opts, :boot, &boot_relay/2)
     boot_attempt(dir, port, boot, [])
