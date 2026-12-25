@@ -387,6 +387,8 @@ test("the frame limit never stops taking access away", async () => {
   await thread({ command: "moderator_tombstone", postId: genesis.id, targetId: genesis.id });
   await authorTreehouseRoleTransfer({ replica, deps, signer, parent: grant, recipient: signer.publicKey, action: "transfer_admin" });
   await authorTownshipCommand({ replica, deps, signer, capId: grant.id, command: { command: "remove_member", member: genesis.author } });
+  await authorTownshipCommand({ replica, deps, signer, capId: grant.id, command: { command: "close_matter" } });
+  await thread({ command: "archive_thread" });
   await assert.rejects(space({ command: "issue_invitation", recipient: genesis.author, threads: [] }),
     (error: unknown) => isCarrierOpTooLarge(error));
 

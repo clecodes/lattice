@@ -365,6 +365,8 @@ test("the frame limit never stops taking access away", async () => {
     await thread({ command: "moderator_tombstone", postId: genesis.id, targetId: genesis.id });
     await authorTreehouseRoleTransfer({ replica, deps, signer, parent: grant, recipient: signer.publicKey, action: "transfer_admin" });
     await authorTownshipCommand({ replica, deps, signer, capId: grant.id, command: { command: "remove_member", member: genesis.author } });
+    await authorTownshipCommand({ replica, deps, signer, capId: grant.id, command: { command: "close_matter" } });
+    await thread({ command: "archive_thread" });
     await assert.rejects(space({ command: "issue_invitation", recipient: genesis.author, threads: [] }), (error) => isCarrierOpTooLarge(error));
     // Every vocabulary name in every kind against the list the BEAM suite reads too: what is not on it is refused.
     const listed = JSON.parse(readFileSync(new URL("./support/size_exempt_tags.json", import.meta.url), "utf8"));
