@@ -369,7 +369,7 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
 
     assert boot_relay!(base, port: counting_port(), boot: boot) == {base <> "-3", :node}
 
-    assert booted() == [{base <> "-1", 4001}, {base <> "-2", 4002}, {base <> "-3", 4003}]
+    assert booted() == [{base <> "-1", 4010}, {base <> "-2", 4020}, {base <> "-3", 4030}]
   end
 
   test "a relay boot that fails for another reason is tried once", %{tmp_dir: dir} do
@@ -389,11 +389,20 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
       boot = fake_boot([{:error, message}, {:ok, :node}])
 
       assert_raise ExUnit.AssertionError, fn ->
-        boot_relay!(Path.join(dir, "relay"), port: fn -> 4000 end, boot: boot)
+        boot_relay!(Path.join(dir, "relay"), port: counting_port(), boot: boot)
       end
 
       assert length(booted()) == 1
     end
+  end
+
+  test "a relay boot never draws a port range it already tried", %{tmp_dir: dir} do
+    base = Path.join(dir, "relay")
+    boot = fake_boot([{:error, @taken}, {:ok, :node}])
+    port = port_sequence([4001, 4001, 4006, 3996, 4007])
+
+    assert boot_relay!(base, port: port, boot: boot) == {base <> "-2", :node}
+    assert booted() == [{base <> "-1", 4001}, {base <> "-2", 4007}]
   end
 
   test "a relay boot gives up on the third taken port", %{tmp_dir: dir} do
@@ -401,28 +410,21 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
 
     error =
       assert_raise ExUnit.AssertionError, fn ->
-        boot_relay!(Path.join(dir, "relay"), port: fn -> 4000 end, boot: boot)
+        boot_relay!(Path.join(dir, "relay"), port: counting_port(), boot: boot)
       end
 
     assert error.message == @taken
     assert length(booted()) == 3
   end
 
-  test "a relay refused for a held port reports that the port was taken", %{tmp_dir: dir} do
-    {:ok, held} = :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}])
-    {:ok, port} = :inet.port(held)
-    fixture = prepare!(Path.join(dir, "held"), [], port)
-
-    assert {:error, message} =
-             Slots.try_spawn_node([@pilot, Path.join(fixture, "manifest.json")])
-
-    assert port_taken?(message), message
-    :ok = :gen_tcp.close(held)
-  end
-
   test "a relay booted on a fresh fixture takes one honored op per instance from steward and neighbor and refuses the observer's relay",
        %{tmp_dir: dir} do
-    {fixture, node} = boot_relay!(Path.join(dir, "relay"))
+    # Another process holds the first instance port of the first base, so the first boot is refused
+    # for real and the workflow runs on a second one.
+    {held, port} = hold_instance_port()
+    {fixture, node} = boot_relay!(Path.join(dir, "relay"), port: taken_first(port - 1))
+    refute String.ends_with?(fixture, "-1")
+    :ok = :gen_tcp.close(held)
     summary = fixture |> Path.join("demo-endpoints.json") |> File.read!() |> Jason.decode!()
     steward = identity_of(fixture, "participant_steward", "demo-steward")
     neighbor = identity_of(fixture, "participant_neighbor", "demo-neighbor")
@@ -548,7 +550,7 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
 
     fn ->
       :counters.add(drawn, 1, 1)
-      4000 + :counters.get(drawn, 1)
+      4000 + 10 * :counters.get(drawn, 1)
     end
   end
 
@@ -799,25 +801,38 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
   end
 
   # Prepares and boots a relay, again when a port was taken between the probe and the bind. Each
-  # attempt has its own directory: a prepared one refuses another base port.
+  # attempt has its own directory, since a prepared one refuses another base port, and a port range
+  # that no earlier attempt used.
   defp boot_relay!(dir, opts \\ []) do
     port = Keyword.get(opts, :port, &free_port/0)
     boot = Keyword.get(opts, :boot, &boot_relay/2)
-    boot_attempt(dir, port, boot, 1)
+    boot_attempt(dir, port, boot, [])
   end
 
-  defp boot_attempt(dir, port, boot, attempt) do
-    fixture = "#{dir}-#{attempt}"
+  defp boot_attempt(dir, port, boot, tried) do
+    fixture = "#{dir}-#{length(tried) + 1}"
+    base = untried_base(port, tried, 100)
 
-    case boot.(fixture, port.()) do
+    case boot.(fixture, base) do
       {:ok, node} ->
         {fixture, node}
 
       {:error, message} ->
-        if attempt < 3 and port_taken?(message),
-          do: boot_attempt(dir, port, boot, attempt + 1),
+        if length(tried) < 2 and port_taken?(message),
+          do: boot_attempt(dir, port, boot, [base | tried]),
           else: flunk(message)
     end
+  end
+
+  # A relay listens on its base port and the next five.
+  defp untried_base(_port, tried, 0), do: flunk("no port range apart from #{inspect(tried)}")
+
+  defp untried_base(port, tried, draws) do
+    base = port.()
+
+    if Enum.all?(tried, &(abs(base - &1) > 5)),
+      do: base,
+      else: untried_base(port, tried, draws - 1)
   end
 
   defp boot_relay(fixture, port) do
@@ -838,6 +853,29 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
   end
 
   defp listen_taken?(_line), do: false
+
+  defp port_sequence(ports) do
+    {:ok, left} = Agent.start_link(fn -> ports end)
+    fn -> Agent.get_and_update(left, fn [next | rest] -> {next, rest} end) end
+  end
+
+  # A held port whose base, one below, still leaves room for the other relay ports.
+  defp hold_instance_port do
+    {:ok, held} = :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}])
+    {:ok, port} = :inet.port(held)
+
+    if port <= 65_531 do
+      {held, port}
+    else
+      :ok = :gen_tcp.close(held)
+      hold_instance_port()
+    end
+  end
+
+  defp taken_first(base) do
+    {:ok, first} = Agent.start_link(fn -> base end)
+    fn -> Agent.get_and_update(first, &{&1, nil}) || free_port() end
+  end
 
   defp fake_boot(results) do
     {:ok, left} = Agent.start_link(fn -> results end)
@@ -990,10 +1028,11 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     end
   end
 
+  # A relay needs the five ports above its base, so a base too near the top is drawn again.
   defp free_port do
     {:ok, socket} = :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true])
     {:ok, {_ip, port}} = :inet.sockname(socket)
     :ok = :gen_tcp.close(socket)
-    port
+    if port <= 65_530, do: port, else: free_port()
   end
 end
