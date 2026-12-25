@@ -5215,6 +5215,43 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Consequence</dt><dd>Two Android pilot jobs may overlap and finish out of order. Version codes follow the commit count.</dd>
 <dt>Status</dt><dd>Operator approved the frozen test change (2026-12-23); the rest is assumed under delegation.</dd>
 </dl></section>
+<section id="d1029"><h2><span>D-1029</span> Handing on a role and revoking an invitation also keep working in an ended log</h2><dl>
+<dt>When</dt><dd>2026-12-23, row 805</dd>
+<dt>Decision</dt><dd>D-1027 covers every action that takes access away: removing a member, revoking an invitation, changing the moderator and handing on admin work in an ended log as in a live one, and cover every held thread.</dd>
+<dt>Reason</dt><dd>A role left behind in an ended log still counts, and someone who holds a role cannot be removed. Refusing the handover would have made their removal impossible.</dd>
+<dt>Not changed</dt><dd>If a thread ends in the middle of signing one grant, the second of its two signatures is still made and the grant is then dropped: never saved, never sent. A reviewer asked for a check between the two; it would protect nothing more.</dd>
+<dt>Status</dt><dd>Assumed under delegation; reversible.</dd>
+</dl></section>
+<section id="d1030"><h2><span>D-1030</span> CI retries downloads only, never builds or tests</h2><dl>
+<dt>When</dt><dd>2026-12-23, rows 730, 301, 302, 707, 230</dd>
+<dt>Decision</dt><dd>A download gets a fixed number of attempts, each with its own time limit. A contract test holds the list of commands that may be retried. A failed artifact upload is still handled by rerunning the job.</dd>
+<dt>Reason</dt><dd>Retrying a build or a test would hide real failures.</dd>
+<dt>Limits</dt><dd>The signing job gets no shared cache, so nothing another job saved can reach it.</dd>
+<dt>Status</dt><dd>Assumed under delegation; reversible.</dd>
+</dl></section>
+<section id="d1031"><h2><span>D-1031</span> Relay limits per visitor ship first, and only where they are switched on</h2><dl>
+<dt>When</dt><dd>2026-12-23, row 703</dd>
+<dt>Decision</dt><dd>Limits on keys, slots, connections and reads per visitor go ahead on their own. The separate write budget waits and is measured again after PR #349.</dd>
+<dt>Applies to</dt><dd>The public demo, whose entrypoint names the visitor header. Any other relay keeps the limits it had.</dd>
+<dt>Reason</dt><dd>Without that header every visitor behind a proxy looks like one person, so a per-visitor limit would hit everyone at once.</dd>
+<dt>Left open</dt><dd>Reclaiming idle slots is a product decision (row 819).</dd>
+<dt>Status</dt><dd>Assumed under delegation; reversible.</dd>
+</dl></section>
+<section id="d1032"><h2><span>D-1032</span> A joiner can leave a group only if this phone never saw them admitted</h2><dl>
+<dt>When</dt><dd>2026-12-23, rows 666, 635, 661</dd>
+<dt>Decision</dt><dd>Anyone the saved group data shows as admitted, removed, or removed and invited again cannot use Leave on the join screen. Unsent posts also block it.</dd>
+<dt>Nothing deleted</dt><dd>Leaving moves the phone to a fresh store. The old one stays on the phone.</dd>
+<dt>Paused sync</dt><dd>Leaving never turns sync on. If sync is paused, an admission the phone has not received yet can be missed; pasting the first invitation again brings the person back.</dd>
+<dt>Status</dt><dd>Assumed under delegation; reversible.</dd>
+</dl></section>
+<section id="d1033"><h2><span>D-1033</span> The 2026-12-24 batch takes only work that needs no operator, device or idle machine</h2><dl>
+<dt>When</dt><dd>2026-12-24</dd>
+<dt>Decision</dt><dd>Continue D-1015 without operator input. Batch: rows 658, 659 and 662; 803 and 787; 636, 743, 668 and 669; 692, 765, 707, 817 and 818; 676, 789, 791, 792 and 820.</dd>
+<dt>Left out</dt><dd>The separate write budget of row 703 and rows 657, 719, 740, 749 and 756 need timings from an idle machine. Rows 644, 629, 739 and 806 need a Simulator or phone. Row 819 needs a product decision.</dd>
+<dt>Reviews</dt><dd>Codex Sol 6.2 high and Antigravity Neon medium. The 6.1 choice covered only the 2026-12-22 batches.</dd>
+<dt>Limits</dt><dd>Two heavy builds at a time and six open pull requests. The operator merges and deploys.</dd>
+<dt>Status</dt><dd>Operator asked for an unattended run (2026-12-24); the selection is assumed under delegation.</dd>
+</dl></section>
 </main>
 </body>
 </html>
