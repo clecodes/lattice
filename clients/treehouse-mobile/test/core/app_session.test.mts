@@ -782,8 +782,18 @@ test("a store whose first open failed is refused, and the next connect carries o
   // open then succeeded on the same handle, and goOnline, Sync now or foreground took it online without them.
   const app = await load();
   const group = await buildGroup({ members: 1 });
-  const identity = mobile(group.admin);
-  const { deps: d, closes, opens } = await closingDeps(dir(t), null);
+  const member = group.members[0]!;
+  const identity = mobile(member);
+  // The M0 host saved a post offline, never sent: the retried connect has it to carry.
+  const post = await member.post(group.thread.frames, "written before the failed first open");
+  const root = dir(t);
+  const legacy = writeLegacy(join(root, "treehouse_mobile_v1.db"), app.legacyNamespace(identity), {
+    [group.space.replica]: { frames: group.space.frames, outbox: [], acked: [] },
+    [group.thread.replica]: { frames: [...group.thread.frames, post], outbox: [post.id], acked: [] },
+  });
+  const snapshot = async () => JSON.stringify(await legacy.getAllAsync("SELECT namespace, payload, updated_at FROM snapshots"));
+  const legacyBefore = await snapshot();
+  const { deps: d, closes, opens } = await closingDeps(root, legacy);
   await d.local.setSetting("syncEnabled", true);
   const open = d.openReplicaDb;
   let failed = false;
@@ -808,6 +818,11 @@ test("a store whose first open failed is refused, and the next connect carries o
   t.after(() => a.close());
   assert.ok(a.session.read().history.ok);
   assert.deepEqual(a.adoptFailed, []);
+  assert.deepEqual(a.carryOver && a.carryOver.ok, true);
+  assert.ok(a.session.read().timelines[group.thread.replica]!.messages.some((m) => m.id === post.id), "the M0 post is in the Thread");
+  // The routes point at a closed port, so it waits to be sent.
+  assert.equal(a.session.read().linkStatus.waiting, 1);
+  assert.equal(await snapshot(), legacyBefore, "the M0 snapshot is only read");
   assert.ok(a.session.read().link.routes.some((r) => r.connection !== "idle"), "online");
 });
 

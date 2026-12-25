@@ -204,6 +204,13 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-24 · test(treehouse-mobile): carry a legacy unsent post through the retried connect (row 662)
+
+- The retried connect after a failed first store open now starts from an M0 snapshot with an unsent post: the post is
+  carried into the Thread, waits to be sent, and the snapshot is unchanged. The test name already said "carries over";
+  it passed no snapshot. Coverage only, no product change; it passed at once.
+- Ran: that test alone in `app_session.test.mts`. Tier: Core. Not run: Simulator, device.
+
 ### 2026-12-23 · fix(treehouse-mobile): never turn a paused sync on to leave a Group (rows 666, 635, 733)
 
 - Second review round. A discard no longer pulls while sync is paused: pausing it again afterwards could fail, or be cut
