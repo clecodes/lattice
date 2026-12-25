@@ -6,12 +6,12 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import {
-  authorCarrierDelegation, authorCarrierOp, authorTownshipGenesis, CarrierWebSocketClient, canonicalBytesForCarrierOp, canonicalBytesForCarrierTerm,
+  authorCarrierDelegation, authorCarrierOp, authorTownshipGenesis, authorTreehouseGrantRevocation, authorTownshipCommand, authorTreehouseCommand, authorTreehouseRoleTransfer, CarrierWebSocketClient, canonicalBytesForCarrierOp, canonicalBytesForCarrierTerm,
   carrierDelegationsFromFrames, carrierOpToSemanticOp, carrierOpsToSemanticOps, createJsonLocalOpLogStore,
   decodeCarrierOpFrame, isCarrierOpTooLarge, materialize, syncCarrierOnce, verifyCarrierOp,
 } from "../src/index";
 import { parseCarrierMessage } from "../src/wire_json";
-import type { CarrierOpFrame, CarrierPushReport, CarrierSyncClient, CarrierTerm, Op, ReplicaSchema, Verifier } from "../src/index";
+import type { CarrierOpFrame, CarrierPushReport, CarrierSyncClient, CarrierTerm, Op, ReplicaSchema, TreehouseCommand, Verifier } from "../src/index";
 
 interface Vector {
   schema: ReplicaSchema; replica: string; realmByPubkey: Record<string, string>; oracleCarrierOps: CarrierOpFrame[];
@@ -347,4 +347,56 @@ test("authorCarrierOp stops at the relay's frame limit, and readers do not", asy
   assert.equal(bytes(over), 63_451);
   assert.deepEqual(decodeCarrierOpFrame(JSON.parse(JSON.stringify(over))), over);
   assert.equal((await verifyCarrierOp(over, verifier)).valid, true);
+});
+
+// Row 787 with D-1027: the authoring limit never stops an action that takes access away, asked here on a log
+// whose next op is over the relay's frame limit.
+test("the frame limit never stops taking access away", async () => {
+  const { schema } = load("township_delegation_chain");
+  const seed = createHash("sha256").update("authoring-limit").digest();
+  const signer = { publicKey: ed25519.getPublicKey(seed), sign: (bytes: Uint8Array) => ed25519.sign(bytes, seed) };
+  const genesis = await authorTownshipGenesis({ replica: "replica:matter:many-heads", signer, ops: ["post"], roles: ["clerk"] });
+  const replica = genesis.replica;
+  const grant = await authorCarrierDelegation({ replica, audiencePubkey: signer.publicKey,
+    parentId: carrierDelegationsFromFrames([genesis])[0]!.id, ops: ["post"], roles: [], live: false, signer });
+  const granted = await authorCarrierOp({ replica, deps: [genesis.id], kind: "authority", cap: ["nil"], signer,
+    body: ["tuple", [["atom", "grant"], ["delegation", grant]]] });
+  const text = (value: string): CarrierTerm => ["bin", Buffer.from(value).toString("base64")];
+  const post = (deps: string[], value: string) => authorCarrierOp({ replica, deps, kind: "command", cap: text(grant.id), signer,
+    body: ["tuple", [["atom", "post"], ["list", [text(value)]]]] });
+  const heads: CarrierOpFrame[] = [];
+  for (let i = 0; i < 1500; i++) heads.push(await post([granted.id], String(i)));
+  const deps = heads.map((frame) => frame.id);
+
+  await assert.rejects(post(deps, "one more"), (error: unknown) => isCarrierOpTooLarge(error));
+  const revoke = await authorTreehouseGrantRevocation({ replica, deps, signer, delegationId: grant.id });
+  const after = await post([revoke.id], "after the revoke");
+  const judged = materialize(schema, carrierOpsToSemanticOps([genesis, granted, ...heads, revoke, after]));
+  assert.equal(judged.quarantineReasons.get(after.id), "revoked_capability");
+  assert.equal(judged.quarantineReasons.has(revoke.id), false);
+
+  // The real authoring calls, so the exempt names are the ones they emit.
+  const space = (command: TreehouseCommand) =>
+    authorTreehouseCommand({ product: "Treehouse.Space", replica, deps, signer, capId: grant.id, command });
+  const thread = (command: TreehouseCommand) =>
+    authorTreehouseCommand({ product: "Treehouse.Thread", replica, deps, signer, capId: grant.id, command });
+  await space({ command: "revoke_invitation", invitationId: genesis.id });
+  await space({ command: "remove_member", recipient: genesis.author });
+  await thread({ command: "author_tombstone", postId: genesis.id, targetId: genesis.id });
+  await thread({ command: "moderator_tombstone", postId: genesis.id, targetId: genesis.id });
+  await authorTreehouseRoleTransfer({ replica, deps, signer, parent: grant, recipient: signer.publicKey, action: "transfer_admin" });
+  await authorTownshipCommand({ replica, deps, signer, capId: grant.id, command: { command: "remove_member", member: genesis.author } });
+  await assert.rejects(space({ command: "issue_invitation", recipient: genesis.author, threads: [] }),
+    (error: unknown) => isCarrierOpTooLarge(error));
+
+  const author = (kind: CarrierOpFrame["kind"], tag: string) => authorCarrierOp({ replica, deps, kind, cap: ["nil"], signer,
+    body: ["tuple", [["atom", tag], ["list", []]]] });
+  for (const [kind, tag] of [["tombstone", "tombstone"], ["authority", "revoke"], ["authority", "transfer"], ["authority", "succeed"],
+    ["authority", "beacon"], ["command", "revoke_invitation"], ["command", "remove_member"], ["command", "author_tombstone"],
+    ["command", "moderator_tombstone"], ["inbox", "delivered"], ["inbox", "response"]] as const) {
+    assert.equal((await author(kind, tag)).deps.length, deps.length, tag);
+  }
+  for (const [kind, tag] of [["authority", "grant"], ["command", "post"], ["command", "issue_invitation"], ["inbox", "message"]] as const) {
+    await assert.rejects(author(kind, tag), (error: unknown) => isCarrierOpTooLarge(error), tag);
+  }
 });

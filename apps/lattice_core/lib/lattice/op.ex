@@ -89,7 +89,11 @@ defmodule Lattice.Op do
 
   Last, it returns no op whose JSON frame is over
   `Lattice.Carrier.Wire.max_admitted_op_bytes/0` (`{:error, :op_too_large}`, row 787): a relay
-  would refuse it.
+  would refuse it. The limit never stops anyone taking access away, so these are authored
+  whatever their size, and a relay may refuse them: a tombstone; an authority `:revoke`,
+  `:transfer`, `:succeed` or `:beacon`; the commands `:revoke_invitation`, `:remove_member`,
+  `:author_tombstone` and `:moderator_tombstone`; and an inbox receipt (`:delivered` or
+  `:response`), without which the same message would be handled again.
   """
   @spec authored(Identity.t(), String.t(), [id()], kind(), term(), keyword()) ::
           {:ok, t()}
@@ -118,10 +122,23 @@ defmodule Lattice.Op do
   # An operation with no frame to measure (the encoders raise on some terms) is returned as
   # before; the relay and the pull encoder refuse it where they already did.
   defp admitted_size(%__MODULE__{} = op) do
-    if frame_bytes(op) > Wire.max_admitted_op_bytes(),
+    if not size_exempt?(op.kind, op.body) and frame_bytes(op) > Wire.max_admitted_op_bytes(),
       do: {:error, :op_too_large},
       else: {:ok, op}
   end
+
+  # The one rule for what the size limit never refuses (see `authored/6`). The TypeScript
+  # client holds the same list in `codec.ts`.
+  defp size_exempt?(:tombstone, _body), do: true
+  defp size_exempt?(:authority, body), do: tag(body) in [:revoke, :transfer, :succeed, :beacon]
+  defp size_exempt?(:inbox, body), do: tag(body) in [:delivered, :response]
+
+  defp size_exempt?(:command, body) do
+    tag(body) in [:revoke_invitation, :remove_member, :author_tombstone, :moderator_tombstone]
+  end
+
+  defp tag(body) when is_tuple(body) and tuple_size(body) > 0, do: elem(body, 0)
+  defp tag(_body), do: nil
 
   defp frame_bytes(op) do
     case Wire.encode_op_checked(op) do

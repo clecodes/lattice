@@ -236,6 +236,23 @@ function refuseUnpairedText(signed: readonly unknown[]): void {
 const maxAdmittedOpBytes = 63_450;
 const opTooLarge = "op_too_large";
 
+/**
+ * The one rule for what the size limit never refuses, so that it cannot stop anyone taking access away: the same
+ * list as `Lattice.Op` on the BEAM. A relay may still refuse such an op. Inbox receipts are on it because an
+ * unrecorded one would have the same message handled again.
+ */
+const sizeExemptTags: Partial<Record<CarrierOpFrame["kind"], readonly string[]>> = {
+  authority: ["revoke", "transfer", "succeed", "beacon"],
+  command: ["revoke_invitation", "remove_member", "author_tombstone", "moderator_tombstone"],
+  inbox: ["delivered", "response"],
+};
+
+function sizeExempt(kind: CarrierOpFrame["kind"], body: CarrierTerm): boolean {
+  if (kind === "tombstone") return true;
+  const head = body[0] === "tuple" ? body[1][0] : undefined;
+  return head?.[0] === "atom" && (sizeExemptTags[kind]?.includes(head[1]) ?? false);
+}
+
 /** Whether `authorCarrierOp` refused because the signed frame would be over the relay's limit. */
 export function isCarrierOpTooLarge(error: unknown): boolean {
   return error instanceof Error && error.message === opTooLarge;
@@ -262,7 +279,9 @@ export async function authorCarrierOp(input: AuthorCarrierOpInput): Promise<Carr
   const id = await canonicalHash(canonicalBytes);
   // Measured with a 64-byte zero signature, so the signer is never asked for an op no relay would take.
   const measured = { ...unsignedFrame, id, sig: bytesToBase64(new Uint8Array(64)) };
-  if (new TextEncoder().encode(JSON.stringify(measured)).length > maxAdmittedOpBytes) throw new Error(opTooLarge);
+  if (!sizeExempt(input.kind, input.body) && new TextEncoder().encode(JSON.stringify(measured)).length > maxAdmittedOpBytes) {
+    throw new Error(opTooLarge);
+  }
   const signature = await input.signer.sign(canonicalBytes);
 
   return {

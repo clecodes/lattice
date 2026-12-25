@@ -82,7 +82,7 @@ defmodule Lattice.Live do
   """
   @spec revoke(Log.t(), Identity.t(), String.t(), String.t()) ::
           {:ok, Log.t()}
-          | {:error, :unknown_atom | :unportable_integer | :unportable_delegation | :op_too_large}
+          | {:error, :unknown_atom | :unportable_integer | :unportable_delegation}
   def revoke(%Log{} = log, %Identity{} = issuer, delegation_id, v1_cap_id) do
     with {:ok, op} <-
            Op.authored(
