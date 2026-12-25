@@ -402,7 +402,9 @@ test("the frame limit never stops taking access away", async () => {
   const record = (...fields: [string, CarrierTerm][]): CarrierTerm =>
     ["map", fields.map(([key, value]): [CarrierTerm, CarrierTerm] => [["atom", key], value])];
   const claim: [string, CarrierTerm] = ["claim", record()];
-  const certificate = record(claim, ["signatures", ["list", []]]);
+  const entry = (signature: string): CarrierTerm => record(["witness", text("w".repeat(32))], ["signature", text(signature)]);
+  const signed = (...entries: CarrierTerm[]) => record(claim, ["signatures", ["list", entries]]);
+  const certificate = signed(entry("s".repeat(64)));
   const tagged = (tag: string, value: CarrierTerm): CarrierTerm => ["tuple", [["atom", tag], value]];
   const delegation = (change: Partial<typeof grant>): CarrierTerm => ["delegation", { ...grant, ...change }];
   const fill: Record<string, CarrierTerm> = {
@@ -416,9 +418,11 @@ test("the frame limit never stops taking access away", async () => {
     signature: { short: text("x"), oversize: text(long) },
     certificate: { text: text(long), other_map: record(["claim", text(long)]),
       struct_claim: record(["claim", ["mapset", [text(long)]]], ["signatures", ["list", []]]),
+      entry: signed(entry(long)), repeated_entry: signed(...Array.from({ length: 1_000 }, () => entry("s".repeat(64)))),
       extra_key: record(claim, ["signatures", ["list", []]], ["replica", text(long)]) },
     continuation: { text: text(long), tagged_text: tagged("continuation_v1", text(long)) },
-    delegation: { text: text(long), other_replica: delegation({ replica: long }), other_parent: delegation({ parent_id: long }) },
+    delegation: { text: text(long), other_replica: delegation({ replica: long }), other_parent: delegation({ parent_id: long }),
+      other_ops: delegation({ ops: long as unknown as string[] }) },
     epoch: { text: text(long) },
     id: { short: text("x"), oversize: text(long), nil: ["nil"] },
     ref: { short: text("ref:1"), oversize: text(`ref:${long}`), nil: ["nil"] },
@@ -469,7 +473,7 @@ test("the frame limit never stops taking access away", async () => {
   assert.equal(await authored("command", ["atom", "lock"], text("x")), false);
   assert.equal(await authored("command", ["atom", "lock"]), false);
   assert.equal(await authored("tombstone", ["atom", "tombstone"], text("key")), true);
-  assert.equal(await authored("tombstone", ["atom", "tombstone"], text("key"), text("extra")), false);
+  assert.equal(await authored("tombstone", ["atom", "tombstone"], text("key"), text("extra")), true);
 
   // What the limit judged is what was passed in, whatever the caller changes while the op is hashed.
   let asked = 0;

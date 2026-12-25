@@ -25,10 +25,10 @@
     "response": [["ref"]]
   },
   "refused": {
-    "certificate": ["text", "other_map", "extra_key", "struct_claim"],
+    "certificate": ["text", "other_map", "extra_key", "struct_claim", "entry", "repeated_entry"],
     "claim": ["text", "struct"],
     "continuation": ["text", "tagged_text"],
-    "delegation": ["text", "other_replica", "other_parent"],
+    "delegation": ["text", "other_replica", "other_parent", "other_ops"],
     "epoch": ["text"],
     "id": ["short", "oversize", "nil"],
     "key": ["short", "oversize"],

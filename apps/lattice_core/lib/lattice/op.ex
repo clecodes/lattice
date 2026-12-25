@@ -96,9 +96,10 @@ defmodule Lattice.Op do
   fixed forms of its terms, so the same tag with any other shape is limited like content. An
   id is 32 bytes in unpadded base64url, a role an atom other than `nil` and the booleans, a
   tick an integer in the uint64 range, a certificate a map of exactly `:claim` (a map) and
-  `:signatures` (a list), and a delegation names this replica and carries ids in those places:
+  `:signatures` (32-byte witnesses in order, each once, with 64-byte signatures), and a
+  delegation one `Delegation.valid_sig?/1` accepts for this replica:
 
-    * `{:tombstone, key}`;
+    * any `:tombstone` op, whatever its body;
     * the authority forms `{:revoke, id}`, `{:transfer, role, delegation, tick}`,
       `{:succeed, role, delegation, proof}`, whose proof is a tick, `{:witnessed, certificate}`
       or `{:continuation_v1, certificate}`, and `{:beacon, epoch}` with or without a
@@ -168,7 +169,8 @@ defmodule Lattice.Op do
     revoke_invitation: [:id]
   }
 
-  defp size_exempt?(%__MODULE__{kind: :tombstone, body: {:tombstone, _key}}), do: true
+  # The judge honours a root's tombstone-kind op whatever its body says.
+  defp size_exempt?(%__MODULE__{kind: :tombstone}), do: true
   defp size_exempt?(%__MODULE__{kind: :authority, body: {:revoke, id}}), do: id?(id)
 
   # The judge refuses a transfer whose tick is not one, and a succession proof of any other form.
@@ -214,8 +216,11 @@ defmodule Lattice.Op do
 
   defp role?(role), do: is_atom(role) and not is_nil(role) and not is_boolean(role)
 
-  defp delegation?(%Delegation{id: id, parent_id: parent, replica: replica}, replica),
-    do: id?(id) and (is_nil(parent) or id?(parent))
+  # The judge's own rule for the delegation, and the two things it then asks of its place.
+  defp delegation?(%Delegation{replica: replica} = delegation, replica),
+    do:
+      Delegation.valid_sig?(delegation) and
+        (is_nil(delegation.parent_id) or id?(delegation.parent_id))
 
   defp delegation?(_delegation, _replica), do: false
 
@@ -224,14 +229,25 @@ defmodule Lattice.Op do
 
   defp proof?(tick), do: Authority.valid_tick?(tick)
 
-  # The outer form all three certificate judges require. What the claim and the signatures hold
-  # is theirs to judge: a beacon claim lists the whole frontier.
+  # The form all three certificate judges require, down to their signature entries in witness
+  # order. What the claim holds is theirs to judge: a beacon claim lists the whole frontier.
   defp certificate?(%{claim: claim, signatures: signatures} = certificate),
     do:
       not is_struct(certificate) and map_size(certificate) == 2 and form?({:claim, claim}) and
-        is_list(signatures)
+        is_list(signatures) and Enum.all?(signatures, &signature_entry?/1) and
+        ordered_witnesses?(signatures)
 
   defp certificate?(_certificate), do: false
+
+  defp signature_entry?(%{witness: witness, signature: signature} = entry),
+    do: map_size(entry) == 2 and form?({:key, witness}) and form?({:signature, signature})
+
+  defp signature_entry?(_entry), do: false
+
+  defp ordered_witnesses?(signatures) do
+    witnesses = Enum.map(signatures, & &1.witness)
+    witnesses == witnesses |> Enum.sort() |> Enum.uniq()
+  end
 
   defp frame_bytes(op) do
     case Wire.encode_op_checked(op) do

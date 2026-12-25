@@ -263,11 +263,11 @@ function isArgumentTerm(term: CarrierTerm, form: ExemptArgument): boolean {
 }
 
 function sizeExempt(replica: string, kind: CarrierOpFrame["kind"], body: CarrierTerm): boolean {
+  // The judge honours a root's tombstone-kind op whatever its body says.
+  if (kind === "tombstone") return true;
   if (body[0] !== "tuple" || body[1][0]?.[0] !== "atom") return false;
   const [[, name], ...rest] = body[1] as [["atom", string], ...CarrierTerm[]];
   switch (kind) {
-    case "tombstone":
-      return name === "tombstone" && rest.length === 1;
     case "authority": {
       if (name === "revoke") return rest.length === 1 && isIdTerm(rest[0]!);
       // The judge refuses a transfer whose tick is not one, and a succession proof of any other form.
@@ -313,11 +313,13 @@ function isTickTerm(term: CarrierTerm): boolean {
   return term[0] === "int";
 }
 
+/** Its keys and signature already have their widths, or the canonical encoder has thrown. */
 function isDelegationTerm(term: CarrierTerm, replica: string): boolean {
   if (term[0] !== "delegation") return false;
   const delegation = term[1];
   return delegation.replica === replica && idForm.test(delegation.id) &&
-    (delegation.parent_id === null || idForm.test(delegation.parent_id));
+    (delegation.parent_id === null || idForm.test(delegation.parent_id)) &&
+    Array.isArray(delegation.ops) && Array.isArray(delegation.roles) && typeof delegation.live === "boolean";
 }
 
 function isProofTerm(term: CarrierTerm): boolean {
@@ -327,11 +329,30 @@ function isProofTerm(term: CarrierTerm): boolean {
     isCertificateTerm(certificate!);
 }
 
-/** The outer form all three certificate judges require; what the claim and the signatures hold is theirs to judge. */
+/**
+ * The form all three certificate judges require, down to their signature entries in witness order. What the claim
+ * holds is theirs to judge.
+ */
 function isCertificateTerm(term: CarrierTerm): boolean {
-  if (term[0] !== "map" || term[1].length !== 2) return false;
-  const fields = new Map(term[1].map(([key, value]) => [key[0] === "atom" ? key[1] : "", value[0]]));
-  return fields.get("claim") === "map" && fields.get("signatures") === "list";
+  const fields = recordFields(term, "claim", "signatures");
+  if (fields === null || fields[0]![0] !== "map" || fields[1]![0] !== "list") return false;
+  let previous: Uint8Array | null = null;
+  return fields[1]![1].every((entry) => {
+    const parts = recordFields(entry, "witness", "signature");
+    if (parts === null || !isArgumentTerm(parts[0]!, "key") || !isArgumentTerm(parts[1]!, "signature")) return false;
+    const witness = requireCanonicalBase64Bytes(parts[0]![1], 32);
+    const ordered = previous === null || compareBytes(previous, witness) < 0;
+    previous = witness;
+    return ordered;
+  });
+}
+
+/** The values of a map term with exactly these two atom keys, in the order named. */
+function recordFields(term: CarrierTerm, first: string, second: string): [CarrierTerm, CarrierTerm] | null {
+  if (term[0] !== "map" || term[1].length !== 2) return null;
+  const fields = new Map(term[1].map(([key, value]) => [key[0] === "atom" ? key[1] : "", value]));
+  const a = fields.get(first), b = fields.get(second);
+  return a === undefined || b === undefined ? null : [a, b];
 }
 
 /** Whether `authorCarrierOp` refused because the signed frame would be over the relay's limit. */

@@ -99,12 +99,16 @@ defmodule Lattice.AuthoringLimitAccessTest do
       end
     end
 
+    # A delegation the judge would refuse for its signature is content too.
+    refute authored?.(:authority, {:transfer, :admin, %{ctx.genesis | roles: MapSet.new()}, 0})
+
     # The tag alone, or the right arity around the wrong term, is content.
     refute authored?.(:command, {:lock, "x"})
     refute authored?.(:command, {:remove_member, ["x", "extra"]})
     refute authored?.(:command, {:lock})
+    # The judge honours a root's tombstone-kind op whatever its body says.
     assert authored?.(:tombstone, {:tombstone, "key"})
-    refute authored?.(:tombstone, {:tombstone, "key", "extra"})
+    assert authored?.(:tombstone, {:tombstone, "key", "extra"})
   end
 
   test "of the inbox bodies only the two fixed-size receipts are authored", ctx do
@@ -241,7 +245,8 @@ defmodule Lattice.AuthoringLimitAccessTest do
 
   # One term of each listed type, and the other forms named in the fixture under "refused".
   defp terms(genesis) do
-    certificate = %{claim: %{}, signatures: []}
+    entry = %{witness: String.duplicate("w", 32), signature: String.duplicate("s", 64)}
+    certificate = %{claim: %{}, signatures: [entry]}
     long = String.duplicate("x", 50_000)
 
     fill = %{
@@ -264,6 +269,11 @@ defmodule Lattice.AuthoringLimitAccessTest do
       {"certificate", "other_map"} => %{claim: long},
       {"certificate", "extra_key"} => Map.put(certificate, :replica, long),
       {"certificate", "struct_claim"} => %{certificate | claim: MapSet.new([long])},
+      {"certificate", "entry"} => %{certificate | signatures: [%{entry | signature: long}]},
+      {"certificate", "repeated_entry"} => %{
+        certificate
+        | signatures: List.duplicate(entry, 1_000)
+      },
       {"claim", "text"} => long,
       {"claim", "struct"} => MapSet.new([long]),
       {"key", "short"} => "x",
@@ -275,6 +285,7 @@ defmodule Lattice.AuthoringLimitAccessTest do
       {"delegation", "text"} => long,
       {"delegation", "other_replica"} => %{genesis | replica: long},
       {"delegation", "other_parent"} => %{genesis | parent_id: long},
+      {"delegation", "other_ops"} => %{genesis | ops: List.duplicate(:post, 10_000)},
       {"epoch", "text"} => long,
       {"id", "short"} => "x",
       {"id", "oversize"} => long,
