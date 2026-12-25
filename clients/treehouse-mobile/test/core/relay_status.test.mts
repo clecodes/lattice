@@ -8,7 +8,11 @@ import { test } from "node:test";
 
 const START = 2_000;
 
+type Session = import("../../src/session/session").TreehouseSession;
+
 async function setup() {
+  // Only the Space pre-sync test clears this: that branch runs while no Space profile is held.
+  let anchorHeld = true;
   const { createTreehouseSession } = await import("../../src/session/session");
   const { MemoryReplicaStore, MemoryReplicaDisk } = await import("../../src/session/memory/replica_store");
   const { MemoryKeyCustody } = await import("../../src/session/memory/key_custody");
@@ -40,7 +44,8 @@ async function setup() {
     custody: MemoryKeyCustody.holding(member.signer),
     store,
     clock,
-    link: (host) => (link = feed.link(host)),
+    link: (host) =>
+      (link = feed.link({ ...host, holdsAnchorProfile: () => anchorHeld && host.holdsAnchorProfile() })),
   });
   await session.open();
   await link.configure(loopbackRoutes([group.space.replica, thread], member.realm));
@@ -59,7 +64,8 @@ async function setup() {
 
   assert.equal(audited().comparisonCurrent, true, "a completed sync is current");
   assert.equal(lastSync(), START);
-  return { group, thread, store, feed, relay: feed.relay(thread), link, session, clock, audited, route, shown, row, lastSync, post };
+  const loseAnchorProfile = () => (anchorHeld = false);
+  return { group, thread, store, feed, relay: feed.relay(thread), link, session, clock, audited, route, shown, row, lastSync, post, loseAnchorProfile };
 }
 
 /** Holds each advertise reply of this relay until released, one at a time. */
@@ -142,7 +148,7 @@ test("a failed sync drops the comparison until the next completed one (rows 659,
     assert.equal(s.audited().comparisonCurrent, false);
     assert.equal(s.route().comparison, null);
     assert.equal(s.row().connection, relayCopy.syncFailed);
-    assert.equal(s.row().text, relayCopy.row(s.row().label, "Connected, last sync failed", 0));
+    assert.equal(s.row().text, relayCopy.row(s.row().label, relayCopy.syncFailed, 0));
     assert.equal(s.row().accessibilityLabel, s.row().text);
 
     s.relay.connect = connect;
@@ -201,15 +207,106 @@ test("a sync begun before a reconnect does not count as that subscription's comp
   }
 });
 
-test("a paused and resumed link stamps its first sync again", async () => {
+test("a paused and resumed link stamps its first sync again, under a new comparison number", async () => {
   const s = await setup();
   try {
+    const before = s.route().comparison!.seq;
     assert.ok((await s.session.goOffline()).ok);
     s.clock.advance(60_000);
     assert.ok((await s.session.goOnline()).ok);
     assert.ok((await s.session.syncNow()).ok);
     assert.equal(s.lastSync(), START + 60_000);
     assert.equal(s.audited().comparisonCurrent, true);
+    // A rebuilt controller that numbered from the start again could repeat the last stamped mark.
+    assert.ok(s.route().comparison!.seq > before, "a rebuilt controller does not reuse a number");
+  } finally {
+    await s.session.close();
+  }
+});
+
+for (const [name, stop] of [
+  ["going to the background", (session: Session) => session.background()],
+  ["going offline", (session: Session) => session.goOffline()],
+] as const) {
+  test(`${name} during a sync leaves the screen showing a stopped link`, async () => {
+    const { audit: auditCopy, relay: relayCopy } = await import("../../src/ui/strings");
+    const s = await setup();
+    try {
+      const hold = holdAdvertise(s.relay);
+      s.clock.advance(60_000);
+      const pending = s.session.syncNow();
+      await until(() => hold.held.length === 1, "the held sync");
+      assert.ok((await stop(s.session)).ok);
+      hold.releaseAll();
+      const outcome = await pending;
+      assert.ok(outcome.ok);
+
+      // Both what the sync returned and what the session holds: a stopped link is not live.
+      for (const state of [outcome.value, s.session.read().link])
+        assert.deepEqual(
+          state.routes.map((r) => [r.connection, r.comparison]),
+          [["idle", null], ["idle", null]],
+        );
+      assert.equal(s.row().connection, relayCopy.connection.idle);
+      assert.equal(s.audited().comparisonCurrent, false);
+      assert.notEqual(s.shown(), auditCopy.yes);
+      assert.equal(s.lastSync(), START);
+    } finally {
+      await s.session.close();
+    }
+  });
+}
+
+test("a sync that started before the link restarted does not replace the new link state", async () => {
+  const s = await setup();
+  const hold = holdAdvertise(s.relay);
+  let fresh = () => {};
+  try {
+    const pending = s.session.syncNow();
+    await until(() => hold.held.length === 1, "the old sync");
+    assert.ok((await s.session.goOffline()).ok);
+    assert.ok((await s.session.goOnline()).ok);
+    await until(() => hold.held.length === 2, "the new link's first sync");
+    // Keep the new link held, and release only the replies the old sync waits for.
+    fresh = hold.held.splice(1, 1)[0]!;
+    let done = false;
+    const old = pending.finally(() => (done = true));
+    await until(() => {
+      if (!done) hold.releaseOne();
+      return done;
+    }, "the old sync");
+    assert.ok((await old).ok);
+    assert.equal(s.route().connection, "live");
+    const held = s.session.read().link.routes.find((r) => r.replica === s.thread)!;
+    assert.equal(held.connection, "live");
+    // The new subscription has compared nothing yet, so the old link's comparison must not stand in for it.
+    assert.equal(held.comparison, null);
+    assert.equal(s.audited().comparisonCurrent, false);
+    fresh();
+    hold.releaseAll();
+    await until(() => s.audited().comparisonCurrent, "compared again");
+  } finally {
+    fresh();
+    hold.releaseAll();
+    await s.session.close();
+  }
+});
+
+test("a Thread whose sync ends in the Space pre-sync says it failed (rows 659, 662)", async () => {
+  const { relay: relayCopy } = await import("../../src/ui/strings");
+  const s = await setup();
+  try {
+    s.loseAnchorProfile();
+    s.feed.relay(s.group.space.replica).connect = () => {
+      throw new Error("carrier websocket closed");
+    };
+    s.clock.advance(60_000);
+    assert.ok((await s.session.syncNow()).ok);
+    assert.equal(s.route().connection, "live");
+    assert.equal(s.route().comparison, null);
+    assert.equal(s.audited().comparisonCurrent, false);
+    assert.equal(s.row().connection, relayCopy.syncFailed);
+    assert.equal(s.lastSync(), START);
   } finally {
     await s.session.close();
   }

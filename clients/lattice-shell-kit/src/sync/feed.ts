@@ -242,7 +242,9 @@ export function createFeedController(
   const snapshot = (): FeedState => ({
     configured: host.relay() !== null,
     routes: routes().map((route) => {
-      const own = link.get(route.replica);
+      // A stopped controller holds no subscription, so it reports idle: a sync that was in flight at stop()
+      // still resolves with this snapshot and must not read as live or compared.
+      const own = stopped ? undefined : link.get(route.replica);
       return {
         replica: route.replica,
         connection: own?.connection ?? "idle",

@@ -204,6 +204,19 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-24 · fix(treehouse): report a stopped link as idle after an in-flight sync (rows 658, 659)
+
+- Review of the two entries below. Going to the background or offline during a Sync now left the screen showing a live,
+  compared link: the sync resolved with the stopped controller's retained state and the session applied it. A stopped
+  shell-kit controller now reports idle with no comparison, and the session reads the link's current state after a sync,
+  so a sync begun before a restart cannot replace the new link's state either.
+- Correction to the entry below: its pause and resume test did not guard the module-wide comparison number (it passed
+  with a per-controller one). It now asserts the number and fails under that change. A new test covers a Thread whose
+  sync ends in the Space pre-sync.
+- Ran: `relay_status.test.mts` (the three stop and restart tests failed before the change), the Core suite (626 of 626),
+  `tsc --noEmit`; shell-kit typecheck and boundary check; Tauri shell and browser starter typecheck and tests. Tier: Core.
+  Not run: Simulator, device; the production `createFeedRelayLink` over a real socket with a stop during a sync.
+
 ### 2026-12-24 · fix(treehouse-mobile): show a failed sync on the Relay card (row 662)
 
 - A route whose subscription is up but whose last sync failed now reads "Connected, last sync failed" on the Relay

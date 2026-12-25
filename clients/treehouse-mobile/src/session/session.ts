@@ -702,7 +702,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     syncNow: () =>
       whenOpen(async () => {
         const outcome = await linkCommands.syncNow(linkCtx);
-        if (outcome.ok) recompute(outcome.value);
+        if (outcome.ok) recompute(link.state());
         return outcome;
       }),
     // `backgrounded` is set before the first await (whenOpen runs the callback at once while open), so a running
@@ -711,7 +711,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
       whenOpen(async () => {
         backgrounded = false;
         const outcome = await linkCommands.foreground(linkCtx);
-        if (outcome.ok) recompute(outcome.value);
+        if (outcome.ok) recompute(link.state());
         return outcome;
       }),
     background: () =>
@@ -719,7 +719,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
         backgrounded = true;
         backgroundEpoch++;
         const outcome = await linkCommands.background(linkCtx);
-        if (outcome.ok) recompute(outcome.value);
+        if (outcome.ok) recompute(link.state());
         return outcome;
       }),
     exportSpaceFrames: () => whenOpen(() => exportSpaceFramesCommand(store)),
