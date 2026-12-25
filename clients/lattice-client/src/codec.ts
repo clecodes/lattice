@@ -240,13 +240,27 @@ const opTooLarge = "op_too_large";
  * The one rule for what the size limit never refuses, so that it cannot stop anyone taking access away: the same
  * shapes and fixed forms as `Lattice.Op` on the BEAM, not the tags alone. A relay may still refuse such an op. The two fixed-size inbox
  * receipts are on it because an unrecorded one would have the same message handled again; a response that carries a
- * result is not. Commands list their declared number of arguments, authority forms the terms after the tag.
+ * result is not. Commands list the form of each declared argument, authority forms the terms after the tag.
  */
-const sizeExemptCommands: Readonly<Record<string, number>> = {
-  archive_thread: 0, author_tombstone: 2, close_matter: 0, custody_transfer: 3, delete_message: 1, delist_tool: 1,
-  drop_neighbor: 1, leave: 1, lock: 0, moderator_tombstone: 2, remove_member: 1, replace_catalog_v1: 3,
-  revoke_invitation: 1,
+type ExemptArgument = "any" | "claim" | "id" | "key" | "signature";
+
+/** Each command with the form of each of its arguments, as `Lattice.Op` lists them. */
+const sizeExemptCommands: Readonly<Record<string, readonly ExemptArgument[]>> = {
+  archive_thread: [], author_tombstone: ["id", "id"], close_matter: [], custody_transfer: ["key", "id", "signature"],
+  delete_message: ["any"], delist_tool: ["any"], drop_neighbor: ["any"], leave: ["any"], lock: [],
+  moderator_tombstone: ["id", "id"], remove_member: ["any"],
+  replace_catalog_v1: ["claim", "signature", "signature"], revoke_invitation: ["id"],
 };
+
+function isArgumentTerm(term: CarrierTerm, form: ExemptArgument): boolean {
+  switch (form) {
+    case "any": return true;
+    case "claim": return term[0] === "map";
+    case "id": return isIdTerm(term);
+    case "key": return term[0] === "bin" && canonicalBase64Bytes(term[1], 32) !== null;
+    case "signature": return term[0] === "bin" && canonicalBase64Bytes(term[1], 64) !== null;
+  }
+}
 
 function sizeExempt(replica: string, kind: CarrierOpFrame["kind"], body: CarrierTerm): boolean {
   if (body[0] !== "tuple" || body[1][0]?.[0] !== "atom") return false;
@@ -270,9 +284,12 @@ function sizeExempt(replica: string, kind: CarrierOpFrame["kind"], body: Carrier
       // `Lattice.Registry` names a request `"ref:"` and 32 random bytes in the form of an id.
       if (name === "response") return isIdTerm(rest[0]!, "ref:") || isIdTerm(rest[0]!);
       return name === "delivered" && isIdTerm(rest[0]!);
-    case "command":
-      return rest.length === 1 && rest[0]![0] === "list" && Object.hasOwn(sizeExemptCommands, name) &&
-        rest[0]![1].length === sizeExemptCommands[name];
+    case "command": {
+      if (rest.length !== 1 || rest[0]![0] !== "list" || !Object.hasOwn(sizeExemptCommands, name)) return false;
+      const forms = sizeExemptCommands[name]!;
+      const args = rest[0]![1];
+      return args.length === forms.length && args.every((arg, i) => isArgumentTerm(arg, forms[i]!));
+    }
   }
 }
 

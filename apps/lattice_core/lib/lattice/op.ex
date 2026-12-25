@@ -103,7 +103,9 @@ defmodule Lattice.Op do
       `{:succeed, role, delegation, proof}`, whose proof is a tick, `{:witnessed, certificate}`
       or `{:continuation_v1, certificate}`, and `{:beacon, epoch}` with or without a
       certificate;
-    * a command `{name, args}`, with its declared number of arguments, that removes a member, a
+    * a command `{name, args}`, with its declared number of arguments in the forms its judge
+      reads (ids for a tombstone or invitation; a 32-byte key, an id and a 64-byte signature for
+      a custody transfer; a map and two 64-byte signatures for a key replacement), that removes a member, a
       neighbour, a listing or content, retires a catalog key, closes or locks something, or
       hands custody on (`:revoke_invitation`, `:remove_member`, `:leave`, `:drop_neighbor`,
       `:delist_tool`, `:author_tombstone`, `:moderator_tombstone`, `:delete_message`,
@@ -148,20 +150,22 @@ defmodule Lattice.Op do
   # The one rule for what the size limit never refuses (see `authored/6`): the shapes and the
   # fixed forms of their terms, not the tags. The TypeScript client holds the same table in `codec.ts`; both suites check theirs
   # against `clients/lattice-client/test/support/size_exempt_shapes.json`.
+  # Each command with the form of each of its arguments. `:any` is one no judge reads, or one
+  # that only some module using the name reads.
   @size_exempt_commands %{
-    archive_thread: 0,
-    author_tombstone: 2,
-    close_matter: 0,
-    custody_transfer: 3,
-    delete_message: 1,
-    delist_tool: 1,
-    drop_neighbor: 1,
-    leave: 1,
-    lock: 0,
-    moderator_tombstone: 2,
-    remove_member: 1,
-    replace_catalog_v1: 3,
-    revoke_invitation: 1
+    archive_thread: [],
+    author_tombstone: [:id, :id],
+    close_matter: [],
+    custody_transfer: [:key, :id, :signature],
+    delete_message: [:any],
+    delist_tool: [:any],
+    drop_neighbor: [:any],
+    leave: [:any],
+    lock: [],
+    moderator_tombstone: [:id, :id],
+    remove_member: [:any],
+    replace_catalog_v1: [:claim, :signature, :signature],
+    revoke_invitation: [:id]
   }
 
   defp size_exempt?(%__MODULE__{kind: :tombstone, body: {:tombstone, _key}}), do: true
@@ -190,9 +194,20 @@ defmodule Lattice.Op do
   defp size_exempt?(%__MODULE__{kind: :inbox, body: {:response, ref}}), do: id?(ref)
 
   defp size_exempt?(%__MODULE__{kind: :command, body: {name, args}}) when is_list(args),
-    do: not List.improper?(args) and Map.get(@size_exempt_commands, name) == length(args)
+    do: not List.improper?(args) and forms?(Map.get(@size_exempt_commands, name), args)
 
   defp size_exempt?(_op), do: false
+
+  defp forms?(nil, _args), do: false
+
+  defp forms?(forms, args),
+    do: length(forms) == length(args) and Enum.all?(Enum.zip(forms, args), &form?/1)
+
+  defp form?({:any, _value}), do: true
+  defp form?({:id, value}), do: id?(value)
+  defp form?({:key, value}), do: match?(<<_::binary-size(32)>>, value)
+  defp form?({:signature, value}), do: match?(<<_::binary-size(64)>>, value)
+  defp form?({:claim, value}), do: is_map(value) and not is_struct(value)
 
   # The form every op id and delegation id has: 32 bytes in unpadded base64url.
   defp id?(id), do: ContinuationCertificate.id?(id)
@@ -213,7 +228,7 @@ defmodule Lattice.Op do
   # is theirs to judge: a beacon claim lists the whole frontier.
   defp certificate?(%{claim: claim, signatures: signatures} = certificate),
     do:
-      not is_struct(certificate) and map_size(certificate) == 2 and is_map(claim) and
+      not is_struct(certificate) and map_size(certificate) == 2 and form?({:claim, claim}) and
         is_list(signatures)
 
   defp certificate?(_certificate), do: false

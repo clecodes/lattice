@@ -380,9 +380,14 @@ test("the frame limit never stops taking access away", async () => {
     const fill = {
         id: text(grant.id), ref: text(`ref:${grant.id}`), role: ["atom", "admin"], delegation: ["delegation", grant], epoch: ["int", 0],
         certificate, witnessed: tagged("witnessed", certificate), continuation: tagged("continuation_v1", certificate),
+        any: text("x"), key: text("k".repeat(32)), signature: text("s".repeat(64)), claim: record(),
     };
     const refused = {
+        claim: { text: text(long), struct: ["mapset", [text(long)]] },
+        key: { short: text("x"), oversize: text(long) },
+        signature: { short: text("x"), oversize: text(long) },
         certificate: { text: text(long), other_map: record(["claim", text(long)]),
+            struct_claim: record(["claim", ["mapset", [text(long)]]], ["signatures", ["list", []]]),
             extra_key: record(claim, ["signatures", ["list", []]], ["replica", text(long)]) },
         continuation: { text: text(long), tagged_text: tagged("continuation_v1", text(long)) },
         delegation: { text: text(long), other_replica: delegation({ replica: long }), other_parent: delegation({ parent_id: long }) },
@@ -397,10 +402,21 @@ test("the frame limit never stops taking access away", async () => {
     const wrong = [];
     for (const name of WIRE_VOCABULARY) {
         const tag = ["atom", name];
+        const types = Object.hasOwn(listed.command, name) ? listed.command[name] : null;
         for (const arity of [0, 1, 2, 3, 4]) {
-            const args = ["list", Array.from({ length: arity }, () => text("x"))];
-            if (await authored("command", tag, args) !== (Object.hasOwn(listed.command, name) && listed.command[name] === arity)) {
+            const exempt = types?.length === arity;
+            const args = exempt ? types.map((type) => fill[type]) : Array.from({ length: arity }, () => text("x"));
+            if (await authored("command", tag, ["list", args]) !== exempt)
                 wrong.push(`command ${name}/${arity}`);
+        }
+        // An argument a judge reads has one form, and any other form there is content.
+        for (const [at, type] of (types ?? []).entries()) {
+            if (type === "any")
+                continue;
+            for (const label of listed.refused[type]) {
+                const args = types.map((other, i) => i === at ? refused[type][label] : fill[other]);
+                if (await authored("command", tag, ["list", args]))
+                    wrong.push(`command ${name} ${type} ${label}`);
             }
         }
         for (const kind of ["authority", "inbox"]) {

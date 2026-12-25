@@ -58,11 +58,23 @@ defmodule Lattice.AuthoringLimitAccessTest do
     commands =
       for name <- WireVocabulary.names(),
           arity <- 0..4,
-          body = {String.to_atom(name), List.duplicate("x", arity)},
-          authored?.(:command, body) != (listed["command"][name] == arity),
+          types = listed["command"][name],
+          exempt? = types != nil and length(types) == arity,
+          args =
+            if(exempt?, do: Enum.map(types, &fill[&1]), else: List.duplicate("x", arity)),
+          authored?.(:command, {String.to_atom(name), args}) != exempt?,
           do: {name, arity}
 
     assert commands == []
+
+    # An argument a judge reads has one form, and any other form there is content.
+    for {name, types} <- listed["command"],
+        {type, at} <- Enum.with_index(types),
+        type != "any",
+        label <- listed["refused"][type] do
+      args = types |> Enum.map(&fill[&1]) |> List.replace_at(at, Map.fetch!(wrong, {type, label}))
+      refute authored?.(:command, {String.to_atom(name), args}), "#{name} #{type} #{label}"
+    end
 
     for kind <- [:authority, :inbox], name <- WireVocabulary.names() do
       tag = String.to_atom(name)
@@ -169,6 +181,29 @@ defmodule Lattice.AuthoringLimitAccessTest do
     refute Enum.any?(bodies, &match?({:response, _, _}, &1))
   end
 
+  # A request named any other way gets no receipt it cannot carry: nothing is appended, and it
+  # stays pending.
+  test "a request whose ref is not in the issued form stays pending on such a log", ctx do
+    log = append(ctx.log, ctx.root, :inbox, {:request, "ref:1", "server", {:get, :messages}})
+    :ok = Registry.host(ctx.root, Thread, ctx.replica, many_heads(log, ctx.root))
+    held = map_size(Registry.log("server", ctx.replica).ops)
+
+    for _ <- 1..2 do
+      {:ok, _pid} = Registry.materialize("server", ctx.replica)
+      :ok = Registry.go_dormant("server", ctx.replica)
+    end
+
+    promise = %Lattice.Promise{
+      ref: "ref:1",
+      replica: ctx.replica,
+      target: "server",
+      from: "server"
+    }
+
+    assert map_size(Registry.log("server", ctx.replica).ops) == held
+    assert Registry.await("server", ctx.replica, promise) == :pending
+  end
+
   defp assert_refused_on(log, identity) do
     assert {:error, :op_too_large} =
              Op.authored(identity, log.replica, Log.frontier(log), :command, {:post, ["x"]})
@@ -215,6 +250,10 @@ defmodule Lattice.AuthoringLimitAccessTest do
       "role" => :admin,
       "delegation" => genesis,
       "epoch" => 0,
+      "any" => "x",
+      "key" => String.duplicate("k", 32),
+      "signature" => String.duplicate("s", 64),
+      "claim" => %{},
       "certificate" => certificate,
       "witnessed" => {:witnessed, certificate},
       "continuation" => {:continuation_v1, certificate}
@@ -224,6 +263,13 @@ defmodule Lattice.AuthoringLimitAccessTest do
       {"certificate", "text"} => long,
       {"certificate", "other_map"} => %{claim: long},
       {"certificate", "extra_key"} => Map.put(certificate, :replica, long),
+      {"certificate", "struct_claim"} => %{certificate | claim: MapSet.new([long])},
+      {"claim", "text"} => long,
+      {"claim", "struct"} => MapSet.new([long]),
+      {"key", "short"} => "x",
+      {"key", "oversize"} => long,
+      {"signature", "short"} => "x",
+      {"signature", "oversize"} => long,
       {"continuation", "text"} => long,
       {"continuation", "tagged_text"} => {:continuation_v1, long},
       {"delegation", "text"} => long,
