@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { authorCarrierDelegation, authorCarrierOp, authorTownshipGenesis, authorTreehouseGrantRevocation, authorTownshipCommand, authorTreehouseCommand, authorTreehouseRoleTransfer, CarrierWebSocketClient, canonicalBytesForCarrierOp, canonicalBytesForCarrierTerm, carrierDelegationsFromFrames, carrierOpToSemanticOp, carrierOpsToSemanticOps, createJsonLocalOpLogStore, decodeCarrierOpFrame, isCarrierOpTooLarge, materialize, syncCarrierOnce, verifyCarrierOp, } from "../src/index";
 import { parseCarrierMessage } from "../src/wire_json";
+import { WIRE_VOCABULARY } from "../src/wire_vocabulary";
 import { previousLoad, previousTickVerdict } from "./support/previous_local_log";
 const load = (name) => JSON.parse(readFileSync(new URL(`./vectors/${name}.json`, import.meta.url), "utf8"));
 const verifier = { verify: async (author, bytes, signature) => ed25519.verify(signature, bytes, Buffer.from(author, "base64"), { zip215: false }) };
@@ -365,19 +366,27 @@ test("the frame limit never stops taking access away", async () => {
     await authorTreehouseRoleTransfer({ replica, deps, signer, parent: grant, recipient: signer.publicKey, action: "transfer_admin" });
     await authorTownshipCommand({ replica, deps, signer, capId: grant.id, command: { command: "remove_member", member: genesis.author } });
     await assert.rejects(space({ command: "issue_invitation", recipient: genesis.author, threads: [] }), (error) => isCarrierOpTooLarge(error));
-    const author = (kind, tag) => authorCarrierOp({ replica, deps, kind, cap: ["nil"], signer,
-        body: ["tuple", [["atom", tag], ["list", []]]] });
-    for (const [kind, tag] of [["tombstone", "tombstone"], ["authority", "revoke"], ["authority", "transfer"], ["authority", "succeed"],
-        ["authority", "beacon"], ["command", "revoke_invitation"], ["command", "remove_member"], ["command", "author_tombstone"],
-        ["command", "moderator_tombstone"], ["inbox", "delivered"], ["inbox", "response"]]) {
-        assert.equal((await author(kind, tag)).deps.length, deps.length, tag);
+    // Every vocabulary name in every kind against the list the BEAM suite reads too: what is not on it is refused.
+    const listed = JSON.parse(readFileSync(new URL("./support/size_exempt_tags.json", import.meta.url), "utf8"));
+    const wrong = [];
+    for (const kind of ["command", "authority", "inbox"]) {
+        for (const name of WIRE_VOCABULARY) {
+            for (const arity of [2, 3]) {
+                const body = ["tuple", [["atom", name], ...Array.from({ length: arity - 1 }, () => text("x"))]];
+                const expected = listed[kind].includes(name) && (kind !== "inbox" || arity === 2);
+                const authored = await authorCarrierOp({ replica, deps, kind, cap: ["nil"], signer, body }).then(() => true, (error) => { if (!isCarrierOpTooLarge(error))
+                    throw error; return false; });
+                if (authored !== expected)
+                    wrong.push(`${kind} ${name}/${arity}`);
+            }
+        }
     }
+    assert.deepEqual(wrong, []);
+    assert.equal((await authorCarrierOp({ replica, deps, kind: "tombstone", cap: ["nil"], signer,
+        body: ["tuple", [["atom", "tombstone"], text("key")]] })).deps.length, deps.length);
     // Only the two-element receipt: a response that carries a result is as large as the result.
     const response = (...rest) => authorCarrierOp({ replica, deps, kind: "inbox", cap: ["nil"], signer,
         body: ["tuple", [["atom", "response"], text("ref"), ...rest]] });
     assert.equal((await response()).deps.length, deps.length);
     await assert.rejects(response(text("result")), (error) => isCarrierOpTooLarge(error));
-    for (const [kind, tag] of [["authority", "grant"], ["command", "post"], ["command", "issue_invitation"], ["inbox", "message"]]) {
-        await assert.rejects(author(kind, tag), (error) => isCarrierOpTooLarge(error), tag);
-    }
 });

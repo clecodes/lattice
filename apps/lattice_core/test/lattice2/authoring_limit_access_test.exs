@@ -8,9 +8,16 @@ defmodule Lattice.AuthoringLimitAccessTest do
 
   alias Lattice.{Authority, CapStore, Identity, Live, Log, Op, Registry}
   alias Lattice.Authority.Delegation
+  alias Lattice.Carrier.WireVocabulary
   alias Lattice.Demo.Thread
 
   @heads 1_500
+  # Shared with the TypeScript suite, so a tag exempt in one runtime only fails one of them.
+  @fixture Path.expand(
+             "../../../../clients/lattice-client/test/support/size_exempt_tags.json",
+             __DIR__
+           )
+  @external_resource @fixture
 
   setup do
     Lattice.reset!()
@@ -33,23 +40,23 @@ defmodule Lattice.AuthoringLimitAccessTest do
     end
   end
 
-  test "every operation that takes access away is authored", ctx do
+  # Every vocabulary name in every kind: what is not on the list is refused. `reopen_matter`,
+  # `unlock`, `admit`, `join`, `vouch_in` and `list_tool` give access back or add it.
+  test "exactly the listed tags are authored whatever their size", ctx do
     deps = Log.frontier(many_heads(ctx.log, ctx.root))
-    d = ctx.genesis
+    listed = @fixture |> File.read!() |> Jason.decode!()
 
-    for {kind, body} <- [
-          {:tombstone, {:tombstone, "key"}},
-          {:authority, {:revoke, d.id}},
-          {:authority, {:transfer, :moderator, d, 0}},
-          {:authority, {:succeed, :moderator, d, 0}},
-          {:authority, {:beacon, 1}},
-          {:command, {:revoke_invitation, ["id"]}},
-          {:command, {:remove_member, ["key"]}},
-          {:command, {:author_tombstone, ["post", "target"]}},
-          {:command, {:moderator_tombstone, ["post", "target"]}}
-        ] do
-      assert {:ok, %Op{}} = Op.authored(ctx.root, ctx.replica, deps, kind, body), inspect(body)
-    end
+    wrong =
+      for kind <- [:command, :authority, :inbox],
+          name <- WireVocabulary.names(),
+          arity <- [2, 3],
+          body = List.to_tuple([String.to_atom(name) | List.duplicate("x", arity - 1)]),
+          expected = name in listed[to_string(kind)] and (kind != :inbox or arity == 2),
+          match?({:ok, _}, Op.authored(ctx.root, ctx.replica, deps, kind, body)) != expected,
+          do: {kind, name, arity}
+
+    assert wrong == []
+    assert {:ok, _} = Op.authored(ctx.root, ctx.replica, deps, :tombstone, {:tombstone, "key"})
   end
 
   test "of the inbox bodies only the two fixed-size receipts are authored", ctx do

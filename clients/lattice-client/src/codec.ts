@@ -243,7 +243,8 @@ const opTooLarge = "op_too_large";
  */
 const sizeExemptTags: Partial<Record<CarrierOpFrame["kind"], readonly string[]>> = {
   authority: ["revoke", "transfer", "succeed", "beacon"],
-  command: ["revoke_invitation", "remove_member", "author_tombstone", "moderator_tombstone"],
+  command: ["archive_thread", "author_tombstone", "close_matter", "custody_transfer", "delete_message", "delist_tool",
+    "drop_neighbor", "leave", "lock", "moderator_tombstone", "remove_member", "revoke_invitation"],
   inbox: ["delivered", "response"],
 };
 

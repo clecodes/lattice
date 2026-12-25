@@ -91,8 +91,11 @@ defmodule Lattice.Op do
   `Lattice.Carrier.Wire.max_admitted_op_bytes/0` (`{:error, :op_too_large}`, row 787): a relay
   would refuse it. The limit never stops anyone taking access away, so these are authored
   whatever their size, and a relay may refuse them: a tombstone; an authority `:revoke`,
-  `:transfer`, `:succeed` or `:beacon`; the commands `:revoke_invitation`, `:remove_member`,
-  `:author_tombstone` and `:moderator_tombstone`; and the two fixed-size inbox receipts
+  `:transfer`, `:succeed` or `:beacon`; a command that removes a member, a neighbour, a listing
+  or content, closes or locks something, or hands custody on (`:revoke_invitation`,
+  `:remove_member`, `:leave`, `:drop_neighbor`, `:delist_tool`, `:author_tombstone`,
+  `:moderator_tombstone`, `:delete_message`, `:archive_thread`, `:close_matter`, `:lock`,
+  `:custody_transfer`); and the two fixed-size inbox receipts
   `{:delivered, id}` and `{:response, ref}`, without which the same message would be handled
   again. A `{:response, ref, result}` carries its result and is limited like any content.
   """
@@ -129,17 +132,32 @@ defmodule Lattice.Op do
   end
 
   # The one rule for what the size limit never refuses (see `authored/6`). The TypeScript
-  # client holds the same list in `codec.ts`.
+  # client holds the same lists in `codec.ts`; both suites check theirs against
+  # `clients/lattice-client/test/support/size_exempt_tags.json`.
+  @size_exempt_authority [:revoke, :transfer, :succeed, :beacon]
+  @size_exempt_commands [
+    :archive_thread,
+    :author_tombstone,
+    :close_matter,
+    :custody_transfer,
+    :delete_message,
+    :delist_tool,
+    :drop_neighbor,
+    :leave,
+    :lock,
+    :moderator_tombstone,
+    :remove_member,
+    :revoke_invitation
+  ]
+
   defp size_exempt?(:tombstone, _body), do: true
-  defp size_exempt?(:authority, body), do: tag(body) in [:revoke, :transfer, :succeed, :beacon]
+  defp size_exempt?(:authority, body), do: tag(body) in @size_exempt_authority
   # Matched by shape: `{:response, ref, result}` carries a result of any size.
   defp size_exempt?(:inbox, {:delivered, _id}), do: true
   defp size_exempt?(:inbox, {:response, _ref}), do: true
   defp size_exempt?(:inbox, _body), do: false
 
-  defp size_exempt?(:command, body) do
-    tag(body) in [:revoke_invitation, :remove_member, :author_tombstone, :moderator_tombstone]
-  end
+  defp size_exempt?(:command, body), do: tag(body) in @size_exempt_commands
 
   defp tag(body) when is_tuple(body) and tuple_size(body) > 0, do: elem(body, 0)
   defp tag(_body), do: nil
