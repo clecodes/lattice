@@ -5244,6 +5244,14 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Paused sync</dt><dd>Leaving never turns sync on. If sync is paused, an admission the phone has not received yet can be missed; pasting the first invitation again brings the person back.</dd>
 <dt>Status</dt><dd>Assumed under delegation; reversible.</dd>
 </dl></section>
+<section id="d1033"><h2><span>D-1033</span> The 2026-12-24 batch takes only work that needs no operator, device or idle machine</h2><dl>
+<dt>When</dt><dd>2026-12-24</dd>
+<dt>Decision</dt><dd>Continue D-1015 without operator input. Batch: rows 658, 659 and 662; 803 and 787; 636, 743, 668 and 669; 692, 765, 707, 817 and 818; 676, 789, 791, 792 and 820.</dd>
+<dt>Left out</dt><dd>The separate write budget of row 703 and rows 657, 719, 740, 749 and 756 need timings from an idle machine. Rows 644, 629, 739 and 806 need a Simulator or phone. Row 819 needs a product decision.</dd>
+<dt>Reviews</dt><dd>Codex Sol 6.2 high and Antigravity Neon medium. The 6.1 choice covered only the 2026-12-22 batches.</dd>
+<dt>Limits</dt><dd>Two heavy builds at a time and six open pull requests. The operator merges and deploys.</dd>
+<dt>Status</dt><dd>Operator asked for an unattended run (2026-12-24); the selection is assumed under delegation.</dd>
+</dl></section>
 </main>
 </body>
 </html>
