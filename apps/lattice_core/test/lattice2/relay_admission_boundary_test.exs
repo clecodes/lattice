@@ -5,8 +5,8 @@ defmodule Lattice.RelayAdmissionBoundaryTest do
   """
   use ExUnit.Case, async: true
 
-  alias Lattice.{Identity, Log, Op}
   alias Lattice.Carrier.Wire
+  alias Lattice.{Identity, Log, Op}
 
   @vector Path.expand(
             "../../../../clients/lattice-client/test/support/relay_admission_boundary.json",

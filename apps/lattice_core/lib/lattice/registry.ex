@@ -479,12 +479,13 @@ defmodule Lattice.Registry do
     result = answer_query(query, state)
 
     # The result is materialized state, which may hold an atom outside the wire vocabulary or be
-    # over the relay's size limit (then only for that reason, with the same fallback). No peer would admit such a response, so instead of signing it (or staying silent, which
-    # left `await/3` at `:pending` forever) answer with the 2-tuple `{:response, ref}`: it uses
-    # only vocabulary names and a binary, counts as answered (never retried), and `await/3`
-    # maps it to `{:error, :unrepresentable_result}`. Its deps are the target frontier, which
-    # may hold the off-vocabulary op itself, so only peers that already have those ancestors
-    # (in-process sync) receive it; a checked carrier pull refuses that page (row 208).
+    # over the relay's size limit. No peer would admit such a response, so instead of signing it
+    # (or staying silent, which left `await/3` at `:pending` forever) answer with the 2-tuple
+    # `{:response, ref}`: it uses only vocabulary names and a binary, counts as answered (never
+    # retried), and `await/3` maps it to `{:error, :unrepresentable_result}`. Its deps are the
+    # target frontier, which may hold the off-vocabulary op itself, so only peers that already
+    # have those ancestors (in-process sync) receive it; a checked carrier pull refuses that page
+    # (row 208).
     resp =
       case Op.authored(
              entry.identity,
