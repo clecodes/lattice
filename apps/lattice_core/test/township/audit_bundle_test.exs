@@ -252,6 +252,7 @@ defmodule Township.AuditBundleTest do
     assert extra_output =~ "unexpected.txt"
   end
 
+  @tag :prose_pin
   test "Plan 121 records the named outsider-replay gate without claiming UI completion" do
     plan =
       File.read!(Path.join(@repo_root, "plans/121-township-outsider-replay-audit-bundle-g1.md"))
