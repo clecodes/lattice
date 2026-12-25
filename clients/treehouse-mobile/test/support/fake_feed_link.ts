@@ -33,6 +33,8 @@ export interface FakeFeed {
   relay(replica: string): FakeRelay;
   seed(replica: string, frames: readonly CarrierOpFrame[]): void;
   link(host: SessionHost): RelayLink;
+  /** End this replica's open subscriptions, as a closed socket does: the feed reconnects by itself. */
+  drop(replica: string): void;
 }
 
 export function createFakeFeed(): FakeFeed {
@@ -46,10 +48,14 @@ export function createFakeFeed(): FakeFeed {
     }
     return relays.get(replica)!;
   };
+  const subscriptions = new Map<string, Set<SilentHints>>();
   return {
     clock,
     relays,
     relay,
+    drop(replica) {
+      for (const hints of subscriptions.get(replica) ?? []) hints.fail();
+    },
     seed(replica, frames) {
       const fake = relay(replica);
       for (const frame of frames) fake.log.set(frame.id, structuredClone(frame));
@@ -66,8 +72,10 @@ export function createFakeFeed(): FakeFeed {
         createFeedController({
           host: shellHost,
           sync: { connect: async (route) => relay(route.replica).connect(), verifier: host.verifier, sleep: clock.sleep },
-          connect: async () => {
+          connect: async (route) => {
             const hints = new SilentHints();
+            if (!subscriptions.has(route.replica)) subscriptions.set(route.replica, new Set());
+            subscriptions.get(route.replica)!.add(hints);
             return { subscribeAvailability: async () => hints, close: () => hints.fail() };
           },
           pollMs: 0,

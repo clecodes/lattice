@@ -70,6 +70,8 @@ export interface RouteSyncResult {
   /** Local ids equal the relay's advertised ids after the sync. Never labelled peer convergence. */
   matchesRelay: boolean;
   relayIdCount: number;
+  /** Frames held when `matchesRelay` was judged. Held histories only grow, so the count names what was compared. */
+  heldFrames: number;
 }
 
 export type RouteOutcome =
@@ -197,6 +199,7 @@ export async function syncRoute(
     submitStopped: null,
     matchesRelay: false,
     relayIdCount: 0,
+    heldFrames: 0,
   };
   try {
     // What to submit comes from the relay's own ids, not from the local `acked` set: an ack that is stale
@@ -354,6 +357,7 @@ export async function syncRoute(
     );
     result.relayIdCount = frontier.size;
     result.matchesRelay = sameSet(new Set((final?.frames ?? []).map(frameId)), frontier);
+    result.heldFrames = final?.frames.length ?? 0;
     return result;
   } finally {
     connection.close();

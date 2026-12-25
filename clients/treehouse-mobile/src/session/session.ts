@@ -334,16 +334,15 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
   };
 
   /**
-   * Stamp a completed sync: every route is live and has compared with the relay (matchesRelay is a result,
-   * true or false), and either some route's relay result (match, acknowledged count, generation) moved, or
-   * `completed` says a syncNow just finished. An offline post changes only the pending count, so it never
-   * stamps; a route that is reconnecting keeps its last result but is not a completed sync.
+   * Stamp a completed sync: every route is live with a comparison on its current subscription, and some route
+   * recorded a new one. A failed sync and a reconnect drop the comparison, so neither stamps; nor does an
+   * offline post, which records none.
    */
-  const stampSync = (state: FeedState, completed = false): void => {
+  const stampSync = (state: FeedState): void => {
     if (!state.configured || state.routes.length === 0) return;
-    if (state.routes.some((r) => r.matchesRelay === null || r.connection !== "live")) return;
-    const mark = JSON.stringify(state.routes.map((r) => [r.replica, r.matchesRelay, r.acked, r.generation]));
-    if (mark === lastSyncMark && !completed) return;
+    if (state.routes.some((r) => !r.comparison || r.connection !== "live")) return;
+    const mark = JSON.stringify(state.routes.map((r) => [r.replica, r.comparison!.seq]));
+    if (mark === lastSyncMark) return;
     lastSyncMark = mark;
     lastSyncMs = ports.clock.now();
   };
@@ -363,8 +362,9 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
       const profile = profiles[view.replica];
       const route = routeOf(view.replica);
       const read = local.readIds(view.replica);
-      // First-seen times are written with the frame, so a grown view covers them.
-      const inputs = { view, outbox: profile?.outbox.length ?? 0, acked: profile?.acked.length ?? 0, route: JSON.stringify(route), read, key: myKey };
+      // First-seen times are written with the frame, so a grown view covers them. A timeline does not read the
+      // comparison, which is new after every completed poll.
+      const inputs = { view, outbox: profile?.outbox.length ?? 0, acked: profile?.acked.length ?? 0, route: JSON.stringify(route && { ...route, comparison: undefined }), read, key: myKey };
       const cached = timelineInputs.get(view.replica);
       if (
         cached &&
@@ -702,10 +702,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     syncNow: () =>
       whenOpen(async () => {
         const outcome = await linkCommands.syncNow(linkCtx);
-        if (outcome.ok) {
-          stampSync(outcome.value, true);
-          recompute(outcome.value);
-        }
+        if (outcome.ok) recompute(outcome.value);
         return outcome;
       }),
     // `backgrounded` is set before the first await (whenOpen runs the callback at once while open), so a running
@@ -714,10 +711,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
       whenOpen(async () => {
         backgrounded = false;
         const outcome = await linkCommands.foreground(linkCtx);
-        if (outcome.ok) {
-          stampSync(outcome.value, true);
-          recompute(outcome.value);
-        }
+        if (outcome.ok) recompute(outcome.value);
         return outcome;
       }),
     background: () =>

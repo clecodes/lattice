@@ -49,6 +49,14 @@ export interface RouteFeedState {
   /** The relay's error reason when the last sync stopped submitting (`unavailable`, `read_only`), else null. */
   submitStopped: string | null;
   message: string;
+  /**
+   * The comparison completed on the current feed subscription: `seq` is new for every completed sync, and
+   * `heldFrames` is what it covered. Null or absent when there is none: before the first sync of a
+   * subscription, and after a failed sync. `matchesRelay` keeps the older result.
+   */
+  comparison?: { seq: number; heldFrames: number } | null;
+  /** The last sync of this route failed, and none has completed since. */
+  syncFailed?: boolean;
 }
 
 export interface FeedState {
@@ -88,6 +96,9 @@ export interface FeedController {
 }
 
 export const DEFAULT_POLL_MS = 60_000;
+
+/** Numbers every completed comparison. Module-wide, so a rebuilt controller never repeats one. */
+let comparisons = 0;
 
 /** A relay that does not hold the pinned identity is refused, not retried. */
 function refusal(error: unknown): boolean {
@@ -139,6 +150,8 @@ export function createFeedController(
   let pollHandle: unknown = null;
   let workers = new Map<string, Worker>();
   const link = new Map<string, RouteFeedState>();
+  /** Per route: bumped when its subscription starts or ends, so an older sync does not count for the new one. */
+  const subscriptions = new Map<string, number>();
   // Syncs are serialized across routes through one queue, the Space first, so a joiner holds the Space
   // before the Threads that reference it. A hint that arrives mid-sync waits as one trailing sync.
   const queued = new Map<
@@ -238,6 +251,8 @@ export function createFeedController(
         refused: own?.refused ?? [],
         submitStopped: own?.submitStopped ?? null,
         message: own?.message ?? "Not connected.",
+        comparison: own?.comparison ?? null,
+        syncFailed: own?.syncFailed ?? false,
         ...counts(route.replica),
       };
     }),
@@ -264,6 +279,11 @@ export function createFeedController(
     link.set(replica, { ...current, ...patch });
   };
 
+  const resubscribed = (replica: string): void => {
+    subscriptions.set(replica, (subscriptions.get(replica) ?? 0) + 1);
+    setLink(replica, { comparison: null });
+  };
+
   const syncRoute = async (route: CarrierRoute, at: number): Promise<RouteSyncResult> => {
     const sync = syncOptions(syncAbort.signal);
     // A sync that outlives its epoch must not write route state into the next one.
@@ -271,11 +291,18 @@ export function createFeedController(
     const forget = (replica: string): void => {
       if (stopped || at !== epoch) return;
       setLink(replica, { refused: [], submitStopped: null });
+      uncompared(replica);
     };
-    const record = (replica: string, result: RouteSyncResult): void => {
+    const uncompared = (replica: string): void => {
+      if (stopped || at !== epoch) return;
+      setLink(replica, { comparison: null, syncFailed: true });
+    };
+    const record = (replica: string, result: RouteSyncResult, current: boolean): void => {
       if (stopped || at !== epoch) return;
       const submitStopped = result.submitStopped?.reason ?? null;
+      if (current) setLink(replica, { comparison: { seq: ++comparisons, heldFrames: result.heldFrames } });
       setLink(replica, {
+        syncFailed: false,
         matchesRelay: result.matchesRelay,
         refused: [...result.quarantined, ...result.rejected],
         submitStopped,
@@ -283,6 +310,13 @@ export function createFeedController(
       // The subscription message only describes a live connection; any other state keeps its own message.
       if (link.get(replica)?.connection === "live")
         setLink(replica, { message: liveMessage(submitStopped) });
+    };
+    /** One sync of `target`. It counts as a comparison only if the subscription did not change meanwhile. */
+    const compare = async (target: CarrierRoute, failure: (error: unknown) => never): Promise<RouteSyncResult> => {
+      const subscription = subscriptions.get(target.replica);
+      const result = await syncOneRoute(host, target, sync).catch(failure);
+      record(target.replica, result, subscriptions.get(target.replica) === subscription);
+      return result;
     };
     // Each route's worker subscribes on its own socket, so a Thread hint can arrive before the Space has
     // synced even though the queue orders routes that wait together. A Thread merged without its Space
@@ -292,8 +326,10 @@ export function createFeedController(
       if (space) {
         // A paused anchor is not retried from here; the pause belongs to the anchor, this route only waits.
         if (isFull(space.replica)) throw new AnchorPaused();
-        const first = await syncOneRoute(host, space, sync).catch((error: unknown) => {
+        await compare(space, (error: unknown) => {
           forget(space.replica);
+          // This route was not compared either: its sync ends here.
+          uncompared(route.replica);
           if (!capacity(error)) throw error;
           if (!stopped && at === epoch) {
             pauseFull(space.replica, false);
@@ -301,17 +337,14 @@ export function createFeedController(
           }
           throw new AnchorPaused();
         });
-        record(space.replica, first);
         // A reconfigure or stop during the Space pre-sync ends this sync before it dials the next route.
         if (stopped || at !== epoch) throw new Error("feed_reconfigured");
       }
     }
-    const result = await syncOneRoute(host, route, sync).catch((error: unknown) => {
+    return compare(route, (error: unknown) => {
       forget(route.replica);
       throw error;
     });
-    record(route.replica, result);
-    return result;
   };
 
   const drain = (): Promise<void> => {
@@ -454,6 +487,7 @@ export function createFeedController(
         if (!active(worker)) return;
         const subscription = await session.subscribeAvailability();
         if (!active(worker)) return;
+        resubscribed(replica);
         setLink(replica, {
           connection: "live",
           generation: subscription.baseline.generation,
@@ -467,6 +501,7 @@ export function createFeedController(
         });
       } catch (error) {
         if (!active(worker)) return;
+        resubscribed(replica);
         if (refusal(error)) {
           setLink(replica, {
             connection: "refused",

@@ -133,7 +133,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Copy has no visible acknowledgement | only the screen reader hears "Copied" | M3 |
 | Demo role not persisted across launches | the app comes back as the first demo role (labelled "Started this group" since the closing round, "Founder" before) after a relaunch (dev only) | M1b |
 | Expo patch versions behind SDK 58.1 | `npx expo install --check` (2026-11-30, after the ERESOLVE fix) asks for expo ~58.1.0, expo-file-system ~58.0.15 and expo-router ~58.0.33; react and react-dom are not flagged. Not changed in the CI fix, because moving expo needs a dev-build rebuild and a simulator rerun | M1b |
-| Audit relay comparison is a last-result flag | closed in part in the closing round: a Core test now syncs against the local BEAM relay and checks Matches relay Yes, the frontier against the relay's ids, and that a local post or a non-live route no longer reads Yes (`comparisonCurrent`, "Changed since the last comparison"); a No is never softened. shell-kit keeps `matchesRelay` across a failed sync (its `forget` clears refusals only), so the app can only infer staleness from the route being live with nothing pending; a remote change since the last completed sync on a still-live route is not detected | M1b, lattice-shell-kit |
+| Audit relay comparison is a last-result flag | a Core test syncs against the local BEAM relay and checks Matches relay Yes and the frontier against the relay's ids. Since rows 658 and 659, Yes needs a comparison completed on the current feed subscription over as many frames as are held; a No is never softened. Yes still means at the last completed comparison: a change on the relay before the next hint or poll is not seen. The Tauri panel still reads the retained `matchesRelay` | M1b, lattice-shell-kit |
 | Review-round strings not seen on a device | the Archive hint, the copy-failed line and the export write-failed line changed after the simulator runs; the Android export (text as `message`) never ran | M3 |
 | Judge allows `archive_thread` after an archive | a Core test pins it; Thread info hides Archive on `timeline.archived` instead | lattice-client |
 | No successor link or rollover | the Thread replica records no successor; Continue in a new thread and the near-threshold prompt need G-2 | 05 |
@@ -203,6 +203,18 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 ## Log
 
 Newest first.
+
+### 2026-12-24 · fix(treehouse): record what each relay comparison covered (rows 658, 659)
+
+- Matches relay could read Yes before the first sync of a reconnected subscription, and after frames were pulled
+  without a completed comparison; the last sync time moved on a failed Sync now. shell-kit now records each completed
+  comparison (`comparison`: a new number and the frame count) for the current subscription and marks a failed sync.
+  The audit says Yes only over as many frames as are held, and the session stamps only on a new comparison. The check
+  that read route messages for "Sync failed" is gone, so a match with no comparison is never current. `matchesRelay`
+  and `message` keep their meaning for the Tauri shell and the browser starter.
+- Ran: `relay_status.test.mts` (five of its six tests failed before the change; the pause and resume one guards it),
+  the Core suite, `tsc --noEmit`; shell-kit typecheck and boundary check; Tauri shell and browser starter typecheck
+  and tests. Tier: Core. Not run: Simulator, device.
 
 ### 2026-12-24 · test(treehouse-mobile): carry a legacy unsent post through the retried connect (row 662)
 

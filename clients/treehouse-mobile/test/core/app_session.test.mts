@@ -547,12 +547,13 @@ test("audit relay comparison against the local relay: Yes after a sync, not curr
   const { projectAuditView } = await import("../../src/session/projections/audit_view");
   const { viewReplica } = await import("../../src/session/projections/replica_view");
   const view = viewReplica(group.thread.replica, "Treehouse.Thread", group.thread.frames);
-  const route = { replica: group.thread.replica, connection: "live" as const, pending: 0, acked: 0, generation: 3, matchesRelay: true, refused: [], submitStopped: null, message: "" };
-  const shown = (r: typeof route | (Omit<typeof route, "connection"> & { connection: "reconnecting" })) =>
+  const route = { replica: group.thread.replica, connection: "live" as const, pending: 0, acked: 0, generation: 3, matchesRelay: true, refused: [], submitStopped: null, message: "", comparison: { seq: 1, heldFrames: view.frames.length } };
+  const shown = (r: Omit<typeof route, "connection" | "comparison"> & { connection: "live" | "reconnecting"; comparison?: typeof route.comparison }) =>
     auditSections(projectAuditView({ views: [view], feed: { configured: true, routes: [r] } }), { spaceReplica: null, threads: null, name: (k) => k })[0]!.facts.find((f) => f.key === "matchesRelay")!.value;
   assert.equal(shown(route), auditCopy.yes);
   assert.equal(shown({ ...route, pending: 1 }), auditCopy.notCurrent);
   assert.equal(shown({ ...route, connection: "reconnecting" }), auditCopy.notCurrent);
+  assert.equal(shown({ ...route, comparison: undefined }), auditCopy.notCurrent);
   // A "No" is never softened: a relay-refused op stays pending after a completed sync, and syncing would not
   // clear a "changed since" line.
   assert.equal(shown({ ...route, matchesRelay: false, pending: 1 }), auditCopy.no);
