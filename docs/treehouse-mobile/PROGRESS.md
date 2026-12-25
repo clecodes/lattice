@@ -204,6 +204,13 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-24 · test(803): record what a client does with a relay refusal it does not know
+
+- A characterization before the relay starts saying `log_full`: with an unknown reason the route fails, one relay call
+  is made per sync, nothing is acked, the outbox is kept and the pulled frames are kept. It passed before any source
+  change.
+- Ran: that test in `thread_timeline.test.mts`. Tier: Core. Not run: Simulator, device.
+
 ### 2026-12-23 · fix(treehouse-mobile): never turn a paused sync on to leave a Group (rows 666, 635, 733)
 
 - Second review round. A discard no longer pulls while sync is paused: pausing it again afterwards could fail, or be cut
