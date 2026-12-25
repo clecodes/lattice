@@ -159,9 +159,14 @@ defmodule Lattice.Op do
   defp size_exempt?(:tombstone, {:tombstone, _key}), do: true
   defp size_exempt?(:authority, {:revoke, id}), do: is_binary(id)
 
-  defp size_exempt?(:authority, {tag, _role, delegation, _proof})
-       when tag in [:transfer, :succeed],
-       do: is_struct(delegation, Lattice.Authority.Delegation)
+  # The judge refuses a transfer whose tick is not an integer; a succession proof is any term.
+  defp size_exempt?(:authority, {:transfer, role, delegation, tick}),
+    do:
+      is_atom(role) and is_struct(delegation, Lattice.Authority.Delegation) and
+        is_integer(tick) and tick >= 0
+
+  defp size_exempt?(:authority, {:succeed, _role, delegation, _proof}),
+    do: is_struct(delegation, Lattice.Authority.Delegation)
 
   defp size_exempt?(:authority, {:beacon, epoch}), do: is_integer(epoch)
   defp size_exempt?(:authority, {:beacon, epoch, _certificate}), do: is_integer(epoch)

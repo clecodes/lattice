@@ -403,6 +403,8 @@ test("the frame limit never stops taking access away", async () => {
     assert.equal(await authored("authority", ["atom", "revoke"], text("x"), text("extra")), false);
     assert.equal(await authored("authority", ["atom", "revoke"], ["list", [text("x")]]), false);
     assert.equal(await authored("authority", ["atom", "transfer"], ["atom", "admin"], text("x"), ["int", 0]), false);
+    assert.equal(await authored("authority", ["atom", "transfer"], ["atom", "admin"], ["delegation", grant], text("x")), false);
+    assert.equal(await authored("authority", ["atom", "transfer"], text("x"), ["delegation", grant], ["int", 0]), false);
     assert.equal(await authored("command", ["atom", "lock"], text("x")), false);
     assert.equal(await authored("command", ["atom", "lock"]), false);
     assert.equal(await authored("tombstone", ["atom", "tombstone"], text("key")), true);

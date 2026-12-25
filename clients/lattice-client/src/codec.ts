@@ -257,7 +257,9 @@ function sizeExempt(kind: CarrierOpFrame["kind"], body: CarrierTerm): boolean {
       return name === "tombstone" && rest.length === 1;
     case "authority":
       if (name === "revoke") return rest.length === 1 && shape[0] === "bin";
-      if (name === "transfer" || name === "succeed") return rest.length === 3 && shape[1] === "delegation";
+      // The judge refuses a transfer whose tick is not an integer; a succession proof is any term.
+      if (name === "transfer") return rest.length === 3 && shape.join() === "atom,delegation,int";
+      if (name === "succeed") return rest.length === 3 && shape[1] === "delegation";
       return name === "beacon" && (rest.length === 1 || rest.length === 2) && shape[0] === "int";
     case "inbox":
       return rest.length === 1 && (name === "delivered" || name === "response");

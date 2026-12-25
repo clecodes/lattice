@@ -85,6 +85,8 @@ defmodule Lattice.AuthoringLimitAccessTest do
     refute authored?.(:authority, {:revoke, "x", "extra"})
     refute authored?.(:authority, {:revoke, ["x"]})
     refute authored?.(:authority, {:transfer, :admin, "x", 0})
+    refute authored?.(:authority, {:transfer, :admin, ctx.genesis, "x"})
+    refute authored?.(:authority, {:transfer, "x", ctx.genesis, 0})
     refute authored?.(:command, {:lock, "x"})
     refute authored?.(:command, {:remove_member, ["x", "extra"]})
     refute authored?.(:command, {:lock})
