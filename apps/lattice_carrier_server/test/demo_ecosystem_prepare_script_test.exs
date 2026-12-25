@@ -417,6 +417,18 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     assert length(booted()) == 3
   end
 
+  # The relay test below holds an instance port. This holds the health port, the base itself.
+  test "a relay refused for a held health port reports that the port was taken", %{tmp_dir: dir} do
+    {held, port} = hold_instance_port()
+    fixture = prepare!(Path.join(dir, "held"), [], port)
+
+    assert {:error, message} =
+             Slots.try_spawn_node([@pilot, Path.join(fixture, "manifest.json")])
+
+    assert port_taken?(message), message
+    :ok = :gen_tcp.close(held)
+  end
+
   test "a relay booted on a fresh fixture takes one honored op per instance from steward and neighbor and refuses the observer's relay",
        %{tmp_dir: dir} do
     # Another process holds the first instance port of the first base, so the first boot is refused
@@ -859,7 +871,7 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     fn -> Agent.get_and_update(left, fn [next | rest] -> {next, rest} end) end
   end
 
-  # A held port whose base, one below, still leaves room for the other relay ports.
+  # A held port low enough that it, or the base one below it, still leaves room for the other relay ports.
   defp hold_instance_port do
     {:ok, held} = :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}])
     {:ok, port} = :inet.port(held)
