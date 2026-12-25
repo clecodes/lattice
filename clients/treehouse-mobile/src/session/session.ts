@@ -267,6 +267,11 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
   let myKey: string | null = null;
   let lastSyncMs: number | null = null;
   let lastSyncMark = "";
+  /**
+   * Routes whose last sync failed (row 662). Held here because a restarted or reconfigured link has no outcome
+   * to report until its first sync ends.
+   */
+  const failedRoutes = new Set<string>();
   const views = new Map<string, { count: number; view: ReplicaView }>();
   /** Per Thread: the inputs its timeline was last projected from, so an untouched thread is not re-projected. */
   const timelineInputs = new Map<string, { view: ReplicaView; outbox: number; acked: number; route: string; read: ReadonlySet<string>; key: string | null; timeline: ThreadTimeline }>();
@@ -345,6 +350,13 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     if (mark === lastSyncMark) return;
     lastSyncMark = mark;
     lastSyncMs = ports.clock.now();
+  };
+
+  const rememberFailures = (state: FeedState): void => {
+    for (const r of state.routes) {
+      if (r.syncFailed === true) failedRoutes.add(r.replica);
+      else if (r.syncFailed === false) failedRoutes.delete(r.replica);
+    }
   };
 
   const build = (state: FeedState, previous: ReadModels | null): ReadModels => {
@@ -438,7 +450,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
       status,
       group: projectGroupSummary({ space, myKey }),
       linkStatus: projectLinkStatus({
-        feed: state,
+        feed: { ...state, routes: state.routes.map((r) => ({ ...r, syncFailed: failedRoutes.has(r.replica) })) },
         space: space?.replica ?? null,
         syncEnabled: local.setting("syncEnabled"),
         waiting,
@@ -476,7 +488,10 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
 
   /** Recompute every read model from its inputs, keeping each unchanged one identical, then publish. */
   const recompute = (linkState?: FeedState): void => {
-    if (linkState) stampSync(linkState);
+    if (linkState) {
+      stampSync(linkState);
+      rememberFailures(linkState);
+    }
     const next = build(linkState ?? models.link, models);
     if (next === models) return;
     models = next;

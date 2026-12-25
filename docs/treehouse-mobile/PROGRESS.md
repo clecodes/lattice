@@ -204,6 +204,18 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-25 · fix(treehouse): publish each relay outcome and keep the last failure (rows 658, 659, 662)
+
+- Review of the entries below. A failed or unmatched route sync now reaches the screen at once, not when the other
+  routes of a Sync now finish, and the Thread sync that follows a Space pull publishes its success. A reconfigure
+  drops the old route state before anything can publish it, so it no longer moves the last sync time. A failed route
+  still reads "Connected, last sync failed" after sync is paused and resumed or the routes are saved again, until a
+  sync of it completes; the session holds that, so a relaunched app starts without it. A stopped shell-kit snapshot
+  now lists the refusals that its counts use.
+- Ran: `relay_status.test.mts` (the seven new tests failed before the change; 19 of 19 after), the Core suite (635 of
+  635), `tsc --noEmit`; shell-kit typecheck and boundary check; Tauri shell and browser starter typecheck and tests.
+  Tier: Core. Not run: Simulator, device; the production `createFeedRelayLink` over a real socket.
+
 ### 2026-12-25 · test(treehouse-mobile): cover the comparison reset on a new subscription (row 658)
 
 - Test only; no source change. Review found that removing the comparison reset at subscribe left the Core suite green.

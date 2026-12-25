@@ -6,17 +6,23 @@ import type { RelayLink, RouteConfig } from "../../src/session/ports";
 import type { SessionHost } from "../../src/session/session";
 
 // A RelayLink over shell-kit's real feed controller, with one in-process FakeRelay per replica in place
-// of the socket (the Tauri shell's test/feed.ts pattern). The availability subscription never hints, so
-// every sync is the baseline sync on start or an explicit syncNow. Route state (live, refused,
+// of the socket (the Tauri shell's test/feed.ts pattern). The availability subscription hints and the poll
+// ticks only when a test says so, so otherwise every sync is the baseline sync or an explicit syncNow. Route state (live, refused,
 // submitStopped) is therefore shell-kit's own, never written by this file.
 
 class SilentHints implements CarrierAvailabilitySubscription {
   readonly baseline: CarrierAvailability = { generation: 1, frontier: [], frontierTruncated: false };
+  private resolve: ((hint: CarrierAvailability) => void) | null = null;
   private reject: ((error: unknown) => void) | null = null;
   next(): Promise<CarrierAvailability> {
-    return new Promise((_resolve, reject) => {
+    return new Promise((resolve, reject) => {
+      this.resolve = resolve;
       this.reject = reject;
     });
+  }
+  hint(generation: number) {
+    this.resolve?.({ ...this.baseline, generation });
+    this.resolve = null;
   }
   async unsubscribe() {
     this.fail();
@@ -37,6 +43,10 @@ export interface FakeFeed {
   drop(replica: string): void;
   /** Hold this replica's next feed connects until the returned release is called. */
   holdConnect(replica: string): () => void;
+  /** Send the open subscriptions of this replica one availability hint. */
+  hint(replica: string): void;
+  /** Run one poll tick of every running feed. */
+  poll(): void;
 }
 
 export function createFakeFeed(): FakeFeed {
@@ -52,6 +62,8 @@ export function createFakeFeed(): FakeFeed {
   };
   const subscriptions = new Map<string, Set<SilentHints>>();
   const gates = new Map<string, Promise<void>>();
+  const ticks = new Set<() => void>();
+  let generation = 1;
   return {
     clock,
     relays,
@@ -63,6 +75,13 @@ export function createFakeFeed(): FakeFeed {
         gates.delete(replica);
         release();
       };
+    },
+    hint(replica) {
+      generation++;
+      for (const hints of subscriptions.get(replica) ?? []) hints.hint(generation);
+    },
+    poll() {
+      for (const tick of ticks) tick();
     },
     drop(replica) {
       for (const hints of subscriptions.get(replica) ?? []) hints.fail();
@@ -90,7 +109,10 @@ export function createFakeFeed(): FakeFeed {
             subscriptions.get(route.replica)!.add(hints);
             return { subscribeAvailability: async () => hints, close: () => hints.fail() };
           },
-          pollMs: 0,
+          timers: {
+            set: (fn) => (ticks.add(fn), fn),
+            clear: (fn) => ticks.delete(fn as () => void),
+          },
           autosyncOnMount: true,
           onState,
         });

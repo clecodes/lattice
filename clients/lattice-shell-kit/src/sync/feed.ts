@@ -55,7 +55,10 @@ export interface RouteFeedState {
    * subscription, and after a failed sync. `matchesRelay` keeps the older result.
    */
   comparison?: { seq: number; heldFrames: number } | null;
-  /** The last sync of this route failed, and none has completed since. */
+  /**
+   * The last sync of this route failed, and none has completed since. Absent when this controller has no
+   * outcome for the route (before its first sync, after a reconfigure, once stopped): the last one still stands.
+   */
   syncFailed?: boolean;
 }
 
@@ -250,11 +253,12 @@ export function createFeedController(
         connection: own?.connection ?? "idle",
         generation: own?.generation ?? null,
         matchesRelay: own?.matchesRelay ?? null,
-        refused: own?.refused ?? [],
+        // Kept when stopped: `counts` still reads it, so the list and the counts agree.
+        refused: link.get(route.replica)?.refused ?? [],
         submitStopped: own?.submitStopped ?? null,
         message: own?.message ?? "Not connected.",
         comparison: own?.comparison ?? null,
-        syncFailed: own?.syncFailed ?? false,
+        ...(own?.syncFailed === undefined ? {} : { syncFailed: own.syncFailed }),
         ...counts(route.replica),
       };
     }),
@@ -316,8 +320,17 @@ export function createFeedController(
     /** One sync of `target`. It counts as a comparison only if the subscription did not change meanwhile. */
     const compare = async (target: CarrierRoute, failure: (error: unknown) => never): Promise<RouteSyncResult> => {
       const subscription = subscriptions.get(target.replica);
-      const result = await syncOneRoute(host, target, sync).catch(failure);
+      // A failure or a mismatch is published at once: a caller that waits for other routes too (Sync now) would
+      // leave an older match on screen meanwhile. A match is published by the caller.
+      const result = await syncOneRoute(host, target, sync).catch((error: unknown) => {
+        try {
+          return failure(error);
+        } finally {
+          emit();
+        }
+      });
       record(target.replica, result, subscriptions.get(target.replica) === subscription);
+      if (!result.matchesRelay) emit();
       return result;
     };
     // Each route's worker subscribes on its own socket, so a Thread hint can arrive before the Space has
@@ -372,10 +385,7 @@ export function createFeedController(
         waiter.resolve(result);
         if (host.isAnchor(replica) && result.pulledFrames > 0 && waiter.epoch === epoch && !stopped)
           for (const thread of routes().filter((r) => !host.isAnchor(r.replica) && !isFull(r.replica)))
-            request(thread.replica).catch((error: unknown) => {
-              failed(thread.replica, "Sync failed", error);
-              emit();
-            });
+            unattended(thread.replica, "Sync failed");
       } catch (error) {
         const dependent = error instanceof AnchorPaused;
         if ((dependent || capacity(error)) && waiter.epoch === epoch && !stopped && !isFull(replica)) {
@@ -409,18 +419,22 @@ export function createFeedController(
     return promise;
   };
 
+  /** A sync that no caller waits for (poll, follow-up after the anchor) publishes its own outcome. */
+  const unattended = (replica: string, what: string): void => {
+    request(replica).then(
+      () => emit(),
+      (error: unknown) => {
+        failed(replica, what, error);
+        emit();
+      },
+    );
+  };
+
   const startPoll = (): void => {
     if (pollMs <= 0 || pollHandle !== null) return;
     pollHandle = timers.set(() => {
       if (stopped) return;
-      for (const route of routes().filter((r) => !isFull(r.replica)))
-        request(route.replica).then(
-          () => emit(),
-          (error: unknown) => {
-            failed(route.replica, "Poll sync failed", error);
-            emit();
-          },
-        );
+      for (const route of routes().filter((r) => !isFull(r.replica))) unattended(route.replica, "Poll sync failed");
     }, pollMs);
   };
 
@@ -674,6 +688,8 @@ export function createFeedController(
       if (stopped) return;
       const wasRunning = running;
       epoch++;
+      // The subscriptions of this state are closing: nothing published from here on may show their comparisons.
+      link.clear();
       // Stop the poll before waiting: a tick during a slow drain would keep refilling the queue.
       stopPoll();
       await teardown();

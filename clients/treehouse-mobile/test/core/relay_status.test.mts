@@ -360,3 +360,178 @@ test("a Thread whose sync ends in the Space pre-sync says it failed (rows 659, 6
     await s.session.close();
   }
 });
+
+for (const [name, spoil, failed] of [
+  [
+    "fails",
+    (relay: import("@treetopdevs/lattice-shell-kit/testing").FakeRelay) => {
+      relay.connect = () => {
+        throw new Error("carrier websocket closed");
+      };
+    },
+    true,
+  ],
+  [
+    "does not match",
+    (relay: import("@treetopdevs/lattice-shell-kit/testing").FakeRelay) => {
+      const ids = relay.advertisedIds.bind(relay);
+      relay.advertisedIds = () => [...ids(), "advertised-and-never-served"];
+    },
+    false,
+  ],
+] as const) {
+  test(`a Space sync that ${name} is shown while the Thread sync is still in flight (rows 658, 662)`, async () => {
+    const { relay: relayCopy } = await import("../../src/ui/strings");
+    const { relayRows } = await import("../../src/ui/group_view");
+    const s = await setup();
+    const space = s.group.space.replica;
+    const hold = holdAdvertise(s.relay);
+    try {
+      spoil(s.feed.relay(space));
+      const pending = s.session.syncNow();
+      await until(() => hold.held.length === 1, "the held Thread sync");
+      const audited = s.session.read().audit.replicas.find((r) => r.replica === space)!;
+      assert.equal(audited.matchesRelay === true && audited.comparisonCurrent, false, "no standing Yes");
+      if (failed) {
+        const row = relayRows(s.session.read().linkStatus, null, space).find((r) => r.replica === space)!;
+        assert.equal(row.connection, relayCopy.syncFailed);
+      }
+      hold.releaseAll();
+      assert.ok((await pending).ok);
+    } finally {
+      hold.releaseAll();
+      await s.session.close();
+    }
+  });
+}
+
+test("changing the routes during a poll stamps no sync and shows no closed comparison (rows 658, 659)", async () => {
+  const { loopbackRoutes } = await import("../support/fake_feed_link");
+  const s = await setup();
+  const space = s.group.space.replica;
+  const hold = holdAdvertise(s.feed.relay(space));
+  try {
+    s.feed.poll();
+    await until(() => hold.held.length === 1, "the held Space poll");
+    s.clock.advance(60_000);
+    const changed = s.link.configure(loopbackRoutes([space], s.group.members[0]!.realm));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(s.lastSync(), START, "no route compared since");
+    assert.equal(s.session.read().audit.replicas.find((r) => r.replica === space)!.comparisonCurrent, false);
+    hold.releaseOne();
+    await until(() => hold.held.length === 1, "the first sync of the new route set");
+    assert.equal(s.lastSync(), START);
+    hold.releaseAll();
+    await changed;
+    await until(() => s.lastSync() === START + 60_000, "the new comparison");
+  } finally {
+    hold.releaseAll();
+    await s.session.close();
+  }
+});
+
+test("a Thread that recovers after a Space pull says so at once (rows 659, 662)", async () => {
+  const { authorTreehouseIssueInvitation } = await import("@treetopdevs/lattice-client");
+  const { testIdentity } = await import("../support/group_fixture");
+  const { relay: relayCopy } = await import("../../src/ui/strings");
+  const s = await setup();
+  try {
+    const connect = s.relay.connect.bind(s.relay);
+    s.relay.connect = () => {
+      throw new Error("carrier websocket closed");
+    };
+    assert.ok((await s.session.syncNow()).ok);
+    assert.equal(s.row().connection, relayCopy.syncFailed);
+    s.relay.connect = connect;
+    s.clock.advance(60_000);
+    const issued = await authorTreehouseIssueInvitation({
+      signer: s.group.admin.signer,
+      replica: s.group.space.replica,
+      frames: s.group.space.frames,
+      threadFrames: { [s.thread]: s.group.thread.frames },
+      routes: [{ replica: s.thread }],
+      recipient: testIdentity("newcomer").pubkey,
+    });
+    s.feed.seed(s.group.space.replica, [issued.frame]);
+    s.feed.hint(s.group.space.replica);
+    await until(() => (s.route().comparison ?? null) !== null, "the follow-up Thread sync");
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(s.row().connection, relayCopy.connection.live);
+    assert.equal(s.audited().comparisonCurrent, true);
+    assert.equal(s.lastSync(), START + 60_000);
+  } finally {
+    await s.session.close();
+  }
+});
+
+for (const [name, restart] of [
+  [
+    "pausing and resuming sync",
+    async (s: Awaited<ReturnType<typeof setup>>) => {
+      assert.ok((await s.session.goOffline()).ok);
+      assert.ok((await s.session.goOnline()).ok);
+    },
+  ],
+  [
+    "saving the routes again",
+    async (s: Awaited<ReturnType<typeof setup>>) => {
+      const { loopbackRoutes } = await import("../support/fake_feed_link");
+      await s.link.configure(loopbackRoutes([s.group.space.replica, s.thread], s.group.members[0]!.realm));
+    },
+  ],
+] as const) {
+  test(`${name} keeps the last failure until a sync completes (row 662)`, async () => {
+    const { relay: relayCopy } = await import("../../src/ui/strings");
+    const s = await setup();
+    let release = () => {};
+    try {
+      const connect = s.relay.connect.bind(s.relay);
+      s.relay.connect = () => {
+        throw new Error("carrier websocket closed");
+      };
+      assert.ok((await s.session.syncNow()).ok);
+      s.relay.connect = connect;
+      const hold = holdAdvertise(s.relay);
+      release = hold.releaseAll;
+      await restart(s);
+      await until(() => s.route().connection === "live" && hold.held.length === 1, "the first sync after");
+      assert.equal(s.row().connection, relayCopy.syncFailed);
+      hold.releaseAll();
+      await until(() => s.row().connection === relayCopy.connection.live, "the completed sync");
+    } finally {
+      release();
+      await s.session.close();
+    }
+  });
+}
+
+test("a stopped link reports the refusals its counts use", async () => {
+  const s = await setup();
+  let release = () => {};
+  try {
+    assert.ok((await s.session.goOffline()).ok);
+    const posted = await s.session.postMessage(s.thread, "refused by the relay");
+    assert.ok(posted.ok);
+    const id = posted.value.id;
+    s.relay.forced.set(id, "rejected");
+    assert.ok((await s.session.goOnline()).ok);
+    assert.ok((await s.session.syncNow()).ok);
+    assert.equal(s.route().refused.length, 1);
+    // As a profile written by an older client: the refused id is also in the saved acknowledged set.
+    await s.store.mergeSync(s.thread, [], [id]);
+    const held = holdAdvertise(s.relay);
+    release = held.releaseAll;
+    const pending = s.session.syncNow();
+    await until(() => held.held.length === 1, "the held sync");
+    assert.ok((await s.session.goOffline()).ok);
+    held.releaseAll();
+    const outcome = await pending;
+    assert.ok(outcome.ok);
+    const route = outcome.value.routes.find((r) => r.replica === s.thread)!;
+    assert.equal(route.pending, 1);
+    assert.deepEqual(route.refused.map(([refused]) => refused), [id]);
+  } finally {
+    release();
+    await s.session.close();
+  }
+});
