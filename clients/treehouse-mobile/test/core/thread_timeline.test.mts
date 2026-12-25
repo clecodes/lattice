@@ -82,6 +82,13 @@ test("message delivery: saved, sending, on_relay, relay_refused, stopped", async
     assert.equal(route.submitStopped, "read_only", "shell-kit reports the stop");
     assert.equal(delivery(third.value.id), "stopped");
     assert.equal(delivery(first.value.id), "on_relay", "an acked message stays on relay");
+
+    // A full log (log_full) stops submission the same way.
+    relay.errors.set("*", "log_full");
+    await link.syncNow();
+    const full = link.state().routes.find((r) => r.replica === group.thread.replica)!;
+    assert.equal(full.submitStopped, "log_full", "shell-kit reports the full log as a stop");
+    assert.equal(delivery(third.value.id), "stopped");
   } finally {
     await session.close();
   }

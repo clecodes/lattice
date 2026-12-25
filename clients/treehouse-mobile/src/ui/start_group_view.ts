@@ -13,6 +13,7 @@ export type StartRefusal =
   | "unavailable"
   | "key_claimed"
   | "read_only"
+  | "log_full"
   | "unreachable"
   | "refused"
   | "group_exists"

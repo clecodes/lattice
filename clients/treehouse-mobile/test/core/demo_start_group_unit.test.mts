@@ -340,6 +340,15 @@ test("read_only while relaying stops at thread_claimed and Continue finishes wit
   }
 });
 
+test("log_full while relaying stops with its own line, not the read_only one", async () => {
+  const a = await phone();
+  a.slots.failNext = "log_full";
+  const view = await a.port.start("Garden");
+  assert.equal(view.step, "thread_claimed");
+  assert.equal(view.refusal, "log_full");
+  assert.equal(startScreen(view, START_GROUP_COPY).refusal, "The relay\u0027s log is full. What it already took stays.");
+});
+
 test("cancel is offered only before the Space claim", async () => {
   const a = await phone();
   a.relay.nextClaims.push(reply(503, { error: "full" }));

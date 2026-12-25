@@ -46,7 +46,7 @@ export interface RelayCopyCheck {
  * `relay_differs`: a later route's own advertise listed an id this phone lacks after an earlier route was sent
  * (row 680); nothing is sent on that route or after it, and what earlier routes took stays.
  */
-export type SendCopyStop = "read_only" | "unavailable" | "rate_limited" | "pending" | "rejected" | "relay_differs";
+export type SendCopyStop = "read_only" | "log_full" | "unavailable" | "rate_limited" | "pending" | "rejected" | "relay_differs";
 
 export interface SendCopyRouteResult {
   replica: string;
@@ -246,7 +246,7 @@ export async function checkRelayCopy(ctx: SendCopyContext): Promise<Outcome<Rela
 
 /**
  * Check again, then send. `relay_differs` and `nothing_to_send` refuse with nothing sent on any route. A relay
- * stop (read_only, unavailable, rate_limited past the retry bound, a pending or refused frame, or a later route
+ * stop (read_only, log_full, unavailable, rate_limited past the retry bound, a pending or refused frame, or a later route
  * that now differs after earlier routes sent frames) ends the run and is reported in `stopped`; what the relay
  * took stays.
  */
@@ -309,7 +309,7 @@ export async function sendHeldCopy(
               await ctx.sleep(STALL_SLEEP_MS);
               continue;
             }
-            if (reason === "read_only" || reason === "unavailable") stop = reason;
+            if (reason === "read_only" || reason === "log_full" || reason === "unavailable") stop = reason;
             else if (reason === "malformed") stop = "rejected";
             else throw error;
             break;

@@ -80,7 +80,7 @@ export interface RelayCopyRouteFacts {
   missingOnRelay: number;
 }
 export interface RelayCopyStopFacts {
-  reason: "read_only" | "unavailable" | "rate_limited" | "pending" | "rejected" | "relay_differs";
+  reason: "read_only" | "log_full" | "unavailable" | "rate_limited" | "pending" | "rejected" | "relay_differs";
   acceptedBeforeStop: number;
 }
 
@@ -120,6 +120,9 @@ export function relayCopySameLine(unrouted = 0): string {
   return unrouted === 0 ? RELAY_COPY.same : `The relay already holds everything this phone holds on its routes. Nothing to send. ${relayCopyUnroutedLine(unrouted)}`;
 }
 
+/** Row 803: the relay's entry or byte cap. It says nothing about this phone's key. */
+const LOG_FULL = "The relay's log is full. What it already took stays.";
+
 /** The result line: everything held is on the relay, or why the send stopped. */
 export function relayCopyResultLine(sent: number, complete: boolean, stopped: RelayCopyStopFacts | null, unrouted = 0): string {
   const line = relayCopySendLine(sent, complete, stopped, unrouted > 0);
@@ -135,6 +138,8 @@ function relayCopySendLine(sent: number, complete: boolean, stopped: RelayCopySt
         return stopped.acceptedBeforeStop === 0
           ? "The relay took nothing from this phone. This phone's key may not be listed for sending, its share may be used up, or the relay may be full. Its operator can say which."
           : `The relay stopped taking more after ${stopped.acceptedBeforeStop} ${stopped.acceptedBeforeStop === 1 ? "item" : "items"}. It may be full, or this key's share may be used up. What it took stays.`;
+      case "log_full":
+        return LOG_FULL;
       case "unavailable":
         return "The relay could not save what was sent. Try again later.";
       case "rate_limited":
@@ -219,6 +224,7 @@ export const START_GROUP_COPY: StartGroupCopy = {
     unavailable: "The demo relay could not save this right now. Your progress is saved. Try again later.",
     key_claimed: "This key already started a group on this relay. Demo slots are never given back.",
     read_only: START_READ_ONLY,
+    log_full: LOG_FULL,
     unreachable: "Could not reach the demo relay. Your progress is saved.",
     refused: "The demo relay turned this request away.",
     group_exists: "This phone already has a group or is joining one.",

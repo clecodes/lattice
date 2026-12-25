@@ -77,7 +77,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Row 638: a referenced Thread this phone never holds | removeMember and changeModerator refuse `thread_not_available` while any Thread the Space references is not held with frames, and the Person screen hides Remove and Make moderator; if that Thread can never be pulled (no route, relay lost it), the block is permanent and "Sync and try again" does not help | row 638 follow-up |
 | Row 625: stale "On relay" marks after a relay loss | `acked` never shrinks, so after a relay wipe this phone's posts still read "On relay" until the relay holds them again; fixing it means changing shell-kit's ack semantics | row 625 follow-up |
 | Row 625: Re-sync against an emptied relay | Re-sync opens a fresh store that verifies as empty and saves its pointer, so the person sees an empty group while the old store stays on disk untouched; the relay-loss copy never points to Re-sync | row 625 follow-up |
-| Row 625: read_only is ambiguous | the phone cannot tell "no submit access" from "demo budget used up" or "relay full"; with nothing accepted in this run the line now names all three (review round 1), so it is no longer wrong, only vague | row 625 follow-up (a typed relay reason needs an apps/ change) |
+| Row 625: read_only is ambiguous | the phone cannot tell "no submit access" from "demo budget used up" or a demo ceiling; with nothing accepted in this run the line names the possibilities (review round 1). A log at the relay's general entry or byte cap answers `log_full` instead (row 803) | row 625 follow-up (typed reasons for the demo refusals) |
 | Row 625: own-key demo budget | under "This phone's key" the 32 KiB budget per admitted key stops a larger reseed part way (`read_only` after some accepted); honest, but not a full reseed | row 625 |
 | Row 625: a stale copy reseeds a smaller set | a phone that missed ops sends what it holds and cannot know it is not the whole history; the copy says so and never claims completeness | Plan 177 AF-1 |
 | Row 758: someone who admitted others can't be removed | a newcomer's General grant is chained from the admin who admitted them, so removing that admin later is refused `grant_has_dependents`; and an admin whose own General access is missing or leased is refused `thread_key_unavailable` for a recipient that needs a new grant | row 814 |
@@ -203,6 +203,14 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 ## Log
 
 Newest first.
+
+### 2026-12-24 · feat(803): a full log has its own reason on the client
+
+- `log_full` stops submission like `read_only` (shell-kit), shows My posts as stopped, and gives Send copy and Start a
+  group their own line: "The relay's log is full. What it already took stays." This phone's key state is unchanged.
+  The server does not send it yet in this commit.
+- Ran: the new cases failed first (3 of 3), then passed; `tsc --noEmit`; shell-kit `typecheck` and `check`. The
+  real-relay cases of `relay_reseed` are left to the full Core run. Tier: Core. Not run: Simulator, device.
 
 ### 2026-12-24 · test(803): record what a client does with a relay refusal it does not know
 

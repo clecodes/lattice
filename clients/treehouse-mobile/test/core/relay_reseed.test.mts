@@ -412,6 +412,20 @@ test("the relay stops taking after some frames: read_only after accepted is repo
   assert.deepEqual(phone.feed.relay(group.thread.replica).judged, []);
 });
 
+test("a full log stops the send with its own line, and what the relay took stays", async () => {
+  const { relayCopyResultLine } = await import("../../src/demo/copy");
+  const group = await buildGroup({ members: 1 });
+  const phone = await fakePhone(group);
+  const order = causalOrder(group.space.frames);
+  phone.feed.relay(group.space.replica).errors.set(order[2]!.id, "log_full");
+  const sent = await phone.session.sendHeldCopyToRelay();
+  assert.ok(sent.ok, JSON.stringify(sent));
+  if (!sent.ok) return;
+  assert.deepEqual(sent.value.stopped, { replica: group.space.replica, reason: "log_full", acceptedBeforeStop: 2 });
+  assert.deepEqual(relayIds(phone, group.space.replica), ids(order.slice(0, 2)), "what it took stays");
+  assert.equal(relayCopyResultLine(0, false, sent.value.stopped), "The relay\u0027s log is full. What it already took stays.");
+});
+
 test("unavailable stops and says so", async () => {
   const group = await buildGroup({ members: 1 });
   const phone = await fakePhone(group);
