@@ -400,11 +400,23 @@ defmodule Lattice.Carrier.WebSocket do
     end
   end
 
-  defp read_pages(conn, kind, initial) do
-    read_pages(conn, kind, initial, %{cursor: nil, chunks: [], seen: MapSet.new(), pages: 0})
+  # Row 803: the log changed between two pages, so the peer refused the cursor. The read starts
+  # again from the first page, holding nothing, at most twice.
+  defp read_pages(conn, kind, initial, attempts \\ 3) do
+    case read_pages_once(conn, kind, initial) do
+      {:error, {:peer_error, "stale_cursor"}} when attempts > 1 ->
+        read_pages(conn, kind, initial, attempts - 1)
+
+      result ->
+        result
+    end
   end
 
-  defp read_pages(conn, kind, initial, state) do
+  defp read_pages_once(conn, kind, initial) do
+    next_page(conn, kind, initial, %{cursor: nil, chunks: [], seen: MapSet.new(), pages: 0})
+  end
+
+  defp next_page(conn, kind, initial, state) do
     envelope = if state.cursor, do: Map.put(initial, :cursor, state.cursor), else: initial
 
     with {:ok, response} <- request(conn, envelope),
@@ -430,7 +442,7 @@ defmodule Lattice.Carrier.WebSocket do
             pages: state.pages + 1
           }
 
-          read_pages(conn, kind, initial, next)
+          next_page(conn, kind, initial, next)
       end
     end
   end
