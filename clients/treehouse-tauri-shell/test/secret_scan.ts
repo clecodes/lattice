@@ -17,10 +17,13 @@ console.log("  ✓ an op-id key that spells a secret word is not flagged");
 assert.throws(() => scan({ [id]: { signingKey: "k" } }), /field names/);
 console.log("  ✓ a secret-looking field under an op-id key is still flagged");
 
-for (const key of [id.slice(0, 42), `${id}A`, `${id.slice(0, 42)}.`]) {
+// The last two are 43 characters: an ending no canonical encoding has, and a character outside base64url.
+const ending = `${id.slice(0, 42)}B`;
+const alphabet = `${id.slice(0, 20)}.${id.slice(21)}`;
+for (const key of [id.slice(0, 42), `${id}A`, `${id.slice(0, 42)}.`, ending, alphabet]) {
   assert.throws(() => scan({ [key]: "x" }), /field names/, `${key.length} characters`);
 }
-console.log("  ✓ 42 characters, 44 characters and a non-base64url key are flagged");
+console.log("  ✓ 42 characters, 44 characters, a non-canonical ending and non-base64url keys are flagged");
 
 assertScannerDetects("needle");
 console.log("  ✓ the scanner still detects a planted needle and field");

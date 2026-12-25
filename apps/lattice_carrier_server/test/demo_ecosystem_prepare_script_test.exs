@@ -365,8 +365,8 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     base = Path.join(dir, "relay")
     boot = fake_boot([{:error, @taken}, {:ok, :node}])
 
-    assert boot_relay!(base, port: fn -> 4000 end, boot: boot) == {base <> "-2", :node}
-    assert booted() == [{base <> "-1", 4000}, {base <> "-2", 4000}]
+    assert boot_relay!(base, port: counting_port(), boot: boot) == {base <> "-2", :node}
+    assert booted() == [{base <> "-1", 4001}, {base <> "-2", 4002}]
   end
 
   test "a relay boot that fails for another reason is tried once", %{tmp_dir: dir} do
@@ -530,6 +530,16 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
   end
 
   # --- helpers ------------------------------------------------------------------------------
+
+  # A different port on every draw, so a retry that reused one shows.
+  defp counting_port do
+    drawn = :counters.new(1, [])
+
+    fn ->
+      :counters.add(drawn, 1, 1)
+      4000 + :counters.get(drawn, 1)
+    end
+  end
 
   @check Path.expand("../../../scripts/demo_fixture_check.exs", __DIR__)
 
