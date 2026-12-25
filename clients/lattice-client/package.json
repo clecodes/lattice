@@ -16,7 +16,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "s=0; npm run treehouse || s=1; npm run member:continuity || s=1; npm run conformance || s=1; exit $s",
+    "test": "node test/run_suites.mjs treehouse member:continuity conformance",
     "portable:frames": "tsx --test test/portable_frames.ts && node --stack-size=250 --import tsx test/portable_delegation_chain.ts",
     "conformance": "tsx test/conformance.ts && npm run portable:frames && npm run continuation:codec && npm run continuation:authoring && tsx test/lifecycle.ts",
     "continuation:codec": "tsx test/continuation_codec.ts",
