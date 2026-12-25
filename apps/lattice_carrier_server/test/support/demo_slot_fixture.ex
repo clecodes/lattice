@@ -199,6 +199,13 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
     Map.merge(seen, %{port: port, os_pid: os_pid, token: token})
   end
 
+  @doc "`spawn_node/2`, returning a node that did not become ready as `{:error, message}`."
+  def try_spawn_node(script_args, wait \\ []) do
+    {:ok, spawn_node(script_args, wait)}
+  rescue
+    error in ExUnit.AssertionError -> {:error, error.message}
+  end
+
   defp await(_port, seen, []), do: seen
 
   defp await(port, seen, waiting) do

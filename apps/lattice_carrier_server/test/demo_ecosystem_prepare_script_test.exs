@@ -357,15 +357,66 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     refute File.exists?(Path.join(old, "public_seeds"))
   end
 
+  # Row 820: `free_port/0` probes one port and closes it, and the relay binds it and the next five
+  # later, so another process can take one in between.
+  @taken "node exited (1) before ready:\nPILOT_REFUSED {:listener_failed, :eaddrinuse}"
+
+  test "a relay boot that lost its port is prepared again in a new directory", %{tmp_dir: dir} do
+    base = Path.join(dir, "relay")
+    boot = fake_boot([{:error, @taken}, {:ok, :node}])
+
+    assert boot_relay!(base, port: fn -> 4000 end, boot: boot) == {base <> "-2", :node}
+    assert booted() == [{base <> "-1", 4000}, {base <> "-2", 4000}]
+  end
+
+  test "a relay boot that fails for another reason is tried once", %{tmp_dir: dir} do
+    for message <- [
+          "node exited (1) before ready:\nPILOT_REFUSED :bad_manifest",
+          "node exited (1) before ready:\n** (RuntimeError) eaddrinuse",
+          "node never became ready ([:pilot]):\nPILOT_REFUSED :eaddrinuse"
+        ] do
+      boot = fake_boot([{:error, message}, {:ok, :node}])
+
+      assert_raise ExUnit.AssertionError, fn ->
+        boot_relay!(Path.join(dir, "relay"), port: fn -> 4000 end, boot: boot)
+      end
+
+      assert length(booted()) == 1
+    end
+  end
+
+  test "a relay boot gives up on the third taken port", %{tmp_dir: dir} do
+    boot = fake_boot(List.duplicate({:error, @taken}, 3) ++ [{:ok, :node}])
+
+    error =
+      assert_raise ExUnit.AssertionError, fn ->
+        boot_relay!(Path.join(dir, "relay"), port: fn -> 4000 end, boot: boot)
+      end
+
+    assert error.message == @taken
+    assert length(booted()) == 3
+  end
+
+  test "a relay refused for a held port reports that the port was taken", %{tmp_dir: dir} do
+    {:ok, held} = :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}])
+    {:ok, port} = :inet.port(held)
+    fixture = prepare!(Path.join(dir, "held"), [], port)
+
+    assert {:error, message} =
+             Slots.try_spawn_node([@pilot, Path.join(fixture, "manifest.json")])
+
+    assert port_taken?(message), message
+    :ok = :gen_tcp.close(held)
+  end
+
   test "a relay booted on a fresh fixture takes one honored op per instance from steward and neighbor and refuses the observer's relay",
        %{tmp_dir: dir} do
-    fixture = prepare!(Path.join(dir, "relay"))
+    {fixture, node} = boot_relay!(Path.join(dir, "relay"))
     summary = fixture |> Path.join("demo-endpoints.json") |> File.read!() |> Jason.decode!()
     steward = identity_of(fixture, "participant_steward", "demo-steward")
     neighbor = identity_of(fixture, "participant_neighbor", "demo-neighbor")
     observer = identity_of(fixture, "participant_observer", "demo-observer")
 
-    node = Slots.spawn_node([@pilot, Path.join(fixture, "manifest.json")])
     endpoints = Map.new(summary["endpoints"], &{&1["name"], &1})
     thread_replica = endpoints["treehouse_thread"]["replica"]
 
@@ -718,12 +769,62 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     assert entrypoint =~ ~s|PREP_ARGS+=("--reset-token=${DEMO_FIXTURE_RESET_TOKEN}")|
   end
 
-  defp prepare!(dir, extra \\ []) do
+  defp prepare!(dir, extra \\ [], port \\ free_port()) do
     {output, status} =
-      Slots.run_script(@prepare, ["--dir", dir, "--base-port", "#{free_port()}"] ++ extra)
+      Slots.run_script(@prepare, ["--dir", dir, "--base-port", "#{port}"] ++ extra)
 
     assert status == 0, output
     dir
+  end
+
+  # Prepares and boots a relay, again when a port was taken between the probe and the bind. Each
+  # attempt has its own directory: a prepared one refuses another base port.
+  defp boot_relay!(dir, opts \\ []) do
+    port = Keyword.get(opts, :port, &free_port/0)
+    boot = Keyword.get(opts, :boot, &boot_relay/2)
+    boot_attempt(dir, port, boot, 1)
+  end
+
+  defp boot_attempt(dir, port, boot, attempt) do
+    fixture = "#{dir}-#{attempt}"
+
+    case boot.(fixture, port.()) do
+      {:ok, node} ->
+        {fixture, node}
+
+      {:error, message} ->
+        if attempt < 3 and port_taken?(message),
+          do: boot_attempt(dir, port, boot, attempt + 1),
+          else: flunk(message)
+    end
+  end
+
+  defp boot_relay(fixture, port) do
+    prepare!(fixture, [], port)
+    Slots.try_spawn_node([@pilot, Path.join(fixture, "manifest.json")])
+  end
+
+  # Only the relay's own refusal for a port in use. A node that never became ready is not one.
+  defp port_taken?(message) do
+    String.starts_with?(message, "node exited (") and message =~ "PILOT_REFUSED" and
+      message =~ "eaddrinuse"
+  end
+
+  defp fake_boot(results) do
+    {:ok, left} = Agent.start_link(fn -> results end)
+
+    fn fixture, port ->
+      send(self(), {:boot, fixture, port})
+      Agent.get_and_update(left, fn [next | rest] -> {next, rest} end)
+    end
+  end
+
+  defp booted do
+    receive do
+      {:boot, fixture, port} -> [{fixture, port} | booted()]
+    after
+      0 -> []
+    end
   end
 
   defp intruder_honored?(fixture, name, mod) do
