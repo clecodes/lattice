@@ -604,9 +604,11 @@ The demo ceilings and admitted cutoffs below are lower, are checked first, and a
 `read_only`, so a full demo log or slot does not say `log_full`. `read_only` also answers a key
 with no relay right and a log blocked by a stored operation too large to serve. A log that
 answers `log_full` has no in-place repair (row 774). Clients author no operation over the frame
-limit, except one that takes access away (a tombstone, revocation, role handover or claim,
-beacon, invitation or member removal) and an inbox receipt: those are authored whatever their
-size, take local effect, and the relay may refuse them.
+limit, except one that takes something away (a tombstone, revocation, role handover or claim,
+beacon, invitation, member, neighbour, listing or content removal, a leave, lock, archive or
+close, or a custody handoff) and the two fixed-size inbox receipts (delivered, and answered
+without a result): those are authored whatever their size, take local effect, and the relay
+may refuse them.
 
 ## Demo slots (row 623)
 
