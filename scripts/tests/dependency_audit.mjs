@@ -102,7 +102,7 @@ const path = require("node:path");
 const tool = path.basename(process.argv[1]);
 const args = process.argv.slice(2);
 const at = path.relative(fs.realpathSync(${JSON.stringify(repo)}), process.cwd()) || ".";
-fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ tool, args, at, ignore: process.env.HEX_IGNORE_ADVISORIES ?? null, retired: process.env.HEX_IGNORE_RETIREMENTS ?? null }) + "\\n");
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ tool, args, at, ignore: process.env.HEX_IGNORE_ADVISORIES ?? null, retired: process.env.HEX_IGNORE_RETIREMENTS ?? null, offline: process.env.HEX_OFFLINE ?? null }) + "\\n");
 const reports = JSON.parse(fs.readFileSync(${JSON.stringify(join(dir, "reports.json"))}, "utf8"));
 const key = tool === "cargo" ? "cargo " + args.at(-1) : tool === "mix" ? args[0] + " " + at : tool + " " + at;
 const clean = tool === "npm" ? [0, ${JSON.stringify(JSON.stringify(npmClean))}]
@@ -194,6 +194,8 @@ test("hex gets the entries of its own lockfile, or a stand-in that replaces any 
     run.calls.filter((c) => c.args[0] === "hex.audit").map((c) => [c.at, [c.ignore, c.retired]]),
   );
   assert.deepEqual(seen, { ".": ["none", "none-0"], browser: ["EEF-CVE-2000-1", "none-0"] });
+  // Offline, hex audits its cache, which can miss a newer advisory.
+  assert.deepEqual(run.calls.filter((c) => c.tool === "mix").map((c) => c.offline), [null, null, null, null]);
   assert.match(run.stdout, /accepted: browser\/mix\.lock EEF-CVE-2000-1/);
 });
 

@@ -159,7 +159,7 @@ function cargoAudit(lockfile, entries) {
 function hexAudit(lockfile, entries) {
   const mine = entries.filter((e) => e.lockfile === lockfile);
   const env = { ...process.env };
-  for (const name of ["HEX_IGNORE_ADVISORIES", "HEX_IGNORE_RETIREMENTS", "HEX_OFFLINE"]) delete env[name];
+  delete env.HEX_OFFLINE;
   const cwd = join(ROOT, dirname(lockfile));
   // --check-locked: the audit is of the committed lockfile, not of one resolved here.
   const fetched = run("mix", ["deps.get", "--check-locked"], { cwd, env });
