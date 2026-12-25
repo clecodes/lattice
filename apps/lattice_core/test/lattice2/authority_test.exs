@@ -226,6 +226,48 @@ defmodule Lattice2.AuthorityTest do
     refute Lattice.Authority.revoked?(Sim.log(sim, "root"), d1.id)
   end
 
+  test "a revocation query follows the whole grant chain" do
+    sim =
+      Sim.new(Lattice.Demo.Thread, @replica, ["root", "a", "c", "s", "x"], seed: "auth:chain")
+
+    {sim, _g} = Sim.create_replica(sim, "root")
+    {sim, a} = Sim.grant(sim, "root", "a", ops: [:post])
+    {sim, s} = Sim.grant(sim, "root", "s", ops: [:post])
+    sim = Sim.sync_all(sim)
+    {sim, c} = Sim.grant(sim, "a", "c", ops: [:post])
+    sim = Sim.sync_all(sim)
+    assert c.parent_id == a.id
+
+    revoked? = fn sim, id -> Lattice.Authority.revoked?(Sim.log(sim, "root"), id) end
+    refute revoked?.(sim, c.id)
+    refute revoked?.(sim, "unknown")
+
+    # A realm that is neither the issuer of the link nor the root revokes nothing.
+    {stranger, _} = Sim.revoke(sim, "x", a.id)
+    stranger = Sim.sync_all(stranger)
+    refute revoked?.(stranger, a.id)
+    refute revoked?.(stranger, c.id)
+
+    # Revoking a child leaves its parent alone.
+    {child_only, _} = Sim.revoke(sim, "a", c.id)
+    child_only = Sim.sync_all(child_only)
+    assert revoked?.(child_only, c.id)
+    refute revoked?.(child_only, a.id)
+
+    {sim, _} = Sim.revoke(sim, "root", a.id)
+    sim = Sim.sync_all(sim)
+    assert revoked?.(sim, a.id)
+    assert revoked?.(sim, c.id)
+    refute revoked?.(sim, s.id)
+
+    log = Sim.log(sim, "root")
+    assert Lattice.Verdict.delegation_status(Lattice.Demo.Thread, log, c.id).status == :revoked
+
+    {sim, post} = Sim.command(sim, "c", :post, ["after"], cap: c.id)
+    sim = Sim.sync_all(sim)
+    assert {true, :revoked_capability} = Sim.quarantined(sim, "root", post.id)
+  end
+
   test "a dormant-tick succession that has not seen a concurrent transfer is quarantined" do
     # Seed chosen so the precondition below holds (canonical order is by op id).
     sim =

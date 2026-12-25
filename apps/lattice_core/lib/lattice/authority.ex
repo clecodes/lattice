@@ -528,7 +528,10 @@ defmodule Lattice.Authority do
   end
 
   @doc """
-  True if a valid revoke of `delegation_id` currently exists (live-path check).
+  True if a valid revoke of `delegation_id`, or of an ancestor in its delegation chain,
+  currently exists (live-path check). A valid revoke of a link is one authored by that
+  link's issuer or by the replica root. An id the log carries no validly signed
+  delegation for is not revoked.
 
   Same predicate as `analyze/2`: only an `:authority`-kind op revokes, so the live path and
   the carrier staging path agree with the judge about a command-shaped `{:revoke, id}` body.
@@ -544,11 +547,17 @@ defmodule Lattice.Authority do
 
     root = resolve_root(ordered, delegations, deleg_valid, commitment)
 
-    Enum.any?(ordered, fn op ->
-      op.kind == :authority and
-        match?({:revoke, ^delegation_id}, op.body) and
-        revoke_authorized?(op, delegation_id, delegations, root)
-    end)
+    case Map.fetch(delegations, delegation_id) do
+      {:ok, %{deleg: %Delegation{} = d}} ->
+        chain = delegation_chain_ids(d, delegations)
+
+        ordered
+        |> collect_revokes(delegations, root)
+        |> Enum.any?(&(&1.deleg_id in chain))
+
+      _ ->
+        false
+    end
   end
 
   @doc "Full authority analysis for `log` interpreted by Replica `module`."

@@ -35,7 +35,8 @@ defmodule Lattice.Live do
     3. the leaf confers `:live`,
     4. the leaf delegation is admitted in the log (so the live path cannot accept a
        chain the append path would reject — same admission rule for both uses),
-    5. the leaf is not revoked in the log (same revocation as the append path).
+    5. no link of the leaf's delegation chain is revoked in the log (same revocation as
+       the append path).
   """
   @spec authorize(Cap.t(), Log.t()) :: :ok | {:error, atom()}
   def authorize(%Cap{} = cap, %Log{} = log) do
