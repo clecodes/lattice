@@ -1,0 +1,27 @@
+{
+  "command": {
+    "archive_thread": 0,
+    "author_tombstone": 2,
+    "close_matter": 0,
+    "custody_transfer": 3,
+    "delete_message": 1,
+    "delist_tool": 1,
+    "drop_neighbor": 1,
+    "leave": 1,
+    "lock": 0,
+    "moderator_tombstone": 2,
+    "remove_member": 1,
+    "replace_catalog_v1": 3,
+    "revoke_invitation": 1
+  },
+  "authority": {
+    "beacon": [["int"], ["int", "int"]],
+    "revoke": [["bin"]],
+    "succeed": [["atom", "delegation", "int"]],
+    "transfer": [["atom", "delegation", "int"]]
+  },
+  "inbox": {
+    "delivered": [["bin"]],
+    "response": [["bin"]]
+  }
+}

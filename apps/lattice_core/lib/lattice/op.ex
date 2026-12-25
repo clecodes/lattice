@@ -90,14 +90,20 @@ defmodule Lattice.Op do
   Last, it returns no op whose JSON frame is over
   `Lattice.Carrier.Wire.max_admitted_op_bytes/0` (`{:error, :op_too_large}`, row 787): a relay
   would refuse it. The limit never stops anyone taking access away, so these are authored
-  whatever their size, and a relay may refuse them: a tombstone; an authority `:revoke`,
-  `:transfer`, `:succeed` or `:beacon`; a command that removes a member, a neighbour, a listing
-  or content, closes or locks something, or hands custody on (`:revoke_invitation`,
-  `:remove_member`, `:leave`, `:drop_neighbor`, `:delist_tool`, `:author_tombstone`,
-  `:moderator_tombstone`, `:delete_message`, `:archive_thread`, `:close_matter`, `:lock`,
-  `:custody_transfer`); and the two fixed-size inbox receipts
-  `{:delivered, id}` and `{:response, ref}`, without which the same message would be handled
-  again. A `{:response, ref, result}` carries its result and is limited like any content.
+  whatever their size, and a relay may refuse them. Each is matched by its whole shape, so the
+  same tag with any other shape is limited like content:
+
+    * `{:tombstone, key}`;
+    * the authority forms `{:revoke, id}`, `{:transfer, role, delegation, tick}`,
+      `{:succeed, role, delegation, proof}` and `{:beacon, epoch}` with or without a certificate;
+    * a command `{name, args}`, with its declared number of arguments, that removes a member, a
+      neighbour, a listing or content, retires a catalog key, closes or locks something, or
+      hands custody on (`:revoke_invitation`, `:remove_member`, `:leave`, `:drop_neighbor`,
+      `:delist_tool`, `:author_tombstone`, `:moderator_tombstone`, `:delete_message`,
+      `:replace_catalog_v1`, `:archive_thread`, `:close_matter`, `:lock`, `:custody_transfer`);
+    * the two fixed-size inbox receipts `{:delivered, id}` and `{:response, ref}`, without which
+      the same message would be handled again. A `{:response, ref, result}` carries its result
+      and is limited like any content.
   """
   @spec authored(Identity.t(), String.t(), [id()], kind(), term(), keyword()) ::
           {:ok, t()}
@@ -131,36 +137,41 @@ defmodule Lattice.Op do
       else: {:ok, op}
   end
 
-  # The one rule for what the size limit never refuses (see `authored/6`). The TypeScript
-  # client holds the same lists in `codec.ts`; both suites check theirs against
-  # `clients/lattice-client/test/support/size_exempt_tags.json`.
-  @size_exempt_authority [:revoke, :transfer, :succeed, :beacon]
-  @size_exempt_commands [
-    :archive_thread,
-    :author_tombstone,
-    :close_matter,
-    :custody_transfer,
-    :delete_message,
-    :delist_tool,
-    :drop_neighbor,
-    :leave,
-    :lock,
-    :moderator_tombstone,
-    :remove_member,
-    :revoke_invitation
-  ]
+  # The one rule for what the size limit never refuses (see `authored/6`): the shapes, not the
+  # tags. The TypeScript client holds the same table in `codec.ts`; both suites check theirs
+  # against `clients/lattice-client/test/support/size_exempt_shapes.json`.
+  @size_exempt_commands %{
+    archive_thread: 0,
+    author_tombstone: 2,
+    close_matter: 0,
+    custody_transfer: 3,
+    delete_message: 1,
+    delist_tool: 1,
+    drop_neighbor: 1,
+    leave: 1,
+    lock: 0,
+    moderator_tombstone: 2,
+    remove_member: 1,
+    replace_catalog_v1: 3,
+    revoke_invitation: 1
+  }
 
-  defp size_exempt?(:tombstone, _body), do: true
-  defp size_exempt?(:authority, body), do: tag(body) in @size_exempt_authority
-  # Matched by shape: `{:response, ref, result}` carries a result of any size.
+  defp size_exempt?(:tombstone, {:tombstone, _key}), do: true
+  defp size_exempt?(:authority, {:revoke, id}), do: is_binary(id)
+
+  defp size_exempt?(:authority, {tag, _role, delegation, _proof})
+       when tag in [:transfer, :succeed],
+       do: is_struct(delegation, Lattice.Authority.Delegation)
+
+  defp size_exempt?(:authority, {:beacon, epoch}), do: is_integer(epoch)
+  defp size_exempt?(:authority, {:beacon, epoch, _certificate}), do: is_integer(epoch)
   defp size_exempt?(:inbox, {:delivered, _id}), do: true
   defp size_exempt?(:inbox, {:response, _ref}), do: true
-  defp size_exempt?(:inbox, _body), do: false
 
-  defp size_exempt?(:command, body), do: tag(body) in @size_exempt_commands
+  defp size_exempt?(:command, {name, args}) when is_list(args),
+    do: not List.improper?(args) and Map.get(@size_exempt_commands, name) == length(args)
 
-  defp tag(body) when is_tuple(body) and tuple_size(body) > 0, do: elem(body, 0)
-  defp tag(_body), do: nil
+  defp size_exempt?(_kind, _body), do: false
 
   defp frame_bytes(op) do
     case Wire.encode_op_checked(op) do

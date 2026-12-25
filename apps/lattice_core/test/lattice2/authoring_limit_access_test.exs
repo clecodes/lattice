@@ -14,7 +14,7 @@ defmodule Lattice.AuthoringLimitAccessTest do
   @heads 1_500
   # Shared with the TypeScript suite, so a tag exempt in one runtime only fails one of them.
   @fixture Path.expand(
-             "../../../../clients/lattice-client/test/support/size_exempt_tags.json",
+             "../../../../clients/lattice-client/test/support/size_exempt_shapes.json",
              __DIR__
            )
   @external_resource @fixture
@@ -40,23 +40,56 @@ defmodule Lattice.AuthoringLimitAccessTest do
     end
   end
 
-  # Every vocabulary name in every kind: what is not on the list is refused. `reopen_matter`,
-  # `unlock`, `admit`, `join`, `vouch_in` and `list_tool` give access back or add it.
-  test "exactly the listed tags are authored whatever their size", ctx do
+  # Every vocabulary name against the shapes both runtimes list: the same tag in any other shape
+  # is refused. `reopen_matter`, `unlock`, `admit`, `join`, `vouch_in` and `list_tool` give access
+  # back or add it.
+  test "exactly the listed shapes are authored whatever their size", ctx do
     deps = Log.frontier(many_heads(ctx.log, ctx.root))
     listed = @fixture |> File.read!() |> Jason.decode!()
+    fill = %{"bin" => "x", "atom" => :admin, "delegation" => ctx.genesis, "int" => 0}
 
-    wrong =
-      for kind <- [:command, :authority, :inbox],
-          name <- WireVocabulary.names(),
-          arity <- [2, 3],
-          body = List.to_tuple([String.to_atom(name) | List.duplicate("x", arity - 1)]),
-          expected = name in listed[to_string(kind)] and (kind != :inbox or arity == 2),
-          match?({:ok, _}, Op.authored(ctx.root, ctx.replica, deps, kind, body)) != expected,
-          do: {kind, name, arity}
+    authored? = fn kind, body ->
+      case Op.authored(ctx.root, ctx.replica, deps, kind, body) do
+        {:ok, _} -> true
+        {:error, :op_too_large} -> false
+      end
+    end
 
-    assert wrong == []
-    assert {:ok, _} = Op.authored(ctx.root, ctx.replica, deps, :tombstone, {:tombstone, "key"})
+    commands =
+      for name <- WireVocabulary.names(),
+          arity <- 0..4,
+          body = {String.to_atom(name), List.duplicate("x", arity)},
+          authored?.(:command, body) != (listed["command"][name] == arity),
+          do: {name, arity}
+
+    assert commands == []
+
+    for kind <- [:authority, :inbox], name <- WireVocabulary.names() do
+      tag = String.to_atom(name)
+      shapes = Map.get(listed[to_string(kind)], name, [])
+
+      for shape <- shapes do
+        body = List.to_tuple([tag | Enum.map(shape, &fill[&1])])
+        assert authored?.(kind, body), "#{kind} #{name} #{inspect(shape)}"
+        longer = Tuple.insert_at(body, tuple_size(body), "x")
+        refute authored?.(kind, longer) and (length(shape) + 1) not in Enum.map(shapes, &length/1)
+      end
+
+      if shapes == [] do
+        for body <- [{tag, "x"}, {tag, :admin, ctx.genesis, 0}],
+            do: refute(authored?.(kind, body), "#{kind} #{name}")
+      end
+    end
+
+    # The tag alone, or the right arity around the wrong term, is content.
+    refute authored?.(:authority, {:revoke, "x", "extra"})
+    refute authored?.(:authority, {:revoke, ["x"]})
+    refute authored?.(:authority, {:transfer, :admin, "x", 0})
+    refute authored?.(:command, {:lock, "x"})
+    refute authored?.(:command, {:remove_member, ["x", "extra"]})
+    refute authored?.(:command, {:lock})
+    assert authored?.(:tombstone, {:tombstone, "key"})
+    refute authored?.(:tombstone, {:tombstone, "key", "extra"})
   end
 
   test "of the inbox bodies only the two fixed-size receipts are authored", ctx do
@@ -75,13 +108,16 @@ defmodule Lattice.AuthoringLimitAccessTest do
     {:ok, cap} = Lattice.grant("tab", {:server, self()}, [:call])
     log = many_heads(ctx.log, ctx.root)
 
+    assert_refused_on(log, ctx.root)
     assert {:ok, revoked} = Live.revoke(log, ctx.root, ctx.genesis.id, cap.id)
     assert Authority.revoked?(revoked, ctx.genesis.id)
     assert {:ok, %{revoked?: true}} = CapStore.get(cap.id)
   end
 
   test "Registry.tombstone/2 ends the replica", ctx do
-    :ok = Registry.host(ctx.root, Thread, ctx.replica, many_heads(ctx.log, ctx.root))
+    log = many_heads(ctx.log, ctx.root)
+    assert_refused_on(log, ctx.root)
+    :ok = Registry.host(ctx.root, Thread, ctx.replica, log)
 
     assert :ok = Registry.tombstone("server", ctx.replica)
     assert {:error, :tombstoned} = Registry.materialize("server", ctx.replica)
@@ -91,7 +127,9 @@ defmodule Lattice.AuthoringLimitAccessTest do
     message = {:message, "server", "hello"}
     log = append(ctx.log, ctx.root, :inbox, message)
     log = append(log, ctx.root, :inbox, {:request, "ref:1", "server", {:get, :messages}})
-    :ok = Registry.host(ctx.root, Thread, ctx.replica, many_heads(log, ctx.root))
+    log = many_heads(log, ctx.root)
+    assert_refused_on(log, ctx.root)
+    :ok = Registry.host(ctx.root, Thread, ctx.replica, log)
     :ok = Registry.monitor("server", ctx.replica, self())
 
     for _ <- 1..2 do
@@ -120,6 +158,38 @@ defmodule Lattice.AuthoringLimitAccessTest do
     bodies = for op <- Map.values(Registry.log("server", ctx.replica).ops), do: op.body
     assert Enum.filter(bodies, &match?({:response, _}, &1)) == [{:response, "ref:1"}]
     refute Enum.any?(bodies, &match?({:response, _, _}, &1))
+  end
+
+  defp assert_refused_on(log, identity) do
+    assert {:error, :op_too_large} =
+             Op.authored(identity, log.replica, Log.frontier(log), :command, {:post, ["x"]})
+  end
+
+  # A full copy and a receipt-only copy of the same target can both answer before they meet.
+  test "a stored result wins over a receipt for the same request, in either id order", ctx do
+    :ok = Registry.host(ctx.root, Thread, ctx.replica, ctx.log)
+
+    orders =
+      for n <- 1..64, uniq: true do
+        ref = "ref:#{n}"
+        deps = Log.frontier(ctx.log)
+        full = Op.new(ctx.root, ctx.replica, deps, :inbox, {:response, ref, "kept"})
+        receipt = Op.new(ctx.root, ctx.replica, deps, :inbox, {:response, ref})
+        log = ctx.log |> Log.append!(full) |> Log.append!(receipt)
+        :ok = Registry.host(ctx.root, Thread, ctx.replica, log)
+
+        promise = %Lattice.Promise{
+          ref: ref,
+          replica: ctx.replica,
+          target: "server",
+          from: "server"
+        }
+
+        assert Registry.await("server", ctx.replica, promise) == {:ok, "kept"}
+        full.id < receipt.id
+      end
+
+    assert Enum.sort(orders) == [false, true]
   end
 
   defp append(log, identity, kind, body),

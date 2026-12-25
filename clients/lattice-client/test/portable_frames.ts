@@ -392,26 +392,53 @@ test("the frame limit never stops taking access away", async () => {
   await assert.rejects(space({ command: "issue_invitation", recipient: genesis.author, threads: [] }),
     (error: unknown) => isCarrierOpTooLarge(error));
 
-  // Every vocabulary name in every kind against the list the BEAM suite reads too: what is not on it is refused.
-  const listed = JSON.parse(readFileSync(new URL("./support/size_exempt_tags.json", import.meta.url), "utf8")) as Record<string, string[]>;
+  // Every vocabulary name against the shapes the BEAM suite reads too: the same tag in any other shape is refused.
+  const listed = JSON.parse(readFileSync(new URL("./support/size_exempt_shapes.json", import.meta.url), "utf8")) as {
+    command: Record<string, number>; authority: Record<string, string[][]>; inbox: Record<string, string[][]>;
+  };
+  const fill: Record<string, CarrierTerm> = { bin: text("x"), atom: ["atom", "admin"], delegation: ["delegation", grant], int: ["int", 0] };
+  const authored = (kind: CarrierOpFrame["kind"], ...terms: CarrierTerm[]) =>
+    authorCarrierOp({ replica, deps, kind, cap: ["nil"], signer, body: ["tuple", terms] }).then(() => true,
+      (error: unknown) => { if (!isCarrierOpTooLarge(error)) throw error; return false; });
   const wrong: string[] = [];
-  for (const kind of ["command", "authority", "inbox"] as const) {
-    for (const name of WIRE_VOCABULARY) {
-      for (const arity of [2, 3]) {
-        const body: CarrierTerm = ["tuple", [["atom", name], ...Array.from({ length: arity - 1 }, () => text("x"))]];
-        const expected = listed[kind]!.includes(name) && (kind !== "inbox" || arity === 2);
-        const authored = await authorCarrierOp({ replica, deps, kind, cap: ["nil"], signer, body }).then(() => true,
-          (error: unknown) => { if (!isCarrierOpTooLarge(error)) throw error; return false; });
-        if (authored !== expected) wrong.push(`${kind} ${name}/${arity}`);
+  for (const name of WIRE_VOCABULARY) {
+    const tag: CarrierTerm = ["atom", name];
+    for (const arity of [0, 1, 2, 3, 4]) {
+      const args: CarrierTerm = ["list", Array.from({ length: arity }, () => text("x"))];
+      if (await authored("command", tag, args) !== (Object.hasOwn(listed.command, name) && listed.command[name] === arity)) {
+        wrong.push(`command ${name}/${arity}`);
       }
+    }
+    for (const kind of ["authority", "inbox"] as const) {
+      const shapes = Object.hasOwn(listed[kind], name) ? listed[kind][name]! : [];
+      for (const shape of shapes) {
+        const terms = shape.map((type) => fill[type]!);
+        if (!await authored(kind, tag, ...terms)) wrong.push(`${kind} ${name} refused ${shape.join()}`);
+        if (shapes.some((other) => other.length === shape.length + 1)) continue;
+        if (await authored(kind, tag, ...terms, text("x"))) wrong.push(`${kind} ${name} longer than ${shape.join()}`);
+      }
+      if (shapes.length === 0 && (await authored(kind, tag, text("x")) ||
+          await authored(kind, tag, ["atom", "admin"], ["delegation", grant], ["int", 0]))) wrong.push(`${kind} ${name}`);
     }
   }
   assert.deepEqual(wrong, []);
-  assert.equal((await authorCarrierOp({ replica, deps, kind: "tombstone", cap: ["nil"], signer,
-    body: ["tuple", [["atom", "tombstone"], text("key")]] })).deps.length, deps.length);
-  // Only the two-element receipt: a response that carries a result is as large as the result.
-  const response = (...rest: CarrierTerm[]) => authorCarrierOp({ replica, deps, kind: "inbox", cap: ["nil"], signer,
-    body: ["tuple", [["atom", "response"], text("ref"), ...rest]] });
-  assert.equal((await response()).deps.length, deps.length);
-  await assert.rejects(response(text("result")), (error: unknown) => isCarrierOpTooLarge(error));
+  // The tag alone, or the right arity around the wrong term, is content.
+  assert.equal(await authored("authority", ["atom", "revoke"], text("x"), text("extra")), false);
+  assert.equal(await authored("authority", ["atom", "revoke"], ["list", [text("x")]]), false);
+  assert.equal(await authored("authority", ["atom", "transfer"], ["atom", "admin"], text("x"), ["int", 0]), false);
+  assert.equal(await authored("command", ["atom", "lock"], text("x")), false);
+  assert.equal(await authored("command", ["atom", "lock"]), false);
+  assert.equal(await authored("tombstone", ["atom", "tombstone"], text("key")), true);
+  assert.equal(await authored("tombstone", ["atom", "tombstone"], text("key"), text("extra")), false);
+
+  // What the limit judged is what was passed in, whatever the caller changes while the op is hashed.
+  let asked = 0;
+  const input: Parameters<typeof authorCarrierOp>[0] = { replica, deps, kind: "command", cap: ["nil"],
+    body: ["tuple", [["atom", "post"], ["list", [text("late")]]]],
+    signer: { publicKey: signer.publicKey, sign: (bytes: Uint8Array) => { asked++; return signer.sign(bytes); } } };
+  const pending = authorCarrierOp(input);
+  input.kind = "tombstone";
+  input.body = ["tuple", [["atom", "tombstone"], text("key")]];
+  await assert.rejects(pending, (error: unknown) => isCarrierOpTooLarge(error));
+  assert.equal(asked, 0);
 });

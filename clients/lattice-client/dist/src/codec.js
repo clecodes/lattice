@@ -139,22 +139,35 @@ const maxAdmittedOpBytes = 63_450;
 const opTooLarge = "op_too_large";
 /**
  * The one rule for what the size limit never refuses, so that it cannot stop anyone taking access away: the same
- * list as `Lattice.Op` on the BEAM. A relay may still refuse such an op. The two fixed-size inbox receipts are on it
- * because an unrecorded one would have the same message handled again; a response that carries a result is not.
+ * shapes as `Lattice.Op` on the BEAM, not the tags alone. A relay may still refuse such an op. The two fixed-size inbox
+ * receipts are on it because an unrecorded one would have the same message handled again; a response that carries a
+ * result is not. Commands list their declared number of arguments, authority forms the terms after the tag.
  */
-const sizeExemptTags = {
-    authority: ["revoke", "transfer", "succeed", "beacon"],
-    command: ["archive_thread", "author_tombstone", "close_matter", "custody_transfer", "delete_message", "delist_tool",
-        "drop_neighbor", "leave", "lock", "moderator_tombstone", "remove_member", "revoke_invitation"],
-    inbox: ["delivered", "response"],
+const sizeExemptCommands = {
+    archive_thread: 0, author_tombstone: 2, close_matter: 0, custody_transfer: 3, delete_message: 1, delist_tool: 1,
+    drop_neighbor: 1, leave: 1, lock: 0, moderator_tombstone: 2, remove_member: 1, replace_catalog_v1: 3,
+    revoke_invitation: 1,
 };
 function sizeExempt(kind, body) {
-    if (kind === "tombstone")
-        return true;
-    const head = body[0] === "tuple" ? body[1][0] : undefined;
-    if (kind === "inbox" && !(body[0] === "tuple" && body[1].length === 2))
+    if (body[0] !== "tuple" || body[1][0]?.[0] !== "atom")
         return false;
-    return head?.[0] === "atom" && (sizeExemptTags[kind]?.includes(head[1]) ?? false);
+    const [[, name], ...rest] = body[1];
+    const shape = rest.map((term) => term[0]);
+    switch (kind) {
+        case "tombstone":
+            return name === "tombstone" && rest.length === 1;
+        case "authority":
+            if (name === "revoke")
+                return rest.length === 1 && shape[0] === "bin";
+            if (name === "transfer" || name === "succeed")
+                return rest.length === 3 && shape[1] === "delegation";
+            return name === "beacon" && (rest.length === 1 || rest.length === 2) && shape[0] === "int";
+        case "inbox":
+            return rest.length === 1 && (name === "delivered" || name === "response");
+        case "command":
+            return rest.length === 1 && rest[0][0] === "list" && Object.hasOwn(sizeExemptCommands, name) &&
+                rest[0][1].length === sizeExemptCommands[name];
+    }
 }
 /** Whether `authorCarrierOp` refused because the signed frame would be over the relay's limit. */
 export function isCarrierOpTooLarge(error) {
@@ -178,12 +191,14 @@ export async function authorCarrierOp(input) {
     };
     const canonicalBytes = canonicalBytesForCarrierOp(unsignedFrame);
     refuseUnpairedText([input.replica, input.deps, input.body, input.cap]);
-    const id = await canonicalHash(canonicalBytes);
-    // Measured with a 64-byte zero signature, so the signer is never asked for an op no relay would take.
-    const measured = { ...unsignedFrame, id, sig: bytesToBase64(new Uint8Array(64)) };
-    if (!sizeExempt(input.kind, input.body) && new TextEncoder().encode(JSON.stringify(measured)).length > maxAdmittedOpBytes) {
+    // Measured before the first await, since `input` stays the caller's to change, with a 43-character id and a 64-byte
+    // zero signature, so the signer is never asked for an op no relay would take.
+    const measured = { ...unsignedFrame, id: "0".repeat(43), sig: bytesToBase64(new Uint8Array(64)) };
+    if (!sizeExempt(unsignedFrame.kind, unsignedFrame.body) &&
+        new TextEncoder().encode(JSON.stringify(measured)).length > maxAdmittedOpBytes) {
         throw new Error(opTooLarge);
     }
+    const id = await canonicalHash(canonicalBytes);
     const signature = await input.signer.sign(canonicalBytes);
     return {
         ...unsignedFrame,

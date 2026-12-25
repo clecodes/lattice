@@ -528,15 +528,21 @@ defmodule Lattice.Registry do
   defp response_ref({:response, ref}), do: {:ok, ref}
   defp response_ref(_), do: :error
 
+  # Two copies of a target can each answer one request, one with the result and one with the
+  # receipt. The result wins, whichever id sorts first.
   defp find_response(log, ref) do
-    log
-    |> Log.ops()
-    |> Map.values()
-    |> Enum.find_value(:error, fn
+    ops = log |> Log.ops() |> Map.values()
+
+    Enum.find_value(ops, fn
       %Op{kind: :inbox, body: {:response, ^ref, result}} -> {:ok, result}
-      %Op{kind: :inbox, body: {:response, ^ref}} -> :unrepresentable
       _ -> nil
-    end)
+    end) || receipt_only(ops, ref)
+  end
+
+  defp receipt_only(ops, ref) do
+    if Enum.any?(ops, &match?(%Op{kind: :inbox, body: {:response, ^ref}}, &1)),
+      do: :unrepresentable,
+      else: :error
   end
 
   defp answer_query({:get, field}, state) when is_map(state), do: Map.get(state, field)
