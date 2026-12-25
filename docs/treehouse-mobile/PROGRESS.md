@@ -204,6 +204,12 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-25 · fix(787): name a step refused for its size
+
+- When authoring refuses a step as `op_too_large`, the app says it is too large; nothing is signed or sent.
+- Covered by `command_denials.test.mts` and `strings.test.mts`, in the full Core run on the finished branch (620 of 620).
+  Tier: Core. Not run: Simulator, device.
+
 ### 2026-12-24 · docs(803): record the Core run for the full-log change
 
 - The Core suite on the finished branch: 619 tests, 584 pass, 35 fail, each with `carrier peer error: unavailable`

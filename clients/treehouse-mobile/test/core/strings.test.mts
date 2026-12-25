@@ -115,6 +115,7 @@ test("every refusal reason has exactly one line of copy", async () => {
     "text_too_long",
     "malformed_text",
     "storage_failed",
+    "op_too_large",
     "history_invalid",
     "not_holder",
   ];
