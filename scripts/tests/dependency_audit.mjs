@@ -77,7 +77,7 @@ const FIXTURE_LOCKS = ["web/package-lock.json", "other/package-lock.json", "nati
  * A repository holding `locks` and `allow`, and stubs that answer with `reports`. A report is keyed by
  * "tool directory" for npm and mix and by "cargo lockfile"; each is `[exit status, stdout]`.
  */
-function audit(t, { locks = FIXTURE_LOCKS, allow = [], reports = {}, env = {}, extra = [] } = {}) {
+function audit(t, { locks = FIXTURE_LOCKS, allow = [], reports = {}, env = {}, extra = [], untracked = [] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "dependency-audit-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const repo = join(dir, "repo");
@@ -91,6 +91,7 @@ function audit(t, { locks = FIXTURE_LOCKS, allow = [], reports = {}, env = {}, e
   copyFileSync(SCRIPT, join(repo, "scripts/dependency_audit.mjs"));
   // An untracked lockfile, as node_modules holds: never audited.
   put("web/node_modules/x/package-lock.json", "");
+  for (const path of untracked) put(path, "");
   for (const args of [["init", "-q"], ["add", "-f", ...locks, "scripts", ...extra]]) {
     assert.equal(spawnSync("git", args, { cwd: repo, env: ENV }).status, 0);
   }
@@ -336,9 +337,8 @@ for (const [label, out] of [
 }
 
 test("a shrinkwrap beside a package-lock.json fails, tracked or not", (t) => {
-  for (const extra of [["web/npm-shrinkwrap.json"], ["elsewhere/npm-shrinkwrap.json"]]) {
-    fails(audit(t, { extra }), /npm-shrinkwrap\.json/);
-  }
+  fails(audit(t, { untracked: ["web/npm-shrinkwrap.json"] }), npm("npm would read the npm-shrinkwrap\\.json beside it instead"));
+  fails(audit(t, { extra: ["elsewhere/npm-shrinkwrap.json"] }), /elsewhere\/npm-shrinkwrap\.json: npm-shrinkwrap\.json is not audited/);
 });
 
 test("an npm that would read the lockfile of another directory fails", (t) => {
