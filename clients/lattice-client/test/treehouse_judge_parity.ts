@@ -2,7 +2,7 @@
 // exported `isQuarantined` decides over its own `ancestors` Sets and the full causal past.
 import assert from "node:assert/strict";
 import {
-  analyzeAuthority, ancestors, canonicalOrder, DagCycleError, index, isQuarantined, materialize, treehouseSpaceSchema, treehouseThreadSchema,
+  analyzeAuthority, ancestors, authoritySecurity, canonicalOrder, DagCycleError, index, isQuarantined, materialize, treehouseSpaceSchema, treehouseThreadSchema,
 } from "../src/index";
 import type { Op, ReplicaSchema } from "../src/index";
 import { indexAncestors, pastOf } from "../src/reach";
@@ -131,6 +131,46 @@ for (const [first, refusal] of [["founder", undefined], ["intruder", "applicatio
     assert.equal(new Map(judged(ops).reasons).get(tombstone), refusal, `${command} after an edit by ${first}`);
     compare(`${command} after an edit by ${first}`, ops);
   }
+}
+
+// Heartbeats, succession claims and hand-backs on forked histories: the role checks `materialize`
+// answers from its index, against the Sets.
+const roles = new Map<string, number>();
+for (let round = 0; round < 40; round++) {
+  const history = await threadHistory(5);
+  const { frames } = history;
+  await history.admit();
+  const tips = () => [...new Set([rnd(4), rnd(4)].map((back) => frames[Math.max(1, frames.length - 1 - back)]!.id))].sort();
+  let claimed = false;
+  for (let i = 0; i < 25; i++) {
+    const roll = rnd(10);
+    if (roll < 2) await history.heartbeat(rnd(8), tips(), rnd(4) === 0 ? "member" : "founder");
+    else if (roll === 2) {
+      await history.succeed(rnd(16), tips());
+      claimed = true;
+    } else if (roll === 3 && claimed) await history.handBack(tips());
+    else if (roll === 4) await history.transfer(tips());
+    else await history.add({ command: "archive_thread" }, tips(), rnd(2) ? "member" : "founder");
+  }
+  const ops = history.ops();
+  const subset = new Set(ops.filter(() => rnd(10) !== 0).map((op) => op.id));
+  compare(`role ${round}`, ops);
+  compare(`role ${round}: any subset`, ops, subset);
+  const byId = index(ops);
+  assert.deepEqual(authoritySecurity(treehouseThreadSchema, ops),
+    analyzeAuthority(treehouseThreadSchema, ops, new Set(byId.keys()), canonicalOrder(ops, byId), byId).security,
+    `role ${round}: security`);
+  const reasons = new Map(judged(ops).reasons);
+  for (const op of ops) {
+    const type = op.authority?.type;
+    if (type !== "succeed" && type !== "transfer") continue;
+    const key = `${type} ${reasons.get(op.id) ?? "honored"}`;
+    roles.set(key, (roles.get(key) ?? 0) + 1);
+  }
+}
+for (const key of ["succeed honored", "succeed premature_succession", "succeed double_transfer",
+  "transfer honored", "transfer invalid_transfer", "transfer transfer_not_holder", "transfer double_transfer"]) {
+  assert.ok((roles.get(key) ?? 0) > 0, `no role history produced ${key}`);
 }
 
 // Long lineages of edits, each naming any recent edit whether its author had seen it or not, with

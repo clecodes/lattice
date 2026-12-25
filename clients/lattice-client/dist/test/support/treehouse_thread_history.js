@@ -7,9 +7,10 @@ function signer(name) {
     const seed = createHash("sha256").update(name).digest();
     return { publicKey: ed25519.getPublicKey(seed), sign: (bytes) => ed25519.sign(bytes, seed) };
 }
-export const threadHistory = () => history("Treehouse.Thread");
+/** `dormantTicks` arms a succession policy that names the member as the moderator successor. */
+export const threadHistory = (dormantTicks) => history("Treehouse.Thread", dormantTicks);
 export const spaceHistory = () => history("Treehouse.Space");
-async function history(product) {
+async function history(product, dormantTicks) {
     const space = product === "Treehouse.Space";
     const founder = signer("founder");
     const member = signer("member");
@@ -17,6 +18,7 @@ async function history(product) {
     const replica = `replica:treehouse:${space ? "space" : "thread"}:t1#root:${createHash("sha256").update(founder.publicKey).digest("base64url")}`;
     const genesis = await authorTownshipGenesis({
         replica, signer: founder, ops: [...treehouseCommandDecoders(product).keys()], roles: space ? ["admin", "moderator"] : ["moderator"], live: false,
+        ...(dormantTicks === undefined ? {} : { policies: { moderator: { successorPubkey: member.publicKey, dormantTicks } } }),
     });
     const capId = carrierDelegationsFromFrames([genesis])[0].id;
     const frames = [genesis];
@@ -33,15 +35,35 @@ async function history(product) {
             body: ["tuple", [["atom", "grant"], ["delegation", delegation]]],
         }));
     }
-    async function authority(body, deps) {
-        frames.push(await authorCarrierOp({ replica, deps, signer: founder, kind: "authority", cap: ["nil"], body }));
+    async function authority(body, deps, signed = founder) {
+        frames.push(await authorCarrierOp({ replica, deps, signer: signed, kind: "authority", cap: ["nil"], body }));
     }
+    /** The member's self-issued moderator delegation, which only an honored succession activates. */
+    let successionId;
     return {
         frames,
         admit,
         /** Withdraws the member's grant. */
         revoke: (deps) => authority(townshipRevokeBody(memberCapId), deps),
         beacon: (epoch, deps) => authority(["tuple", [["atom", "beacon"], ["int", epoch]]], deps),
+        heartbeat: (atTick, deps, by = "founder") => authority(["tuple", [["atom", "heartbeat"], ["atom", "moderator"], ["int", atTick]]], deps, by === "founder" ? founder : member),
+        /** The member claims the moderator role under the genesis succession policy. */
+        async succeed(atTick, deps) {
+            const delegation = await authorCarrierDelegation({
+                replica, signer: member, audiencePubkey: member.publicKey, parentId: null,
+                ops: ["archive_thread", "moderator_tombstone"], roles: ["moderator"],
+            });
+            successionId = delegation.id;
+            await authority(["tuple", [["atom", "succeed"], ["atom", "moderator"], ["delegation", delegation], ["int", atTick]]], deps, member);
+        },
+        /** The member hands the role back under its succession delegation (needs `succeed` first). */
+        async handBack(deps) {
+            const delegation = await authorCarrierDelegation({
+                replica, signer: member, audiencePubkey: founder.publicKey, parentId: successionId,
+                ops: ["archive_thread", "moderator_tombstone"], roles: ["moderator"],
+            });
+            await authority(["tuple", [["atom", "transfer"], ["atom", "moderator"], ["delegation", delegation], ["int", 0]]], deps, member);
+        },
         recipient: Buffer.from(member.publicKey).toString("base64"),
         /** The member's acceptance of an invitation in this history. */
         accept(invitation) {

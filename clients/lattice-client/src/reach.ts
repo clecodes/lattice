@@ -1,6 +1,6 @@
 // Internal to the judge (not exported from index.ts): causal-past membership without building one
-// Set per op. `materialize` indexes its own ancestor cache; every other cache keeps the `ancestors`
-// Sets, so callers of the exported judge functions see no change.
+// Set per op. `materialize` and `authoritySecurity` index their own ancestor cache; every other cache
+// keeps the `ancestors` Sets, so callers of the exported judge functions see no change.
 import { ancestors, DagCycleError } from "./dag";
 import type { Op } from "./op";
 
@@ -35,6 +35,11 @@ export function pastOf(id: string, byId: Map<string, Op>, cache: Map<string, Set
     const slot = index.slots.get(ancestor);
     return slot !== undefined && ((bits[slot >>> 5] ?? 0) & (1 << (slot & 31))) !== 0;
   };
+}
+
+/** `pastOf` in the shape of a past Set, for code that only asks membership. */
+export function pastView(id: string, byId: Map<string, Op>, cache: Map<string, Set<string>>): Pick<Set<string>, "has"> {
+  return { has: pastOf(id, byId, cache) };
 }
 
 /** `ids` (a bitset over this cache's index) with `id` added; undefined where the cache has no index. */
