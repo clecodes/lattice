@@ -1,5 +1,7 @@
 // Audits every tracked lockfile (backlog row 765): npm audit, cargo audit and mix hex.audit.
 //
+// npm is audited for production dependencies only (--omit=dev).
+//
 // A finding fails the run unless .github/dependency-audit-allowlist.json accepts it for that lockfile and the
 // entry has not reached its review date. A report that is missing or cannot be read fails too. No audit
 // command is retried; rerun the job.
@@ -122,6 +124,21 @@ function npmAudit(lockfile, entries) {
   judge(lockfile, findings.filter((f) => f.id), entries);
 }
 
+/**
+ * An audit.toml can drop advisories before they reach this script, so the settings cargo audit reports must be
+ * the ones it has without one. An unknown or missing setting fails too.
+ */
+function defaultSettings(settings) {
+  const empty = ["ignore", "target_arch", "target_os"];
+  const known = [...empty, "severity", "informational_warnings"];
+  return (
+    isMap(settings) &&
+    Object.keys(settings).every((key) => known.includes(key)) &&
+    empty.every((key) => Array.isArray(settings[key]) && settings[key].length === 0) &&
+    settings.severity === null
+  );
+}
+
 function cargoAudit(lockfile, entries) {
   const result = run("cargo", ["audit", "--json", "--file", lockfile]);
   const body = report(lockfile, result);
@@ -130,8 +147,9 @@ function cargoAudit(lockfile, entries) {
   if (!Array.isArray(list) || body.vulnerabilities.count !== list.length || !isMap(body.warnings)) {
     return fail(lockfile, `unexpected cargo audit report: ${result.stdout.slice(0, 2000)}`);
   }
-  // An ignore list in an audit.toml would drop findings before they reach this script.
-  if (body.settings?.ignore?.length !== 0) return fail(lockfile, "cargo audit is configured to ignore advisories");
+  if (!defaultSettings(body.settings)) {
+    return fail(lockfile, `cargo audit settings are not the defaults: ${JSON.stringify(body.settings)}`);
+  }
   if (result.status !== 0 && list.length === 0) return fail(lockfile, "cargo audit failed but lists no advisory");
   const warnings = Object.entries(body.warnings).map(([kind, found]) => `${kind} ${found.length}`);
   if (warnings.length > 0) console.log(`${lockfile}: warnings: ${warnings.join(", ")}`);
@@ -148,7 +166,10 @@ function hexAudit(lockfile, entries) {
   if (fetched.status !== 0) {
     return fail(lockfile, `mix deps.get exited ${fetched.status} ${fetched.stdout ?? ""}${fetched.stderr ?? ""}`);
   }
-  if (mine.length > 0) env.HEX_IGNORE_ADVISORIES = mine.map((e) => e.id).join(",");
+  // Hex reads `hex: [ignore_advisories: ..]` and `ignore_retirements` in mix.exs only when the matching
+  // variable is unset. Both are always set, to the allowlist or to a name that matches nothing.
+  env.HEX_IGNORE_ADVISORIES = mine.map((e) => e.id).join(",") || "none";
+  env.HEX_IGNORE_RETIREMENTS = "none-0";
   const result = run("mix", ["hex.audit"], { cwd, env });
   console.log(`${lockfile}: ${(result.stdout ?? "").trim()}`);
   if (result.status !== 0) return fail(lockfile, `mix hex.audit exited ${result.status} ${result.stderr ?? ""}`);

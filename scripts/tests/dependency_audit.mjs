@@ -49,8 +49,17 @@ const npmFinding = {
   },
   metadata: {},
 };
+// The settings block cargo-audit 0.22.2 prints when no audit.toml narrows it.
+const cargoSettings = (over = {}) => ({
+  target_arch: [],
+  target_os: [],
+  severity: null,
+  ignore: [],
+  informational_warnings: ["unmaintained", "unsound", "notice"],
+  ...over,
+});
 const cargoReport = (list = [], extra = {}) => ({
-  settings: { ignore: [] },
+  settings: cargoSettings(),
   lockfile: {},
   vulnerabilities: { found: list.length > 0, count: list.length, list },
   warnings: {},
@@ -93,7 +102,7 @@ const path = require("node:path");
 const tool = path.basename(process.argv[1]);
 const args = process.argv.slice(2);
 const at = path.relative(fs.realpathSync(${JSON.stringify(repo)}), process.cwd()) || ".";
-fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ tool, args, at, ignore: process.env.HEX_IGNORE_ADVISORIES ?? null }) + "\\n");
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ tool, args, at, ignore: process.env.HEX_IGNORE_ADVISORIES ?? null, retired: process.env.HEX_IGNORE_RETIREMENTS ?? null }) + "\\n");
 const reports = JSON.parse(fs.readFileSync(${JSON.stringify(join(dir, "reports.json"))}, "utf8"));
 const key = tool === "cargo" ? "cargo " + args.at(-1) : tool === "mix" ? args[0] + " " + at : tool + " " + at;
 const clean = tool === "npm" ? [0, ${JSON.stringify(JSON.stringify(npmClean))}]
@@ -172,32 +181,35 @@ for (const [label, over] of [
   });
 }
 
-test("a hex entry is passed to hex for its own lockfile only, and an inherited ignore list is dropped", (t) => {
+test("hex gets the entries of its own lockfile, or a stand-in that replaces any other ignore list", (t) => {
   const locks = ["mix.lock", "browser/mix.lock"];
   const run = audit(t, {
     locks,
     allow: [entry({ tool: "hex", lockfile: "browser/mix.lock", id: "EEF-CVE-2000-1" })],
-    env: { HEX_IGNORE_ADVISORIES: "EEF-CVE-2000-2", HEX_OFFLINE: "1" },
+    env: { HEX_IGNORE_ADVISORIES: "EEF-CVE-2000-2", HEX_IGNORE_RETIREMENTS: "plug", HEX_OFFLINE: "1" },
   });
   assert.equal(run.status, 0, run.text);
-  const ignore = Object.fromEntries(run.calls.filter((c) => c.args[0] === "hex.audit").map((c) => [c.at, c.ignore]));
-  assert.deepEqual(ignore, { ".": null, browser: "EEF-CVE-2000-1" });
+  // Hex reads a `hex:` ignore list in mix.exs only when the variable is unset, so neither is ever unset.
+  const seen = Object.fromEntries(
+    run.calls.filter((c) => c.args[0] === "hex.audit").map((c) => [c.at, [c.ignore, c.retired]]),
+  );
+  assert.deepEqual(seen, { ".": ["none", "none-0"], browser: ["EEF-CVE-2000-1", "none-0"] });
   assert.match(run.stdout, /accepted: browser\/mix\.lock EEF-CVE-2000-1/);
 });
 
 for (const [label, allow, pattern] of [
-  ["an expired entry", [entry({ added: day(-40), review_by: day(-1) })], /expired/],
+  ["an expired entry", [entry({ added: day(-40), review_by: day(-1) })], /expired on/],
   ["a review date more than 90 days out", [entry({ added: day(0), review_by: day(91) })], /more than 90 days/],
-  ["a review date that is not a date", [entry({ review_by: "2999-13-40" })], /review_by/],
-  ["an entry added in the future", [entry({ added: day(2) })], /added/],
-  ["a missing field", [entry({ reason: undefined })], /reason/],
-  ["an empty field", [entry({ package: "" })], /package/],
-  ["an unknown tool", [entry({ tool: "pip" })], /tool/],
-  ["an untracked lockfile", [entry({ lockfile: "gone/package-lock.json" })], /lockfile/],
-  ["a tool that does not read that lockfile", [entry({ tool: "cargo" })], /lockfile/],
+  ["a review date that is not a date", [entry({ review_by: "2999-13-40" })], /review_by must be a date/],
+  ["an entry added in the future", [entry({ added: day(2) })], /added must be a date no later than today/],
+  ["a missing field", [entry({ reason: undefined })], /reason is missing/],
+  ["an empty field", [entry({ package: "" })], /package is missing/],
+  ["an unknown tool", [entry({ tool: "pip" })], /unknown tool pip/],
+  ["an untracked lockfile", [entry({ lockfile: "gone/package-lock.json" })], /is not a tracked npm lockfile/],
+  ["a tool that does not read that lockfile", [entry({ tool: "cargo" })], /is not a tracked cargo lockfile/],
   ["a list that is not a list", "{}", /not a JSON list/],
-  ["invalid JSON", "[", /dependency-audit-allowlist/],
-  ["no list at all", null, /dependency-audit-allowlist/],
+  ["invalid JSON", "[", /allowlist\.json: .*JSON/],
+  ["no list at all", null, /allowlist\.json: ENOENT/],
 ]) {
   test(`the allowlist fails on ${label}`, (t) => {
     fails(audit(t, { allow, reports: { "npm web": [1, npmFinding] } }), pattern);
@@ -211,22 +223,39 @@ for (const [label, allow] of [
   test(`an ${label} entry that matches nothing fails`, (t) => fails(audit(t, { allow: [allow] }), /matches no finding/));
 }
 
-for (const [label, key, report] of [
-  ["an npm endpoint error", "npm web", [1, { message: "audit endpoint returned an error", error: {} }]],
-  ["empty npm output", "npm web", [0, ""]],
-  ["an npm exit with no report", "npm web", [2, npmClean]],
-  ["an npm failure with no advisory in the report", "npm web", [1, npmClean]],
-  ["an npm vulnerability with no leaf advisory", "npm web", [0, { ...npmClean, vulnerabilities: { a: { via: ["b"] } } }]],
-  ["an npm advisory with no GHSA id", "npm web", [1, { ...npmClean, vulnerabilities: { a: { via: [{ name: "a", url: "x" }] } } }]],
-  ["empty cargo output", "cargo native/Cargo.lock", [1, ""]],
-  ["a cargo exit with no report", "cargo native/Cargo.lock", [2, ""]],
-  ["a cargo report without a list", "cargo native/Cargo.lock", [0, {}]],
-  ["a cargo count that disagrees with its list", "cargo native/Cargo.lock", [0, cargoReport([], { vulnerabilities: { count: 1, list: [] } })]],
-  ["a cargo ignore list", "cargo native/Cargo.lock", [0, cargoReport([], { settings: { ignore: ["RUSTSEC-2000-0001"] } })]],
-  ["a cargo failure with no advisory", "cargo native/Cargo.lock", [1, cargoReport()]],
+const NPM = /web\/package-lock\.json: /.source;
+const CARGO = /native\/Cargo\.lock: /.source;
+const npm = (message) => new RegExp(NPM + message);
+const cargo = (message) => new RegExp(CARGO + message);
+const badSettings = cargo("cargo audit settings are not the defaults");
+const settingsRow = (label, settings) =>
+  [label, "cargo native/Cargo.lock", [0, cargoReport([], { settings })], badSettings];
+
+for (const [label, key, report, pattern] of [
+  ["an npm endpoint error", "npm web", [1, { message: "audit endpoint returned an error", error: {} }], npm("unexpected npm report")],
+  ["an npm report of another version", "npm web", [0, { ...npmClean, auditReportVersion: 1 }], npm("unexpected npm report")],
+  ["an npm report without vulnerabilities", "npm web", [0, { auditReportVersion: 2 }], npm("unexpected npm report")],
+  ["empty npm output", "npm web", [0, ""], npm("the audit wrote no report")],
+  ["an npm exit with no report", "npm web", [2, npmClean], npm("the audit did not finish \\(exit 2\\)")],
+  ["an npm failure with no advisory in the report", "npm web", [1, npmClean], npm("npm reports a finding but names no advisory")],
+  ["an npm vulnerability with no leaf advisory", "npm web", [0, { ...npmClean, vulnerabilities: { a: { via: ["b"] } } }], npm("npm reports a finding but names no advisory")],
+  ["an npm advisory with no GHSA id", "npm web", [1, { ...npmClean, vulnerabilities: { a: { via: [{ name: "a", url: "x" }] } } }], npm("an advisory with no GHSA id")],
+  ["empty cargo output", "cargo native/Cargo.lock", [1, ""], cargo("the audit wrote no report")],
+  ["a cargo exit with no report", "cargo native/Cargo.lock", [2, ""], cargo("the audit did not finish \\(exit 2\\)")],
+  ["a cargo report without a list", "cargo native/Cargo.lock", [0, {}], cargo("unexpected cargo audit report")],
+  ["a cargo report without warnings", "cargo native/Cargo.lock", [0, cargoReport([], { warnings: undefined })], cargo("unexpected cargo audit report")],
+  ["a cargo count that disagrees with its list", "cargo native/Cargo.lock", [0, cargoReport([], { vulnerabilities: { count: 1, list: [] } })], cargo("unexpected cargo audit report")],
+  settingsRow("a cargo ignore list", cargoSettings({ ignore: ["RUSTSEC-2000-0001"] })),
+  settingsRow("a cargo severity threshold", cargoSettings({ severity: "critical" })),
+  settingsRow("a cargo target architecture filter", cargoSettings({ target_arch: ["x86_64"] })),
+  settingsRow("a cargo target system filter", cargoSettings({ target_os: ["linux"] })),
+  settingsRow("a cargo setting this script does not know", cargoSettings({ only: [] })),
+  settingsRow("a missing cargo setting", cargoSettings({ severity: undefined })),
+  settingsRow("no cargo settings", undefined),
+  ["a cargo failure with no advisory", "cargo native/Cargo.lock", [1, cargoReport()], cargo("cargo audit failed but lists no advisory")],
 ]) {
   test(`an unreadable or missing report fails: ${label}`, (t) => {
-    fails(audit(t, { reports: { [key]: report } }), /(web\/package-lock\.json|native\/Cargo\.lock): /);
+    fails(audit(t, { reports: { [key]: report } }), pattern);
   });
 }
 
@@ -262,7 +291,13 @@ test("the workflow starts on every lockfile, on its own inputs and on a weekly t
   // Ruby reads the YAML 1.1 key `on` as a boolean.
   const doc = workflow();
   const on = doc.on ?? doc.true;
-  const inputs = [...tracked(ROOT), ".github/workflows/dependency-audit.yml", "scripts/dependency_audit.mjs", ALLOWLIST];
+  const inputs = [
+    ...tracked(ROOT),
+    ".github/workflows/dependency-audit.yml",
+    "scripts/dependency_audit.mjs",
+    ALLOWLIST,
+    ".cargo/audit.toml",
+  ];
   for (const event of ["pull_request", "push"]) {
     const patterns = on[event].paths.map(glob);
     for (const path of inputs) assert.ok(patterns.some((pattern) => pattern.test(path)), `${event}: ${path}`);
