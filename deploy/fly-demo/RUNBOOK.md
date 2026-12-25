@@ -587,6 +587,25 @@ repeats or finishes the reset.
 
 Rollback is not supported after the reset (section 6).
 
+## Relay limits
+
+Every relay-enabled log has these limits (`LatticeCarrierServer.RelayBounds`). Configuration
+(`:relay_limits`) can only lower the per-log ones.
+
+| Limit | Value | Refusal on the socket |
+|---|---|---|
+| One operation, as its JSON frame | 63,450 bytes | `malformed` |
+| Stored log file | 16,777,216 bytes (16 MiB) | `log_full` |
+| Wire bytes a pull serves | 31,728,500 | `log_full` |
+| Entries (operations plus quarantine entries) | 4,000 | `log_full` |
+| Quarantine entries | 64 | `malformed` |
+
+The demo ceilings and admitted cutoffs below are lower, are checked first, and answer
+`read_only`, so a full demo log or slot does not say `log_full`. `read_only` also answers a key
+with no relay right and a log blocked by a stored operation too large to serve. A log that
+answers `log_full` has no in-place repair (row 774). Clients author no operation over the frame
+limit.
+
 ## Demo slots (row 623)
 
 Demo scaffolding, server half only. A labelled pool of 16 demo slots lets a phone holding a
