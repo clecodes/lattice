@@ -396,6 +396,11 @@ test("the frame limit never stops taking access away", async () => {
     ["command", "moderator_tombstone"], ["inbox", "delivered"], ["inbox", "response"]] as const) {
     assert.equal((await author(kind, tag)).deps.length, deps.length, tag);
   }
+  // Only the two-element receipt: a response that carries a result is as large as the result.
+  const response = (...rest: CarrierTerm[]) => authorCarrierOp({ replica, deps, kind: "inbox", cap: ["nil"], signer,
+    body: ["tuple", [["atom", "response"], text("ref"), ...rest]] });
+  assert.equal((await response()).deps.length, deps.length);
+  await assert.rejects(response(text("result")), (error: unknown) => isCarrierOpTooLarge(error));
   for (const [kind, tag] of [["authority", "grant"], ["command", "post"], ["command", "issue_invitation"], ["inbox", "message"]] as const) {
     await assert.rejects(author(kind, tag), (error: unknown) => isCarrierOpTooLarge(error), tag);
   }

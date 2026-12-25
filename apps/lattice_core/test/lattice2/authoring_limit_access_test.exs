@@ -52,6 +52,15 @@ defmodule Lattice.AuthoringLimitAccessTest do
     end
   end
 
+  test "of the inbox bodies only the two fixed-size receipts are authored", ctx do
+    deps = Log.frontier(many_heads(ctx.log, ctx.root))
+    author = &Op.authored(ctx.root, ctx.replica, deps, :inbox, &1)
+
+    assert {:ok, %Op{}} = author.({:delivered, "id"})
+    assert {:ok, %Op{}} = author.({:response, "ref:1"})
+    assert {:error, :op_too_large} = author.({:response, "ref:1", "result"})
+  end
+
   test "Live.revoke/4 appends the revoke and revokes the v1 cap", ctx do
     {:ok, _realm} =
       Lattice.connect_tab(%{id: "tab", connection_pid: self(), transport: Lattice.Transport})
@@ -89,6 +98,21 @@ defmodule Lattice.AuthoringLimitAccessTest do
     bodies = for op <- Map.values(Registry.log("server", ctx.replica).ops), do: op.body
     assert Enum.count(bodies, &match?({:delivered, _}, &1)) == 1
     assert Enum.count(bodies, &match?({:response, "ref:1", _}, &1)) == 1
+  end
+
+  # With no message to ack first, the response itself has to cite every head.
+  test "a request on such a log gets the two-element receipt, once", ctx do
+    log = append(ctx.log, ctx.root, :inbox, {:request, "ref:1", "server", {:get, :messages}})
+    :ok = Registry.host(ctx.root, Thread, ctx.replica, many_heads(log, ctx.root))
+
+    for _ <- 1..2 do
+      {:ok, _pid} = Registry.materialize("server", ctx.replica)
+      :ok = Registry.go_dormant("server", ctx.replica)
+    end
+
+    bodies = for op <- Map.values(Registry.log("server", ctx.replica).ops), do: op.body
+    assert Enum.filter(bodies, &match?({:response, _}, &1)) == [{:response, "ref:1"}]
+    refute Enum.any?(bodies, &match?({:response, _, _}, &1))
   end
 
   defp append(log, identity, kind, body),

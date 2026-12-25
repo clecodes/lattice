@@ -19,7 +19,8 @@ defmodule Lattice.Registry do
       the target materialization answers with a `{:response, ref, result}` op;
       `await/3` reads the result from the log, surviving dormancy of either side
       (behavior 12). If the materialized result names an atom outside the closed wire
-      vocabulary, the answer is instead the 2-tuple `{:response, ref}` ("answered, result
+      vocabulary, or makes the response larger than any relay takes (`Lattice.Op.authored/6`),
+      the answer is instead the 2-tuple `{:response, ref}` ("answered, result
       unrepresentable"), built only from names already on the vocabulary, so it is
       admitted by peers; `await/3` then returns `{:error, :unrepresentable_result}` (a
       local return value, never on the wire) and the request is not retried. The guarantee
@@ -116,7 +117,8 @@ defmodule Lattice.Registry do
   @doc """
   Resolve a promise from `realm`'s log: `{:ok, result}`, `:pending` while unanswered, or
   `{:error, :unrepresentable_result}` when the target answered but its result names an atom
-  outside the wire vocabulary (so no representable response could be signed).
+  outside the wire vocabulary, or the response would be over the relay's size limit (so no
+  representable response could be signed).
   """
   def await(realm, replica, %Promise{} = promise) do
     GenServer.call(@name, {:await, {realm, replica}, promise})
@@ -476,8 +478,8 @@ defmodule Lattice.Registry do
   defp answer_request(entry, log, delivered, state, false, ref, query) do
     result = answer_query(query, state)
 
-    # The result is materialized state, which may hold an atom outside the wire vocabulary.
-    # No peer would admit such a response, so instead of signing it (or staying silent, which
+    # The result is materialized state, which may hold an atom outside the wire vocabulary or be
+    # over the relay's size limit (then only for that reason, with the same fallback). No peer would admit such a response, so instead of signing it (or staying silent, which
     # left `await/3` at `:pending` forever) answer with the 2-tuple `{:response, ref}`: it uses
     # only vocabulary names and a binary, counts as answered (never retried), and `await/3`
     # maps it to `{:error, :unrepresentable_result}`. Its deps are the target frontier, which

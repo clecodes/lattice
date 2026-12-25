@@ -92,8 +92,9 @@ defmodule Lattice.Op do
   would refuse it. The limit never stops anyone taking access away, so these are authored
   whatever their size, and a relay may refuse them: a tombstone; an authority `:revoke`,
   `:transfer`, `:succeed` or `:beacon`; the commands `:revoke_invitation`, `:remove_member`,
-  `:author_tombstone` and `:moderator_tombstone`; and an inbox receipt (`:delivered` or
-  `:response`), without which the same message would be handled again.
+  `:author_tombstone` and `:moderator_tombstone`; and the two fixed-size inbox receipts
+  `{:delivered, id}` and `{:response, ref}`, without which the same message would be handled
+  again. A `{:response, ref, result}` carries its result and is limited like any content.
   """
   @spec authored(Identity.t(), String.t(), [id()], kind(), term(), keyword()) ::
           {:ok, t()}
@@ -131,7 +132,10 @@ defmodule Lattice.Op do
   # client holds the same list in `codec.ts`.
   defp size_exempt?(:tombstone, _body), do: true
   defp size_exempt?(:authority, body), do: tag(body) in [:revoke, :transfer, :succeed, :beacon]
-  defp size_exempt?(:inbox, body), do: tag(body) in [:delivered, :response]
+  # Matched by shape: `{:response, ref, result}` carries a result of any size.
+  defp size_exempt?(:inbox, {:delivered, _id}), do: true
+  defp size_exempt?(:inbox, {:response, _ref}), do: true
+  defp size_exempt?(:inbox, _body), do: false
 
   defp size_exempt?(:command, body) do
     tag(body) in [:revoke_invitation, :remove_member, :author_tombstone, :moderator_tombstone]

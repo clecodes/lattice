@@ -238,8 +238,8 @@ const opTooLarge = "op_too_large";
 
 /**
  * The one rule for what the size limit never refuses, so that it cannot stop anyone taking access away: the same
- * list as `Lattice.Op` on the BEAM. A relay may still refuse such an op. Inbox receipts are on it because an
- * unrecorded one would have the same message handled again.
+ * list as `Lattice.Op` on the BEAM. A relay may still refuse such an op. The two fixed-size inbox receipts are on it
+ * because an unrecorded one would have the same message handled again; a response that carries a result is not.
  */
 const sizeExemptTags: Partial<Record<CarrierOpFrame["kind"], readonly string[]>> = {
   authority: ["revoke", "transfer", "succeed", "beacon"],
@@ -250,6 +250,7 @@ const sizeExemptTags: Partial<Record<CarrierOpFrame["kind"], readonly string[]>>
 function sizeExempt(kind: CarrierOpFrame["kind"], body: CarrierTerm): boolean {
   if (kind === "tombstone") return true;
   const head = body[0] === "tuple" ? body[1][0] : undefined;
+  if (kind === "inbox" && !(body[0] === "tuple" && body[1].length === 2)) return false;
   return head?.[0] === "atom" && (sizeExemptTags[kind]?.includes(head[1]) ?? false);
 }
 
