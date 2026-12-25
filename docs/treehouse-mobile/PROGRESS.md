@@ -204,6 +204,13 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-24 · docs(803): record the Core run for the full-log change
+
+- The Core suite on the finished branch: 619 tests, 584 pass, 35 fail, each with `carrier peer error: unavailable`
+  from the local relay while the machine's load average was above 100. The three files that failed (`app_session`,
+  `join_discard`, `people_two_phones`) pass when run alone (63 of 63). `tsc --noEmit` clean. Tier: Core. Not run:
+  Simulator, device.
+
 ### 2026-12-24 · feat(803): a full log has its own reason on the client
 
 - `log_full` stops submission like `read_only` (shell-kit), shows My posts as stopped, and gives Send copy and Start a
