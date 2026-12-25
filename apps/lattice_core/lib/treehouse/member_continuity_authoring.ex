@@ -74,7 +74,8 @@ defmodule Treehouse.MemberContinuityAuthoring do
   end
 
   @doc """
-  Measure the exact ordinary one-push envelope, including its actual signature bytes.
+  Measure the exact ordinary frame a relay would admit, including its actual signature bytes
+  (`Lattice.Carrier.Wire.max_admitted_op_bytes/0`, row 787).
 
   The measurement uses the checked frame encode, so an atom name outside the closed wire
   vocabulary refuses with `{:error, :unknown_atom}` and a lease above 2^53-1 with
@@ -85,7 +86,7 @@ defmodule Treehouse.MemberContinuityAuthoring do
           :ok | {:error, :capacity_stop | :unknown_atom | :unportable_integer}
   def envelope_status(%Op{} = op) do
     with {:ok, frame} <- Wire.encode_op_checked(op) do
-      if byte_size(Jason.encode!(%{"type" => "push", "ops" => [frame]})) <= 64_000,
+      if byte_size(Jason.encode!(frame)) <= Wire.max_admitted_op_bytes(),
         do: :ok,
         else: {:error, :capacity_stop}
     end

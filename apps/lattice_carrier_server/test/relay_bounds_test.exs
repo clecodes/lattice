@@ -572,6 +572,28 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
     assert {:ok, %{accepted: []}} = Holder.relay(ctx.holder, realm, first)
   end
 
+  # Row 787: the authoring limit in core is this limit, and both sides of it agree on the shared vector.
+  test "admission agrees with the authoring limit on the shared boundary vector" do
+    assert RelayBounds.max_op_bytes() == Lattice.Carrier.Wire.max_admitted_op_bytes()
+
+    vector =
+      "../../../clients/lattice-client/test/support/relay_admission_boundary.json"
+      |> Path.expand(__DIR__)
+      |> File.read!()
+      |> Jason.decode!()
+
+    identity = Identity.from_seed("resident", "relay-admission-boundary")
+    body = {:post, [String.duplicate("x", vector["textBytes"])]}
+
+    op = fn key ->
+      replica = vector["replicaPrefix"] <> String.duplicate("a", vector[key]["pad"])
+      Op.new(identity, replica, [], :command, body)
+    end
+
+    assert :ok = RelayBounds.admit_op(op.("fits"))
+    assert {:error, :op_too_large} = RelayBounds.admit_op(op.("over"))
+  end
+
   @tag :tmp_dir
   test "the byte cap is checked on the exact candidate", %{tmp_dir: tmp_dir} do
     ctx = boot(tmp_dir, "bytes")

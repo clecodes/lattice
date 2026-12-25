@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { authorCarrierDelegation, authorCarrierOp, authorTownshipGenesis, carrierDelegationsFromFrames, materialize, syncCarrierOnce, } from "../src/index";
+import { authorCarrierOpUnchecked } from "./support/unchecked_author";
 const links = 1500;
 const { schema } = JSON.parse(readFileSync(new URL("./vectors/township_delegation_chain.json", import.meta.url), "utf8"));
 const seed = createHash("sha256").update("portable-frames:chain").digest();
@@ -26,7 +27,8 @@ for (let i = 0; i < links; i++)
 await link(last, "admit");
 const widened = grants.at(-1);
 const text = (value) => ["bin", Buffer.from(value).toString("base64")];
-const post = await authorCarrierOp({ replica, deps: grants.map((frame) => frame.id), kind: "command", signer, cap: text(last.id),
+// Its deps name every grant, so it is over the relay's frame limit (row 787): only the unchecked author signs it.
+const post = await authorCarrierOpUnchecked({ replica, deps: grants.map((frame) => frame.id), kind: "command", signer, cap: text(last.id),
     body: ["tuple", [["atom", "post"], ["list", [text("from the last link")]]]] });
 const { ops } = await syncCarrierOnce({
     advertise: async () => [], pull: async () => [genesis, ...grants, post],

@@ -86,10 +86,14 @@ defmodule Lattice.Op do
   `Lattice.Carrier.Wire.portable_integers?/3`), and with `{:error, :unportable_delegation}` a
   delegation whose keys are not 32 bytes or whose signature is not 64
   (`Lattice.Carrier.Wire.portable_delegations?/1`). No carrier admits either as a new op.
+
+  Last, it returns no op whose JSON frame is over
+  `Lattice.Carrier.Wire.max_admitted_op_bytes/0` (`{:error, :op_too_large}`, row 787): a relay
+  would refuse it.
   """
   @spec authored(Identity.t(), String.t(), [id()], kind(), term(), keyword()) ::
           {:ok, t()}
-          | {:error, :unknown_atom | :unportable_integer | :unportable_delegation}
+          | {:error, :unknown_atom | :unportable_integer | :unportable_delegation | :op_too_large}
   def authored(%Identity{} = identity, replica, deps, kind, body, opts \\ [])
       when is_binary(replica) and is_list(deps) and
              kind in [:command, :authority, :inbox, :tombstone] do
@@ -107,8 +111,25 @@ defmodule Lattice.Op do
         {:error, :unportable_delegation}
 
       true ->
-        {:ok, new(identity, replica, deps, kind, body, opts)}
+        admitted_size(new(identity, replica, deps, kind, body, opts))
     end
+  end
+
+  # An operation with no frame to measure (the encoders raise on some terms) is returned as
+  # before; the relay and the pull encoder refuse it where they already did.
+  defp admitted_size(%__MODULE__{} = op) do
+    if frame_bytes(op) > Wire.max_admitted_op_bytes(),
+      do: {:error, :op_too_large},
+      else: {:ok, op}
+  end
+
+  defp frame_bytes(op) do
+    case Wire.encode_op_checked(op) do
+      {:ok, frame} -> byte_size(Jason.encode!(frame))
+      {:error, _reason} -> 0
+    end
+  rescue
+    _error -> 0
   end
 
   @doc "Recompute the canonical encoding (the signed/hashed bytes) of an op."

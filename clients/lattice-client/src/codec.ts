@@ -232,6 +232,15 @@ function refuseUnpairedText(signed: readonly unknown[]): void {
   refuseUnpairedSurrogates(JSON.stringify(signed));
 }
 
+/** Row 787: the largest JSON frame a relay admits for a new op, BEAM `Wire.max_admitted_op_bytes/0`. */
+const maxAdmittedOpBytes = 63_450;
+const opTooLarge = "op_too_large";
+
+/** Whether `authorCarrierOp` refused because the signed frame would be over the relay's limit. */
+export function isCarrierOpTooLarge(error: unknown): boolean {
+  return error instanceof Error && error.message === opTooLarge;
+}
+
 export async function authorCarrierOp(input: AuthorCarrierOpInput): Promise<CarrierOpFrame> {
   // Refuse before anything is hashed or signed: every peer would refuse an off-list name.
   assertWireVocabularyTerm(input.body);
@@ -251,6 +260,9 @@ export async function authorCarrierOp(input: AuthorCarrierOpInput): Promise<Carr
   const canonicalBytes = canonicalBytesForCarrierOp(unsignedFrame);
   refuseUnpairedText([input.replica, input.deps, input.body, input.cap]);
   const id = await canonicalHash(canonicalBytes);
+  // Measured with a 64-byte zero signature, so the signer is never asked for an op no relay would take.
+  const measured = { ...unsignedFrame, id, sig: bytesToBase64(new Uint8Array(64)) };
+  if (new TextEncoder().encode(JSON.stringify(measured)).length > maxAdmittedOpBytes) throw new Error(opTooLarge);
   const signature = await input.signer.sign(canonicalBytes);
 
   return {

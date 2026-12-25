@@ -9,6 +9,7 @@ import {
   authorCarrierDelegation, authorCarrierOp, authorTownshipGenesis, carrierDelegationsFromFrames, materialize, syncCarrierOnce,
 } from "../src/index";
 import type { CarrierDelegation, CarrierOpFrame, CarrierTerm, ReplicaSchema } from "../src/index";
+import { authorCarrierOpUnchecked } from "./support/unchecked_author";
 
 const links = 1500;
 const { schema } = JSON.parse(readFileSync(new URL("./vectors/township_delegation_chain.json", import.meta.url), "utf8")) as { schema: ReplicaSchema };
@@ -30,7 +31,8 @@ for (let i = 0; i < links; i++) last = await link(last, "post");
 await link(last, "admit");
 const widened = grants.at(-1)!;
 const text = (value: string): CarrierTerm => ["bin", Buffer.from(value).toString("base64")];
-const post = await authorCarrierOp({ replica, deps: grants.map((frame) => frame.id), kind: "command", signer, cap: text(last.id),
+// Its deps name every grant, so it is over the relay's frame limit (row 787): only the unchecked author signs it.
+const post = await authorCarrierOpUnchecked({ replica, deps: grants.map((frame) => frame.id), kind: "command", signer, cap: text(last.id),
   body: ["tuple", [["atom", "post"], ["list", [text("from the last link")]]]] });
 
 const { ops } = await syncCarrierOnce({

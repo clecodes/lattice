@@ -8,7 +8,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import {
   authorCarrierDelegation, authorCarrierOp, authorTownshipGenesis, CarrierWebSocketClient, canonicalBytesForCarrierOp, canonicalBytesForCarrierTerm,
   carrierDelegationsFromFrames, carrierOpToSemanticOp, carrierOpsToSemanticOps, createJsonLocalOpLogStore,
-  decodeCarrierOpFrame, materialize, syncCarrierOnce,
+  decodeCarrierOpFrame, isCarrierOpTooLarge, materialize, syncCarrierOnce, verifyCarrierOp,
 } from "../src/index";
 import { parseCarrierMessage } from "../src/wire_json";
 import type { CarrierOpFrame, CarrierPushReport, CarrierSyncClient, CarrierTerm, Op, ReplicaSchema, Verifier } from "../src/index";
@@ -317,4 +317,34 @@ test("numbers are found only outside strings, however a string is escaped", () =
     assert.throws(() => parseCarrierMessage(JSON.stringify(message).replace("1.5", "1e400")));
   }
   assert.deepEqual(parseCarrierMessage(`{"type":"ops","3.0":[3.0,"3.0"]}`), { type: "ops", "3.0": [0.5, "3.0"] });
+});
+
+// Row 787: an authored operation is one the relay admits. The vector is shared with the BEAM
+// (`relay_admission_boundary_test.exs`, `relay_bounds_test.exs`).
+test("authorCarrierOp stops at the relay's frame limit, and readers do not", async () => {
+  const v = JSON.parse(readFileSync(new URL("./support/relay_admission_boundary.json", import.meta.url), "utf8")) as {
+    author: string; replicaPrefix: string; textBytes: number;
+    fits: { pad: number; bytes: number; id: string; sig: string }; over: { pad: number; bytes: number; id: string; sig: string };
+  };
+  let signs = 0;
+  const author = (at: typeof v.fits) => authorCarrierOp({
+    replica: v.replicaPrefix + "a".repeat(at.pad), deps: [], kind: "command", cap: ["nil"],
+    body: ["tuple", [["atom", "post"], ["list", [["bin", Buffer.from("x".repeat(v.textBytes)).toString("base64")]]]]],
+    signer: { publicKey: new Uint8Array(Buffer.from(v.author, "base64")),
+      sign: () => { signs += 1; return new Uint8Array(Buffer.from(at.sig, "base64")); } },
+  });
+  const bytes = (frame: CarrierOpFrame) => Buffer.byteLength(JSON.stringify(frame));
+
+  const fits = await author(v.fits);
+  assert.equal(fits.id, v.fits.id);
+  assert.equal(bytes(fits), 63_450);
+  assert.equal(signs, 1);
+
+  await assert.rejects(author(v.over), (error: unknown) => isCarrierOpTooLarge(error));
+  assert.equal(signs, 1, "refused before the signer is asked");
+
+  const over: CarrierOpFrame = { ...fits, replica: v.replicaPrefix + "a".repeat(v.over.pad), id: v.over.id, sig: v.over.sig };
+  assert.equal(bytes(over), 63_451);
+  assert.deepEqual(decodeCarrierOpFrame(JSON.parse(JSON.stringify(over))), over);
+  assert.equal((await verifyCarrierOp(over, verifier)).valid, true);
 });

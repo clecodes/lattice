@@ -189,16 +189,15 @@ defmodule Treehouse.MemberContinuityAuthoringTest do
              })
   end
 
-  test "exact JSON push bound accepts 64000 and refuses 64001 actual signed envelopes" do
+  # Row 787: the bound is the relay's, on the bare frame, not the 64,000-byte push envelope.
+  test "exact frame bound accepts 63450 and refuses 63451 actual signed frames" do
     {sim, _claim, _request} = fixture()
     root = Sim.identity(sim, "root")
     log = Sim.log(sim, "root")
 
-    size = fn op ->
-      byte_size(Jason.encode!(%{"type" => "push", "ops" => [Wire.encode_op(op)]}))
-    end
+    size = fn op -> byte_size(Jason.encode!(Wire.encode_op(op))) end
 
-    for target <- [64_000, 64_001] do
+    for target <- [63_450, 63_451] do
       # Ordinary inbox request references are integer terms; select a genuine
       # reference whose decimal length permits the Base64 text to hit the bound.
       op =
@@ -223,7 +222,7 @@ defmodule Treehouse.MemberContinuityAuthoringTest do
       assert size.(op) == target
 
       assert MemberContinuityAuthoring.envelope_status(op) ==
-               if(target == 64_000, do: :ok, else: {:error, :capacity_stop})
+               if(target == 63_450, do: :ok, else: {:error, :capacity_stop})
     end
   end
 

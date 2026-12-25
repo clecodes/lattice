@@ -206,7 +206,12 @@ defmodule Lattice.Registry do
               {:reply, :ok, put_entry(st, key, entry)}
 
             {:error, reason} = refused
-            when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
+            when reason in [
+                   :unknown_atom,
+                   :unportable_integer,
+                   :unportable_delegation,
+                   :op_too_large
+                 ] ->
               {:reply, refused, st}
           end
         else
@@ -260,7 +265,7 @@ defmodule Lattice.Registry do
           {:reply, :ok, st}
 
         {:error, reason} = refused
-        when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
+        when reason in [:unknown_atom, :unportable_integer, :unportable_delegation, :op_too_large] ->
           {:reply, refused, st}
       end
     else
@@ -288,7 +293,7 @@ defmodule Lattice.Registry do
           {:reply, {:ok, promise}, st}
 
         {:error, reason} = refused
-        when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
+        when reason in [:unknown_atom, :unportable_integer, :unportable_delegation, :op_too_large] ->
           {:reply, refused, st}
       end
     else
@@ -461,7 +466,7 @@ defmodule Lattice.Registry do
         {Log.append!(log, ack), [{id, payload} | delivered]}
 
       {:error, reason}
-      when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
+      when reason in [:unknown_atom, :unportable_integer, :unportable_delegation, :op_too_large] ->
         {log, delivered}
     end
   end
@@ -490,7 +495,7 @@ defmodule Lattice.Registry do
           {:ok, resp}
 
         {:error, reason}
-        when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
+        when reason in [:unknown_atom, :unportable_integer, :unportable_delegation, :op_too_large] ->
           Op.authored(entry.identity, entry.replica, Log.frontier(log), :inbox, {:response, ref})
       end
 
@@ -499,7 +504,7 @@ defmodule Lattice.Registry do
         {Log.append!(log, resp), delivered}
 
       {:error, reason}
-      when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
+      when reason in [:unknown_atom, :unportable_integer, :unportable_delegation, :op_too_large] ->
         {log, delivered}
     end
   end

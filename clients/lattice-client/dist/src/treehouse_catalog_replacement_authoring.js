@@ -13,7 +13,7 @@ import { verifyEd25519 } from "./signature";
 import { analyzeAuthority, resolveContinuationProfileFromCatalogFrames } from "./authority";
 import { base64ToBytes, carrierOpsToSemanticOps } from "./carrier";
 import { decodeCatalogCarrierOpFrame } from "./treehouse_catalog_frame_reader";
-import { authorCarrierOp, canonicalBase64Bytes, verifyCarrierOp } from "./codec";
+import { authorCarrierOp, canonicalBase64Bytes, isCarrierOpTooLarge, verifyCarrierOp } from "./codec";
 import { ancestors, canonicalOrder } from "./dag";
 import { materialize } from "./materialize";
 import { compareUtf8 } from "./op";
@@ -96,22 +96,20 @@ export async function authorTreehouseCatalogReplacementFromFrames(input) {
         if (author === null || !equalBytes(input.signer.publicKey, author))
             return cancel("wrong_signer");
         candidate = await intent(claim, possession.catalog, possession.service, { publicKey: author, sign: zero });
-        if (envelopeBytes(candidate) > 64_000)
-            return cancel(tooLarge);
         const reason = (await judgeCandidate(current.history.frames, candidate)).quarantineReasons.get(candidate.id);
         if (reason !== undefined)
             return cancel(reason);
     }
-    catch {
-        return cancel("invalid_verified_history");
+    catch (error) {
+        return cancel(isCarrierOpTooLarge(error) ? tooLarge : "invalid_verified_history");
     }
     let frame;
     try {
         const possession = possessionInput;
         frame = await intent(claim, possession.catalog, possession.service, input.signer);
     }
-    catch {
-        return cancel("signer_failed");
+    catch (error) {
+        return cancel(isCarrierOpTooLarge(error) ? tooLarge : "signer_failed");
     }
     try {
         if (frame.id !== candidate.id || !(await verifyCarrierOp(frame, { verify: async (author, bytes, signature) => verifyEd25519(signature, bytes, base64ToBytes(author)) })).valid)
@@ -231,9 +229,15 @@ async function derive(replica, space, value, journal) {
     }
     // The possession and op-signature slots are fixed at 64 bytes, so the placeholder sizes the frame exactly.
     const zeroB64 = b64(zero());
-    const placeholder = await intent(claim, zeroB64, zeroB64, { publicKey: base64ToBytes(request.author), sign: zero });
-    if (envelopeBytes(placeholder) > 64_000)
-        return refuse(tooLarge);
+    let placeholder;
+    try {
+        placeholder = await intent(claim, zeroB64, zeroB64, { publicKey: base64ToBytes(request.author), sign: zero });
+    }
+    catch (error) {
+        if (isCarrierOpTooLarge(error))
+            return refuse(tooLarge);
+        throw error;
+    }
     const reason = (await judgeCandidate(history.frames, placeholder)).quarantineReasons.get(placeholder.id);
     if (reason !== "application_invalid_catalog")
         return refuse(reason ?? "invalid_review_intent");
