@@ -46,7 +46,7 @@ export interface RouteFeedState {
    * cleared when a later sync fails. An id listed here counts as pending, never as acknowledged.
    */
   refused: [string, string][];
-  /** The relay's error reason when the last sync stopped submitting (`unavailable`, `read_only`), else null. */
+  /** The relay's error reason when the last sync stopped submitting (`unavailable`, `read_only`, `log_full`), else null. */
   submitStopped: string | null;
   message: string;
 }

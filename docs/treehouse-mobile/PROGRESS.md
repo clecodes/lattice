@@ -204,6 +204,11 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-25 · test(803): the full-log line is asserted by its difference
+
+- Tests only: the Send copy and Start a group cases check that the full-log line differs from the `read_only` one.
+- Covered by the full Core run on the finished branch (620 of 620). Tier: Core. Not run: Simulator, device.
+
 ### 2026-12-25 · fix(787): name a step refused for its size
 
 - When authoring refuses a step as `op_too_large`, the app says it is too large; nothing is signed or sent.

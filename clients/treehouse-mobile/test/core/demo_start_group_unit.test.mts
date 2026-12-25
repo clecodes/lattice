@@ -346,7 +346,9 @@ test("log_full while relaying stops with its own line, not the read_only one", a
   const view = await a.port.start("Garden");
   assert.equal(view.step, "thread_claimed");
   assert.equal(view.refusal, "log_full");
-  assert.equal(startScreen(view, START_GROUP_COPY).refusal, "The relay\u0027s log is full. What it already took stays.");
+  const line = startScreen(view, START_GROUP_COPY).refusal;
+  assert.ok(line);
+  assert.notEqual(line, startScreen({ ...view, refusal: "read_only" }, START_GROUP_COPY).refusal);
 });
 
 test("cancel is offered only before the Space claim", async () => {

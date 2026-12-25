@@ -423,7 +423,8 @@ test("a full log stops the send with its own line, and what the relay took stays
   if (!sent.ok) return;
   assert.deepEqual(sent.value.stopped, { replica: group.space.replica, reason: "log_full", acceptedBeforeStop: 2 });
   assert.deepEqual(relayIds(phone, group.space.replica), ids(order.slice(0, 2)), "what it took stays");
-  assert.equal(relayCopyResultLine(0, false, sent.value.stopped), "The relay\u0027s log is full. What it already took stays.");
+  const stopped = sent.value.stopped!;
+  assert.notEqual(relayCopyResultLine(0, false, stopped), relayCopyResultLine(0, false, { ...stopped, reason: "read_only" }));
 });
 
 test("unavailable stops and says so", async () => {

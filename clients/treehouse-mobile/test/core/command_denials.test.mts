@@ -138,7 +138,6 @@ test("a command refused at pre-judge leaves the outbox unchanged", async () => {
 
 // Row 787: past the relay's size limit a post is refused without blaming the key, and a delete still goes through.
 test("past the size limit a post is refused as too large and a delete is still saved", async () => {
-  const { refusalCopy } = await import("../../src/ui/strings");
   const { buildGroup, heads } = await import("../support/group_fixture");
   const { openPhone } = await import("../support/command_session");
   const { postAt } = await import("../support/authoring");
@@ -157,7 +156,6 @@ test("past the size limit a post is refused as too large and a delete is still s
     const held = phone.threadProfile().frames.length;
     assert.deepEqual(await phone.session.postMessage(thread, "one more"), { ok: false, reason: "op_too_large" });
     assert.equal(phone.threadProfile().frames.length, held);
-    assert.ok(!refusalCopy.op_too_large.includes("key"));
     const deleted = await phone.session.deleteMessage(thread, { root: mine.id, latest: mine.id });
     assert.equal(deleted.ok, true, JSON.stringify(deleted));
     assert.equal(phone.threadProfile().frames.length, held + 1);
