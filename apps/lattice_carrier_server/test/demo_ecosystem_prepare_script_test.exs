@@ -417,16 +417,15 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     assert length(booted()) == 3
   end
 
+  test "only the health listener's refusal counts as a taken health port" do
+    assert health_taken?(@taken_health)
+    refute health_taken?(@taken)
+  end
+
   # The relay test below holds an instance port. This holds the health port, the base itself.
   test "a relay refused for a held health port reports that the port was taken", %{tmp_dir: dir} do
-    {held, port} = hold_instance_port()
-    fixture = prepare!(Path.join(dir, "held"), [], port)
-
-    assert {:error, message} =
-             Slots.try_spawn_node([@pilot, Path.join(fixture, "manifest.json")])
-
-    assert port_taken?(message), message
-    :ok = :gen_tcp.close(held)
+    message = refused_on_held_health_port(dir, 1)
+    assert port_taken?(message) and health_taken?(message), message
   end
 
   test "a relay booted on a fresh fixture takes one honored op per instance from steward and neighbor and refuses the observer's relay",
@@ -871,12 +870,31 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     fn -> Agent.get_and_update(left, fn [next | rest] -> {next, rest} end) end
   end
 
-  # A held port low enough that it, or the base one below it, still leaves room for the other relay ports.
+  # The instances listen before the health listener, so a port above the held one that another
+  # process holds is refused first; that draw shows nothing about health and is made again.
+  defp refused_on_held_health_port(dir, attempt) do
+    {held, port} = hold_instance_port()
+    fixture = prepare!(Path.join(dir, "held-#{attempt}"), [], port)
+
+    assert {:error, message} =
+             Slots.try_spawn_node([@pilot, Path.join(fixture, "manifest.json")])
+
+    :ok = :gen_tcp.close(held)
+
+    if attempt < 3 and port_taken?(message) and not health_taken?(message),
+      do: refused_on_held_health_port(dir, attempt + 1),
+      else: message
+  end
+
+  defp health_taken?(message),
+    do: message =~ "{:listen_error, {LatticeCarrierServer.Health, :listener}, :eaddrinuse}"
+
+  # A held port low enough that it, as the base or one above it, leaves room for all six relay ports.
   defp hold_instance_port do
     {:ok, held} = :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}])
     {:ok, port} = :inet.port(held)
 
-    if port <= 65_531 do
+    if port <= 65_530 do
       {held, port}
     else
       :ok = :gen_tcp.close(held)
