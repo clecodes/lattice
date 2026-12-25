@@ -6,12 +6,15 @@ import assert from "node:assert/strict";
 // needle only for the surfaces that must not carry it (the trace and the uploaded evidence).
 
 const SECRET_FIELD = /seed|secret|priv|passw|token|bearer|mnemonic|credential|signing|apikey|api_key/i;
+// An op id, the canonical base64url of 32 bytes. It is random and can spell a word above (`priv`), and gate
+// output uses op ids as map keys, so a key of exactly this shape is not a field name. Its value is still scanned.
+const OP_ID = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 
 export function secretFieldNames(value: unknown, path = "$"): string[] {
   if (Array.isArray(value)) return value.flatMap((item, i) => secretFieldNames(item, `${path}[${i}]`));
   if (value === null || typeof value !== "object") return [];
   return Object.entries(value as Record<string, unknown>).flatMap(([key, item]) => [
-    ...(SECRET_FIELD.test(key) ? [`${path}.${key}`] : []),
+    ...(SECRET_FIELD.test(key) && !OP_ID.test(key) ? [`${path}.${key}`] : []),
     ...secretFieldNames(item, `${path}.${key}`),
   ]);
 }
