@@ -1,0 +1,275 @@
+// Row 765: every tracked lockfile is audited, and a finding fails unless an unexpired entry accepts it.
+//
+// The script is copied into a throwaway git repository and run with stub npm, cargo and mix first on PATH,
+// so nothing here reaches a network or a package manager.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const SCRIPT = join(ROOT, "scripts/dependency_audit.mjs");
+const ALLOWLIST = ".github/dependency-audit-allowlist.json";
+const LOCK_NAMES = ["package-lock.json", "Cargo.lock", "mix.lock"];
+
+const ENV = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+
+function tracked(cwd) {
+  const run = spawnSync("git", ["ls-files", "-z"], { cwd, env: ENV, encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout.split("\0").filter((path) => LOCK_NAMES.includes(basename(path))).sort();
+}
+
+const day = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+
+const entry = (over = {}) => ({
+  tool: "npm",
+  lockfile: "web/package-lock.json",
+  id: "GHSA-aaaa-bbbb-cccc",
+  package: "leftish",
+  added: day(-1),
+  review_by: day(30),
+  reason: "no release compatible with the current requirement fixes it",
+  ...over,
+});
+
+const npmClean = { auditReportVersion: 2, vulnerabilities: {}, metadata: {} };
+const npmFinding = {
+  auditReportVersion: 2,
+  vulnerabilities: {
+    leftish: {
+      name: "leftish",
+      via: [{ name: "leftish", title: "t", url: "https://github.com/advisories/GHSA-aaaa-bbbb-cccc" }],
+    },
+    // A dependent repeats the leaf by name only.
+    wrapper: { name: "wrapper", via: ["leftish"] },
+  },
+  metadata: {},
+};
+const cargoReport = (list = [], extra = {}) => ({
+  settings: { ignore: [] },
+  lockfile: {},
+  vulnerabilities: { found: list.length > 0, count: list.length, list },
+  warnings: {},
+  ...extra,
+});
+const cargoFinding = cargoReport([{ advisory: { id: "RUSTSEC-2000-0001" }, package: { name: "crab" } }]);
+
+const FIXTURE_LOCKS = ["web/package-lock.json", "other/package-lock.json", "native/Cargo.lock", "mix.lock"];
+
+/**
+ * A repository holding `locks` and `allow`, and stubs that answer with `reports`. A report is keyed by
+ * "tool directory" for npm and mix and by "cargo lockfile"; each is `[exit status, stdout]`.
+ */
+function audit(t, { locks = FIXTURE_LOCKS, allow = [], reports = {}, env = {} } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "dependency-audit-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const repo = join(dir, "repo");
+  const put = (path, content) => {
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), content);
+  };
+  for (const lock of locks) put(lock, "");
+  if (allow !== null) put(ALLOWLIST, typeof allow === "string" ? allow : JSON.stringify(allow));
+  mkdirSync(join(repo, "scripts"), { recursive: true });
+  copyFileSync(SCRIPT, join(repo, "scripts/dependency_audit.mjs"));
+  // An untracked lockfile, as node_modules holds: never audited.
+  put("web/node_modules/x/package-lock.json", "");
+  for (const args of [["init", "-q"], ["add", "-f", ...locks, "scripts"]]) {
+    assert.equal(spawnSync("git", args, { cwd: repo, env: ENV }).status, 0);
+  }
+
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const log = join(dir, "calls.jsonl");
+  writeFileSync(log, "");
+  writeFileSync(join(dir, "reports.json"), JSON.stringify(reports));
+  const stub = `#!${process.execPath}
+const fs = require("node:fs");
+const path = require("node:path");
+const tool = path.basename(process.argv[1]);
+const args = process.argv.slice(2);
+const at = path.relative(fs.realpathSync(${JSON.stringify(repo)}), process.cwd()) || ".";
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ tool, args, at, ignore: process.env.HEX_IGNORE_ADVISORIES ?? null }) + "\\n");
+const reports = JSON.parse(fs.readFileSync(${JSON.stringify(join(dir, "reports.json"))}, "utf8"));
+const key = tool === "cargo" ? "cargo " + args.at(-1) : tool === "mix" ? args[0] + " " + at : tool + " " + at;
+const clean = tool === "npm" ? [0, ${JSON.stringify(JSON.stringify(npmClean))}]
+  : tool === "cargo" ? [0, ${JSON.stringify(JSON.stringify(cargoReport()))}] : [0, ""];
+const [status, out] = reports[key] ?? clean;
+process.stdout.write(typeof out === "string" ? out : JSON.stringify(out));
+process.exitCode = status;
+`;
+  for (const tool of ["npm", "cargo", "mix"]) {
+    writeFileSync(join(bin, tool), stub);
+    chmodSync(join(bin, tool), 0o755);
+  }
+  const run = spawnSync(process.execPath, [join(repo, "scripts/dependency_audit.mjs")], {
+    cwd: dir,
+    encoding: "utf8",
+    env: { ...ENV, ...env, PATH: `${bin}:${process.env.PATH}` },
+  });
+  const calls = readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  return { ...run, calls, text: run.stdout + run.stderr };
+}
+
+const fails = (run, pattern) => {
+  assert.equal(run.status, 1, run.text);
+  assert.match(run.text, pattern);
+};
+
+test("every tracked lockfile of the repository is audited, each once, and an untracked one is not", (t) => {
+  const locks = tracked(ROOT);
+  for (const name of LOCK_NAMES) assert.ok(locks.some((path) => basename(path) === name), name);
+  const run = audit(t, { locks });
+  assert.equal(run.status, 0, run.text);
+  const audited = run.calls.flatMap(({ tool, args, at }) => {
+    if (tool === "npm") return [join(at, "package-lock.json")];
+    if (tool === "cargo") return [args.at(-1)];
+    return args[0] === "hex.audit" ? [join(at, "mix.lock")] : [];
+  });
+  assert.deepEqual(audited.sort(), locks);
+});
+
+test("the audit commands read the lockfile alone, and mix fetches the locked versions first", (t) => {
+  const run = audit(t);
+  assert.equal(run.status, 0, run.text);
+  const argv = (tool) => run.calls.filter((call) => call.tool === tool).map((call) => call.args.join(" "));
+  assert.deepEqual([...new Set(argv("npm"))], ["audit --omit=dev --package-lock-only --json"]);
+  assert.deepEqual(argv("cargo"), ["audit --json --file native/Cargo.lock"]);
+  assert.deepEqual(argv("mix"), ["deps.get --check-locked", "hex.audit"]);
+});
+
+test("a repository with no lockfile fails", (t) => fails(audit(t, { locks: [] }), /no lockfile/));
+
+for (const [label, key, report, pattern] of [
+  ["npm", "npm web", [1, npmFinding], /web\/package-lock\.json: GHSA-aaaa-bbbb-cccc \(leftish\) is not accepted/],
+  ["cargo", "cargo native/Cargo.lock", [1, cargoFinding], /native\/Cargo\.lock: RUSTSEC-2000-0001 \(crab\) is not accepted/],
+  ["hex", "hex.audit .", [1, "Found packages with security advisories"], /mix\.lock: mix hex\.audit exited 1/],
+  ["a failed mix fetch", "deps.get .", [1, ""], /mix\.lock: mix deps\.get exited 1/],
+]) {
+  test(`an unlisted finding fails: ${label}`, (t) => fails(audit(t, { reports: { [key]: report } }), pattern));
+}
+
+test("a listed advisory passes and is printed", (t) => {
+  const run = audit(t, {
+    allow: [entry(), entry({ tool: "cargo", lockfile: "native/Cargo.lock", id: "RUSTSEC-2000-0001", package: "crab" })],
+    reports: { "npm web": [1, npmFinding], "cargo native/Cargo.lock": [1, cargoFinding] },
+  });
+  assert.equal(run.status, 0, run.text);
+  assert.match(run.stdout, /accepted: web\/package-lock\.json GHSA-aaaa-bbbb-cccc \(leftish\) until \d{4}-\d\d-\d\d: no release/);
+  assert.match(run.stdout, /accepted: native\/Cargo\.lock RUSTSEC-2000-0001 \(crab\)/);
+});
+
+for (const [label, over] of [
+  ["another lockfile", { lockfile: "other/package-lock.json" }],
+  ["another package", { package: "other" }],
+]) {
+  test(`the same id under ${label} does not accept the finding`, (t) => {
+    fails(audit(t, { allow: [entry(over)], reports: { "npm web": [1, npmFinding] } }), /web\/package-lock\.json: .* is not accepted/);
+  });
+}
+
+test("a hex entry is passed to hex for its own lockfile only, and an inherited ignore list is dropped", (t) => {
+  const locks = ["mix.lock", "browser/mix.lock"];
+  const run = audit(t, {
+    locks,
+    allow: [entry({ tool: "hex", lockfile: "browser/mix.lock", id: "EEF-CVE-2000-1" })],
+    env: { HEX_IGNORE_ADVISORIES: "EEF-CVE-2000-2", HEX_OFFLINE: "1" },
+  });
+  assert.equal(run.status, 0, run.text);
+  const ignore = Object.fromEntries(run.calls.filter((c) => c.args[0] === "hex.audit").map((c) => [c.at, c.ignore]));
+  assert.deepEqual(ignore, { ".": null, browser: "EEF-CVE-2000-1" });
+  assert.match(run.stdout, /accepted: browser\/mix\.lock EEF-CVE-2000-1/);
+});
+
+for (const [label, allow, pattern] of [
+  ["an expired entry", [entry({ added: day(-40), review_by: day(-1) })], /expired/],
+  ["a review date more than 90 days out", [entry({ added: day(0), review_by: day(91) })], /more than 90 days/],
+  ["a review date that is not a date", [entry({ review_by: "2999-13-40" })], /review_by/],
+  ["an entry added in the future", [entry({ added: day(2) })], /added/],
+  ["a missing field", [entry({ reason: undefined })], /reason/],
+  ["an empty field", [entry({ package: "" })], /package/],
+  ["an unknown tool", [entry({ tool: "pip" })], /tool/],
+  ["an untracked lockfile", [entry({ lockfile: "gone/package-lock.json" })], /lockfile/],
+  ["a tool that does not read that lockfile", [entry({ tool: "cargo" })], /lockfile/],
+  ["a list that is not a list", "{}", /not a JSON list/],
+  ["invalid JSON", "[", /dependency-audit-allowlist/],
+  ["no list at all", null, /dependency-audit-allowlist/],
+]) {
+  test(`the allowlist fails on ${label}`, (t) => {
+    fails(audit(t, { allow, reports: { "npm web": [1, npmFinding] } }), pattern);
+  });
+}
+
+for (const [label, allow] of [
+  ["npm", entry()],
+  ["cargo", entry({ tool: "cargo", lockfile: "native/Cargo.lock", id: "RUSTSEC-2000-0001", package: "crab" })],
+]) {
+  test(`an ${label} entry that matches nothing fails`, (t) => fails(audit(t, { allow: [allow] }), /matches no finding/));
+}
+
+for (const [label, key, report] of [
+  ["an npm endpoint error", "npm web", [1, { message: "audit endpoint returned an error", error: {} }]],
+  ["empty npm output", "npm web", [0, ""]],
+  ["an npm exit with no report", "npm web", [2, npmClean]],
+  ["an npm failure with no advisory in the report", "npm web", [1, npmClean]],
+  ["an npm vulnerability with no leaf advisory", "npm web", [0, { ...npmClean, vulnerabilities: { a: { via: ["b"] } } }]],
+  ["an npm advisory with no GHSA id", "npm web", [1, { ...npmClean, vulnerabilities: { a: { via: [{ name: "a", url: "x" }] } } }]],
+  ["empty cargo output", "cargo native/Cargo.lock", [1, ""]],
+  ["a cargo exit with no report", "cargo native/Cargo.lock", [2, ""]],
+  ["a cargo report without a list", "cargo native/Cargo.lock", [0, {}]],
+  ["a cargo count that disagrees with its list", "cargo native/Cargo.lock", [0, cargoReport([], { vulnerabilities: { count: 1, list: [] } })]],
+  ["a cargo ignore list", "cargo native/Cargo.lock", [0, cargoReport([], { settings: { ignore: ["RUSTSEC-2000-0001"] } })]],
+  ["a cargo failure with no advisory", "cargo native/Cargo.lock", [1, cargoReport()]],
+]) {
+  test(`an unreadable or missing report fails: ${label}`, (t) => {
+    fails(audit(t, { reports: { [key]: report } }), /(web\/package-lock\.json|native\/Cargo\.lock): /);
+  });
+}
+
+test("cargo warnings are counted and do not fail", (t) => {
+  const run = audit(t, {
+    reports: { "cargo native/Cargo.lock": [0, cargoReport([], { warnings: { unmaintained: [{}, {}], unsound: [{}] } })] },
+  });
+  assert.equal(run.status, 0, run.text);
+  assert.match(run.stdout, /native\/Cargo\.lock: warnings: unmaintained 2, unsound 1/);
+});
+
+// The workflow, parsed with the YAML parser in Ruby, as the sibling workflow tests do.
+function workflow() {
+  const run = spawnSync(
+    "ruby",
+    ["-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(File.read(ARGV[0])))", join(ROOT, ".github/workflows/dependency-audit.yml")],
+    { encoding: "utf8" },
+  );
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
+}
+
+/** A workflow path filter as a regular expression: `**\/` is zero or more directories. */
+const glob = (pattern) =>
+  new RegExp(
+    `^${pattern
+      .split(/(\*\*\/|\*\*|\*)/)
+      .map((part) => ({ "**/": "(?:.*/)?", "**": ".*", "*": "[^/]*" })[part] ?? part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+      .join("")}$`,
+  );
+
+test("the workflow starts on every lockfile, on its own inputs and on a weekly timer", () => {
+  // Ruby reads the YAML 1.1 key `on` as a boolean.
+  const doc = workflow();
+  const on = doc.on ?? doc.true;
+  const inputs = [...tracked(ROOT), ".github/workflows/dependency-audit.yml", "scripts/dependency_audit.mjs", ALLOWLIST];
+  for (const event of ["pull_request", "push"]) {
+    const patterns = on[event].paths.map(glob);
+    for (const path of inputs) assert.ok(patterns.some((pattern) => pattern.test(path)), `${event}: ${path}`);
+  }
+  assert.deepEqual(on.push.branches, ["main"]);
+  assert.equal(on.schedule.length, 1);
+  assert.match(on.schedule[0].cron, /^\d+ \d+ \* \* [0-6]$/);
+  assert.ok(Object.hasOwn(on, "workflow_dispatch"));
+  assert.ok(Object.values(doc.jobs).some((job) => job.steps.some((step) => step.run?.trim() === "node scripts/dependency_audit.mjs")));
+});

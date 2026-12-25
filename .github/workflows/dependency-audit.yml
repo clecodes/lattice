@@ -1,0 +1,85 @@
+name: Dependency audit
+
+# Audits every tracked lockfile with npm audit, cargo audit and mix hex.audit (backlog row 765).
+# An advisory can appear without a commit here, hence the timer. This is not a required check: a
+# path-filtered workflow that never starts would block the merge.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "**/package-lock.json"
+      - "**/Cargo.lock"
+      - "**/mix.lock"
+      - .github/workflows/dependency-audit.yml
+      - .github/dependency-audit-allowlist.json
+      - scripts/dependency_audit.mjs
+  pull_request:
+    paths:
+      - "**/package-lock.json"
+      - "**/Cargo.lock"
+      - "**/mix.lock"
+      - .github/workflows/dependency-audit.yml
+      - .github/dependency-audit-allowlist.json
+      - scripts/dependency_audit.mjs
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+# A newer push cancels the superseded pull request run; every other run has a group of its own.
+# A group keeps one pending run, so a re-run, which may carry an older commit, stays out of the pull request group.
+concurrency:
+  group: dependency-audit-${{ github.event_name == 'pull_request' && github.run_attempt == 1 && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  audit:
+    name: Audit dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      CARGO_AUDIT_VERSION: 0.22.2
+      CARGO_AUDIT_SHA256: ab28a1bdb54db4d5d8ad5981cf1f959410370b3d28250dbd35f6a44248620e39
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Set up BEAM
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
+        with:
+          otp-version: "28.1"
+          elixir-version: "1.19.5"
+          install-hex: false
+          install-rebar: false
+      - name: Install Hex
+        # A bounded retry for the download, as in flagship.yml (backlog row 228).
+        shell: bash
+        run: |
+          attempt=1
+          until mix local.hex --force; do
+            if [ "$attempt" -ge 4 ]; then
+              echo "mix local.hex failed after $attempt attempts" >&2
+              exit 1
+            fi
+            echo "::warning::mix local.hex failed (attempt $attempt of 4); retrying"
+            sleep $((attempt * 15))
+            attempt=$((attempt + 1))
+          done
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Install cargo-audit
+        run: |
+          set -euo pipefail
+          name="cargo-audit-x86_64-unknown-linux-gnu-v${CARGO_AUDIT_VERSION}"
+          curl -sSfL -o "$RUNNER_TEMP/cargo-audit.tgz" \
+            "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv${CARGO_AUDIT_VERSION}/${name}.tgz"
+          echo "${CARGO_AUDIT_SHA256}  $RUNNER_TEMP/cargo-audit.tgz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/cargo-audit.tgz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+      - name: Audit every lockfile
+        run: node scripts/dependency_audit.mjs
