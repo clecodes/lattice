@@ -169,7 +169,8 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
 
   @doc """
   Spawn an elixir script; waits for PILOT_READY and, when asked, the demo ready lines.
-  `opts` replace the token read and the wait for an unread child to exit, for tests.
+  `opts` replace the token read, the parent read and the wait for an unread child to exit, and
+  hook the end of that wait, for tests.
   """
   def spawn_node(script_args, wait \\ [], opts \\ []) do
     port =
@@ -192,14 +193,20 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
         nil -> no_token!(port, nil, [], exit_wait)
       end
 
-    token =
-      case read.(os_pid) do
-        {:ok, token} ->
-          on_exit(fn -> terminate(os_pid, token) end)
-          token
+    parent = Keyword.get(opts, :parent, &process_parent/1)
 
-        :error ->
-          no_token!(port, os_pid, [], exit_wait)
+    # The child may have exited and its pid been reused since the port named it. A token is taken
+    # only when it reads the same on both sides of seeing that this BEAM spawned its holder.
+    token =
+      with {:ok, token} <- read.(os_pid),
+           true <- child?(os_pid, parent),
+           {:ok, ^token} <- read.(os_pid) do
+        on_exit(fn -> terminate(os_pid, token) end)
+        token
+      else
+        _no_token_of_ours ->
+          before_close = Keyword.get(opts, :before_close, fn _ -> :ok end)
+          no_token!(port, os_pid, [], exit_wait, before_close)
       end
 
     seen = await(port, %{instances: %{}, lines: []}, [:pilot | wait])
@@ -209,17 +216,38 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
   # No token means no guarded kill, so no node is returned. A child that exits is reported as one
   # that did not become ready. Any other is left to halt on the stdin EOF that closing the port
   # gives it, once it reaches its reader.
-  defp no_token!(port, os_pid, lines, exit_wait) do
+  defp no_token!(port, os_pid, lines, exit_wait, before_close \\ fn _ -> :ok end) do
     receive do
       {^port, {:data, {_eol, line}}} ->
-        no_token!(port, os_pid, [line | lines], exit_wait)
+        no_token!(port, os_pid, [line | lines], exit_wait, before_close)
 
       {^port, {:exit_status, status}} ->
         flunk("node exited (#{status}) before ready:\n#{output(%{lines: lines})}")
     after
       exit_wait ->
-        if Port.info(port), do: Port.close(port)
-        flunk("process token unavailable for pid #{os_pid}:\n#{output(%{lines: lines})}")
+        before_close.(port)
+        close(port)
+        gave_up!(port, os_pid, lines)
+    end
+  end
+
+  # The child can exit at any moment, which closes the port: closing it again raises.
+  defp close(port) do
+    Port.close(port)
+  rescue
+    ArgumentError -> true
+  end
+
+  # An exit that arrived while the port was closing is still reported as an exit.
+  defp gave_up!(port, os_pid, lines) do
+    receive do
+      {^port, {:data, {_eol, line}}} ->
+        gave_up!(port, os_pid, [line | lines])
+
+      {^port, {:exit_status, status}} ->
+        flunk("node exited (#{status}) before ready:\n#{output(%{lines: lines})}")
+    after
+      0 -> flunk("process token unavailable for pid #{os_pid}:\n#{output(%{lines: lines})}")
     end
   end
 
@@ -280,6 +308,16 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
     case process_token(os_pid) do
       {:ok, token} -> token
       :error -> flunk("process token unavailable for pid #{os_pid}")
+    end
+  end
+
+  @doc "Whether this BEAM spawned `os_pid`: a port child is forked by the BEAM's `erl_child_setup`."
+  def child?(os_pid, parent \\ &process_parent/1) do
+    with {:ok, setup} <- parent.(os_pid),
+         {:ok, beam} <- parent.(setup) do
+      beam == String.to_integer(System.pid())
+    else
+      :error -> false
     end
   end
 
@@ -363,7 +401,14 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
     end
   end
 
-  # The fields after the command name: 0 is the state, 19 the start time.
+  defp process_parent(os_pid) do
+    read =
+      with :error <- proc_stat_field(os_pid, 1), do: ps_field(os_pid, "ppid=")
+
+    with {:ok, value} <- read, do: {:ok, String.to_integer(value)}
+  end
+
+  # The fields after the command name: 0 is the state, 1 the parent, 19 the start time.
   defp proc_stat_field(os_pid, index) do
     with {:ok, stat} <- File.read("/proc/#{os_pid}/stat"),
          [fields] <- Regex.run(~r/^\d+ \(.*\) (.*)$/s, stat, capture: :all_but_first),

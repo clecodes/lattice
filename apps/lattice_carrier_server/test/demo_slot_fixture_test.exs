@@ -139,4 +139,56 @@ defmodule LatticeCarrierServer.DemoSlotFixtureTest do
                exit_wait: 200
              )
   end
+
+  # The pid may be reused between reading it from the port and reading its token, so a token is
+  # taken only for a process this BEAM spawned.
+  test "a token read for a process this BEAM did not spawn is not used" do
+    script = ["-e", "IO.puts(\"PILOT_READY 0\"); IO.gets(\"\")"]
+
+    assert {:error, "process token unavailable for pid " <> _} =
+             Slots.try_spawn_node(script, [], parent: fn _ -> {:ok, 1} end, exit_wait: 200)
+  end
+
+  test "only a process this BEAM spawned counts as its child" do
+    port =
+      Port.open({:spawn_executable, System.find_executable("sleep")}, [
+        :exit_status,
+        {:args, ["30"]}
+      ])
+
+    {:os_pid, os_pid} = Port.info(port, :os_pid)
+    token = Slots.process_token!(os_pid)
+    on_exit(fn -> Slots.terminate(os_pid, token) end)
+
+    assert Slots.child?(os_pid)
+    refute Slots.child?(String.to_integer(System.pid()))
+    refute Slots.child?(1)
+  end
+
+  # The child can exit after the deadline passes and before its port is closed.
+  test "a node that exits as the token wait ends is reported as exited" do
+    script = ["-e", "IO.gets(\"\"); IO.puts(\"PILOT_REFUSED :taken\"); System.halt(1)"]
+
+    exit_first = fn port ->
+      Port.command(port, "go\n")
+      await_closed(port, 3_000)
+    end
+
+    assert {:error, "node exited (1) before ready:\n" <> output} =
+             Slots.try_spawn_node(script, [],
+               read: fn _ -> :error end,
+               exit_wait: 200,
+               before_close: exit_first
+             )
+
+    assert output =~ "PILOT_REFUSED :taken"
+  end
+
+  defp await_closed(port, tries) do
+    cond do
+      Port.info(port) == nil -> :ok
+      tries == 0 -> flunk("the node did not exit")
+      true -> Process.sleep(10) && await_closed(port, tries - 1)
+    end
+  end
 end
