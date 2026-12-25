@@ -359,14 +359,17 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
 
   # Row 820: `free_port/0` probes one port and closes it, and the relay binds it and the next five
   # later, so another process can take one in between.
-  @taken "node exited (1) before ready:\nPILOT_REFUSED {:listener_failed, :eaddrinuse}"
+  # The two refusals the pilot printed for a held instance port and a held health port.
+  @taken "node exited (1) before ready:\nPILOT_REFUSED {:lattice_carrier_server, {{:shutdown, {:failed_to_start_child, LatticeCarrierServer.RuntimeSupervisor, {:shutdown, {:failed_to_start_child, {LatticeCarrierServer, \"treehouse_space\"}, {:shutdown, {:failed_to_start_child, {:ranch_embedded_sup, {LatticeCarrierServer.Listener, \"treehouse_space\", #Reference<0.1.2.3>}}, {:shutdown, {:failed_to_start_child, {:ranch_listener_sup, {LatticeCarrierServer.Listener, \"treehouse_space\", #Reference<0.1.2.3>}}, {:shutdown, {:failed_to_start_child, :ranch_acceptors_sup, {:listen_error, {LatticeCarrierServer.Listener, \"treehouse_space\", #Reference<0.1.2.3>}, :eaddrinuse}}}}}}}}}}}, {LatticeCarrierServer.Application, :start, [:normal, []]}}}"
+  @taken_health "node exited (1) before ready:\nPILOT_REFUSED {:lattice_carrier_server, {{:shutdown, {:failed_to_start_child, LatticeCarrierServer.RuntimeSupervisor, {:shutdown, {:failed_to_start_child, {:ranch_embedded_sup, {LatticeCarrierServer.Health, :listener}}, {:shutdown, {:failed_to_start_child, {:ranch_listener_sup, {LatticeCarrierServer.Health, :listener}}, {:shutdown, {:failed_to_start_child, :ranch_acceptors_sup, {:listen_error, {LatticeCarrierServer.Health, :listener}, :eaddrinuse}}}}}}}}}, {LatticeCarrierServer.Application, :start, [:normal, []]}}}"
 
   test "a relay boot that lost its port is prepared again in a new directory", %{tmp_dir: dir} do
     base = Path.join(dir, "relay")
-    boot = fake_boot([{:error, @taken}, {:ok, :node}])
+    boot = fake_boot([{:error, @taken}, {:error, @taken_health}, {:ok, :node}])
 
-    assert boot_relay!(base, port: counting_port(), boot: boot) == {base <> "-2", :node}
-    assert booted() == [{base <> "-1", 4001}, {base <> "-2", 4002}]
+    assert boot_relay!(base, port: counting_port(), boot: boot) == {base <> "-3", :node}
+
+    assert booted() == [{base <> "-1", 4001}, {base <> "-2", 4002}, {base <> "-3", 4003}]
   end
 
   test "a relay boot that fails for another reason is tried once", %{tmp_dir: dir} do
@@ -374,7 +377,14 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
           "node exited (1) before ready:\nPILOT_REFUSED :bad_manifest",
           "node exited (1) before ready:\nPILOT_REFUSED :bad_manifest\nan earlier eaddrinuse",
           "node exited (1) before ready:\n** (RuntimeError) eaddrinuse",
-          "node never became ready ([:pilot]):\nPILOT_REFUSED :eaddrinuse"
+          "node exited (1) before ready:\nPILOT_REFUSED :eaddrinuse",
+          "node exited (1) before ready:\nPILOT_REFUSED {:manifest_not_found, \"/tmp/eaddrinuse/manifest.json\"}",
+          "node exited (1) before ready:\nPILOT_REFUSED {:manifest_not_found, \"/tmp/{:listen_error, {A, :b}, :eaddrinuse}\"}",
+          String.replace(
+            @taken,
+            "node exited (1) before ready",
+            "node never became ready ([:pilot])"
+          )
         ] do
       boot = fake_boot([{:error, message}, {:ok, :node}])
 
@@ -815,10 +825,19 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
     Slots.try_spawn_node([@pilot, Path.join(fixture, "manifest.json")])
   end
 
-  # Only the relay's own refusal for a port in use. A node that never became ready is not one.
+  # Only the relay's own refusal for a port in use: Ranch's listen error, read from the refusal line
+  # without its quoted strings, so a path cannot spell it. A node that never became ready is not one.
   defp port_taken?(message) do
-    String.starts_with?(message, "node exited (") and message =~ ~r/^PILOT_REFUSED .*eaddrinuse/m
+    String.starts_with?(message, "node exited (1) before ready:\n") and
+      message |> String.split("\n") |> Enum.any?(&listen_taken?/1)
   end
+
+  defp listen_taken?("PILOT_REFUSED " <> reason) do
+    String.replace(reason, ~r/"(?:[^"\\]|\\.)*"/, "") =~
+      ~r/\{:listen_error, \{[^{}]*\}, :eaddrinuse\}/
+  end
+
+  defp listen_taken?(_line), do: false
 
   defp fake_boot(results) do
     {:ok, left} = Agent.start_link(fn -> results end)
