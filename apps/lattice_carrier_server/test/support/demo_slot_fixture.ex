@@ -169,8 +169,8 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
 
   @doc """
   Spawn an elixir script; waits for PILOT_READY and, when asked, the demo ready lines.
-  `opts` replace the token read, the parent read and the wait for an unread child to exit, and
-  hook the end of that wait, for tests.
+  `opts` replace the token read, the parent read, the wait for an unread child to exit and the
+  cleanup's registration and kill, and hook the end of that wait, for tests.
   """
   def spawn_node(script_args, wait \\ [], opts \\ []) do
     port =
@@ -195,13 +195,18 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
 
     parent = Keyword.get(opts, :parent, &process_parent/1)
 
+    # Set once the port reports the exit, and read by the cleanup, which runs in another process.
+    exited = :atomics.new(1, [])
+
     # The child may have exited and its pid been reused since the port named it. A token is taken
     # only when it reads the same on both sides of seeing that this BEAM spawned its holder.
     token =
       with {:ok, token} <- read.(os_pid),
            true <- child?(os_pid, parent),
            {:ok, ^token} <- read.(os_pid) do
-        on_exit(fn -> terminate(os_pid, token) end)
+        register = Keyword.get(opts, :register, &on_exit/1)
+        kill = Keyword.get(opts, :kill, &terminate/2)
+        register.(fn -> :atomics.get(exited, 1) == 1 || kill.(os_pid, token) end)
         token
       else
         _no_token_of_ours ->
@@ -209,8 +214,11 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
           no_token!(port, os_pid, [], exit_wait, before_close)
       end
 
-    seen = await(port, %{instances: %{}, lines: []}, [:pilot | wait])
-    Map.merge(seen, %{port: port, os_pid: os_pid, token: token})
+    seen = await(port, %{instances: %{}, lines: [], exited: exited}, [:pilot | wait])
+
+    seen
+    |> Map.delete(:exited)
+    |> Map.merge(%{port: port, os_pid: os_pid, token: token})
   end
 
   # No token means no guarded kill, so no node is returned. A child that exits is reported as one
@@ -287,6 +295,7 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
         await(port, %{seen | lines: [line | seen.lines]}, waiting)
 
       {^port, {:exit_status, status}} ->
+        :atomics.put(seen.exited, 1, 1)
         flunk("node exited (#{status}) before ready:\n#{output(seen)}")
     after
       90_000 -> flunk("node never became ready (#{inspect(waiting)}):\n#{output(seen)}")

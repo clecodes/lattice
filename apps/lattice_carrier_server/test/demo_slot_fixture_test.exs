@@ -165,6 +165,52 @@ defmodule LatticeCarrierServer.DemoSlotFixtureTest do
     refute Slots.child?(1)
   end
 
+  test "a token that changes across the parent check is not used" do
+    {:ok, reads} = Agent.start_link(fn -> 0 end)
+    read = fn _ -> {:ok, Agent.get_and_update(reads, &{&1, &1 + 1})} end
+    script = ["-e", "IO.puts(\"PILOT_READY 0\"); IO.gets(\"\")"]
+
+    assert {:error, "process token unavailable for pid " <> _} =
+             Slots.try_spawn_node(script, [], read: read, parent: &ours/1, exit_wait: 200)
+  end
+
+  # A child this BEAM spawned later could hold the pid of one that has exited, and would pass the
+  # parent check, so a cleanup kill is dropped once the port reports the exit.
+  test "no cleanup kill is left for a node whose exit the port reported" do
+    assert {:error, "node exited (1) before ready:\n" <> _} =
+             Slots.try_spawn_node(["-e", "System.halt(1)"], [], cleanup_opts())
+
+    assert_received {:cleanup, cleanup}
+    cleanup.()
+    refute_received {:killed, _pid, _token}
+  end
+
+  test "the cleanup kill stays for a node that is running" do
+    script = ["-e", "IO.puts(\"PILOT_READY 0\"); IO.gets(\"\")"]
+    assert {:ok, node} = Slots.try_spawn_node(script, [], cleanup_opts())
+
+    assert_received {:cleanup, cleanup}
+    cleanup.()
+    assert_received {:killed, pid, :mine}
+    assert pid == node.os_pid
+    Port.close(node.port)
+  end
+
+  defp cleanup_opts do
+    test = self()
+
+    [
+      read: fn _ -> {:ok, :mine} end,
+      parent: &ours/1,
+      register: &send(test, {:cleanup, &1}),
+      kill: &send(test, {:killed, &1, &2})
+    ]
+  end
+
+  # A parent read that makes any pid a child of this BEAM.
+  defp ours(:setup), do: {:ok, String.to_integer(System.pid())}
+  defp ours(_os_pid), do: {:ok, :setup}
+
   # The child can exit after the deadline passes and before its port is closed.
   test "a node that exits as the token wait ends is reported as exited" do
     script = ["-e", "IO.gets(\"\"); IO.puts(\"PILOT_REFUSED :taken\"); System.halt(1)"]
