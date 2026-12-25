@@ -14,7 +14,7 @@ async function setup() {
   const { MemoryKeyCustody } = await import("../../src/session/memory/key_custody");
   const { ManualClock } = await import("../../src/session/memory/clock");
   const { openMemoryLocalStore } = await import("../../src/local/local_store");
-  const { auditSections } = await import("../../src/ui/group_view");
+  const { auditSections, relayRows } = await import("../../src/ui/group_view");
   const { buildGroup } = await import("../support/group_fixture");
   const { createFakeFeed, loopbackRoutes } = await import("../support/fake_feed_link");
 
@@ -54,11 +54,12 @@ async function setup() {
       .find((s) => s.replica === thread)!
       .facts.find((f) => f.key === "matchesRelay")!.value;
   const lastSync = () => session.read().linkStatus.lastSyncMs;
+  const row = () => relayRows(session.read().linkStatus, null, group.space.replica).find((r) => r.replica === thread)!;
   const post = await other.post(group.thread.frames, "written by someone else");
 
   assert.equal(audited().comparisonCurrent, true, "a completed sync is current");
   assert.equal(lastSync(), START);
-  return { group, thread, store, feed, relay: feed.relay(thread), link, session, clock, audited, route, shown, lastSync, post };
+  return { group, thread, store, feed, relay: feed.relay(thread), link, session, clock, audited, route, shown, row, lastSync, post };
 }
 
 /** Holds each advertise reply of this relay until released, one at a time. */
@@ -127,6 +128,7 @@ test("a sync that pulls and then fails moves neither the match nor the last sync
 });
 
 test("a failed sync drops the comparison until the next completed one (rows 659, 662)", async () => {
+  const { relay: relayCopy } = await import("../../src/ui/strings");
   const s = await setup();
   try {
     const connect = s.relay.connect.bind(s.relay);
@@ -139,11 +141,15 @@ test("a failed sync drops the comparison until the next completed one (rows 659,
     assert.equal(s.lastSync(), START, "a failed sync is not a last sync");
     assert.equal(s.audited().comparisonCurrent, false);
     assert.equal(s.route().comparison, null);
+    assert.equal(s.row().connection, relayCopy.syncFailed);
+    assert.equal(s.row().text, relayCopy.row(s.row().label, "Connected, last sync failed", 0));
+    assert.equal(s.row().accessibilityLabel, s.row().text);
 
     s.relay.connect = connect;
     assert.ok((await s.session.syncNow()).ok);
     assert.equal(s.audited().comparisonCurrent, true);
     assert.equal(s.lastSync(), START + 60_000);
+    assert.equal(s.row().connection, relayCopy.connection.live);
   } finally {
     await s.session.close();
   }

@@ -204,6 +204,13 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-24 · fix(treehouse-mobile): show a failed sync on the Relay card (row 662)
+
+- A route whose subscription is up but whose last sync failed now reads "Connected, last sync failed" on the Relay
+  card instead of "Connected", until a sync completes. The pills on this and other screens still say Live.
+- Ran: `relay_status.test.mts` (the row words failed before the change), the Core suite, `tsc --noEmit`. Tier: Core.
+  Not run: Simulator, device; the words have not been seen on screen.
+
 ### 2026-12-24 · fix(treehouse): record what each relay comparison covered (rows 658, 659)
 
 - Matches relay could read Yes before the first sync of a reconnected subscription, and after frames were pulled

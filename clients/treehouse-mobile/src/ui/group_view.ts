@@ -31,7 +31,8 @@ function replicaTitle(replica: string, spaceReplica: string | null, threads: Thr
 export function relayRows(link: LinkStatus, threads: ThreadTitles | null, spaceReplica: string | null): RelayRow[] {
   const rows = link.routes.map((r) => {
     const label = replicaTitle(r.replica, spaceReplica, threads);
-    const connection = relayCopy.connection[r.connection];
+    // A live route is only connected: its subscription says nothing about whether the last sync worked.
+    const connection = r.connection === "live" && r.syncFailed ? relayCopy.syncFailed : relayCopy.connection[r.connection];
     const text = relayCopy.row(label, connection, r.waiting);
     return { replica: r.replica, label, connection, waiting: r.waiting, text, accessibilityLabel: text };
   });
