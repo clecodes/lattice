@@ -137,9 +137,10 @@ function npmAudit(lockfile, entries) {
   if (prefix.status !== 0 || !samePath((prefix.stdout ?? "").trim(), cwd)) {
     return fail(lockfile, `npm would not read this lockfile: its prefix is ${(prefix.stdout ?? "").trim()} ${prefix.stderr ?? ""}`);
   }
-  // A flag wins over an .npmrc: offline, npm reports no finding without asking, and a workspace setting can
-  // leave part of the lockfile out. npm refuses the workspace flags where there is no workspace.
-  const args = ["audit", "--omit=dev", "--package-lock-only", "--offline=false", "--json"];
+  // A flag wins over an .npmrc: offline, npm reports no finding without asking, and `optional=false` or a
+  // workspace setting can leave part of the lockfile out. npm refuses the workspace flags where there is no
+  // workspace.
+  const args = ["audit", "--omit=dev", "--package-lock-only", "--offline=false", "--include=optional", "--json"];
   if (hasWorkspaces(cwd)) args.push("--workspaces", "--include-workspace-root");
   const result = run("npm", args, { cwd });
   const body = report(lockfile, result);

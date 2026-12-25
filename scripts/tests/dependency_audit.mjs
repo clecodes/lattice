@@ -155,7 +155,7 @@ test("the audit commands read the lockfile alone, and mix fetches the locked ver
   const run = audit(t);
   assert.equal(run.status, 0, run.text);
   const argv = (tool) => run.calls.filter((call) => call.tool === tool).map((call) => call.args.join(" "));
-  assert.deepEqual([...new Set(argv("npm"))], ["prefix", "audit --omit=dev --package-lock-only --offline=false --json"]);
+  assert.deepEqual([...new Set(argv("npm"))], ["prefix", "audit --omit=dev --package-lock-only --offline=false --include=optional --json"]);
   assert.deepEqual(argv("cargo"), ["audit --json --file native/Cargo.lock"]);
   assert.deepEqual(run.calls.filter((c) => c.tool === "mix").map((c) => c.args[0]), ["deps.get", "eval", "hex.audit"]);
   assert.equal(argv("mix")[0], "deps.get --check-locked");
@@ -234,6 +234,7 @@ for (const [label, allow, out, pattern] of [
     hexIgnored("EEF-CVE-2000-1"),
     /EEF-CVE-2000-2 \(plug\) matches no finding/,
   ],
+  ["does not name the ignored advisory", [hexEntry()], hexIgnored("EEF-CVE-2000-9"), /mix\.lock: EEF-CVE-2000-9 \(plug\) is not accepted/],
   ["sits beside a listing this script cannot read", [hexEntry()], hexIgnored("EEF-CVE-2000-1") + "something else\n", /wrote no report/],
 ]) {
   test(`a hex run fails when an entry ${label}`, (t) => {
@@ -269,7 +270,7 @@ test("a report that makes the judgement itself throw fails that lockfile, and th
 });
 
 /** Runs the script with the real npm against a registry on this machine that has one advisory, for `bad`. */
-async function realNpm(t, { npmrc = "", workspaces = false }) {
+async function realNpm(t, { npmrc = "", workspaces = false, optional = false }) {
   const server = createServer((request, response) => {
     const chunks = [];
     request.on("data", (chunk) => chunks.push(chunk));
@@ -292,6 +293,11 @@ async function realNpm(t, { npmrc = "", workspaces = false }) {
   const root = { name: "root", ...version, dependencies: { [workspaces ? "clean" : "bad"]: "1.0.0" } };
   if (workspaces) root.workspaces = ["member"];
   const packages = { "": root, [`node_modules/${workspaces ? "clean" : "bad"}`]: version };
+  if (optional) {
+    root.optionalDependencies = root.dependencies;
+    delete root.dependencies;
+    packages["node_modules/bad"] = { ...version, optional: true };
+  }
   const files = { "web/package.json": root, "scripts/.keep": "", [ALLOWLIST]: [] };
   if (workspaces) {
     const member = { name: "member", ...version, dependencies: { bad: "1.0.0" } };
@@ -325,6 +331,7 @@ async function realNpm(t, { npmrc = "", workspaces = false }) {
 for (const [label, over] of [
   ["no npm settings", {}],
   ["offline set in .npmrc", { npmrc: "offline=true\n" }],
+  ["an optional dependency and optional=false in .npmrc", { optional: true, npmrc: "optional=false\n" }],
   ["a workspace and no npm settings", { workspaces: true }],
   ["workspaces turned off in .npmrc", { workspaces: true, npmrc: "workspaces=false\n" }],
   ["the workspace root left out in .npmrc", { workspaces: true, npmrc: "include-workspace-root=false\n" }],
