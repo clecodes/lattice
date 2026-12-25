@@ -222,11 +222,12 @@ for (const [label, allow, pattern] of [
 }
 
 for (const [label, over] of [
-  ["on its review date", { added: day(-30), review_by: day(0) }],
-  ["reviewed 90 days after it was added", { added: day(0), review_by: day(90) }],
+  ["on its review date", () => ({ added: day(-30), review_by: day(0) })],
+  ["reviewed 90 days after it was added", () => ({ added: day(0), review_by: day(90) })],
 ]) {
   test(`an entry still accepts its finding ${label}`, (t) => {
-    const run = audit(t, { allow: [entry(over)], reports: { "npm web": [1, npmFinding] } });
+    // The dates are read here, not when the file loads, so that a run across 00:00 UTC does not fail.
+    const run = audit(t, { allow: [entry(over())], reports: { "npm web": [1, npmFinding] } });
     assert.equal(run.status, 0, run.text);
   });
 }
