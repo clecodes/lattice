@@ -46,7 +46,7 @@ defmodule Lattice.AuthoringLimitAccessTest do
   test "exactly the listed shapes are authored whatever their size", ctx do
     deps = Log.frontier(many_heads(ctx.log, ctx.root))
     listed = @fixture |> File.read!() |> Jason.decode!()
-    fill = %{"bin" => "x", "atom" => :admin, "delegation" => ctx.genesis, "int" => 0}
+    {fill, wrong} = terms(ctx.genesis)
 
     authored? = fn kind, body ->
       case Op.authored(ctx.root, ctx.replica, deps, kind, body) do
@@ -73,6 +73,12 @@ defmodule Lattice.AuthoringLimitAccessTest do
         assert authored?.(kind, body), "#{kind} #{name} #{inspect(shape)}"
         longer = Tuple.insert_at(body, tuple_size(body), "x")
         refute authored?.(kind, longer) and (length(shape) + 1) not in Enum.map(shapes, &length/1)
+
+        # Each term has a fixed form, and any other form there is content.
+        for {type, at} <- Enum.with_index(shape, 1), label <- listed["refused"][type] do
+          other = put_elem(body, at, Map.fetch!(wrong, {type, label}))
+          refute authored?.(kind, other), "#{kind} #{name} #{type} #{label}"
+        end
       end
 
       if shapes == [] do
@@ -82,11 +88,6 @@ defmodule Lattice.AuthoringLimitAccessTest do
     end
 
     # The tag alone, or the right arity around the wrong term, is content.
-    refute authored?.(:authority, {:revoke, "x", "extra"})
-    refute authored?.(:authority, {:revoke, ["x"]})
-    refute authored?.(:authority, {:transfer, :admin, "x", 0})
-    refute authored?.(:authority, {:transfer, :admin, ctx.genesis, "x"})
-    refute authored?.(:authority, {:transfer, "x", ctx.genesis, 0})
     refute authored?.(:command, {:lock, "x"})
     refute authored?.(:command, {:remove_member, ["x", "extra"]})
     refute authored?.(:command, {:lock})
@@ -98,9 +99,14 @@ defmodule Lattice.AuthoringLimitAccessTest do
     deps = Log.frontier(many_heads(ctx.log, ctx.root))
     author = &Op.authored(ctx.root, ctx.replica, deps, :inbox, &1)
 
-    assert {:ok, %Op{}} = author.({:delivered, "id"})
-    assert {:ok, %Op{}} = author.({:response, "ref:1"})
-    assert {:error, :op_too_large} = author.({:response, "ref:1", "result"})
+    id = hd(deps)
+    assert {:ok, %Op{}} = author.({:delivered, id})
+    assert {:ok, %Op{}} = author.({:response, ref()})
+    assert {:ok, %Op{}} = author.({:response, id})
+    assert {:error, :op_too_large} = author.({:response, ref(), "result"})
+
+    for body <- [:delivered, :response],
+        do: assert({:error, :op_too_large} = author.({body, String.duplicate("x", 50_000)}))
   end
 
   test "Live.revoke/4 appends the revoke and revokes the v1 cap", ctx do
@@ -149,7 +155,8 @@ defmodule Lattice.AuthoringLimitAccessTest do
 
   # With no message to ack first, the response itself has to cite every head.
   test "a request on such a log gets the two-element receipt, once", ctx do
-    log = append(ctx.log, ctx.root, :inbox, {:request, "ref:1", "server", {:get, :messages}})
+    ref = ref()
+    log = append(ctx.log, ctx.root, :inbox, {:request, ref, "server", {:get, :messages}})
     :ok = Registry.host(ctx.root, Thread, ctx.replica, many_heads(log, ctx.root))
 
     for _ <- 1..2 do
@@ -158,7 +165,7 @@ defmodule Lattice.AuthoringLimitAccessTest do
     end
 
     bodies = for op <- Map.values(Registry.log("server", ctx.replica).ops), do: op.body
-    assert Enum.filter(bodies, &match?({:response, _}, &1)) == [{:response, "ref:1"}]
+    assert Enum.filter(bodies, &match?({:response, _}, &1)) == [{:response, ref}]
     refute Enum.any?(bodies, &match?({:response, _, _}, &1))
   end
 
@@ -192,6 +199,53 @@ defmodule Lattice.AuthoringLimitAccessTest do
       end
 
     assert Enum.sort(orders) == [false, true]
+  end
+
+  # The form `Lattice.Registry.call/4` gives a request.
+  defp ref, do: "ref:" <> Lattice.Cap.random_token()
+
+  # One term of each listed type, and the other forms named in the fixture under "refused".
+  defp terms(genesis) do
+    certificate = %{claim: %{}, signatures: []}
+    long = String.duplicate("x", 50_000)
+
+    fill = %{
+      "id" => genesis.id,
+      "ref" => "ref:" <> genesis.id,
+      "role" => :admin,
+      "delegation" => genesis,
+      "epoch" => 0,
+      "certificate" => certificate,
+      "witnessed" => {:witnessed, certificate},
+      "continuation" => {:continuation_v1, certificate}
+    }
+
+    wrong = %{
+      {"certificate", "text"} => long,
+      {"certificate", "other_map"} => %{claim: long},
+      {"certificate", "extra_key"} => Map.put(certificate, :replica, long),
+      {"continuation", "text"} => long,
+      {"continuation", "tagged_text"} => {:continuation_v1, long},
+      {"delegation", "text"} => long,
+      {"delegation", "other_replica"} => %{genesis | replica: long},
+      {"delegation", "other_parent"} => %{genesis | parent_id: long},
+      {"epoch", "text"} => long,
+      {"id", "short"} => "x",
+      {"id", "oversize"} => long,
+      {"id", "nil"} => nil,
+      {"ref", "short"} => "ref:1",
+      {"ref", "oversize"} => "ref:" <> long,
+      {"ref", "nil"} => nil,
+      {"role", "text"} => long,
+      {"role", "nil"} => nil,
+      {"role", "true"} => true,
+      {"role", "false"} => false,
+      {"witnessed", "text"} => long,
+      {"witnessed", "tagged_text"} => {:witnessed, long},
+      {"witnessed", "other_tag"} => {:replica, certificate}
+    }
+
+    {fill, wrong}
   end
 
   defp append(log, identity, kind, body),

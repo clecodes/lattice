@@ -27,6 +27,8 @@ defmodule Lattice.Op do
   `docs/adr/0001-canonical-encoding.md` for the caveats of this choice.
   """
 
+  alias Lattice.Authority
+  alias Lattice.Authority.{ContinuationCertificate, Delegation}
   alias Lattice.Carrier.Wire
   alias Lattice.Identity
 
@@ -90,20 +92,26 @@ defmodule Lattice.Op do
   Last, it returns no op whose JSON frame is over
   `Lattice.Carrier.Wire.max_admitted_op_bytes/0` (`{:error, :op_too_large}`, row 787): a relay
   would refuse it. The limit never stops anyone taking access away, so these are authored
-  whatever their size, and a relay may refuse them. Each is matched by its whole shape, so the
-  same tag with any other shape is limited like content:
+  whatever their size, and a relay may refuse them. Each is matched by its whole shape and the
+  fixed forms of its terms, so the same tag with any other shape is limited like content. An
+  id is 32 bytes in unpadded base64url, a role an atom other than `nil` and the booleans, a
+  tick an integer in the uint64 range, a certificate a map of exactly `:claim` (a map) and
+  `:signatures` (a list), and a delegation names this replica and carries ids in those places:
 
     * `{:tombstone, key}`;
     * the authority forms `{:revoke, id}`, `{:transfer, role, delegation, tick}`,
-      `{:succeed, role, delegation, proof}` and `{:beacon, epoch}` with or without a certificate;
+      `{:succeed, role, delegation, proof}`, whose proof is a tick, `{:witnessed, certificate}`
+      or `{:continuation_v1, certificate}`, and `{:beacon, epoch}` with or without a
+      certificate;
     * a command `{name, args}`, with its declared number of arguments, that removes a member, a
       neighbour, a listing or content, retires a catalog key, closes or locks something, or
       hands custody on (`:revoke_invitation`, `:remove_member`, `:leave`, `:drop_neighbor`,
       `:delist_tool`, `:author_tombstone`, `:moderator_tombstone`, `:delete_message`,
       `:replace_catalog_v1`, `:archive_thread`, `:close_matter`, `:lock`, `:custody_transfer`);
     * the two fixed-size inbox receipts `{:delivered, id}` and `{:response, ref}`, without which
-      the same message would be handled again. A `{:response, ref, result}` carries its result
-      and is limited like any content.
+      the same message would be handled again. A `ref` is an id, alone or after `"ref:"` as
+      `Lattice.Registry` names a request. A `{:response, ref, result}` carries its result and is
+      limited like any content.
   """
   @spec authored(Identity.t(), String.t(), [id()], kind(), term(), keyword()) ::
           {:ok, t()}
@@ -132,13 +140,13 @@ defmodule Lattice.Op do
   # An operation with no frame to measure (the encoders raise on some terms) is returned as
   # before; the relay and the pull encoder refuse it where they already did.
   defp admitted_size(%__MODULE__{} = op) do
-    if not size_exempt?(op.kind, op.body) and frame_bytes(op) > Wire.max_admitted_op_bytes(),
+    if not size_exempt?(op) and frame_bytes(op) > Wire.max_admitted_op_bytes(),
       do: {:error, :op_too_large},
       else: {:ok, op}
   end
 
-  # The one rule for what the size limit never refuses (see `authored/6`): the shapes, not the
-  # tags. The TypeScript client holds the same table in `codec.ts`; both suites check theirs
+  # The one rule for what the size limit never refuses (see `authored/6`): the shapes and the
+  # fixed forms of their terms, not the tags. The TypeScript client holds the same table in `codec.ts`; both suites check theirs
   # against `clients/lattice-client/test/support/size_exempt_shapes.json`.
   @size_exempt_commands %{
     archive_thread: 0,
@@ -156,27 +164,59 @@ defmodule Lattice.Op do
     revoke_invitation: 1
   }
 
-  defp size_exempt?(:tombstone, {:tombstone, _key}), do: true
-  defp size_exempt?(:authority, {:revoke, id}), do: is_binary(id)
+  defp size_exempt?(%__MODULE__{kind: :tombstone, body: {:tombstone, _key}}), do: true
+  defp size_exempt?(%__MODULE__{kind: :authority, body: {:revoke, id}}), do: id?(id)
 
-  # The judge refuses a transfer whose tick is not an integer; a succession proof is any term.
-  defp size_exempt?(:authority, {:transfer, role, delegation, tick}),
-    do:
-      is_atom(role) and is_struct(delegation, Lattice.Authority.Delegation) and
-        is_integer(tick) and tick >= 0
+  # The judge refuses a transfer whose tick is not one, and a succession proof of any other form.
+  defp size_exempt?(
+         %__MODULE__{kind: :authority, body: {:transfer, role, delegation, tick}} = op
+       ),
+       do: role?(role) and delegation?(delegation, op.replica) and Authority.valid_tick?(tick)
 
-  defp size_exempt?(:authority, {:succeed, _role, delegation, _proof}),
-    do: is_struct(delegation, Lattice.Authority.Delegation)
+  defp size_exempt?(
+         %__MODULE__{kind: :authority, body: {:succeed, role, delegation, proof}} = op
+       ),
+       do: role?(role) and delegation?(delegation, op.replica) and proof?(proof)
 
-  defp size_exempt?(:authority, {:beacon, epoch}), do: is_integer(epoch)
-  defp size_exempt?(:authority, {:beacon, epoch, _certificate}), do: is_integer(epoch)
-  defp size_exempt?(:inbox, {:delivered, _id}), do: true
-  defp size_exempt?(:inbox, {:response, _ref}), do: true
+  defp size_exempt?(%__MODULE__{kind: :authority, body: {:beacon, epoch}}),
+    do: Authority.valid_tick?(epoch)
 
-  defp size_exempt?(:command, {name, args}) when is_list(args),
+  defp size_exempt?(%__MODULE__{kind: :authority, body: {:beacon, epoch, certificate}}),
+    do: Authority.valid_tick?(epoch) and certificate?(certificate)
+
+  defp size_exempt?(%__MODULE__{kind: :inbox, body: {:delivered, id}}), do: id?(id)
+  # `Lattice.Registry` names a request `"ref:"` and 32 random bytes in the form of an id.
+  defp size_exempt?(%__MODULE__{kind: :inbox, body: {:response, "ref:" <> ref}}), do: id?(ref)
+  defp size_exempt?(%__MODULE__{kind: :inbox, body: {:response, ref}}), do: id?(ref)
+
+  defp size_exempt?(%__MODULE__{kind: :command, body: {name, args}}) when is_list(args),
     do: not List.improper?(args) and Map.get(@size_exempt_commands, name) == length(args)
 
-  defp size_exempt?(_kind, _body), do: false
+  defp size_exempt?(_op), do: false
+
+  # The form every op id and delegation id has: 32 bytes in unpadded base64url.
+  defp id?(id), do: ContinuationCertificate.id?(id)
+
+  defp role?(role), do: is_atom(role) and not is_nil(role) and not is_boolean(role)
+
+  defp delegation?(%Delegation{id: id, parent_id: parent, replica: replica}, replica),
+    do: id?(id) and (is_nil(parent) or id?(parent))
+
+  defp delegation?(_delegation, _replica), do: false
+
+  defp proof?({tag, certificate}) when tag in [:witnessed, :continuation_v1],
+    do: certificate?(certificate)
+
+  defp proof?(tick), do: Authority.valid_tick?(tick)
+
+  # The outer form all three certificate judges require. What the claim and the signatures hold
+  # is theirs to judge: a beacon claim lists the whole frontier.
+  defp certificate?(%{claim: claim, signatures: signatures} = certificate),
+    do:
+      not is_struct(certificate) and map_size(certificate) == 2 and is_map(claim) and
+        is_list(signatures)
+
+  defp certificate?(_certificate), do: false
 
   defp frame_bytes(op) do
     case Wire.encode_op_checked(op) do

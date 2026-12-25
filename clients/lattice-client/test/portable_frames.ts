@@ -395,8 +395,31 @@ test("the frame limit never stops taking access away", async () => {
   // Every vocabulary name against the shapes the BEAM suite reads too: the same tag in any other shape is refused.
   const listed = JSON.parse(readFileSync(new URL("./support/size_exempt_shapes.json", import.meta.url), "utf8")) as {
     command: Record<string, number>; authority: Record<string, string[][]>; inbox: Record<string, string[][]>;
+    refused: Record<string, string[]>;
   };
-  const fill: Record<string, CarrierTerm> = { bin: text("x"), atom: ["atom", "admin"], delegation: ["delegation", grant], int: ["int", 0] };
+  // One term of each listed type, and the other forms named in the fixture under "refused".
+  const long = "x".repeat(50_000);
+  const record = (...fields: [string, CarrierTerm][]): CarrierTerm =>
+    ["map", fields.map(([key, value]): [CarrierTerm, CarrierTerm] => [["atom", key], value])];
+  const claim: [string, CarrierTerm] = ["claim", record()];
+  const certificate = record(claim, ["signatures", ["list", []]]);
+  const tagged = (tag: string, value: CarrierTerm): CarrierTerm => ["tuple", [["atom", tag], value]];
+  const delegation = (change: Partial<typeof grant>): CarrierTerm => ["delegation", { ...grant, ...change }];
+  const fill: Record<string, CarrierTerm> = {
+    id: text(grant.id), ref: text(`ref:${grant.id}`), role: ["atom", "admin"], delegation: ["delegation", grant], epoch: ["int", 0],
+    certificate, witnessed: tagged("witnessed", certificate), continuation: tagged("continuation_v1", certificate),
+  };
+  const refused: Record<string, Record<string, CarrierTerm>> = {
+    certificate: { text: text(long), other_map: record(["claim", text(long)]),
+      extra_key: record(claim, ["signatures", ["list", []]], ["replica", text(long)]) },
+    continuation: { text: text(long), tagged_text: tagged("continuation_v1", text(long)) },
+    delegation: { text: text(long), other_replica: delegation({ replica: long }), other_parent: delegation({ parent_id: long }) },
+    epoch: { text: text(long) },
+    id: { short: text("x"), oversize: text(long), nil: ["nil"] },
+    ref: { short: text("ref:1"), oversize: text(`ref:${long}`), nil: ["nil"] },
+    role: { text: text(long), nil: ["nil"], true: ["bool", true], false: ["bool", false] },
+    witnessed: { text: text(long), tagged_text: tagged("witnessed", text(long)), other_tag: tagged("replica", certificate) },
+  };
   const authored = (kind: CarrierOpFrame["kind"], ...terms: CarrierTerm[]) =>
     authorCarrierOp({ replica, deps, kind, cap: ["nil"], signer, body: ["tuple", terms] }).then(() => true,
       (error: unknown) => { if (!isCarrierOpTooLarge(error)) throw error; return false; });
@@ -414,6 +437,13 @@ test("the frame limit never stops taking access away", async () => {
       for (const shape of shapes) {
         const terms = shape.map((type) => fill[type]!);
         if (!await authored(kind, tag, ...terms)) wrong.push(`${kind} ${name} refused ${shape.join()}`);
+        // Each term has a fixed form, and any other form there is content.
+        for (const [at, type] of shape.entries()) {
+          for (const label of listed.refused[type]!) {
+            const other = terms.map((term, i) => i === at ? refused[type]![label]! : term);
+            if (await authored(kind, tag, ...other)) wrong.push(`${kind} ${name} ${type} ${label}`);
+          }
+        }
         if (shapes.some((other) => other.length === shape.length + 1)) continue;
         if (await authored(kind, tag, ...terms, text("x"))) wrong.push(`${kind} ${name} longer than ${shape.join()}`);
       }
@@ -423,11 +453,6 @@ test("the frame limit never stops taking access away", async () => {
   }
   assert.deepEqual(wrong, []);
   // The tag alone, or the right arity around the wrong term, is content.
-  assert.equal(await authored("authority", ["atom", "revoke"], text("x"), text("extra")), false);
-  assert.equal(await authored("authority", ["atom", "revoke"], ["list", [text("x")]]), false);
-  assert.equal(await authored("authority", ["atom", "transfer"], ["atom", "admin"], text("x"), ["int", 0]), false);
-  assert.equal(await authored("authority", ["atom", "transfer"], ["atom", "admin"], ["delegation", grant], text("x")), false);
-  assert.equal(await authored("authority", ["atom", "transfer"], text("x"), ["delegation", grant], ["int", 0]), false);
   assert.equal(await authored("command", ["atom", "lock"], text("x")), false);
   assert.equal(await authored("command", ["atom", "lock"]), false);
   assert.equal(await authored("tombstone", ["atom", "tombstone"], text("key")), true);
@@ -443,4 +468,29 @@ test("the frame limit never stops taking access away", async () => {
   input.body = ["tuple", [["atom", "tombstone"], text("key")]];
   await assert.rejects(pending, (error: unknown) => isCarrierOpTooLarge(error));
   assert.equal(asked, 0);
+});
+
+// The signed and returned op is a copy of what was passed in: nothing the caller changes afterwards reaches it.
+test("authoring keeps its own copy of the terms", async () => {
+  const seed = createHash("sha256").update("authoring-copy").digest();
+  const publicKey = ed25519.getPublicKey(seed);
+  const terms: CarrierTerm[] = [["atom", "post"]];
+  const cap: CarrierTerm = ["bin", Buffer.from("cap").toString("base64")];
+  const deps = ["a"];
+  const delegation = await authorCarrierDelegation({ replica: "replica:copy", audiencePubkey: publicKey, parentId: null,
+    ops: ["post"], roles: [], live: false, signer: { publicKey, sign: (bytes: Uint8Array) => ed25519.sign(bytes, seed) } });
+  const ops = [...delegation.ops];
+  const grow = () => {
+    for (let i = 0; i < 10_000; i++) ops.push("post");
+    deps.push("b");
+    cap[1] = Buffer.from("changed").toString("base64");
+    terms.push(["atom", "lock"]);
+  };
+  const body: CarrierTerm = ["tuple", [["atom", "grant"], ["delegation", { ...delegation, ops }]]];
+  const expected = JSON.stringify({ body, cap, deps });
+  const pending = authorCarrierOp({ replica: "replica:copy", deps, kind: "authority", cap, body,
+    signer: { publicKey, sign: (bytes: Uint8Array) => { grow(); return ed25519.sign(bytes, seed); } } });
+  grow();
+  const frame = await pending;
+  assert.equal(JSON.stringify({ body: frame.body, cap: frame.cap, deps: frame.deps }), expected);
 });

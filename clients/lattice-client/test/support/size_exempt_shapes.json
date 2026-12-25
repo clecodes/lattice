@@ -15,13 +15,23 @@
     "revoke_invitation": 1
   },
   "authority": {
-    "beacon": [["int"], ["int", "int"]],
-    "revoke": [["bin"]],
-    "succeed": [["atom", "delegation", "int"]],
-    "transfer": [["atom", "delegation", "int"]]
+    "beacon": [["epoch"], ["epoch", "certificate"]],
+    "revoke": [["id"]],
+    "succeed": [["role", "delegation", "epoch"], ["role", "delegation", "witnessed"], ["role", "delegation", "continuation"]],
+    "transfer": [["role", "delegation", "epoch"]]
   },
   "inbox": {
-    "delivered": [["bin"]],
-    "response": [["bin"]]
+    "delivered": [["id"]],
+    "response": [["ref"]]
+  },
+  "refused": {
+    "certificate": ["text", "other_map", "extra_key"],
+    "continuation": ["text", "tagged_text"],
+    "delegation": ["text", "other_replica", "other_parent"],
+    "epoch": ["text"],
+    "id": ["short", "oversize", "nil"],
+    "ref": ["short", "oversize", "nil"],
+    "role": ["text", "nil", "true", "false"],
+    "witnessed": ["text", "tagged_text", "other_tag"]
   }
 }
