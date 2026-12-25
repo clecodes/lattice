@@ -7,7 +7,7 @@ node_modules/
 .expo/
 dist/
 web-build/
-.export-ci/
+.export-ci-*/
 expo-env.d.ts
 
 # Native

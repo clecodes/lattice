@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -13,11 +24,13 @@ import { FENCED_LITERALS, KNOWN_APP_STRING, fenceViolations } from "../support/e
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const BUNDLE = "_expo/static/js/ios/index-0.hbc";
 
-/** An export directory holding the given files, removed after the test. */
+const metadata = (bundle: string) => JSON.stringify({ fileMetadata: { ios: { bundle } } });
+
+/** An export directory holding the given files, removed after the test. It names BUNDLE as its iOS bundle. */
 function exportDir(t: { after(fn: () => void): void }, files: Record<string, string | Buffer>): string {
   const dir = mkdtempSync(join(tmpdir(), "export-fence-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  for (const [name, content] of Object.entries(files)) {
+  for (const [name, content] of Object.entries({ "metadata.json": metadata(BUNDLE), ...files })) {
     mkdirSync(dirname(join(dir, name)), { recursive: true });
     writeFileSync(join(dir, name), content);
   }
@@ -59,24 +72,31 @@ for (const literal of FENCED_LITERALS) {
   }
 }
 
-for (const [label, files] of [
-  ["an export with no script directory", { "metadata.json": "{}" }],
-  ["an empty script directory", { "_expo/static/js/ios/.keep/x": "" }],
-  ["a bundle outside the script directory", { "index.hbc": KNOWN_APP_STRING }],
+const NO_BUNDLE = `the iOS bundle ${BUNDLE} is missing`;
+
+for (const [label, files, reason] of [
+  ["an export with no script", {}, NO_BUNDLE],
+  ["a source map alone", { [`${BUNDLE}.map`]: KNOWN_APP_STRING }, NO_BUNDLE],
+  ["a bundle it does not name", { "_expo/static/js/ios/other.hbc": KNOWN_APP_STRING }, NO_BUNDLE],
+  ["unreadable metadata", { "metadata.json": "{", [BUNDLE]: KNOWN_APP_STRING }, "no readable metadata.json"],
+  ["metadata with no iOS entry", { "metadata.json": "{}", [BUNDLE]: KNOWN_APP_STRING }, "metadata.json names no iOS Hermes bundle"],
+  [
+    "metadata that names a source map",
+    { "metadata.json": metadata(`${BUNDLE}.map`), [`${BUNDLE}.map`]: KNOWN_APP_STRING },
+    "metadata.json names no iOS Hermes bundle",
+  ],
 ] as const) {
   test(`${label} fails`, (t) => {
-    const dir = exportDir(t, files);
-    if (label === "an empty script directory") rmSync(join(dir, "_expo/static/js/ios/.keep/x"));
-    assert.deepEqual(fenceViolations(dir), ["no bundle under _expo/static/js"]);
+    assert.deepEqual(fenceViolations(exportDir(t, files)), [reason]);
   });
 }
 
-test("a bundle without the known app string fails, so a scan of the wrong file cannot pass", (t) => {
-  const dir = exportDir(t, { [BUNDLE]: "nothing the app says" });
-  assert.deepEqual(fenceViolations(dir), [`no bundle holds the known app string "${KNOWN_APP_STRING}"`]);
+test("the known app string in another file does not stand in for the one in the bundle", (t) => {
+  const dir = exportDir(t, { [BUNDLE]: "nothing the app says", [`${BUNDLE}.map`]: KNOWN_APP_STRING });
+  assert.deepEqual(fenceViolations(dir), [`the iOS bundle does not hold the known app string "${KNOWN_APP_STRING}"`]);
 });
 
-test("the command exits non-zero on a violation or a missing argument, and zero on a clean export", (t) => {
+test("the script exits non-zero on a violation or a missing argument, and zero on a clean export", (t) => {
   const run = (...args: string[]) =>
     spawnSync(process.execPath, ["--import", "tsx", join(APP, "test/support/export_fence.mts"), ...args], {
       cwd: APP,
@@ -88,4 +108,81 @@ test("the command exits non-zero on a violation or a missing argument, and zero 
   assert.equal(dirty.status, 1);
   assert.match(dirty.stderr, /index-0\.hbc: holds "DEMO_KEYS_PUBLIC"/);
   assert.equal(run().status, 1);
+});
+
+// What CI runs is `npm run export:fence`, so it is run here as written, in a copy of the app whose `expo` is
+// a stub. FAKE_EXPO picks what the stub does; FAKE_MARK orders two runs.
+const STUB = `#!${process.execPath}
+const fs = require("node:fs");
+const path = require("node:path");
+const args = process.argv.slice(2);
+const mode = process.env.FAKE_EXPO;
+const mark = process.env.FAKE_MARK;
+if (args.slice(0, 4).join(" ") !== "export --platform ios --clear" || args[4] !== "--output-dir") process.exit(9);
+if (mode === "fails") process.exit(3);
+if (mode !== "writes-nothing") {
+  const dir = path.resolve(args[5]);
+  fs.mkdirSync(path.join(dir, path.dirname(${JSON.stringify(BUNDLE)})), { recursive: true });
+  fs.writeFileSync(path.join(dir, "metadata.json"), ${JSON.stringify(metadata(BUNDLE))});
+  const extra = mode === "clean" ? "" : " DEMO_KEYS_PUBLIC";
+  fs.writeFileSync(path.join(dir, ${JSON.stringify(BUNDLE)}), ${JSON.stringify(KNOWN_APP_STRING)} + extra);
+}
+if (mode === "dirty-then-waits") {
+  fs.writeFileSync(mark + ".written", "");
+  const wait = () => (fs.existsSync(mark) ? process.exit(0) : setTimeout(wait, 20));
+  setTimeout(() => process.exit(8), 60000).unref();
+  wait();
+}
+`;
+
+function appCopy(t: { after(fn: () => void): void }): string {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "export-fence-app-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "test/support"), { recursive: true });
+  mkdirSync(join(dir, "node_modules/.bin"), { recursive: true });
+  copyFileSync(join(APP, "package.json"), join(dir, "package.json"));
+  copyFileSync(join(APP, "test/support/export_fence.mts"), join(dir, "test/support/export_fence.mts"));
+  symlinkSync(join(APP, "node_modules/.bin/tsx"), join(dir, "node_modules/.bin/tsx"));
+  writeFileSync(join(dir, "node_modules/.bin/package.json"), `{"type":"commonjs"}`);
+  writeFileSync(join(dir, "node_modules/.bin/expo"), STUB);
+  chmodSync(join(dir, "node_modules/.bin/expo"), 0o755);
+  return dir;
+}
+
+const leftOver = (dir: string) => readdirSync(dir).filter((name) => name.startsWith(".export-ci"));
+
+function fence(dir: string, mode: string, mark = "") {
+  const child = spawn("npm", ["run", "export:fence"], { cwd: dir, env: { ...process.env, FAKE_EXPO: mode, FAKE_MARK: mark } });
+  let text = "";
+  child.stdout.on("data", (chunk) => (text += chunk));
+  child.stderr.on("data", (chunk) => (text += chunk));
+  return new Promise<{ status: number | null; text: string }>((done) => child.on("close", (status) => done({ status, text })));
+}
+
+for (const [mode, status, output] of [
+  ["clean", 0, /export fence: ok/],
+  ["dirty", 1, /holds "DEMO_KEYS_PUBLIC"/],
+  ["fails", 1, /expo export failed \(exit 3\)/],
+  ["writes-nothing", 1, /no readable metadata\.json/],
+] as const) {
+  test(`npm run export:fence with an export that ${mode === "clean" || mode === "dirty" ? `is ${mode}` : mode}`, async (t) => {
+    const dir = appCopy(t);
+    const run = await fence(dir, mode);
+    assert.equal(run.status, status, run.text);
+    assert.match(run.text, output);
+    assert.deepEqual(leftOver(dir), []);
+  });
+}
+
+test("a clean export that runs while another run is between its export and its scan does not hide it", async (t) => {
+  const dir = appCopy(t);
+  const mark = join(dir, "mark");
+  const dirty = fence(dir, "dirty-then-waits", mark);
+  while (!existsSync(`${mark}.written`)) await new Promise((next) => setTimeout(next, 20));
+  const clean = await fence(dir, "clean");
+  assert.equal(clean.status, 0, clean.text);
+  writeFileSync(mark, "");
+  const run = await dirty;
+  assert.equal(run.status, 1, run.text);
+  assert.match(run.text, /holds "DEMO_KEYS_PUBLIC"/);
 });

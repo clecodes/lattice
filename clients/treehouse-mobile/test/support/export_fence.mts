@@ -1,9 +1,10 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Row 692: scans an `expo export` directory for demo and self-check literals. `npm run export:fence` builds
-// the iOS release bundle and runs this over it.
+// the iOS release bundle into a directory of its own, so that no other run can replace it, and scans that.
 
 export const FENCED_LITERALS = [
   "lattice-demo-wss",
@@ -31,24 +32,58 @@ function filesUnder(dir: string): string[] {
   });
 }
 
+/** The iOS bundle the export says it wrote, or why there is none. */
+function iosBundle(dir: string): { path: string } | { missing: string } {
+  let name: unknown;
+  try {
+    name = JSON.parse(readFileSync(join(dir, "metadata.json"), "utf8"))?.fileMetadata?.ios?.bundle;
+  } catch {
+    return { missing: "no readable metadata.json" };
+  }
+  if (typeof name !== "string" || !name.startsWith("_expo/static/js/ios/") || !name.endsWith(".hbc")) {
+    return { missing: "metadata.json names no iOS Hermes bundle" };
+  }
+  const path = join(dir, name);
+  return existsSync(path) && statSync(path).isFile() ? { path } : { missing: `the iOS bundle ${name} is missing` };
+}
+
 /** Every reason the export in `dir` fails the fence; empty when it passes. */
 export function fenceViolations(dir: string): string[] {
-  const files = filesUnder(join(dir, "_expo/static/js"));
-  if (files.length === 0) return ["no bundle under _expo/static/js"];
+  const bundle = iosBundle(dir);
   const found: string[] = [];
-  let known = false;
-  for (const file of files) {
+  if ("missing" in bundle) found.push(bundle.missing);
+  // Only the bundle itself shows that the strings read here are the app's; a source map would hold them too.
+  else if (!holds(readFileSync(bundle.path), KNOWN_APP_STRING)) {
+    found.push(`the iOS bundle does not hold the known app string "${KNOWN_APP_STRING}"`);
+  }
+  for (const file of filesUnder(join(dir, "_expo/static/js"))) {
     const bytes = readFileSync(file);
-    known ||= holds(bytes, KNOWN_APP_STRING);
     for (const literal of FENCED_LITERALS) if (holds(bytes, literal)) found.push(`${relative(dir, file)}: holds "${literal}"`);
   }
-  if (!known) found.push(`no bundle holds the known app string "${KNOWN_APP_STRING}"`);
   return found;
 }
 
+/** Exports the iOS release bundle into a new directory, scans it and removes it. */
+function exportViolations(): string[] {
+  const app = fileURLToPath(new URL("../../", import.meta.url));
+  const dir = mkdtempSync(join(app, ".export-ci-"));
+  try {
+    // --clear: a cached transform can carry the values of another environment.
+    const run = spawnSync("expo", ["export", "--platform", "ios", "--clear", "--output-dir", relative(app, dir)], {
+      cwd: app,
+      stdio: "inherit",
+    });
+    if (run.status !== 0) return [`expo export failed (${run.error?.message ?? `exit ${run.status ?? run.signal}`})`];
+    return fenceViolations(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const dir = process.argv[2];
-  const found = dir ? fenceViolations(dir) : ["usage: export_fence.mts <export directory>"];
+  const arg = process.argv[2];
+  const found =
+    arg === "--export" ? exportViolations() : arg ? fenceViolations(arg) : ["usage: export_fence.mts --export | <export directory>"];
   for (const line of found) console.error(`export fence: ${line}`);
   if (found.length > 0) process.exit(1);
   console.log("export fence: ok");
