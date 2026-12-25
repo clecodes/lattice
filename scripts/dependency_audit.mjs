@@ -3,7 +3,7 @@
 // npm is audited for production dependencies only (--omit=dev).
 //
 // A finding fails the run unless .github/dependency-audit-allowlist.json accepts it for that lockfile and the
-// entry has not reached its review date. A report that is missing or cannot be read fails too. No audit
+// entry is not past its review date. A report that is missing or cannot be read fails too. No audit
 // command is retried; rerun the job.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";

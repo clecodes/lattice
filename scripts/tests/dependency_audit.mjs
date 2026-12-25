@@ -175,8 +175,9 @@ test("a listed advisory passes and is printed", (t) => {
 for (const [label, over] of [
   ["another lockfile", { lockfile: "other/package-lock.json" }],
   ["another package", { package: "other" }],
+  ["another id", { id: "GHSA-zzzz-zzzz-zzzz" }],
 ]) {
-  test(`the same id under ${label} does not accept the finding`, (t) => {
+  test(`an entry for ${label} does not accept the finding`, (t) => {
     fails(audit(t, { allow: [entry(over)], reports: { "npm web": [1, npmFinding] } }), /web\/package-lock\.json: .* is not accepted/);
   });
 }
@@ -203,6 +204,8 @@ for (const [label, allow, pattern] of [
   ["an expired entry", [entry({ added: day(-40), review_by: day(-1) })], /expired on/],
   ["a review date more than 90 days out", [entry({ added: day(0), review_by: day(91) })], /more than 90 days/],
   ["a review date that is not a date", [entry({ review_by: "2999-13-40" })], /review_by must be a date/],
+  ["a review date with no day", [entry({ review_by: day(30).slice(0, 7) })], /review_by must be a date/],
+  ["a review date the calendar does not have", [entry({ review_by: "2999-02-30" })], /review_by must be a date/],
   ["an entry added in the future", [entry({ added: day(2) })], /added must be a date no later than today/],
   ["a missing field", [entry({ reason: undefined })], /reason is missing/],
   ["an empty field", [entry({ package: "" })], /package is missing/],
@@ -215,6 +218,16 @@ for (const [label, allow, pattern] of [
 ]) {
   test(`the allowlist fails on ${label}`, (t) => {
     fails(audit(t, { allow, reports: { "npm web": [1, npmFinding] } }), pattern);
+  });
+}
+
+for (const [label, over] of [
+  ["on its review date", { added: day(-30), review_by: day(0) }],
+  ["reviewed 90 days after it was added", { added: day(0), review_by: day(90) }],
+]) {
+  test(`an entry still accepts its finding ${label}`, (t) => {
+    const run = audit(t, { allow: [entry(over)], reports: { "npm web": [1, npmFinding] } });
+    assert.equal(run.status, 0, run.text);
   });
 }
 
@@ -242,12 +255,14 @@ for (const [label, key, report, pattern] of [
   ["an npm failure with no advisory in the report", "npm web", [1, npmClean], npm("npm reports a finding but names no advisory")],
   ["an npm vulnerability with no leaf advisory", "npm web", [0, { ...npmClean, vulnerabilities: { a: { via: ["b"] } } }], npm("npm reports a finding but names no advisory")],
   ["an npm advisory with no GHSA id", "npm web", [1, { ...npmClean, vulnerabilities: { a: { via: [{ name: "a", url: "x" }] } } }], npm("an advisory with no GHSA id")],
+  ["an npm advisory url that goes on past its GHSA id", "npm web", [1, { ...npmClean, vulnerabilities: { a: { via: [{ name: "a", url: "https://github.com/advisories/GHSA-aaaa-bbbb-ccccd" }] } } }], npm("an advisory with no GHSA id")],
   ["empty cargo output", "cargo native/Cargo.lock", [1, ""], cargo("the audit wrote no report")],
   ["a cargo exit with no report", "cargo native/Cargo.lock", [2, ""], cargo("the audit did not finish \\(exit 2\\)")],
   ["a cargo report without a list", "cargo native/Cargo.lock", [0, {}], cargo("unexpected cargo audit report")],
   ["a cargo report without warnings", "cargo native/Cargo.lock", [0, cargoReport([], { warnings: undefined })], cargo("unexpected cargo audit report")],
   ["a cargo count that disagrees with its list", "cargo native/Cargo.lock", [0, cargoReport([], { vulnerabilities: { count: 1, list: [] } })], cargo("unexpected cargo audit report")],
   settingsRow("a cargo ignore list", cargoSettings({ ignore: ["RUSTSEC-2000-0001"] })),
+  settingsRow("a cargo ignore setting that is not a list", cargoSettings({ ignore: "" })),
   settingsRow("a cargo severity threshold", cargoSettings({ severity: "critical" })),
   settingsRow("a cargo target architecture filter", cargoSettings({ target_arch: ["x86_64"] })),
   settingsRow("a cargo target system filter", cargoSettings({ target_os: ["linux"] })),
