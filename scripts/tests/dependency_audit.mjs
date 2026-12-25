@@ -4,11 +4,13 @@
 // so nothing here reaches a network or a package manager.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { createServer } from "node:http";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SCRIPT = join(ROOT, "scripts/dependency_audit.mjs");
@@ -107,7 +109,7 @@ const path = require("node:path");
 const tool = path.basename(process.argv[1]);
 const args = process.argv.slice(2);
 const at = path.relative(fs.realpathSync(${JSON.stringify(repo)}), process.cwd()) || ".";
-fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ tool, args, at, ignore: process.env.HEX_IGNORE_ADVISORIES ?? null, retired: process.env.HEX_IGNORE_RETIREMENTS ?? null, offline: process.env.HEX_OFFLINE ?? null }) + "\\n");
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ tool, args, at, ignore: process.env.HEX_IGNORE_ADVISORIES ?? null, retired: process.env.HEX_IGNORE_RETIREMENTS ?? null, offline: process.env.HEX_OFFLINE ?? null, mixEnv: process.env.MIX_ENV ?? null }) + "\\n");
 const reports = JSON.parse(fs.readFileSync(${JSON.stringify(join(dir, "reports.json"))}, "utf8"));
 const key = tool === "cargo" ? "cargo " + args.at(-1) : tool === "mix" ? args[0] + " " + at : tool + " " + at;
 const clean = tool === "npm" ? [0, ${JSON.stringify(JSON.stringify(npmClean))}]
@@ -153,7 +155,7 @@ test("the audit commands read the lockfile alone, and mix fetches the locked ver
   const run = audit(t);
   assert.equal(run.status, 0, run.text);
   const argv = (tool) => run.calls.filter((call) => call.tool === tool).map((call) => call.args.join(" "));
-  assert.deepEqual([...new Set(argv("npm"))], ["prefix", "audit --omit=dev --package-lock-only --json"]);
+  assert.deepEqual([...new Set(argv("npm"))], ["prefix", "audit --omit=dev --package-lock-only --offline=false --json"]);
   assert.deepEqual(argv("cargo"), ["audit --json --file native/Cargo.lock"]);
   assert.deepEqual(run.calls.filter((c) => c.tool === "mix").map((c) => c.args[0]), ["deps.get", "eval", "hex.audit"]);
   assert.equal(argv("mix")[0], "deps.get --check-locked");
@@ -194,8 +196,8 @@ test("hex gets the entries of its own lockfile, or a stand-in that replaces any 
   const locks = ["mix.lock", "browser/mix.lock"];
   const run = audit(t, {
     locks,
-    allow: [entry({ tool: "hex", lockfile: "browser/mix.lock", id: "EEF-CVE-2000-1" })],
-    env: { HEX_IGNORE_ADVISORIES: "EEF-CVE-2000-2", HEX_IGNORE_RETIREMENTS: "plug", HEX_OFFLINE: "1" },
+    allow: [entry({ tool: "hex", lockfile: "browser/mix.lock", id: "EEF-CVE-2000-1", package: "plug" })],
+    env: { MIX_ENV: "prod", HEX_IGNORE_ADVISORIES: "EEF-CVE-2000-2", HEX_IGNORE_RETIREMENTS: "plug", HEX_OFFLINE: "1" },
     reports: { "hex.audit browser": [0, hexIgnored("EEF-CVE-2000-1")] },
   });
   assert.equal(run.status, 0, run.text);
@@ -206,7 +208,139 @@ test("hex gets the entries of its own lockfile, or a stand-in that replaces any 
   assert.deepEqual(seen, { ".": ["none", "none-0"], browser: ["EEF-CVE-2000-1", "none-0"] });
   // Offline, hex audits its cache, which can miss a newer advisory.
   assert.deepEqual(run.calls.filter((c) => c.tool === "mix").map((c) => c.offline), Array(6).fill(null));
+  // Unset, a task's preferred environment could give the two mix commands another lockfile than each other.
+  assert.deepEqual(run.calls.filter((c) => c.tool === "mix").map((c) => c.mixEnv), Array(6).fill("dev"));
   assert.match(run.stdout, /accepted: browser\/mix\.lock EEF-CVE-2000-1/);
+});
+
+const hexEntry = (over = {}) => entry({ tool: "hex", lockfile: "mix.lock", id: "EEF-CVE-2000-1", package: "plug", ...over });
+
+test("a hex entry accepts an ignored advisory of its own package, by id or alias", (t) => {
+  const out =
+    "Ignored advisories:\n  plug 1.20.6 - EEF-CVE-2000-1 (LOW)\n    aka: CVE-2000-1, GHSA-aaaa-bbbb-cccc\n" +
+    "    A summary\n    https://osv.dev/vulnerability/EEF-CVE-2000-1\n";
+  for (const id of ["EEF-CVE-2000-1", "ghsa-aaaa-bbbb-cccc"]) {
+    const run = audit(t, { allow: [hexEntry({ id })], reports: { "hex.audit .": [0, out] } });
+    assert.equal(run.status, 0, run.text);
+  }
+});
+
+for (const [label, allow, out, pattern] of [
+  ["names another package", [hexEntry({ package: "jason" })], hexIgnored("EEF-CVE-2000-1"), /mix\.lock: EEF-CVE-2000-1 \(plug\) is not accepted/],
+  ["matches no finding", [hexEntry()], HEX_CLEAN, /matches no finding/],
+  [
+    "is one of two, the other matching nothing",
+    [hexEntry(), hexEntry({ id: "EEF-CVE-2000-2" })],
+    hexIgnored("EEF-CVE-2000-1"),
+    /EEF-CVE-2000-2 \(plug\) matches no finding/,
+  ],
+  ["sits beside a listing this script cannot read", [hexEntry()], hexIgnored("EEF-CVE-2000-1") + "something else\n", /wrote no report/],
+]) {
+  test(`a hex run fails when an entry ${label}`, (t) => {
+    fails(audit(t, { allow, reports: { "hex.audit .": [0, out] } }), pattern);
+  });
+}
+
+for (const [label, bad] of [
+  ["null", null],
+  ["with no via", { name: "b" }],
+  ["with an empty via", { name: "b", via: [] }],
+  ["with a via that is not a list", { name: "b", via: "leftish" }],
+  ["with a via of another type", { name: "b", via: [1] }],
+  ["that names a dependency the report does not list", { name: "b", via: ["gone"] }],
+]) {
+  test(`an npm vulnerability ${label} fails its lockfile beside an accepted one, and the rest are audited`, (t) => {
+    const report = { ...npmFinding, vulnerabilities: { bad, ...npmFinding.vulnerabilities } };
+    const run = audit(t, { allow: [entry()], reports: { "npm web": [1, report] } });
+    fails(run, /web\/package-lock\.json: unreadable npm vulnerability bad/);
+    assert.equal(run.calls.filter((c) => c.tool === "npm" && c.args[0] === "audit").length, 2);
+    assert.ok(run.calls.some((c) => c.args[0] === "hex.audit"));
+  });
+}
+
+test("a report that makes the judgement itself throw fails that lockfile, and the rest are audited", (t) => {
+  const report = cargoReport([null]);
+  const run = audit(t, {
+    locks: ["a/Cargo.lock", "b/Cargo.lock"],
+    reports: { "cargo a/Cargo.lock": [1, report] },
+  });
+  fails(run, /a\/Cargo\.lock: could not be judged/);
+  assert.ok(run.calls.some((c) => c.args.at(-1) === "b/Cargo.lock"));
+});
+
+/** Runs the script with the real npm against a registry on this machine that has one advisory, for `bad`. */
+async function realNpm(t, { npmrc = "", workspaces = false }) {
+  const server = createServer((request, response) => {
+    const chunks = [];
+    request.on("data", (chunk) => chunks.push(chunk));
+    request.on("end", () => {
+      let body = Buffer.concat(chunks);
+      if (request.headers["content-encoding"] === "gzip") body = gunzipSync(body);
+      const found = request.url.endsWith("/advisories/bulk") && "bad" in JSON.parse(body);
+      const advisory = { id: 1, url: "https://github.com/advisories/GHSA-aaaa-bbbb-cccc", title: "t", severity: "high", vulnerable_versions: "*" };
+      response.statusCode = request.method === "POST" ? 200 : 404;
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify(found ? { bad: [advisory] } : {}));
+    });
+  });
+  await new Promise((listening) => server.listen(0, "127.0.0.1", listening));
+  t.after(() => server.close());
+  const dir = mkdtempSync(join(tmpdir(), "dependency-audit-npm-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const repo = join(dir, "repo");
+  const version = { version: "1.0.0" };
+  const root = { name: "root", ...version, dependencies: { [workspaces ? "clean" : "bad"]: "1.0.0" } };
+  if (workspaces) root.workspaces = ["member"];
+  const packages = { "": root, [`node_modules/${workspaces ? "clean" : "bad"}`]: version };
+  const files = { "web/package.json": root, "scripts/.keep": "", [ALLOWLIST]: [] };
+  if (workspaces) {
+    const member = { name: "member", ...version, dependencies: { bad: "1.0.0" } };
+    files["web/member/package.json"] = member;
+    Object.assign(packages, { member, "node_modules/bad": version, "node_modules/member": { resolved: "member", link: true } });
+  }
+  files["web/package-lock.json"] = { name: "root", ...version, lockfileVersion: 3, requires: true, packages };
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), JSON.stringify(content));
+  }
+  writeFileSync(join(repo, "web/.npmrc"), npmrc);
+  copyFileSync(SCRIPT, join(repo, "scripts/dependency_audit.mjs"));
+  for (const args of [["init", "-q"], ["add", "-f", "web/package-lock.json"]]) {
+    assert.equal(spawnSync("git", args, { cwd: repo, env: ENV }).status, 0);
+  }
+  const env = {
+    ...ENV,
+    npm_config_registry: `http://127.0.0.1:${server.address().port}/`,
+    npm_config_cache: join(dir, "cache"),
+    npm_config_update_notifier: "false",
+  };
+  // Not spawnSync: the registry answers from this process.
+  const child = spawn(process.execPath, [join(repo, "scripts/dependency_audit.mjs")], { cwd: dir, env, timeout: 60_000 });
+  let text = "";
+  child.stdout.on("data", (chunk) => (text += chunk));
+  child.stderr.on("data", (chunk) => (text += chunk));
+  return new Promise((done) => child.on("close", (status) => done({ status, text })));
+}
+
+for (const [label, over] of [
+  ["no npm settings", {}],
+  ["offline set in .npmrc", { npmrc: "offline=true\n" }],
+  ["a workspace and no npm settings", { workspaces: true }],
+  ["workspaces turned off in .npmrc", { workspaces: true, npmrc: "workspaces=false\n" }],
+  ["the workspace root left out in .npmrc", { workspaces: true, npmrc: "include-workspace-root=false\n" }],
+]) {
+  test(`npm itself reports the advisory with ${label}`, async (t) => {
+    const run = await realNpm(t, over);
+    assert.equal(run.status, 1, run.text);
+    assert.match(run.text, /web\/package-lock\.json: GHSA-aaaa-bbbb-cccc \(bad\) is not accepted/);
+  });
+}
+
+// npm refuses `prefix` here, so the lockfile is failed rather than audited in part.
+test("an .npmrc that narrows npm to one workspace fails the lockfile", async (t) => {
+  const run = await realNpm(t, { workspaces: true, npmrc: "workspace=member\n" });
+  assert.equal(run.status, 1, run.text);
+  assert.match(run.text, /web\/package-lock\.json: npm would not read this lockfile/);
 });
 
 for (const [label, allow, pattern] of [
@@ -329,7 +463,7 @@ for (const tool of ["npm", "cargo"]) {
 for (const [label, out] of [
   ["nothing", ""],
   ["some other text", "Hex is up to date\n"],
-  ["an ignored advisory that no entry names", hexIgnored("EEF-CVE-2000-9")],
+  ["an ignored listing with no advisory in it", "Ignored advisories:\n"],
 ]) {
   test(`hex.audit exiting 0 with ${label} is not a report`, (t) => {
     fails(audit(t, { reports: { "hex.audit .": [0, out] } }), /mix\.lock: mix hex\.audit wrote no report/);

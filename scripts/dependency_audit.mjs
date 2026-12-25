@@ -92,10 +92,11 @@ const accepted = (entry) => {
   );
 };
 
-/** Each npm or cargo finding must be accepted for this lockfile and package. */
+/** Each finding must be accepted for this lockfile and package. */
 function judge(lockfile, findings, entries) {
-  for (const { id, name } of findings) {
-    const entry = entries.find((e) => e.lockfile === lockfile && e.id === id && e.package === name);
+  for (const { id, name, aliases = [] } of findings) {
+    const ids = [id, ...aliases].map((known) => known.toLowerCase());
+    const entry = entries.find((e) => e.lockfile === lockfile && ids.includes(e.id.toLowerCase()) && e.package === name);
     if (!entry) fail(lockfile, `${id} (${name}) is not accepted`);
     else if (!used.has(entry)) accepted(entry);
   }
@@ -118,6 +119,14 @@ function report(lockfile, result) {
   return null;
 }
 
+function hasWorkspaces(cwd) {
+  try {
+    return JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")).workspaces !== undefined;
+  } catch {
+    return false;
+  }
+}
+
 function npmAudit(lockfile, entries) {
   const cwd = join(ROOT, dirname(lockfile));
   if (existsSync(join(cwd, "npm-shrinkwrap.json"))) {
@@ -126,16 +135,26 @@ function npmAudit(lockfile, entries) {
   // In a workspace npm reads the lockfile of the root, which it reports as its prefix.
   const prefix = run("npm", ["prefix"], { cwd });
   if (prefix.status !== 0 || !samePath((prefix.stdout ?? "").trim(), cwd)) {
-    return fail(lockfile, `npm would not read this lockfile: its prefix is ${(prefix.stdout ?? "").trim()}`);
+    return fail(lockfile, `npm would not read this lockfile: its prefix is ${(prefix.stdout ?? "").trim()} ${prefix.stderr ?? ""}`);
   }
-  const result = run("npm", ["audit", "--omit=dev", "--package-lock-only", "--json"], { cwd });
+  // A flag wins over an .npmrc: offline, npm reports no finding without asking, and a workspace setting can
+  // leave part of the lockfile out. npm refuses the workspace flags where there is no workspace.
+  const args = ["audit", "--omit=dev", "--package-lock-only", "--offline=false", "--json"];
+  if (hasWorkspaces(cwd)) args.push("--workspaces", "--include-workspace-root");
+  const result = run("npm", args, { cwd });
   const body = report(lockfile, result);
   if (!body) return;
   if (body.auditReportVersion !== 2 || !isMap(body.vulnerabilities)) {
     return fail(lockfile, `unexpected npm report: ${result.stdout.slice(0, 2000)}`);
   }
   // A `via` object is an advisory; a string names the dependency that carries it.
-  const leaves = Object.values(body.vulnerabilities).flatMap((v) => (v.via ?? []).filter(isMap));
+  const known = (via) => isMap(via) || (typeof via === "string" && Object.hasOwn(body.vulnerabilities, via));
+  for (const [name, v] of Object.entries(body.vulnerabilities)) {
+    if (!Array.isArray(v?.via) || v.via.length === 0 || !v.via.every(known)) {
+      fail(lockfile, `unreadable npm vulnerability ${name}: ${JSON.stringify(v)}`);
+    }
+  }
+  const leaves = Object.values(body.vulnerabilities).flatMap((v) => (Array.isArray(v?.via) ? v.via.filter(isMap) : []));
   if (leaves.length === 0 && (result.status !== 0 || Object.keys(body.vulnerabilities).length > 0)) {
     return fail(lockfile, "npm reports a finding but names no advisory");
   }
@@ -192,10 +211,30 @@ function cargoAudit(lockfile, entries) {
   judge(lockfile, findings.filter((f) => f.id), entries);
 }
 
+/**
+ * The advisories in the "Ignored advisories:" listing of Hex 2.8, or null when the output is anything else.
+ * Each is a line `  package version - ID (SEVERITY)`, then indented lines, one of which may name other ids.
+ */
+function ignoredAdvisories(out) {
+  const [header, ...lines] = out.split("\n");
+  if (header !== "Ignored advisories:") return null;
+  const findings = [];
+  for (const line of lines) {
+    const found = /^  (\S+) \S+ - (\S+)(?: \([A-Z]+\))?$/.exec(line);
+    const aliases = /^    aka: (.+)$/.exec(line)?.[1].split(", ");
+    if (found) findings.push({ name: found[1], id: found[2], aliases: [] });
+    else if (aliases && findings.length > 0) findings.at(-1).aliases.push(...aliases);
+    else if (line !== "" && !line.startsWith("    ")) return null;
+  }
+  return findings.length > 0 ? findings : null;
+}
+
 function hexAudit(lockfile, entries) {
   const mine = entries.filter((e) => e.lockfile === lockfile);
   const env = { ...process.env };
   delete env.HEX_OFFLINE;
+  // Unset, a task's preferred environment could give the commands below different lockfiles.
+  env.MIX_ENV = "dev";
   const cwd = join(ROOT, dirname(lockfile));
   // --check-locked: the audit is of the committed lockfile, not of one resolved here.
   const fetched = run("mix", ["deps.get", "--check-locked"], { cwd, env });
@@ -223,10 +262,10 @@ function hexAudit(lockfile, entries) {
   // Exit 0 alone is not a report. Hex 2.8 ends with this line when it found nothing, and with the listing
   // of what it ignored when that was all it found.
   const clean = out.split("\n").includes("No retired or security advisory packages found");
-  const ignored = out.startsWith("Ignored advisories:") && mine.some((e) => out.includes(e.id));
-  if (!clean && !ignored) return fail(lockfile, "mix hex.audit wrote no report");
-  // hex.audit only warns about an ignored id that matches nothing, so these are not checked for use.
-  for (const entry of mine) accepted(entry);
+  const findings = clean ? [] : ignoredAdvisories(out);
+  if (!findings) return fail(lockfile, "mix hex.audit wrote no report");
+  // Hex ignores by id alone, so the package is checked here.
+  judge(lockfile, findings, entries);
 }
 
 const AUDITS = { npm: npmAudit, cargo: cargoAudit, hex: hexAudit };
@@ -234,9 +273,16 @@ const AUDITS = { npm: npmAudit, cargo: cargoAudit, hex: hexAudit };
 const locks = lockfiles();
 if (locks.length === 0) fail("git ls-files", "no lockfile found");
 const entries = allowlist(locks);
-for (const lockfile of locks) AUDITS[TOOLS[basename(lockfile)]](lockfile, entries);
+for (const lockfile of locks) {
+  try {
+    AUDITS[TOOLS[basename(lockfile)]](lockfile, entries);
+  } catch (error) {
+    // A report of a shape not foreseen above fails this lockfile and leaves the others audited.
+    fail(lockfile, `could not be judged: ${error.stack}`);
+  }
+}
 for (const entry of entries) {
-  if (entry.tool !== "hex" && !used.has(entry)) {
+  if (!used.has(entry)) {
     fail(entry.lockfile, `the allowlist entry ${entry.id} (${entry.package}) matches no finding; remove it`);
   }
 }
