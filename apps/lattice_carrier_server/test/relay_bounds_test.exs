@@ -564,7 +564,7 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
     assert File.read!(ctx.path) == before
 
     client = authenticated_client(ctx)
-    assert "read_only" = relay_reason(client, second)
+    assert "log_full" = relay_reason(client, second)
     assert :ok = Client.close(client)
 
     assert {:ok, %{"ops" => ops}} = Holder.read_page(ctx.holder, :pull, [], nil)
@@ -584,6 +584,9 @@ defmodule LatticeCarrierServer.RelayBoundsTest do
     put_limits(max_log_bytes: cap)
 
     assert {:error, :log_bytes_cap} = Holder.relay(ctx.holder, realm, large)
+    client = authenticated_client(ctx)
+    assert "log_full" = relay_reason(client, large)
+    assert :ok = Client.close(client)
     assert {:ok, %{accepted: [_]}} = Holder.relay(ctx.holder, realm, small)
     assert File.stat!(ctx.path).size <= cap
   end

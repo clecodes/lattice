@@ -626,12 +626,15 @@ defmodule LatticeCarrierServer.WebSocket do
 
       # Size and quarantine refusals are a verdict on this frame; the outbox
       # continues. Storage caps and an unservable stored operation stop
-      # submission, as at a demo ceiling.
+      # submission: a full log says so (row 803), a blocked one answers
+      # read_only, as at a demo ceiling.
       {:error, reason} when reason in [:op_too_large, :op_unencodable, :quarantine_full] ->
         %{type: "error", reason: "malformed"}
 
-      {:error, reason}
-      when reason in [:log_entries_cap, :log_bytes_cap, :stored_op_too_large] ->
+      {:error, reason} when reason in [:log_entries_cap, :log_bytes_cap] ->
+        %{type: "error", reason: "log_full"}
+
+      {:error, :stored_op_too_large} ->
         %{type: "error", reason: "read_only"}
 
       {:error, {:persistence_failed, _reason} = reason} ->
