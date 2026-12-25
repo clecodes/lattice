@@ -120,4 +120,23 @@ defmodule LatticeCarrierServer.DemoSlotFixtureTest do
     assert_received {:signal, "CONT"}
     refute_received {:signal, "KILL"}
   end
+
+  # Row 820: a child can refuse and exit before its token is read, and that refusal is what the
+  # relay retry looks for.
+  test "a node that exited before its token was read is reported as exited" do
+    script = ["-e", "IO.puts(:stderr, \"PILOT_REFUSED :taken\"); System.halt(1)"]
+
+    assert {:error, "node exited (1) before ready:\n" <> output} =
+             Slots.try_spawn_node(script, [], read: fn _ -> :error end, exit_wait: 60_000)
+
+    assert output =~ "PILOT_REFUSED :taken"
+  end
+
+  test "a running node without a token is never returned" do
+    assert {:error, "process token unavailable for pid " <> _} =
+             Slots.try_spawn_node(["-e", "IO.gets(\"\")"], [],
+               read: fn _ -> :error end,
+               exit_wait: 200
+             )
+  end
 end

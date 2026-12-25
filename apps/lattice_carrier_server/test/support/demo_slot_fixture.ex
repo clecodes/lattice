@@ -167,8 +167,11 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
 
   # --- OS process helpers (as in demo_relay_node_test.exs) --------------------------------
 
-  @doc "Spawn an elixir script; waits for PILOT_READY and, when asked, the demo ready lines."
-  def spawn_node(script_args, wait \\ []) do
+  @doc """
+  Spawn an elixir script; waits for PILOT_READY and, when asked, the demo ready lines.
+  `opts` replace the token read and the wait for an unread child to exit, for tests.
+  """
+  def spawn_node(script_args, wait \\ [], opts \\ []) do
     port =
       Port.open({:spawn_executable, elixir_bin()}, [
         :binary,
@@ -179,29 +182,50 @@ defmodule LatticeCarrierServer.DemoSlotFixture do
         {:cd, repo_root()}
       ])
 
-    os_pid = port |> Port.info(:os_pid) |> elem(1)
+    read = Keyword.get(opts, :read, &process_token/1)
+    exit_wait = Keyword.get(opts, :exit_wait, 5_000)
+
+    # A child that already exited has closed the port, which then names no pid.
+    os_pid =
+      case Port.info(port, :os_pid) do
+        {:os_pid, pid} -> pid
+        nil -> no_token!(port, nil, [], exit_wait)
+      end
 
     token =
-      case process_token(os_pid) do
+      case read.(os_pid) do
         {:ok, token} ->
           on_exit(fn -> terminate(os_pid, token) end)
           token
 
         :error ->
-          # No token means no guarded kill. Closing the port gives the pilot
-          # stdin EOF, on which it halts itself once it reaches its reader.
-          output = drain(port)
-          if Port.info(port), do: Port.close(port)
-          flunk("process token unavailable for pid #{os_pid}:\n#{output}")
+          no_token!(port, os_pid, [], exit_wait)
       end
 
     seen = await(port, %{instances: %{}, lines: []}, [:pilot | wait])
     Map.merge(seen, %{port: port, os_pid: os_pid, token: token})
   end
 
-  @doc "`spawn_node/2`, returning a node that did not become ready as `{:error, message}`."
-  def try_spawn_node(script_args, wait \\ []) do
-    {:ok, spawn_node(script_args, wait)}
+  # No token means no guarded kill, so no node is returned. A child that exits is reported as one
+  # that did not become ready. Any other is left to halt on the stdin EOF that closing the port
+  # gives it, once it reaches its reader.
+  defp no_token!(port, os_pid, lines, exit_wait) do
+    receive do
+      {^port, {:data, {_eol, line}}} ->
+        no_token!(port, os_pid, [line | lines], exit_wait)
+
+      {^port, {:exit_status, status}} ->
+        flunk("node exited (#{status}) before ready:\n#{output(%{lines: lines})}")
+    after
+      exit_wait ->
+        if Port.info(port), do: Port.close(port)
+        flunk("process token unavailable for pid #{os_pid}:\n#{output(%{lines: lines})}")
+    end
+  end
+
+  @doc "`spawn_node/3`, returning a node that did not become ready as `{:error, message}`."
+  def try_spawn_node(script_args, wait \\ [], opts \\ []) do
+    {:ok, spawn_node(script_args, wait, opts)}
   rescue
     error in ExUnit.AssertionError -> {:error, error.message}
   end
