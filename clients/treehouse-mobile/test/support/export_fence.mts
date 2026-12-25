@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Row 692: scans an `expo export` directory for demo and self-check literals. `npm run export:fence` builds
@@ -40,10 +40,12 @@ function iosBundle(dir: string): { path: string } | { missing: string } {
   } catch {
     return { missing: "no readable metadata.json" };
   }
-  if (typeof name !== "string" || !name.startsWith("_expo/static/js/ios/") || !name.endsWith(".hbc")) {
+  // Compared after resolving, so that a name with `..` in it cannot leave the iOS output directory.
+  const output = resolve(dir, "_expo/static/js/ios") + sep;
+  if (typeof name !== "string" || !resolve(dir, name).startsWith(output) || !name.endsWith(".hbc")) {
     return { missing: "metadata.json names no iOS Hermes bundle" };
   }
-  const path = join(dir, name);
+  const path = resolve(dir, name);
   return existsSync(path) && statSync(path).isFile() ? { path } : { missing: `the iOS bundle ${name} is missing` };
 }
 

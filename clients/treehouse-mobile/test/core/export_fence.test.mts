@@ -91,6 +91,16 @@ for (const [label, files, reason] of [
   });
 }
 
+test("metadata that names a bundle outside the iOS output directory fails", (t) => {
+  for (const [name, at] of [
+    ["_expo/static/js/ios/../../../../assets/old.hbc", "assets/old.hbc"],
+    ["_expo/static/js/ios/../android/old.hbc", "_expo/static/js/android/old.hbc"],
+  ] as const) {
+    const dir = exportDir(t, { "metadata.json": metadata(name), [at]: KNOWN_APP_STRING });
+    assert.deepEqual(fenceViolations(dir), ["metadata.json names no iOS Hermes bundle"]);
+  }
+});
+
 test("the known app string in another file does not stand in for the one in the bundle", (t) => {
   const dir = exportDir(t, { [BUNDLE]: "nothing the app says", [`${BUNDLE}.map`]: KNOWN_APP_STRING });
   assert.deepEqual(fenceViolations(dir), [`the iOS bundle does not hold the known app string "${KNOWN_APP_STRING}"`]);
@@ -178,7 +188,14 @@ test("a clean export that runs while another run is between its export and its s
   const dir = appCopy(t);
   const mark = join(dir, "mark");
   const dirty = fence(dir, "dirty-then-waits", mark);
-  while (!existsSync(`${mark}.written`)) await new Promise((next) => setTimeout(next, 20));
+  let early: string | undefined;
+  void dirty.then((run) => (early = run.text));
+  // Bounded: an export that never reaches the mark fails here rather than at the job's time limit.
+  for (const until = Date.now() + 60_000; !existsSync(`${mark}.written`); ) {
+    assert.equal(early, undefined, `the first run ended before its export: ${early}`);
+    assert.ok(Date.now() < until, "the first run never exported");
+    await new Promise((next) => setTimeout(next, 20));
+  }
   const clean = await fence(dir, "clean");
   assert.equal(clean.status, 0, clean.text);
   writeFileSync(mark, "");

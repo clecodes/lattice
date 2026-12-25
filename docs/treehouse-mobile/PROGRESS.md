@@ -215,7 +215,8 @@ Newest first.
   reach them; a `--dev --no-bytecode` export showed all nine literals. The scanner tests use fixtures.
 - Review follow-up (2026-12-25): the fence requires the iOS bundle that `metadata.json` names, with the
   known app string in that bundle, and each run exports into a directory of its own, removed afterwards.
-  Tests run `npm run export:fence` as written, with a stub `expo`.
+  Tests run `npm run export:fence` as written, with a stub `expo`. The named bundle must also lie
+  under the iOS output directory once its path is resolved.
 - Proves the iOS JavaScript bundle only: not Android, a device or the Simulator. The hosted step has
   not run. Tier: Core.
 
