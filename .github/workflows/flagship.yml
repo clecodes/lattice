@@ -849,6 +849,14 @@ jobs:
       - name: Core suite
         working-directory: clients/treehouse-mobile
         run: npm run test:core
+      - name: Release bundle fence
+        # Row 692: export the iOS release bundle with the demo off and scan it for demo and self-check literals.
+        working-directory: clients/treehouse-mobile
+        env:
+          EXPO_NO_TELEMETRY: "1"
+          EXPO_PUBLIC_TREEHOUSE_DEMO: ""
+          EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN: ""
+        run: npm run export:fence
 
   treehouse_mobile_progress:
     # Not path-gated: a commit can change a mobile file that a later commit restores, so the final

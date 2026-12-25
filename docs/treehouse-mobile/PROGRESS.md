@@ -204,6 +204,18 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-24 · ci(treehouse-mobile): scan the release bundle for demo literals (row 692)
+
+- Added `npm run export:fence`: `expo export` for iOS with a cleared Metro cache, then
+  `test/support/export_fence.mts` over `_expo/static/js`. It fails on a demo or self-check literal,
+  on a missing bundle and when the known app string is absent. The `Treehouse mobile core` job runs
+  it with both demo variables empty.
+- Ran: the fence on the clean bundle (ok); the same with `EXPO_PUBLIC_TREEHOUSE_DEMO=1` (failed,
+  naming four demo literals). The self-check literals sit behind `__DEV__`, so that control does not
+  reach them; a `--dev --no-bytecode` export showed all nine literals. The scanner tests use fixtures.
+- Proves the iOS JavaScript bundle only: not Android, a device or the Simulator. The hosted step has
+  not run. Tier: Core.
+
 ### 2026-12-23 · fix(treehouse-mobile): never turn a paused sync on to leave a Group (rows 666, 635, 733)
 
 - Second review round. A discard no longer pulls while sync is paused: pausing it again afterwards could fail, or be cut
