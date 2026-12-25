@@ -2,25 +2,20 @@ name: Dependency audit
 
 # Audits every tracked lockfile with npm audit, cargo audit and mix hex.audit (backlog row 765).
 # npm is audited for production dependencies only; development dependencies are not checked.
-# It runs for every pull request and push to main: a path filter looks only at the first 300 changed files,
+# It runs for every pull request and every branch push: a path filter looks only at the first 300 changed files,
 # so it can skip a changed lockfile. An advisory can appear without a commit here, hence the timer. This is
 # not a required check, so a newly published advisory does not block unrelated merges.
 
 on:
   push:
     branches:
-      - main
+      - "**"
   pull_request:
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:
 
-# A newer push cancels the superseded pull request run; every other run has a group of its own.
-# A group keeps one pending run, so a re-run, which may carry an older commit, stays out of the pull request group.
-concurrency:
-  group: dependency-audit-${{ github.event_name == 'pull_request' && github.run_attempt == 1 && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
+# There is no concurrency group: a later run must not cancel the only audit of an earlier commit.
 jobs:
   audit:
     name: Audit dependencies

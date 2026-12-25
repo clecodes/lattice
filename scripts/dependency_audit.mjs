@@ -15,13 +15,23 @@ const ALLOWLIST = ".github/dependency-audit-allowlist.json";
 const TOOLS = { "package-lock.json": "npm", "Cargo.lock": "cargo", "mix.lock": "hex" };
 const FIELDS = ["tool", "lockfile", "id", "package", "added", "review_by", "reason"];
 const MAX_DAYS = 90;
+// The time all the commands of one lockfile have together, so that a stalled one leaves time for the rest.
+const LOCKFILE_LIMIT_MS = 180_000;
 
 const failures = [];
 const fail = (where, message) => failures.push(`${where}: ${message}`);
 
+// Set for each lockfile in turn.
+let deadline;
+
 function run(command, args, { cwd = ROOT, env = process.env } = {}) {
-  return spawnSync(command, args, { cwd, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  // A timeout of 0 would mean none.
+  const limit = deadline === undefined ? {} : { timeout: Math.max(1, deadline - Date.now()), killSignal: "SIGKILL" };
+  return spawnSync(command, args, { cwd, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...limit });
 }
+
+/** Why a command did not succeed, naming the error when it never exited, as when it ran out of time. */
+const exit = (result) => result.error?.message ?? `exit ${result.status}`;
 
 /** The tracked lockfiles, so a new one is audited without an edit here and node_modules is never read. */
 function lockfiles() {
@@ -105,7 +115,7 @@ function judge(lockfile, findings, entries) {
 /** The JSON report of an audit that exits 0 for no findings and 1 for some. */
 function report(lockfile, result) {
   if (result.error || (result.status !== 0 && result.status !== 1)) {
-    fail(lockfile, `the audit did not finish (${result.error?.message ?? `exit ${result.status}`}) ${result.stderr ?? ""}`);
+    fail(lockfile, `the audit did not finish (${exit(result)}) ${result.stderr ?? ""}`);
     return null;
   }
   let body = null;
@@ -121,7 +131,10 @@ function report(lockfile, result) {
 
 function hasWorkspaces(cwd) {
   try {
-    return JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")).workspaces !== undefined;
+    const { workspaces } = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
+    // npm takes a list, or an object that holds the list as `packages`. It refuses the flags for an empty one.
+    const listed = workspaces?.packages ?? workspaces;
+    return listed !== undefined && !(Array.isArray(listed) && listed.length === 0);
   } catch {
     return false;
   }
@@ -135,7 +148,8 @@ function npmAudit(lockfile, entries) {
   // In a workspace npm reads the lockfile of the root, which it reports as its prefix.
   const prefix = run("npm", ["prefix"], { cwd });
   if (prefix.status !== 0 || !samePath((prefix.stdout ?? "").trim(), cwd)) {
-    return fail(lockfile, `npm would not read this lockfile: its prefix is ${(prefix.stdout ?? "").trim()} ${prefix.stderr ?? ""}`);
+    const read = (prefix.stdout ?? "").trim();
+    return fail(lockfile, `npm would not read this lockfile (${exit(prefix)}): its prefix is ${read} ${prefix.stderr ?? ""}`);
   }
   // A flag wins over an .npmrc: offline, npm reports no finding without asking, and `optional=false` or a
   // workspace setting can leave part of the lockfile out. npm refuses the workspace flags where there is no
@@ -165,6 +179,17 @@ function npmAudit(lockfile, entries) {
     url: leaf.url,
   }));
   for (const bad of findings.filter((f) => !f.id)) fail(lockfile, `an advisory with no GHSA id: ${bad.name} ${bad.url}`);
+  // Each vulnerability has to lead to an advisory, its own or through the dependencies it names. Names that
+  // only lead to each other would otherwise pass beside an accepted finding.
+  const reaches = new Set();
+  const leads = (via) => isMap(via) || reaches.has(via);
+  for (let before = -1; before < reaches.size; ) {
+    before = reaches.size;
+    for (const [name, v] of Object.entries(body.vulnerabilities)) if (v?.via?.some?.(leads)) reaches.add(name);
+  }
+  for (const name of Object.keys(body.vulnerabilities)) {
+    if (!reaches.has(name)) fail(lockfile, `npm vulnerability ${name} reaches no advisory`);
+  }
   judge(lockfile, findings.filter((f) => f.id), entries);
 }
 
@@ -192,8 +217,8 @@ function cargoAudit(lockfile, entries) {
   const result = run("cargo", ["audit", "--json", "--file", lockfile]);
   const body = report(lockfile, result);
   if (!body) return;
-  const list = body.vulnerabilities?.list;
-  if (!Array.isArray(list) || body.vulnerabilities.count !== list.length || !isMap(body.warnings)) {
+  const { list, count, found } = body.vulnerabilities ?? {};
+  if (!Array.isArray(list) || count !== list.length || found !== list.length > 0 || !isMap(body.warnings)) {
     return fail(lockfile, `unexpected cargo audit report: ${result.stdout.slice(0, 2000)}`);
   }
   if (!defaultSettings(body.settings)) {
@@ -240,7 +265,7 @@ function hexAudit(lockfile, entries) {
   // --check-locked: the audit is of the committed lockfile, not of one resolved here.
   const fetched = run("mix", ["deps.get", "--check-locked"], { cwd, env });
   if (fetched.status !== 0) {
-    return fail(lockfile, `mix deps.get exited ${fetched.status} ${fetched.stdout ?? ""}${fetched.stderr ?? ""}`);
+    return fail(lockfile, `mix deps.get failed (${exit(fetched)}) ${fetched.stdout ?? ""}${fetched.stderr ?? ""}`);
   }
   // Hex reads `hex: [ignore_advisories: ..]` and `ignore_retirements` in mix.exs only when the matching
   // variable is unset. Both are always set, to the allowlist or to a name that matches nothing.
@@ -252,17 +277,17 @@ function hexAudit(lockfile, entries) {
   );
   const used = (asked.stdout ?? "").trim().split("\n").at(-1);
   if (asked.status !== 0 || !samePath(used, join(ROOT, lockfile))) {
-    return fail(lockfile, `Mix would not read this lockfile (exit ${asked.status}, ${used}) ${asked.stderr ?? ""}`);
+    return fail(lockfile, `Mix would not read this lockfile (${exit(asked)}, ${used}) ${asked.stderr ?? ""}`);
   }
   env.HEX_IGNORE_ADVISORIES = mine.map((e) => e.id).join(",") || "none";
   env.HEX_IGNORE_RETIREMENTS = "none-0";
   const result = run("mix", ["hex.audit"], { cwd, env });
   const out = (result.stdout ?? "").replace(/\x1b\[[0-9;]*m/g, "").trim();
   console.log(`${lockfile}: ${out}`);
-  if (result.status !== 0) return fail(lockfile, `mix hex.audit exited ${result.status} ${result.stderr ?? ""}`);
-  // Exit 0 alone is not a report. Hex 2.8 ends with this line when it found nothing, and with the listing
-  // of what it ignored when that was all it found.
-  const clean = out.split("\n").includes("No retired or security advisory packages found");
+  if (result.status !== 0) return fail(lockfile, `mix hex.audit failed (${exit(result)}) ${result.stderr ?? ""}`);
+  // Exit 0 alone is not a report. Hex 2.8 prints this line and nothing else when it found nothing, and the
+  // listing of what it ignored when that was all it found.
+  const clean = out === "No retired or security advisory packages found";
   const findings = clean ? [] : ignoredAdvisories(out);
   if (!findings) return fail(lockfile, "mix hex.audit wrote no report");
   // Hex ignores by id alone, so the package is checked here.
@@ -276,6 +301,7 @@ if (locks.length === 0) fail("git ls-files", "no lockfile found");
 const entries = allowlist(locks);
 for (const lockfile of locks) {
   try {
+    deadline = Date.now() + LOCKFILE_LIMIT_MS;
     AUDITS[TOOLS[basename(lockfile)]](lockfile, entries);
   } catch (error) {
     // A report of a shape not foreseen above fails this lockfile and leaves the others audited.

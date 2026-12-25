@@ -79,7 +79,7 @@ const FIXTURE_LOCKS = ["web/package-lock.json", "other/package-lock.json", "nati
  * A repository holding `locks` and `allow`, and stubs that answer with `reports`. A report is keyed by
  * "tool directory" for npm and mix and by "cargo lockfile"; each is `[exit status, stdout]`.
  */
-function audit(t, { locks = FIXTURE_LOCKS, allow = [], reports = {}, env = {}, extra = [], untracked = [] } = {}) {
+function audit(t, { locks = FIXTURE_LOCKS, allow = [], reports = {}, env = {}, extra = [], untracked = [], limit } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "dependency-audit-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const repo = join(dir, "repo");
@@ -90,7 +90,14 @@ function audit(t, { locks = FIXTURE_LOCKS, allow = [], reports = {}, env = {}, e
   for (const lock of [...locks, ...extra]) put(lock, "");
   if (allow !== null) put(ALLOWLIST, typeof allow === "string" ? allow : JSON.stringify(allow));
   mkdirSync(join(repo, "scripts"), { recursive: true });
-  copyFileSync(SCRIPT, join(repo, "scripts/dependency_audit.mjs"));
+  let script = readFileSync(SCRIPT, "utf8");
+  if (limit !== undefined) {
+    // A test cannot wait out the real limit, so the copy gets a shorter one.
+    const constant = /^const LOCKFILE_LIMIT_MS = .*;$/m;
+    assert.match(script, constant);
+    script = script.replace(constant, `const LOCKFILE_LIMIT_MS = ${limit};`);
+  }
+  writeFileSync(join(repo, "scripts/dependency_audit.mjs"), script);
   // An untracked lockfile, as node_modules holds: never audited.
   put("web/node_modules/x/package-lock.json", "");
   for (const path of untracked) put(path, "");
@@ -115,10 +122,12 @@ const key = tool === "cargo" ? "cargo " + args.at(-1) : tool === "mix" ? args[0]
 const clean = tool === "npm" ? [0, ${JSON.stringify(JSON.stringify(npmClean))}]
   : tool === "cargo" ? [0, ${JSON.stringify(JSON.stringify(cargoReport()))}]
   : [0, args[0] === "hex.audit" ? ${JSON.stringify(HEX_CLEAN)} : ""];
-const [status, out] = reports[tool === "npm" && args[0] === "prefix" ? "prefix " + at : tool === "mix" && args[0] === "eval" ? "eval " + at : key]
+const [status, out, wait = 0] = reports[tool === "npm" && args[0] === "prefix" ? "prefix " + at : tool === "mix" && args[0] === "eval" ? "eval " + at : key]
   ?? (args[0] === "prefix" ? [0, process.cwd() + "\\n"] : args[0] === "eval" ? [0, path.join(process.cwd(), "mix.lock") + "\\n"] : clean);
-process.stdout.write(typeof out === "string" ? out : JSON.stringify(out));
-process.exitCode = status;
+setTimeout(() => {
+  process.stdout.write(typeof out === "string" ? out : JSON.stringify(out));
+  process.exitCode = status;
+}, wait);
 `;
   for (const tool of ["npm", "cargo", "mix"]) {
     writeFileSync(join(bin, tool), stub);
@@ -127,6 +136,8 @@ process.exitCode = status;
   const run = spawnSync(process.execPath, [join(repo, "scripts/dependency_audit.mjs")], {
     cwd: dir,
     encoding: "utf8",
+    // A limit that does not work fails the test rather than holding the suite.
+    timeout: 120_000,
     env: { ...ENV, ...env, PATH: `${bin}:${process.env.PATH}` },
   });
   const calls = readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
@@ -166,8 +177,8 @@ test("a repository with no lockfile fails", (t) => fails(audit(t, { locks: [] })
 for (const [label, key, report, pattern] of [
   ["npm", "npm web", [1, npmFinding], /web\/package-lock\.json: GHSA-aaaa-bbbb-cccc \(leftish\) is not accepted/],
   ["cargo", "cargo native/Cargo.lock", [1, cargoFinding], /native\/Cargo\.lock: RUSTSEC-2000-0001 \(crab\) is not accepted/],
-  ["hex", "hex.audit .", [1, "Found packages with security advisories"], /mix\.lock: mix hex\.audit exited 1/],
-  ["a failed mix fetch", "deps.get .", [1, ""], /mix\.lock: mix deps\.get exited 1/],
+  ["hex", "hex.audit .", [1, "Found packages with security advisories"], /mix\.lock: mix hex\.audit failed \(exit 1\)/],
+  ["a failed mix fetch", "deps.get .", [1, ""], /mix\.lock: mix deps\.get failed \(exit 1\)/],
 ]) {
   test(`an unlisted finding fails: ${label}`, (t) => fails(audit(t, { reports: { [key]: report } }), pattern));
 }
@@ -259,6 +270,37 @@ for (const [label, bad] of [
   });
 }
 
+const advisory = npmFinding.vulnerabilities.leftish.via[0];
+
+for (const [label, loop] of [
+  ["two that name each other", { a: { via: ["b"] }, b: { via: ["a"] } }],
+  ["one that names itself", { a: { via: ["a"] } }],
+]) {
+  test(`npm vulnerabilities that reach no advisory fail beside an accepted one: ${label}`, (t) => {
+    const report = { ...npmFinding, vulnerabilities: { ...loop, ...npmFinding.vulnerabilities } };
+    fails(audit(t, { allow: [entry()], reports: { "npm web": [1, report] } }), /web\/package-lock\.json: npm vulnerability a reaches no advisory/);
+  });
+}
+
+test("npm vulnerabilities that name each other pass when one of them reaches an accepted advisory", (t) => {
+  const vulnerabilities = { a: { via: ["b"] }, b: { via: ["a", "c"] }, c: { via: [advisory] } };
+  const run = audit(t, { allow: [entry()], reports: { "npm web": [1, { ...npmClean, vulnerabilities }] } });
+  assert.equal(run.status, 0, run.text);
+});
+
+for (const [label, wait] of [
+  ["one command that stalls", { "deps.get .": [0, "", 90_000] }],
+  ["commands that together take too long", { "deps.get .": [0, "", 6_000], "eval .": [1, "", 6_000] }],
+]) {
+  test(`a lockfile has a time limit, and the rest are still audited after ${label}`, (t) => {
+    const run = audit(t, { reports: wait, limit: 10_000 });
+    fails(run, /mix\.lock: .*ETIMEDOUT/);
+    assert.ok(!run.calls.some((c) => c.args[0] === "hex.audit"));
+    const audited = run.calls.filter((c) => c.args[0] === "audit").map((c) => c.tool);
+    assert.deepEqual(audited.sort(), ["cargo", "npm", "npm"]);
+  });
+}
+
 test("a report that makes the judgement itself throw fails that lockfile, and the rest are audited", (t) => {
   const report = cargoReport([null]);
   const run = audit(t, {
@@ -270,7 +312,7 @@ test("a report that makes the judgement itself throw fails that lockfile, and th
 });
 
 /** Runs the script with the real npm against a registry on this machine that has one advisory, for `bad`. */
-async function realNpm(t, { npmrc = "", workspaces = false, optional = false }) {
+async function realNpm(t, { npmrc = "", workspaces = false, optional = false, atRoot = false, listed }) {
   const server = createServer((request, response) => {
     const chunks = [];
     request.on("data", (chunk) => chunks.push(chunk));
@@ -292,6 +334,7 @@ async function realNpm(t, { npmrc = "", workspaces = false, optional = false }) 
   const version = { version: "1.0.0" };
   const root = { name: "root", ...version, dependencies: { [workspaces ? "clean" : "bad"]: "1.0.0" } };
   if (workspaces) root.workspaces = ["member"];
+  if (listed !== undefined) root.workspaces = listed;
   const packages = { "": root, [`node_modules/${workspaces ? "clean" : "bad"}`]: version };
   if (optional) {
     root.optionalDependencies = root.dependencies;
@@ -300,9 +343,17 @@ async function realNpm(t, { npmrc = "", workspaces = false, optional = false }) 
   }
   const files = { "web/package.json": root, "scripts/.keep": "", [ALLOWLIST]: [] };
   if (workspaces) {
-    const member = { name: "member", ...version, dependencies: { bad: "1.0.0" } };
+    // With atRoot only the root holds `bad`, so that leaving the root out of the audit loses the finding.
+    const [ofRoot, ofMember] = atRoot ? ["bad", "clean"] : ["clean", "bad"];
+    root.dependencies = { [ofRoot]: "1.0.0" };
+    const member = { name: "member", ...version, dependencies: { [ofMember]: "1.0.0" } };
     files["web/member/package.json"] = member;
-    Object.assign(packages, { member, "node_modules/bad": version, "node_modules/member": { resolved: "member", link: true } });
+    Object.assign(packages, {
+      member,
+      "node_modules/bad": version,
+      "node_modules/clean": version,
+      "node_modules/member": { resolved: "member", link: true },
+    });
   }
   files["web/package-lock.json"] = { name: "root", ...version, lockfileVersion: 3, requires: true, packages };
   for (const [path, content] of Object.entries(files)) {
@@ -333,6 +384,9 @@ for (const [label, over] of [
   ["offline set in .npmrc", { npmrc: "offline=true\n" }],
   ["an optional dependency and optional=false in .npmrc", { optional: true, npmrc: "optional=false\n" }],
   ["a workspace and no npm settings", { workspaces: true }],
+  ["a dependency of the workspace root alone", { workspaces: true, atRoot: true }],
+  ["an empty workspaces list", { listed: [] }],
+  ["an empty workspaces object", { listed: { packages: [] } }],
   ["workspaces turned off in .npmrc", { workspaces: true, npmrc: "workspaces=false\n" }],
   ["the workspace root left out in .npmrc", { workspaces: true, npmrc: "include-workspace-root=false\n" }],
 ]) {
@@ -416,7 +470,10 @@ for (const [label, key, report, pattern] of [
   ["a cargo exit with no report", "cargo native/Cargo.lock", [2, ""], cargo("the audit did not finish \\(exit 2\\)")],
   ["a cargo report without a list", "cargo native/Cargo.lock", [0, {}], cargo("unexpected cargo audit report")],
   ["a cargo report without warnings", "cargo native/Cargo.lock", [0, cargoReport([], { warnings: undefined })], cargo("unexpected cargo audit report")],
-  ["a cargo count that disagrees with its list", "cargo native/Cargo.lock", [0, cargoReport([], { vulnerabilities: { count: 1, list: [] } })], cargo("unexpected cargo audit report")],
+  ["a cargo count that disagrees with its list", "cargo native/Cargo.lock", [0, cargoReport([], { vulnerabilities: { found: false, count: 1, list: [] } })], cargo("unexpected cargo audit report")],
+  ["a cargo report that found something and lists nothing", "cargo native/Cargo.lock", [0, cargoReport([], { vulnerabilities: { found: true, count: 0, list: [] } })], cargo("unexpected cargo audit report")],
+  ["a cargo report that found nothing and lists something", "cargo native/Cargo.lock", [1, cargoReport([], { vulnerabilities: { found: false, count: 1, list: cargoFinding.vulnerabilities.list } })], cargo("unexpected cargo audit report")],
+  ["a cargo report that does not say whether it found anything", "cargo native/Cargo.lock", [0, cargoReport([], { vulnerabilities: { count: 0, list: [] } })], cargo("unexpected cargo audit report")],
   settingsRow("a cargo ignore list", cargoSettings({ ignore: ["RUSTSEC-2000-0001"] })),
   settingsRow("a cargo ignore setting that is not a list", cargoSettings({ ignore: "" })),
   settingsRow("a cargo severity threshold", cargoSettings({ severity: "critical" })),
@@ -471,6 +528,9 @@ for (const [label, out] of [
   ["nothing", ""],
   ["some other text", "Hex is up to date\n"],
   ["an ignored listing with no advisory in it", "Ignored advisories:\n"],
+  ["the clean line after some other text", `Advisories:\n  plug 1.20.6 - EEF-CVE-2000-1\n${HEX_CLEAN}`],
+  ["the clean line after an ignored listing", hexIgnored("EEF-CVE-2000-1") + HEX_CLEAN],
+  ["the clean line before some other text", `${HEX_CLEAN}something else\n`],
 ]) {
   test(`hex.audit exiting 0 with ${label} is not a report`, (t) => {
     fails(audit(t, { reports: { "hex.audit .": [0, out] } }), /mix\.lock: mix hex\.audit wrote no report/);
@@ -514,11 +574,15 @@ test("the workflow has no filter that could skip a lockfile change, and runs on 
   const on = doc.on ?? doc.true;
   // A path filter reads only the first 300 changed files.
   assert.equal(on.pull_request, null);
-  assert.deepEqual(on.push, { branches: ["main"] });
+  // Every branch, with a pull request or without one.
+  assert.deepEqual(on.push, { branches: ["**"] });
   assert.equal(on.schedule.length, 1);
   assert.match(on.schedule[0].cron, /^\d+ \d+ \* \* [0-6]$/);
   assert.ok(Object.hasOwn(on, "workflow_dispatch"));
   const jobs = Object.values(doc.jobs);
+  // A concurrency group lets a later run cancel an earlier one, which may be the only audit of its commit.
+  assert.equal(doc.concurrency, undefined);
+  assert.ok(jobs.every((job) => job.concurrency === undefined));
   assert.ok(
     jobs.some(
       (job) => job.if === undefined && job.steps.some((step) => step.run?.trim() === "node scripts/dependency_audit.mjs" && step.if === undefined),
