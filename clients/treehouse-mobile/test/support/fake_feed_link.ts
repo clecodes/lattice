@@ -47,6 +47,10 @@ export interface FakeFeed {
   hint(replica: string): void;
   /** Run one poll tick of every running feed. */
   poll(): void;
+  /** This replica's subscriptions that no feed has closed. */
+  open(replica: string): number;
+  /** Poll timers not yet cleared. */
+  polls(): number;
 }
 
 export function createFakeFeed(): FakeFeed {
@@ -83,6 +87,8 @@ export function createFakeFeed(): FakeFeed {
     poll() {
       for (const tick of ticks) tick();
     },
+    open: (replica) => subscriptions.get(replica)?.size ?? 0,
+    polls: () => ticks.size,
     drop(replica) {
       for (const hints of subscriptions.get(replica) ?? []) hints.fail();
     },
@@ -107,7 +113,11 @@ export function createFakeFeed(): FakeFeed {
             const hints = new SilentHints();
             if (!subscriptions.has(route.replica)) subscriptions.set(route.replica, new Set());
             subscriptions.get(route.replica)!.add(hints);
-            return { subscribeAvailability: async () => hints, close: () => hints.fail() };
+            const close = () => {
+              subscriptions.get(route.replica)!.delete(hints);
+              hints.fail();
+            };
+            return { subscribeAvailability: async () => hints, close };
           },
           timers: {
             set: (fn) => (ticks.add(fn), fn),

@@ -204,6 +204,22 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-25 · fix(treehouse): publish route state as it changes and keep one feed per route (rows 658, 659, 662)
+
+- Review of the entries below. A reconfigure now publishes its cleared state at once, not when the old sync ends;
+  overlapping reconfigures run one after another, so one feed per route survives, and a stop meanwhile starts nothing.
+  A subscription that closes ends its comparison where the close is first seen, and every completed route sync is
+  published when it settles, matching or not. A sync of an older route set no longer writes its failure into the new one.
+- Changed premise in `relay_status.test.mts`: a completed Space sync stamps the last sync time even if the Thread then
+  fails or finishes late. Those tests now advance the clock at the Thread step and check it stamps nothing.
+- Ran: `relay_status.test.mts` (26 of 26; 12 fail on the previous `feed.ts`); seven single mutations of `feed.ts`
+  each fail at least one test. The Core suite three times: 639 of 640, then 640 of 640, then 642 of 642 with the last two tests. The
+  one failure was `demo_own_key` (three admit POSTs where two are allowed); it did not recur, and ten runs of that file,
+  five on each `feed.ts`, logged one POST each, so its cause is not established. `tsc --noEmit`; shell-kit typecheck and
+  boundary check; Tauri shell and browser starter typecheck and tests. Tier: Core. Not run: Simulator, device; the
+  production `createFeedRelayLink` over a real socket.
+- Not covered: the state shown after going offline.
+
 ### 2026-12-25 · fix(treehouse): publish each relay outcome and keep the last failure (rows 658, 659, 662)
 
 - Review of the entries below. A failed or unmatched route sync now reaches the screen at once, not when the other

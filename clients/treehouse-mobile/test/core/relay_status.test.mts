@@ -13,6 +13,8 @@ type Session = import("../../src/session/session").TreehouseSession;
 async function setup() {
   // Only the Space pre-sync test clears this: that branch runs while no Space profile is held.
   let anchorHeld = true;
+  // Holds the link's next merge until released.
+  let merging: Promise<void> | null = null;
   const { createTreehouseSession } = await import("../../src/session/session");
   const { MemoryReplicaStore, MemoryReplicaDisk } = await import("../../src/session/memory/replica_store");
   const { MemoryKeyCustody } = await import("../../src/session/memory/key_custody");
@@ -45,7 +47,14 @@ async function setup() {
     store,
     clock,
     link: (host) =>
-      (link = feed.link({ ...host, holdsAnchorProfile: () => anchorHeld && host.holdsAnchorProfile() })),
+      (link = feed.link({
+        ...host,
+        holdsAnchorProfile: () => anchorHeld && host.holdsAnchorProfile(),
+        async mergeSync(replica, frames, acked) {
+          await merging;
+          return host.mergeSync(replica, frames, acked);
+        },
+      })),
   });
   await session.open();
   await link.configure(loopbackRoutes([group.space.replica, thread], member.realm));
@@ -65,7 +74,15 @@ async function setup() {
   assert.equal(audited().comparisonCurrent, true, "a completed sync is current");
   assert.equal(lastSync(), START);
   const loseAnchorProfile = () => (anchorHeld = false);
-  return { group, thread, store, feed, relay: feed.relay(thread), link, session, clock, audited, route, shown, row, lastSync, post, loseAnchorProfile };
+  const holdMerge = () => {
+    let release!: () => void;
+    merging = new Promise<void>((resolve) => (release = resolve));
+    return () => {
+      merging = null;
+      release();
+    };
+  };
+  return { group, thread, store, feed, relay: feed.relay(thread), link, session, clock, audited, route, shown, row, lastSync, post, loseAnchorProfile, holdMerge };
 }
 
 /** Holds each advertise reply of this relay until released, one at a time. */
@@ -110,7 +127,7 @@ test("frames pulled without a completed comparison leave the match not current (
   }
 });
 
-test("a sync that pulls and then fails moves neither the match nor the last sync time (row 659)", async () => {
+test("a sync that pulls and then fails records no match and no last sync time of its own (row 659)", async () => {
   const s = await setup();
   try {
     s.relay.log.set(s.post.id, structuredClone(s.post));
@@ -119,14 +136,17 @@ test("a sync that pulls and then fails moves neither the match nor the last sync
     const off = s.store.onChange(() => (armed = true));
     const original = s.relay.advertisedIds;
     s.relay.advertisedIds = function (this: typeof s.relay) {
-      if (armed) throw new Error("carrier websocket closed");
+      if (armed) {
+        s.clock.advance(60_000);
+        throw new Error("carrier websocket closed");
+      }
       return original.call(this);
     };
     s.clock.advance(60_000);
     assert.ok((await s.session.syncNow()).ok);
     off();
     assert.equal(armed, true, "the post was pulled");
-    assert.equal(s.lastSync(), START);
+    assert.equal(s.lastSync(), START + 60_000, "the Space's comparison, not the later failure");
     assert.equal(s.audited().comparisonCurrent, false);
   } finally {
     await s.session.close();
@@ -139,12 +159,13 @@ test("a failed sync drops the comparison until the next completed one (rows 659,
   try {
     const connect = s.relay.connect.bind(s.relay);
     s.relay.connect = () => {
+      s.clock.advance(60_000);
       throw new Error("carrier websocket closed");
     };
     s.clock.advance(60_000);
     assert.ok((await s.session.syncNow()).ok);
     assert.equal(s.route().connection, "live");
-    assert.equal(s.lastSync(), START, "a failed sync is not a last sync");
+    assert.equal(s.lastSync(), START + 60_000, "the Space's comparison, not the later failure");
     assert.equal(s.audited().comparisonCurrent, false);
     assert.equal(s.route().comparison, null);
     assert.equal(s.row().connection, relayCopy.syncFailed);
@@ -154,7 +175,7 @@ test("a failed sync drops the comparison until the next completed one (rows 659,
     s.relay.connect = connect;
     assert.ok((await s.session.syncNow()).ok);
     assert.equal(s.audited().comparisonCurrent, true);
-    assert.equal(s.lastSync(), START + 60_000);
+    assert.equal(s.lastSync(), START + 120_000);
     assert.equal(s.row().connection, relayCopy.connection.live);
   } finally {
     await s.session.close();
@@ -216,14 +237,20 @@ test("a comparison recorded while reconnecting does not count for the new subscr
 test("a state with no new comparison leaves the last sync time where it was (row 659)", async () => {
   const s = await setup();
   try {
-    // Registered after the session's own listener: time passes between the link's state and the recompute
-    // that follows the command, which sees the same comparisons.
-    const off = s.link.onState(() => s.clock.advance(1_000));
+    // Registered after the session's own listener: time passes after each of the link's states, and the
+    // states that follow the last comparison, like the recompute after the command, record nothing new.
+    let seen = "";
+    let compared = 0;
+    const off = s.link.onState((state) => {
+      const mark = state.routes.map((r) => r.comparison?.seq).join();
+      if (mark !== seen) [seen, compared] = [mark, s.clock.now()];
+      s.clock.advance(1_000);
+    });
     s.clock.advance(60_000);
     assert.ok((await s.session.syncNow()).ok);
     off();
-    assert.ok(s.clock.now() > START + 60_000, "time passed after the comparison");
-    assert.equal(s.lastSync(), START + 60_000);
+    assert.ok(s.clock.now() > compared + 1_000, "states followed the last comparison");
+    assert.equal(s.lastSync(), compared);
   } finally {
     await s.session.close();
   }
@@ -286,6 +313,9 @@ for (const [name, stop] of [
       const pending = s.session.syncNow();
       await until(() => hold.held.length === 1, "the held sync");
       assert.ok((await stop(s.session)).ok);
+      // The Space had compared while the link was live; the Thread's late completion is at a later time.
+      const stamped = s.lastSync();
+      s.clock.advance(60_000);
       hold.releaseAll();
       const outcome = await pending;
       assert.ok(outcome.ok);
@@ -299,7 +329,8 @@ for (const [name, stop] of [
       assert.equal(s.row().connection, relayCopy.connection.idle);
       assert.equal(s.audited().comparisonCurrent, false);
       assert.notEqual(s.shown(), auditCopy.yes);
-      assert.equal(s.lastSync(), START);
+      assert.equal(stamped, START + 60_000);
+      assert.equal(s.lastSync(), stamped);
     } finally {
       await s.session.close();
     }
@@ -505,6 +536,7 @@ for (const [name, restart] of [
   });
 }
 
+// Covers what the in-flight sync returns, not the state shown after going offline.
 test("a stopped link reports the refusals its counts use", async () => {
   const s = await setup();
   let release = () => {};
@@ -535,3 +567,178 @@ test("a stopped link reports the refusals its counts use", async () => {
     await s.session.close();
   }
 });
+
+/** A Space frame this phone does not hold yet, so the next Space sync has something to merge. */
+async function newSpaceFrame(s: Awaited<ReturnType<typeof setup>>) {
+  const { authorTreehouseIssueInvitation } = await import("@treetopdevs/lattice-client");
+  const { testIdentity } = await import("../support/group_fixture");
+  const issued = await authorTreehouseIssueInvitation({
+    signer: s.group.admin.signer,
+    replica: s.group.space.replica,
+    frames: s.group.space.frames,
+    threadFrames: { [s.thread]: s.group.thread.frames },
+    routes: [{ replica: s.thread }],
+    recipient: testIdentity("newcomer").pubkey,
+  });
+  return issued.frame;
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 20));
+
+test("changing the routes drops the shown comparisons before the old sync has finished (rows 658, 659)", async () => {
+  const { loopbackRoutes } = await import("../support/fake_feed_link");
+  const s = await setup();
+  const space = s.group.space.replica;
+  const release = s.holdMerge();
+  try {
+    s.feed.seed(space, [await newSpaceFrame(s)]);
+    s.feed.hint(space);
+    await tick();
+    const changed = s.link.configure(loopbackRoutes([space, s.thread], s.group.members[0]!.realm));
+    await tick();
+    for (const replica of s.session.read().audit.replicas) assert.equal(replica.comparisonCurrent, false, replica.product);
+    assert.notEqual(s.row().connection, "Connected");
+    release();
+    await changed;
+  } finally {
+    release();
+    await s.session.close();
+  }
+});
+
+test("a mismatch settling as the subscription closes is not that subscription's comparison (rows 658, 659)", async () => {
+  const s = await setup();
+  let release = () => {};
+  try {
+    const connect = s.relay.connect.bind(s.relay);
+    s.relay.connect = () => {
+      const connection = connect();
+      const close = connection.close.bind(connection);
+      connection.close = () => {
+        close();
+        // Later than the Space's comparison, so a stamp from this one would show.
+        s.clock.advance(60_000);
+        s.feed.drop(s.thread);
+      };
+      return connection;
+    };
+    const ids = s.relay.advertisedIds.bind(s.relay);
+    s.relay.advertisedIds = () => [...ids(), "advertised-and-never-served"];
+    release = s.feed.holdConnect(s.thread);
+    s.clock.advance(60_000);
+    assert.ok((await s.session.syncNow()).ok);
+    await tick();
+    assert.equal(s.route().matchesRelay, false, "the mismatch is still reported");
+    assert.equal(s.route().comparison, null);
+    assert.equal(s.lastSync(), START + 60_000, "the Space's comparison only");
+  } finally {
+    release();
+    await s.session.close();
+  }
+});
+
+test("overlapping route changes leave one feed per route (rows 658, 659)", async () => {
+  const { loopbackRoutes } = await import("../support/fake_feed_link");
+  const s = await setup();
+  const space = s.group.space.replica;
+  try {
+    const routes = loopbackRoutes([space, s.thread], s.group.members[0]!.realm);
+    await Promise.all([s.link.configure(routes), s.link.configure(routes)]);
+    await until(() => s.link.state().routes.every((r) => r.connection === "live"), "both live");
+    await tick();
+    assert.deepEqual([s.feed.open(space), s.feed.open(s.thread)], [1, 1]);
+    assert.ok((await s.session.goOffline()).ok);
+    await tick();
+    assert.deepEqual([s.feed.open(space), s.feed.open(s.thread)], [0, 0]);
+  } finally {
+    await s.session.close();
+  }
+});
+
+test("a link stopped during a route change starts nothing afterwards", async () => {
+  const { loopbackRoutes } = await import("../support/fake_feed_link");
+  const s = await setup();
+  const space = s.group.space.replica;
+  try {
+    const changed = s.link.configure(loopbackRoutes([space, s.thread], s.group.members[0]!.realm));
+    assert.ok((await s.session.goOffline()).ok);
+    await changed;
+    await tick();
+    assert.equal(s.feed.polls(), 0);
+    assert.deepEqual([s.feed.open(space), s.feed.open(s.thread)], [0, 0]);
+  } finally {
+    await s.session.close();
+  }
+});
+
+test("a Space that recovers says so while the Thread sync is still in flight (rows 659, 662)", async () => {
+  const { relay: relayCopy } = await import("../../src/ui/strings");
+  const { relayRows } = await import("../../src/ui/group_view");
+  const s = await setup();
+  const space = s.group.space.replica;
+  const spaceRelay = s.feed.relay(space);
+  const spaceRow = () => relayRows(s.session.read().linkStatus, null, space).find((r) => r.replica === space)!;
+  let broken = false;
+  const ids = s.relay.advertisedIds.bind(s.relay);
+  s.relay.advertisedIds = () => {
+    if (broken) throw new Error("carrier websocket closed");
+    return ids();
+  };
+  let release = () => {};
+  try {
+    const connect = spaceRelay.connect.bind(spaceRelay);
+    spaceRelay.connect = () => {
+      throw new Error("carrier websocket closed");
+    };
+    assert.ok((await s.session.syncNow()).ok);
+    assert.equal(spaceRow().connection, relayCopy.syncFailed);
+    spaceRelay.connect = connect;
+    const hold = holdAdvertise(s.relay);
+    release = hold.releaseAll;
+    s.clock.advance(60_000);
+    const pending = s.session.syncNow();
+    await until(() => hold.held.length === 1, "the held Thread sync");
+    await tick();
+    assert.equal(spaceRow().connection, relayCopy.connection.live);
+    assert.equal(s.lastSync(), START + 60_000);
+    broken = true;
+    s.clock.advance(60_000);
+    hold.releaseAll();
+    assert.ok((await pending).ok);
+    assert.equal(s.row().connection, relayCopy.syncFailed);
+    assert.equal(s.lastSync(), START + 60_000);
+  } finally {
+    release();
+    await s.session.close();
+  }
+});
+
+for (const [name, start] of [
+  ["a poll", async (s: Awaited<ReturnType<typeof setup>>) => void s.feed.poll()],
+  ["Sync now", async (s: Awaited<ReturnType<typeof setup>>) => void s.link.syncNow()],
+] as const) {
+  test(`changing the routes during ${name} publishes no failure from the old route set`, async () => {
+    const { loopbackRoutes } = await import("../support/fake_feed_link");
+    const s = await setup();
+    const space = s.group.space.replica;
+    const release = s.holdMerge();
+    const messages: string[] = [];
+    try {
+      // The Space sync is held at its merge, so the Thread sync is still queued when the routes change.
+      s.feed.seed(space, [await newSpaceFrame(s)]);
+      await start(s);
+      await tick();
+      const off = s.link.onState((state) => messages.push(...state.routes.map((r) => r.message)));
+      const changed = s.link.configure(loopbackRoutes([space, s.thread], s.group.members[0]!.realm));
+      await tick();
+      release();
+      await changed;
+      await tick();
+      off();
+      assert.deepEqual(messages.filter((m) => m.includes("feed_reconfigured")), []);
+    } finally {
+      release();
+      await s.session.close();
+    }
+  });
+}
