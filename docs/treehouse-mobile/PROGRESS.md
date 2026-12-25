@@ -217,6 +217,7 @@ Newest first.
   known app string in that bundle, and each run exports into a directory of its own, removed afterwards.
   Tests run `npm run export:fence` as written, with a stub `expo`. The named bundle must also lie
   under the iOS output directory once its path is resolved.
+  A bundle reached through a link fails too.
 - Proves the iOS JavaScript bundle only: not Android, a device or the Simulator. The hosted step has
   not run. Tier: Core.
 

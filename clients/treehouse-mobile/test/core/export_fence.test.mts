@@ -101,6 +101,23 @@ test("metadata that names a bundle outside the iOS output directory fails", (t) 
   }
 });
 
+const LINKED = "the iOS bundle is reached through a link";
+
+for (const [label, link, target] of [
+  // A clean bundle of an earlier run, beside the name this export reports.
+  ["a bundle that is a link to another file of the output", BUNDLE, "_expo/static/js/ios/earlier.hbc"],
+  ["a bundle that is a link to a file outside the output", BUNDLE, "assets/earlier.hbc"],
+  ["an iOS output directory that is a link", "_expo/static/js/ios", "assets"],
+] as const) {
+  test(`${label} fails`, (t) => {
+    const at = link === BUNDLE ? target : "assets/index-0.hbc";
+    const dir = exportDir(t, { [at]: KNOWN_APP_STRING });
+    mkdirSync(dirname(join(dir, link)), { recursive: true });
+    symlinkSync(join(dir, target), join(dir, link));
+    assert.deepEqual(fenceViolations(dir), [LINKED]);
+  });
+}
+
 test("the known app string in another file does not stand in for the one in the bundle", (t) => {
   const dir = exportDir(t, { [BUNDLE]: "nothing the app says", [`${BUNDLE}.map`]: KNOWN_APP_STRING });
   assert.deepEqual(fenceViolations(dir), [`the iOS bundle does not hold the known app string "${KNOWN_APP_STRING}"`]);

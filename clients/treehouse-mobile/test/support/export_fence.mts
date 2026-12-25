@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -46,7 +46,10 @@ function iosBundle(dir: string): { path: string } | { missing: string } {
     return { missing: "metadata.json names no iOS Hermes bundle" };
   }
   const path = resolve(dir, name);
-  return existsSync(path) && statSync(path).isFile() ? { path } : { missing: `the iOS bundle ${name} is missing` };
+  if (!existsSync(path) || !statSync(path).isFile()) return { missing: `the iOS bundle ${name} is missing` };
+  // A link could stand in a bundle this export did not write. `dir` itself may sit under one, as on macOS.
+  if (realpathSync(path) !== resolve(realpathSync(dir), name)) return { missing: "the iOS bundle is reached through a link" };
+  return { path };
 }
 
 /** Every reason the export in `dir` fails the fence; empty when it passes. */
