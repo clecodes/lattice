@@ -372,6 +372,7 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
   test "a relay boot that fails for another reason is tried once", %{tmp_dir: dir} do
     for message <- [
           "node exited (1) before ready:\nPILOT_REFUSED :bad_manifest",
+          "node exited (1) before ready:\nPILOT_REFUSED :bad_manifest\nan earlier eaddrinuse",
           "node exited (1) before ready:\n** (RuntimeError) eaddrinuse",
           "node never became ready ([:pilot]):\nPILOT_REFUSED :eaddrinuse"
         ] do
@@ -816,8 +817,7 @@ defmodule LatticeCarrierServer.DemoEcosystemPrepareScriptTest do
 
   # Only the relay's own refusal for a port in use. A node that never became ready is not one.
   defp port_taken?(message) do
-    String.starts_with?(message, "node exited (") and message =~ "PILOT_REFUSED" and
-      message =~ "eaddrinuse"
+    String.starts_with?(message, "node exited (") and message =~ ~r/^PILOT_REFUSED .*eaddrinuse/m
   end
 
   defp fake_boot(results) do
