@@ -6,7 +6,7 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
   use ExUnit.Case, async: false
 
   alias Lattice.{Identity, Log, Op}
-  alias LatticeCarrierServer.{DemoAdmission, Health, Holder, Runtime}
+  alias LatticeCarrierServer.{DemoAdmission, Durability, Health, Holder, Runtime}
   alias LatticeCarrierServer.Operator.ReleaseGate
 
   @moduletag :capture_log
@@ -27,7 +27,7 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
     def sync_file(path) do
       case call(Path.dirname(path), :sync_file) do
         :before -> {:error, :injected_before}
-        _ -> :ok
+        _ -> Durability.Posix.sync_file(path)
       end
     end
 
@@ -350,7 +350,7 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
     assert {:error, :persistence_ambiguous} = Holder.ready?(holder)
 
     :ok =
-      LatticeCarrierServer.Durability.with_target_lock(path, fn ->
+      Durability.with_target_lock(path, fn ->
         File.rmdir!(path)
         File.write!(path, served)
       end)
@@ -360,36 +360,44 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
   end
 
   # `mktemp` runs between the byte comparison and the stat before replacement,
-  # so a shim there removes the log at that point every time.
-  @tag :tmp_dir
-  test "a log removed after the comparison fences the holder", %{tmp_dir: dir} do
-    File.chmod!(dir, 0o755)
-    {holder, path, author} = holder(dir, gate!())
-    served = File.read!(path)
-    mine = op(author, "mine")
-    shim_dir = Path.join(dir, "shim")
-    File.mkdir!(shim_dir)
-    shim = Path.join(shim_dir, "mktemp")
-    real = System.find_executable("mktemp")
-    File.write!(shim, "#!/bin/sh\n/bin/rm #{path}\nexec #{real} \"$@\"\n")
-    File.chmod!(shim, 0o755)
-    previous = System.get_env("PATH")
-    on_exit(fn -> System.put_env("PATH", previous) end)
-    System.put_env("PATH", shim_dir <> ":" <> previous)
+  # so a shim there changes the log at that point every time.
+  for {change, script} <- [
+        {"removed", "/bin/rm '$LOG'"},
+        {"made unreadable", "/bin/chmod 000 '$LOG'"},
+        {"replaced by a directory", "/bin/rm '$LOG' && /bin/mkdir '$LOG'"}
+      ] do
+    @tag :tmp_dir
+    test "a log #{change} after the comparison fences the holder", %{tmp_dir: dir} do
+      File.chmod!(dir, 0o755)
+      {holder, path, author} = holder(dir, gate!())
+      served = File.read!(path)
+      mine = op(author, "mine")
+      shim_dir = Path.join(dir, "shim")
+      File.mkdir!(shim_dir)
+      shim = Path.join(shim_dir, "mktemp")
+      real = System.find_executable("mktemp")
+      change = String.replace(unquote(script), "$LOG", path)
+      File.write!(shim, "#!/bin/sh\n#{change}\nexec '#{real}' \"$@\"\n")
+      File.chmod!(shim, 0o755)
+      previous = System.get_env("PATH")
+      on_exit(fn -> System.put_env("PATH", previous) end)
+      System.put_env("PATH", shim_dir <> ":" <> previous)
 
-    assert {:error, {:persistence_failed, :durability_unsupported}} =
-             Holder.relay(holder, "author", mine)
+      assert {:error, {:persistence_failed, :durability_unsupported}} =
+               Holder.relay(holder, "author", mine)
 
-    System.put_env("PATH", previous)
-    assert {:error, :persistence_ambiguous} = Holder.ready?(holder)
+      System.put_env("PATH", previous)
+      assert {:error, :persistence_ambiguous} = Holder.ready?(holder)
 
-    :ok =
-      LatticeCarrierServer.Durability.with_target_lock(path, fn ->
-        File.write!(path, served)
-      end)
+      :ok =
+        Durability.with_target_lock(path, fn ->
+          File.rm_rf!(path)
+          File.write!(path, served)
+        end)
 
-    await_ready(holder)
-    assert {:ok, %{accepted: [_]}} = Holder.relay(holder, "author", mine)
+      await_ready(holder)
+      assert {:ok, %{accepted: [_]}} = Holder.relay(holder, "author", mine)
+    end
   end
 
   @tag :tmp_dir
@@ -549,7 +557,7 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
   # with a recovery attempt.
   defp dump_history!(path, op) do
     :ok =
-      LatticeCarrierServer.Durability.with_target_lock(path, fn ->
+      Durability.with_target_lock(path, fn ->
         Log.dump(Log.append!(Log.new(@replica), op), path)
       end)
   end

@@ -1070,7 +1070,11 @@ defmodule LatticeCarrierServer.Holder do
         with :ok <- disk_matches(path, state.log),
              {:ok, temp_path} <- Durability.secure_temp(path) do
           try do
-            atomic_dump(log, path, temp_path, durability)
+            # The file can change after the comparison, so a failure before the
+            # replacement compares it again and reports that first.
+            with {:error, reason, :unchanged} <- atomic_dump(log, path, temp_path, durability),
+                 :ok <- disk_matches(path, state.log),
+                 do: {:error, reason}
           after
             _ = File.rm(temp_path)
           end
@@ -1233,7 +1237,7 @@ defmodule LatticeCarrierServer.Holder do
   # Persist-before-ack: write, sync the file, atomically rename, then sync
   # the containing directory. Only a fully synced sequence acknowledges.
   defp atomic_dump(log, path, temp_path, durability) do
-    with {:ok, mode} <- served_mode(path),
+    with {:ok, %File.Stat{type: :regular, mode: mode}} <- File.stat(path),
          :ok <- Log.dump(log, temp_path),
          :ok <- File.chmod(temp_path, Bitwise.band(mode, 0o777)),
          :ok <- durability.sync_file(temp_path) do
@@ -1245,14 +1249,7 @@ defmodule LatticeCarrierServer.Holder do
       end
     else
       {:error, reason} -> {:error, reason, :unchanged}
-    end
-  end
-
-  # The file can go after the comparison; that is unreadable too.
-  defp served_mode(path) do
-    case File.stat(path) do
-      {:ok, %File.Stat{mode: mode}} -> {:ok, mode}
-      {:error, _reason} -> {:error, {__MODULE__, :disk_unreadable}}
+      {:ok, %File.Stat{}} -> {:error, :invalid_served_log, :unchanged}
     end
   end
 
