@@ -1073,6 +1073,14 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
     check("an unproven write refuses under its gatedBy-only role", refusal, "clerk: 2");
   }
 
+  // Row 800: an op that carries no key is matched by its realm name, here one name to a key.
+  if (vec.scenario === "township_authority_succession_shared_name") {
+    const keyless = carrierOpsToSemanticOps(vec.oracleCarrierOps!, {})
+      .map(({ authorPubkey: _key, ...op }) => op);
+    check("keyless ops are matched by name", sortedPairs([...materialize(vec.schema, keyless).quarantineReasons]),
+      sortedPairs(exp.authorityQuarantine!));
+  }
+
   if (vec.scenario === "township_genesis_projection_parity") {
     const projection = vec.genesisProjection;
     const byId = index(ops);
