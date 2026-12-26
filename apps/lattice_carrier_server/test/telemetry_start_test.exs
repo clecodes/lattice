@@ -34,6 +34,37 @@ defmodule LatticeCarrierServer.TelemetryStartTest do
     end
   end
 
+  # A peer, so killing the handler table loses no handlers of this VM.
+  test "an event during a handler table restart asks nothing either" do
+    paths = Enum.flat_map(:code.get_path(), &[~c"-pa", &1])
+    {:ok, peer, _node} = :peer.start_link(%{connection: :standard_io, args: paths})
+    call = &:peer.call(peer, &1, &2, &3)
+    counted = {Application, :ensure_all_started, 1}
+
+    try do
+      {:ok, _} = call.(Application, :ensure_all_started, [:telemetry])
+      :ok = call.(:sys, :suspend, [:telemetry_sup])
+      table = call.(Process, :whereis, [:telemetry_handler_table])
+      true = call.(Process, :exit, [table, :kill])
+      assert gone?(call, 100)
+
+      {:module, Application} = call.(:code, :ensure_loaded, [Application])
+      1 = call.(:erlang, :trace_pattern, [counted, true, [:call_count]])
+
+      for _ <- 1..2, do: :ok = call.(Telemetry, :execute, [@event, %{}, %{}])
+      assert call.(:erlang, :trace_info, [counted, :call_count]) == {:call_count, 0}
+    after
+      :peer.stop(peer)
+    end
+  end
+
+  defp gone?(_call, 0), do: false
+
+  defp gone?(call, tries) do
+    call.(Process, :whereis, [:telemetry_handler_table]) == nil or
+      (Process.sleep(10) == :ok and gone?(call, tries - 1))
+  end
+
   defp traced(collector) do
     ref = :erlang.trace_delivered(self())
 

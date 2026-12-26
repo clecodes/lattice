@@ -15,7 +15,8 @@ defmodule Lattice.Carrier.Telemetry do
 
   @spec execute(event(), measurements(), metadata()) :: :ok
   def execute(event, measurements, metadata) do
-    if ensure_started?() do
+    # The supervisor outlives a handler table restart, and `execute` needs no table.
+    if Process.whereis(:telemetry_sup) != nil or ensure_started?() do
       :telemetry.execute(event, measurements, metadata)
     end
 
