@@ -145,12 +145,14 @@ const REAL_DATA = "dev.treetop.lattice.treehouse";
 // Digest of every packaged_macos step body. These bodies are operator-reviewed and pinned.
 // Re-pinned for plan 183 on 2026-10-08: the Treehouse preview steps (and the classification step) left this job,
 // so the digest now covers the Township smokes and their setup only. It was a7457cfa3c27586c… before the move.
-const PACKAGED_MACOS_DIGEST = "4a1a5379ee9e05a5444c6c088d65b6d4d827fcc5c62d6b10fe518814598fe9d9";
+// Re-pinned 2026-12-26 for #377: only the SHA pins of the GitHub actions changed.
+const PACKAGED_MACOS_DIGEST = "470ce39c93f3d6cf47ba97dbaf6ffcb8f9c366ee95cb692622d845cb8e84354b";
 
 // Digest of every treehouse_offline_enrollment_macos step body except the classification and Space export steps, which
 // are checked structurally below. Added for plan 183 on 2026-10-08 so the moved preview bodies stay pinned
 // exactly as they were while they lived in packaged_macos (the old digest covered them).
-const TREEHOUSE_PREVIEW_DIGEST = "0282bf36ebdb5d9e32f0565d9720ceee175784a7345b056f1d12fb457d020433";
+// Re-pinned 2026-12-26 for #377: only the SHA pins of the GitHub actions changed.
+const TREEHOUSE_PREVIEW_DIGEST = "19e9648473557bbdacab5c3740ced61c094f09099ff9dbe4fb3de8e5c992e509";
 
 // Re-pinned for plan 183 on 2026-10-08: android_pilot also needs the changes classifier, whose output its
 // township gate reads. The list is exact and in workflow order.
@@ -1094,7 +1096,7 @@ const mutations = {
   "checkout keeps credentials": (text) =>
     mutateJob(text, (job) => mutate(job, "persist-credentials: false", "persist-credentials: true")),
   "action pinned by tag": (text) =>
-    mutateJob(text, (job) => job.replace(/actions\/checkout@[0-9a-f]{40} # v4/u, "actions/checkout@v4")),
+    mutateJob(text, (job) => job.replace(/actions\/checkout@[0-9a-f]{40} # v[0-9.]+/u, "actions/checkout@v4")),
   "action pin differs from packaged_macos": (text) =>
     mutateJob(text, (job) => job.replace(/(erlef\/setup-beam@)[0-9a-f]{40}/u, "$1" + "0".repeat(40))),
   "wrong otp": (text) => mutateJob(text, (job) => mutate(job, 'otp-version: "28.1"', 'otp-version: "27.0"')),
