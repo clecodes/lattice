@@ -133,7 +133,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Copy has no visible acknowledgement | only the screen reader hears "Copied" | M3 |
 | Demo role not persisted across launches | the app comes back as the first demo role (labelled "Started this group" since the closing round, "Founder" before) after a relaunch (dev only) | M1b |
 | Expo patch versions behind SDK 58.1 | `npx expo install --check` (2026-11-30, after the ERESOLVE fix) asks for expo ~58.1.0, expo-file-system ~58.0.15 and expo-router ~58.0.33; react and react-dom are not flagged. Not changed in the CI fix, because moving expo needs a dev-build rebuild and a simulator rerun | M1b |
-| Audit relay comparison is a last-result flag | closed in part in the closing round: a Core test now syncs against the local BEAM relay and checks Matches relay Yes, the frontier against the relay's ids, and that a local post or a non-live route no longer reads Yes (`comparisonCurrent`, "Changed since the last comparison"); a No is never softened. shell-kit keeps `matchesRelay` across a failed sync (its `forget` clears refusals only), so the app can only infer staleness from the route being live with nothing pending; a remote change since the last completed sync on a still-live route is not detected | M1b, lattice-shell-kit |
+| Audit relay comparison is a last-result flag | a Core test syncs against the local BEAM relay and checks Matches relay Yes and the frontier against the relay's ids. Since rows 658 and 659, Yes needs a comparison completed on the current feed subscription over as many frames as are held; a No is never softened. Yes still means at the last completed comparison: a change on the relay before the next hint or poll is not seen. The Tauri panel still reads the retained `matchesRelay` | M1b, lattice-shell-kit |
 | Review-round strings not seen on a device | the Archive hint, the copy-failed line and the export write-failed line changed after the simulator runs; the Android export (text as `message`) never ran | M3 |
 | Judge allows `archive_thread` after an archive | a Core test pins it; Thread info hides Archive on `timeline.archived` instead | lattice-client |
 | No successor link or rollover | the Thread replica records no successor; Continue in a new thread and the near-threshold prompt need G-2 | 05 |
@@ -203,6 +203,83 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 ## Log
 
 Newest first.
+
+### 2026-12-25 · fix(treehouse): publish route state as it changes and keep one feed per route (rows 658, 659, 662)
+
+- Review of the entries below. A reconfigure now publishes its cleared state at once, not when the old sync ends;
+  overlapping reconfigures run one after another, so one feed per route survives, and a stop meanwhile starts nothing.
+  A subscription that closes ends its comparison where the close is first seen, and every completed route sync is
+  published when it settles, matching or not. A sync of an older route set no longer writes its failure into the new one.
+- Changed premise in `relay_status.test.mts`: a completed Space sync stamps the last sync time even if the Thread then
+  fails or finishes late. Those tests now advance the clock at the Thread step and check it stamps nothing.
+- Ran: `relay_status.test.mts` (26 of 26; 12 fail on the previous `feed.ts`); seven single mutations of `feed.ts`
+  each fail at least one test. The Core suite three times: 639 of 640, then 640 of 640, then 642 of 642 with the last two tests. The
+  one failure was `demo_own_key` (three admit POSTs where two are allowed); it did not recur, and ten runs of that file,
+  five on each `feed.ts`, logged one POST each, so its cause is not established. `tsc --noEmit`; shell-kit typecheck and
+  boundary check; Tauri shell and browser starter typecheck and tests. Tier: Core. Not run: Simulator, device; the
+  production `createFeedRelayLink` over a real socket.
+- Not covered: the state shown after going offline.
+
+### 2026-12-25 · fix(treehouse): publish each relay outcome and keep the last failure (rows 658, 659, 662)
+
+- Review of the entries below. A failed or unmatched route sync now reaches the screen at once, not when the other
+  routes of a Sync now finish, and the Thread sync that follows a Space pull publishes its success. A reconfigure
+  drops the old route state before anything can publish it, so it no longer moves the last sync time. A failed route
+  still reads "Connected, last sync failed" after sync is paused and resumed or the routes are saved again, until a
+  sync of it completes; the session holds that, so a relaunched app starts without it. A stopped shell-kit snapshot
+  now lists the refusals that its counts use.
+- Ran: `relay_status.test.mts` (the seven new tests failed before the change; 19 of 19 after), the Core suite (635 of
+  635), `tsc --noEmit`; shell-kit typecheck and boundary check; Tauri shell and browser starter typecheck and tests.
+  Tier: Core. Not run: Simulator, device; the production `createFeedRelayLink` over a real socket.
+
+### 2026-12-25 · test(treehouse-mobile): cover the comparison reset on a new subscription (row 658)
+
+- Test only; no source change. Review found that removing the comparison reset at subscribe left the Core suite green.
+  A test now records a comparison while the Thread is reconnecting (the fake feed link can hold a connect) and checks
+  that the new subscription starts without it, and that a route that is not live does not stamp. A second test checks
+  that a state with no new comparison leaves the last sync time where it was.
+- Ran: nine single-line mutations of the comparison and stamp guards against `relay_status.test.mts`, each failing at
+  least one test; the Core suite (628 of 628); `tsc --noEmit`. Shell-kit, Tauri shell and browser starter: not run,
+  their files are unchanged. Tier: Core.
+
+### 2026-12-24 · fix(treehouse): report a stopped link as idle after an in-flight sync (rows 658, 659)
+
+- Review of the two entries below. Going to the background or offline during a Sync now left the screen showing a live,
+  compared link: the sync resolved with the stopped controller's retained state and the session applied it. A stopped
+  shell-kit controller now reports idle with no comparison, and the session reads the link's current state after a sync,
+  so a sync begun before a restart cannot replace the new link's state either.
+- Correction to the entry below: its pause and resume test did not guard the module-wide comparison number (it passed
+  with a per-controller one). It now asserts the number and fails under that change. A new test covers a Thread whose
+  sync ends in the Space pre-sync.
+- Ran: `relay_status.test.mts` (the three stop and restart tests failed before the change), the Core suite (626 of 626),
+  `tsc --noEmit`; shell-kit typecheck and boundary check; Tauri shell and browser starter typecheck and tests. Tier: Core.
+  Not run: Simulator, device; the production `createFeedRelayLink` over a real socket with a stop during a sync.
+
+### 2026-12-24 · fix(treehouse-mobile): show a failed sync on the Relay card (row 662)
+
+- A route whose subscription is up but whose last sync failed now reads "Connected, last sync failed" on the Relay
+  card instead of "Connected", until a sync completes. The pills on this and other screens still say Live.
+- Ran: `relay_status.test.mts` (the row words failed before the change), the Core suite, `tsc --noEmit`. Tier: Core.
+  Not run: Simulator, device; the words have not been seen on screen.
+
+### 2026-12-24 · fix(treehouse): record what each relay comparison covered (rows 658, 659)
+
+- Matches relay could read Yes before the first sync of a reconnected subscription, and after frames were pulled
+  without a completed comparison; the last sync time moved on a failed Sync now. shell-kit now records each completed
+  comparison (`comparison`: a new number and the frame count) for the current subscription and marks a failed sync.
+  The audit says Yes only over as many frames as are held, and the session stamps only on a new comparison. The check
+  that read route messages for "Sync failed" is gone, so a match with no comparison is never current. `matchesRelay`
+  and `message` keep their meaning for the Tauri shell and the browser starter.
+- Ran: `relay_status.test.mts` (five of its six tests failed before the change; the pause and resume one guards it),
+  the Core suite, `tsc --noEmit`; shell-kit typecheck and boundary check; Tauri shell and browser starter typecheck
+  and tests. Tier: Core. Not run: Simulator, device.
+
+### 2026-12-24 · test(treehouse-mobile): carry a legacy unsent post through the retried connect (row 662)
+
+- The retried connect after a failed first store open now starts from an M0 snapshot with an unsent post: the post is
+  carried into the Thread, waits to be sent, and the snapshot is unchanged. The test name already said "carries over";
+  it passed no snapshot. Coverage only, no product change; it passed at once.
+- Ran: that test alone in `app_session.test.mts`. Tier: Core. Not run: Simulator, device.
 
 ### 2026-12-23 · fix(treehouse-mobile): never turn a paused sync on to leave a Group (rows 666, 635, 733)
 

@@ -30,9 +30,10 @@ export interface AuditReplica {
   /** shell-kit's result of the last completed sync for this route; null before the first one. */
   matchesRelay: boolean | null;
   /**
-   * Whether a "matches" result can still be shown (closing review, Codex): true for a "does not match", and
-   * for a match only while the route is live and nothing this phone authored is waiting. A local post, or a
-   * sync that failed (shell-kit keeps the old result), makes a match not current until the next completed sync.
+   * Whether a "matches" result can still be shown (closing review, Codex; rows 658, 659): true for a "does not
+   * match", and for a match only while the route is live, nothing this phone authored is waiting, and the
+   * current subscription has a completed comparison over as many frames as this view holds. A reconnect, a
+   * failed sync or a pull without a completed comparison makes a match not current until the next one.
    */
   comparisonCurrent: boolean;
 }
@@ -75,13 +76,6 @@ function heldFacts(view: ReplicaView) {
   return facts;
 }
 
-/**
- * A live route whose last sync failed (Sync now, a poll, or a Thread sync after its Space). shell-kit keeps the
- * old matchesRelay and says so only in the route message ("Sync failed: …", "Poll sync failed: …") until the
- * next completed sync puts the live message back; RouteFeedState carries no other mark of it.
- */
-const syncFailed = (message: string): boolean => /^(Poll sync|Sync) failed: /.test(message);
-
 export function projectAuditView(inputs: AuditViewInputs): AuditView {
   const replicas = inputs.views.map((view): AuditReplica => {
     const route = inputs.feed.routes.find((r) => r.replica === view.replica);
@@ -106,7 +100,8 @@ export function projectAuditView(inputs: AuditViewInputs): AuditView {
       comparisonCurrent:
         route !== undefined &&
         route.matchesRelay !== null &&
-        (route.matchesRelay === false || (route.connection === "live" && route.pending === 0 && !syncFailed(route.message))),
+        (route.matchesRelay === false ||
+          (route.connection === "live" && route.pending === 0 && route.comparison?.heldFrames === view.frames.length)),
     };
   });
   return { replicas };

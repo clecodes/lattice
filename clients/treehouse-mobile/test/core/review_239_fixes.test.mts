@@ -135,15 +135,16 @@ test("a failed sync on a live route makes a retained match not current until the
     await session.close();
   }
 
-  // The poll's failure message is treated the same way; a live route with any other message keeps "Yes".
+  // "Yes" needs a comparison over the frames the view holds; the route message says nothing about it.
   const { projectAuditView } = await import("../../src/session/projections/audit_view");
   const { viewReplica } = await import("../../src/session/projections/replica_view");
   const view = viewReplica(group.thread.replica, "Treehouse.Thread", group.thread.frames);
-  const current = (message: string) =>
-    projectAuditView({ views: [view], feed: { configured: true, routes: [{ ...routeOf(group.thread.replica, []), message }] } }).replicas[0]!.comparisonCurrent;
-  assert.equal(current("Poll sync failed: timeout"), false);
-  assert.equal(current("Relay subscription is live."), true);
-  assert.equal(current(""), true);
+  const current = (comparison?: { seq: number; heldFrames: number } | null) =>
+    projectAuditView({ views: [view], feed: { configured: true, routes: [{ ...routeOf(group.thread.replica, []), comparison }] } }).replicas[0]!.comparisonCurrent;
+  assert.equal(current({ seq: 1, heldFrames: view.frames.length }), true);
+  assert.equal(current({ seq: 1, heldFrames: view.frames.length - 1 }), false);
+  assert.equal(current(null), false);
+  assert.equal(current(), false);
 });
 
 test("Edit is offered only where the editor can open, and the thread screen uses one condition for both", async () => {
