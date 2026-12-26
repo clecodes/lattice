@@ -50,7 +50,7 @@ jobs:
           HEAD: ${{ github.sha }}
         run: |
           set -euo pipefail
-          core=false; township=false; treehouse=false; legacy=false; mobile=false; starter=false; native=false; docs=false
+          core=false; township=false; treehouse=false; legacy=false; mobile=false; starter=false; native=false; docs=false; nested=false
           if [ "$EVENT" = "workflow_dispatch" ] || [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             core=true; township=true; treehouse=true; legacy=true; mobile=true; starter=true
           else
@@ -82,7 +82,11 @@ jobs:
                 # just the prose pins in `unit` (prose_only below), so a document read by any other
                 # step must be routed to that product above.
                 # The HTML ledgers under plans/ are prose too.
-                docs/*|*.md|plans/*.html) docs=true ;;
+                docs/*|plans/*.md|plans/*.html) docs=true ;;
+                # Markdown in other folders starts no product job, but keeps the full `unit`: some
+                # checks read every file in a folder.
+                */*.md) docs=true; nested=true ;;
+                *.md) docs=true ;;
                 *) core=true ;;
               esac
             done < "$RUNNER_TEMP/changed-paths.txt"
@@ -91,9 +95,10 @@ jobs:
           if [ "$core" = true ]; then township=true; treehouse=true; legacy=true; mobile=true; starter=true; fi
           # The Treehouse native inputs, and through core every unrecognised path, run the matrix too.
           if [ "$treehouse" = true ]; then native=true; fi
-          # Every changed path was prose: an empty diff, a missing base or a dispatch leaves this false.
+          # Every changed path was under docs/ or plans/, or was root markdown: an empty diff, a missing
+          # base or a dispatch leaves this false.
           prose_only=false
-          if [ "$docs" = true ] && [[ "$core$township$treehouse$legacy$mobile$starter$native" != *true* ]]; then prose_only=true; fi
+          if [ "$docs" = true ] && [ "$nested" = false ] && [[ "$core$township$treehouse$legacy$mobile$starter$native" != *true* ]]; then prose_only=true; fi
           for k in core township treehouse legacy mobile starter native prose_only; do echo "$k=${!k}" >> "$GITHUB_OUTPUT"; done
           echo "core=$core township=$township treehouse=$treehouse legacy=$legacy mobile=$mobile starter=$starter native=$native docs=$docs prose_only=$prose_only"
 

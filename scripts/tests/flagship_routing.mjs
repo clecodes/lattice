@@ -126,7 +126,18 @@ const ROWS = [
   ["ledger html", { paths: ["plans/decisions-2026-12-22.html"] }, ["prose_only"]],
   ["ledger index", { paths: ["plans/README.md"] }, ["prose_only"]],
   ["prose only, several", { paths: ["docs/x.md", "README.md", "plans/x.html"] }, ["prose_only"]],
-  ["prose outside the product folders", { paths: ["deploy/fly-demo/RUNBOOK.md"] }, ["prose_only"]],
+  // Folders that a check reads file by file: the full `unit` runs, and no product job.
+  ...[
+    "deploy/fly-demo/RUNBOOK.md",
+    ".github/scripts/README.md",
+    "scripts/tests/README.md",
+    "clients/lattice-client/test/README.md",
+    "clients/lattice-client/dist/README.md",
+    "clients/lattice-mobile-core/dist/README.md",
+    "artifacts/township/README.md",
+  ].map((path) => [`nested markdown ${path}`, { paths: [path] }, []]),
+  ["prose with nested markdown", { paths: ["docs/x.md", "formal/README.md"] }, []],
+  ["nested docs", { paths: ["docs/a/b.md", "plans/a/b.md"] }, ["prose_only"]],
   ["prose with an unknown path", { paths: ["docs/x.md", "something/new"] }, ALL],
   ["prose with a product path", { paths: ["docs/x.md", "clients/treehouse-mobile/x"] }, ["mobile"]],
   ["prose with township docs", { paths: ["docs/x.md", "docs/township_x.md"] }, ["township"]],
@@ -284,11 +295,12 @@ const NOT_READERS = [
   "scripts/tests/fly_image_dockerfile.mjs", // paths in a throwaway repository
 ];
 
-/** A quoted docs/, plans/ or .md path, or the call that checks the claimed documents exist. */
+/** A quoted or ~s/~w docs/, plans/ or .md path, or the call that checks the claimed documents exist. */
 const QUOTED = /["'](?:[^"'`\n]*\/)?(?:docs|plans)(?:\/[^"'`\n]*)?["']|["'][^"'`\n]*\.md["']|Claims\.validate/;
 // Elixir docs and comments put paths in backticks; only JS reads a path from a backtick string.
 const TEMPLATE = /`(?:[^"'`\n]*\/)?(?:docs|plans)(?:\/[^"'`\n]*)?`|`[^"'`\n]*\.md`/;
-const readsProse = (file, text) => QUOTED.test(text) || (!/\.exs?$/.test(file) && TEMPLATE.test(text));
+const SIGIL = /~[sw][(\[{<|\/][^\n]*?(?:\b(?:docs|plans)\/|\.md\b)/i;
+const readsProse = (file, text) => QUOTED.test(text) || SIGIL.test(text) || (!/\.exs?$/.test(file) && TEMPLATE.test(text));
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const readRepo = (file) => readFileSync(join(ROOT, file), "utf8");
@@ -307,25 +319,37 @@ test("a new prose reader is reported", () => {
     "apps/x/test/a_test.exs": 'File.read!(Path.join(root, "docs/x.md"))',
     "apps/x/test/b_test.exs": 'File.read!(Path.join([root, "plans", name]))',
     "scripts/tests/c.mjs": "readFileSync(`${root}/README.md`)",
-    "apps/x/test/d_test.exs": "# see `docs/x.md`",
+    "apps/x/test/d_test.exs": "File.read!(~s(docs/x.md))",
+    "apps/x/test/e_test.exs": "Enum.map(~w[README.md], &File.read!/1)",
+    "apps/x/test/f_test.exs": "# see `docs/x.md`",
   };
-  assert.deepEqual(unlistedReaders(Object.keys(added), (file) => added[file]), Object.keys(added).slice(0, 3));
+  assert.deepEqual(unlistedReaders(Object.keys(added), (file) => added[file]), Object.keys(added).slice(0, -1));
 });
 
 // `--only prose_pin` skips an untagged test without a word.
+function untaggedReaders(file, text) {
+  if (/@moduletag :prose_pin\b/.test(text)) return [];
+  // Each chunk after the first is one test, also inside `describe`; its tag ends the chunk before it.
+  const chunks = text.split(/^[ \t]+(?:test|property) /m);
+  return chunks
+    .slice(1)
+    .filter((body, index) => readsProse(file, body) && !/@tag :prose_pin\n$/.test(chunks[index]))
+    .map((body) => body.split("\n")[0]);
+}
+
 test("every prose pin is selected by the tag", () => {
   for (const file of PINNED) {
     const text = readRepo(file);
     assert.ok(readsProse(file, text), `${file} no longer reads prose`);
-    if (/@moduletag :prose_pin\b/.test(text)) continue;
-    assert.match(text, /@tag :prose_pin\b/, file);
-    // Each chunk after the first is one test; its tag sits at the end of the chunk before it.
-    const chunks = text.split(/^  test /m);
-    chunks.slice(1).forEach((body, index) => {
-      if (!readsProse(file, body)) return;
-      assert.match(chunks[index], /@tag :prose_pin\n$/, `${file}: ${body.slice(0, 90)}`);
-    });
+    assert.match(text, /@(?:module)?tag :prose_pin\b/, file);
+    assert.deepEqual(untaggedReaders(file, text), [], file);
   }
+});
+
+test("an untagged prose test inside describe is reported", () => {
+  const read = 'File.read!("docs/x.md")\n    end\n';
+  const text = `  describe "d" do\n    @tag :prose_pin\n    test "tagged" do\n      ${read}\n    test "untagged" do\n      ${read}  end\n`;
+  assert.deepEqual(untaggedReaders("apps/x/test/a_test.exs", text), ['"untagged" do']);
 });
 
 // Only a first-attempt pull request run may share a concurrency group or be cancelled: a group keeps a
