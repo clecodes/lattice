@@ -41,7 +41,7 @@ defmodule Treehouse.CatalogReplacementAuthoring do
   alias Lattice.{Authority, Dag, Identity, Log, Op}
   alias Lattice.Carrier.Wire
   alias Treehouse.{CatalogArtifactBudget, CatalogBindingGraph, CatalogBootstrap, CatalogCutoff}
-  alias Treehouse.{CatalogReplacementAuthority, MemberContinuityAuthoring, Space}
+  alias Treehouse.{CatalogReplacementAuthority, Space}
   alias Treehouse.TransportCatalog
 
   @request_fields ~w(author nonce parents prior_catalogs generation new_catalog_key new_service_id new_service_key new_origin entries replica_logs rotations catalogs)a
@@ -489,11 +489,13 @@ defmodule Treehouse.CatalogReplacementAuthoring do
     %{op | id: Op.recompute_id(op)}
   end
 
+  # A replacement retires the old catalog key, so the authoring limit of row 787 does not apply to
+  # it: the bound stays the one-push envelope, and a relay may still refuse the frame.
   defp envelope(op) do
-    case MemberContinuityAuthoring.envelope_status(op) do
-      :ok -> :ok
-      {:error, :capacity_stop} -> {:error, :catalog_command_too_large}
-      {:error, reason} -> {:error, reason}
+    with {:ok, frame} <- Wire.encode_op_checked(op) do
+      if byte_size(Jason.encode!(%{"type" => "push", "ops" => [frame]})) <= 64_000,
+        do: :ok,
+        else: {:error, :catalog_command_too_large}
     end
   end
 

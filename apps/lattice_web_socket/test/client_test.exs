@@ -138,6 +138,60 @@ defmodule LatticeWebSocket.ClientTest do
     end
   end
 
+  # Row 803: the log changed between pages. The read starts again from the first page.
+  test "a stale cursor restarts the read from the first page, holding nothing" do
+    {port, server} =
+      start_server(fn socket ->
+        for {expected_cursor?, reply} <- [
+              {false, frontier_page(1, 1)},
+              {true, stale_cursor()},
+              {false, frontier_page(2, 1)},
+              {true, %{type: "frontier_result", ids: [frontier_id(3)]}}
+            ] do
+          assert {:ok, request} = recv_client_text(socket)
+          assert Map.has_key?(Jason.decode!(request), "cursor") == expected_cursor?
+          assert :ok = :gen_tcp.send(socket, server_text_frame(Jason.encode!(reply)))
+        end
+      end)
+
+    assert {:ok, client} = Client.connect(host: "127.0.0.1", port: port)
+
+    assert {:ok, ids, _conn} =
+             CarrierClient.advertise(
+               %CarrierClient{client: client},
+               Lattice.Log.new("pagination")
+             )
+
+    assert ids == MapSet.new([frontier_id(2), frontier_id(3)])
+
+    Task.await(server)
+    assert :ok = Client.close(client)
+  end
+
+  test "a cursor that stays stale fails after three first pages" do
+    {port, server} =
+      start_server(fn socket ->
+        for _attempt <- 1..3, reply <- [frontier_page(1, 1), stale_cursor()] do
+          assert {:ok, _request} = recv_client_text(socket)
+          assert :ok = :gen_tcp.send(socket, server_text_frame(Jason.encode!(reply)))
+        end
+
+        # No fourth attempt: the next thing the client sends is its close.
+        refute match?({:ok, _text}, recv_client_text(socket))
+      end)
+
+    assert {:ok, client} = Client.connect(host: "127.0.0.1", port: port)
+
+    assert {:error, {:peer_error, "stale_cursor"}} =
+             CarrierClient.advertise(
+               %CarrierClient{client: client},
+               Lattice.Log.new("pagination")
+             )
+
+    assert :ok = Client.close(client)
+    Task.await(server)
+  end
+
   test "an atomic request parses a split response and excludes streaming mode" do
     {port, server} =
       start_server(fn socket ->
@@ -489,6 +543,21 @@ defmodule LatticeWebSocket.ClientTest do
     assert :ok = Client.close(client)
     assert :ok = Task.await(server)
   end
+
+  defp frontier_id(n), do: String.pad_leading(Integer.to_string(n), 43, "0")
+
+  defp frontier_page(n, offset) do
+    cursor = %{
+      "version" => 1,
+      "offset" => offset,
+      "after" => frontier_id(n),
+      "snapshot" => String.duplicate("a", 64)
+    }
+
+    %{type: "frontier_result", ids: [frontier_id(n)], next_cursor: cursor}
+  end
+
+  defp stale_cursor, do: %{type: "error", reason: "stale_cursor"}
 
   defp start_server(script) do
     {:ok, listener} =

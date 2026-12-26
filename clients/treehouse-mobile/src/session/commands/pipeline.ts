@@ -1,5 +1,6 @@
 import {
   authorTreehouseCommand,
+  isCarrierOpTooLarge,
   base64ToBytes,
   carrierOpsToSemanticOps,
   frontier,
@@ -42,7 +43,7 @@ export function holderRefusal(ctx: CommandContext, replica: string, command: str
   return ability !== null && !ability.allowed && ability.reason === "not_holder" ? "not_holder" : null;
 }
 
-export type PipelineRefusal = "identity_unavailable" | "no_capability" | "storage_failed" | EndedRefusal | QuarantineReason;
+export type PipelineRefusal = "identity_unavailable" | "no_capability" | "storage_failed" | "op_too_large" | EndedRefusal | QuarantineReason;
 
 export interface PipelineStep<R extends string> {
   replica: string;
@@ -134,8 +135,9 @@ async function runOne<R extends string>(
       capId: capability.id,
       command,
     });
-  } catch {
-    return refuse("identity_unavailable");
+  } catch (error) {
+    // Row 787: the frame would be over the relay limit; the key is not at fault.
+    return refuse(isCarrierOpTooLarge(error) ? "op_too_large" : "identity_unavailable");
   }
 
   // 3. Pre-judge: refuse what the judge would quarantine, before it is saved. It judges the frames held now,

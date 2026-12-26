@@ -86,12 +86,32 @@ defmodule Lattice2.PromiseTest do
       assert [_] = response_ops(Registry.log("server", @replica), bad.ref)
     end
 
-    test "a request whose ref is nil or false is answered once, not on every materialization" do
+    # Row 787: a result too large for any relay takes the same fallback.
+    test "a result over the relay's size limit is answered without it, once" do
+      posts = for n <- 1..4, do: String.duplicate(Integer.to_string(n), 20_000)
+      hosted(posts)
+
+      {:ok, big} = Registry.call("tab", "server", @replica, {:get, :messages})
+      {:ok, _} = Registry.materialize("server", @replica)
+      :ok = Registry.sync("server", "tab", @replica)
+
+      assert Registry.await("tab", @replica, big) == {:error, :unrepresentable_result}
+      assert [%Op{body: {:response, _}}] = response_ops(Registry.log("tab", @replica), big.ref)
+
+      held = map_size(Log.ops(Registry.log("server", @replica)))
+      :ok = Registry.go_dormant("server", @replica)
+      {:ok, _} = Registry.materialize("server", @replica)
+      assert map_size(Log.ops(Registry.log("server", @replica))) == held
+    end
+
+    test "a request whose ref is not a binary of at most 256 bytes is ignored" do
       sim = hosted(["hello"])
       Lattice.reset!()
 
+      refs = [nil, false, 7, String.duplicate("r", 257)]
+
       base =
-        Enum.reduce([nil, false], Sim.log(sim, "server"), fn ref, log ->
+        Enum.reduce(refs, Sim.log(sim, "server"), fn ref, log ->
           {:ok, req} =
             Op.authored(
               Sim.identity(sim, "tab"),
@@ -112,8 +132,8 @@ defmodule Lattice2.PromiseTest do
       end
 
       log = Registry.log("server", @replica)
-      assert [_] = response_ops(log, nil)
-      assert [_] = response_ops(log, false)
+      assert map_size(Log.ops(log)) == map_size(Log.ops(base))
+      for ref <- refs, do: assert(response_ops(log, ref) == [])
     end
 
     test "positive control: an ordinary result still resolves to {:ok, value}" do

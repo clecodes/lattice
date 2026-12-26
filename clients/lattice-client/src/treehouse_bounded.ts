@@ -3,7 +3,7 @@ import {verifyEd25519} from "./signature";
 // and the catalog bootstrap binding. Reuses the existing authority arms only (decision D4):
 // nothing here adds a TypeScript authority rule. A "pinned" continuation is only that.
 import { sha256 } from "@noble/hashes/sha2.js";
-import { authorCarrierDelegation, authorCarrierOp, canonicalBase64Bytes, canonicalBytesForCarrierTerm, verifyCarrierOp } from "./codec";
+import { authorCarrierDelegation, authorCarrierOp, canonicalBase64Bytes, canonicalBytesForCarrierTerm, isCarrierOpTooLarge, verifyCarrierOp } from "./codec";
 import type { CarrierOpSigner } from "./codec";
 import { base64ToBytes, carrierDelegationsFromFrames, carrierOpsToSemanticOps, decodeCarrierOpFrame } from "./carrier";
 import type { CarrierOpFrame, CarrierTerm } from "./carrier";
@@ -377,16 +377,20 @@ export async function authorTreehouseCatalogBootstrap(input: {
     if (!delegation.ops.includes("catalog_bootstrap_v1") || !delegation.roles.includes("admin")) continue;
     if (!caps.includes(delegation.id)) caps.push(delegation.id);
   }
-  // Lifecycle contract §2 (row 318): the signature slot is fixed at 64 bytes, so a zero-signed placeholder measures the
-  // signed push envelope byte-exactly before any signature is made. A retained genesis may carry a malformed capability
-  // id of any length, so each candidate cap is measured; one that does not fit is skipped, and only when none fits is the
-  // bootstrap refused.
+  // Lifecycle contract §2 (row 318): the signature slot is fixed at 64 bytes, so authoring a zero-signed placeholder
+  // measures the signed frame byte-exactly before any signature is made (row 787: the relay's limit). A retained genesis
+  // may carry a malformed capability id of any length, so each candidate cap is measured; one that does not fit is
+  // skipped, and only when none fits is the bootstrap refused.
   const fitting: string[] = [];
   for (const capId of caps) {
-    const placeholder = await authorTreehouseCommand({ product: "Treehouse.Space", replica, deps: history.frontier,
-      signer: { publicKey: input.signer.publicKey, sign: () => new Uint8Array(64) }, capId,
-      command: { command: "catalog_bootstrap_v1", record } });
-    if (new TextEncoder().encode(JSON.stringify({ type: "push", ops: [placeholder] })).length <= 64_000) fitting.push(capId);
+    try {
+      await authorTreehouseCommand({ product: "Treehouse.Space", replica, deps: history.frontier,
+        signer: { publicKey: input.signer.publicKey, sign: () => new Uint8Array(64) }, capId,
+        command: { command: "catalog_bootstrap_v1", record } });
+      fitting.push(capId);
+    } catch (error) {
+      if (!isCarrierOpTooLarge(error)) throw error;
+    }
   }
   if (caps.length > 0 && fitting.length === 0) throw new Error("catalog_command_too_large");
   // Return the first authored op the judge honors; one that would quarantine (revoked, expired, not granted) never leaves.

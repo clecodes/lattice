@@ -279,6 +279,8 @@ export declare class CarrierWebSocketClient {
     advertise(): Promise<string[]>;
     pull(have: string[]): Promise<unknown[]>;
     private readPages;
+    /** One read from the first page. Nothing it gathered survives a throw. */
+    private readPagesOnce;
     /**
      * A read refused with `rate_limited` is sent again unchanged, so the pages already held survive. Only
      * reads come through here: a relay or push refusal stays with its caller.

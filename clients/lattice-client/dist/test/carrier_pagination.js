@@ -73,7 +73,6 @@ for (const [name, second, expected] of [
     ["duplicate terminal page", { type: "ops", ops: [{ id: id(1) }] }, /made no progress/],
     ["changed snapshot", { type: "ops", ops: [{ id: id(2) }], next_cursor: { ...cursor(2), snapshot: "c".repeat(64) } }, /snapshot changed/],
     ["changed filter", { type: "ops", ops: [{ id: id(2) }], next_cursor: { ...cursor(2), have: "c".repeat(64) } }, /snapshot changed/],
-    ["server snapshot refusal", { type: "error", reason: "stale_cursor" }, /peer error: stale_cursor/],
 ]) {
     const socket = new ScriptedPageSocket((_request, index) => index === 0
         ? { type: "ops", ops: [{ id: id(1) }], next_cursor: cursor(1) }
@@ -274,3 +273,41 @@ const until = async (ready) => {
     assert.equal(timers(), before);
 }
 console.log("PASS carrier reads retry a rate limit within one bounded call");
+// Row 803: the log changed between pages. The read starts again from the first page, holding nothing.
+const stale = { type: "error", reason: "stale_cursor" };
+{
+    const replies = [
+        { type: "ops", ops: [{ id: id(1) }], next_cursor: cursor(1) },
+        stale,
+        { type: "ops", ops: [{ id: id(1) }], next_cursor: cursor(1) },
+        { type: "ops", ops: [{ id: id(2) }] },
+    ];
+    const socket = new ScriptedPageSocket((_request, index) => replies[index]);
+    const client = new CarrierWebSocketClient(socket);
+    assert.deepEqual(await client.pull([]), [{ id: id(1) }, { id: id(2) }]);
+    assert.deepEqual(socket.sent[2], { type: "pull", have: [] }, "the restart sends no cursor");
+    assert.equal(socket.sent.length, 4);
+    client.close();
+}
+{
+    const { have: _have, ...frontierCursor } = cursor(1);
+    const socket = new ScriptedPageSocket((request) => request.cursor
+        ? stale
+        : { type: "frontier_result", ids: [id(1)], next_cursor: frontierCursor });
+    const client = new CarrierWebSocketClient(socket);
+    await assert.rejects(client.advertise(), /peer error: stale_cursor/);
+    assert.equal(socket.sent.filter((request) => !request.cursor).length, 3, "three first pages in all");
+    assert.equal(socket.sent.length, 6);
+    client.close();
+}
+{
+    // One rate-limit allowance covers the whole call, restarts included.
+    const delays = [];
+    const replies = [limited, limited, limited, limited, limited, stale, limited];
+    const socket = new ScriptedPageSocket((_request, index) => replies[index] ?? limited);
+    const client = new CarrierWebSocketClient(socket, immediateBackoff(delays));
+    await assert.rejects(client.pull([]), isRateLimited);
+    assert.deepEqual(delays, [250, 500, 1_000, 2_000, 4_000, 250, 500, 1_000]);
+    client.close();
+}
+console.log("PASS carrier reads restart a stale cursor at most twice");

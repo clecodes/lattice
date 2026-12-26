@@ -63,7 +63,7 @@ export interface RouteSyncResult {
   /** The relay kept rate-limiting and the retry bound ran out; pending is left for the next sync. */
   rateLimited: boolean;
   /**
-   * The relay answered a submit with `unavailable` or `read_only`: submission stopped at that frame for this
+   * The relay answered a submit with `unavailable`, `read_only` or `log_full`: submission stopped at that frame for this
    * sync (the pull half and every earlier ack are kept), and the next sync offers it again.
    */
   submitStopped: { id: string; reason: string } | null;
@@ -339,7 +339,7 @@ export async function syncRoute(
       }
       // The relay's error reply decides what happens next, after the pass's progress is committed.
       if (stop !== null && stop.reason !== "rate_limited") {
-        if (stop.reason === "unavailable" || stop.reason === "read_only") {
+        if (stop.reason === "unavailable" || stop.reason === "read_only" || stop.reason === "log_full") {
           result.submitStopped = { id: stop.frameId, reason: stop.reason };
           break;
         }

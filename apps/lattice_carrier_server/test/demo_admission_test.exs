@@ -442,7 +442,7 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
   end
 
   describe "bounds" do
-    test "a general cap below the demo ceiling also binds a manifest realm on a scoped instance, and a size refusal there is malformed, not read_only",
+    test "a general cap below the demo ceiling also binds a manifest realm on a scoped instance, answering log_full, and a size refusal there is malformed",
          %{manifest: manifest, space: space} do
       previous = Application.get_env(:lattice_carrier_server, :relay_limits, :missing)
       Application.put_env(:lattice_carrier_server, :relay_limits, max_log_entries: 2)
@@ -483,7 +483,7 @@ defmodule LatticeCarrierServer.DemoAdmissionTest do
 
       # The general entry cap binds a manifest realm although the demo ceiling is higher.
       assert {:ok, conn} = connect(space, resident)
-      assert {:error, {:peer_error, "read_only"}} = WebSocket.relay(conn, second)
+      assert {:error, {:peer_error, "log_full"}} = WebSocket.relay(conn, second)
 
       # Size refusal is a verdict on that frame, not the end of submission.
       assert {:ok, conn} = connect(space, resident)

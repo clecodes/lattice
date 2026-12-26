@@ -205,7 +205,7 @@ function assertWireVocabularyName(name: unknown): void {
  * Row 769 (D-1004): a carrier admits no new operation with an integer above 2^53-1 in a command's
  * argument list or in a cap, BEAM `Wire.portable_integers?/3`. Ticks keep the uint64 range.
  */
-function assertPortableIntegers(input: AuthorCarrierOpInput): void {
+function assertPortableIntegers(input: Omit<AuthorCarrierOpInput, "signer">): void {
   const args = input.kind === "command" && input.body[0] === "tuple" && input.body[1].length === 2 ? input.body[1][1]! : null;
   if (hasHighInteger(input.cap) || (args?.[0] === "list" && hasHighInteger(args))) {
     throw new Error("unportable integer in a command argument or cap");
@@ -232,26 +232,192 @@ function refuseUnpairedText(signed: readonly unknown[]): void {
   refuseUnpairedSurrogates(JSON.stringify(signed));
 }
 
+/** Row 787: the largest JSON frame a relay admits for a new op, BEAM `Wire.max_admitted_op_bytes/0`. */
+const maxAdmittedOpBytes = 63_450;
+const opTooLarge = "op_too_large";
+
+/**
+ * The one rule for what the size limit never refuses, so that it cannot stop anyone taking access away: the same
+ * shapes and fixed forms as `Lattice.Op` on the BEAM, not the tags alone. A relay may still refuse such an op. The two fixed-size inbox
+ * receipts are on it because an unrecorded one would have the same message handled again; a response that carries a
+ * result is not. Commands list the form of each declared argument, authority forms the terms after the tag.
+ */
+type ExemptArgument = "any" | "claim" | "id" | "key" | "signature";
+
+/** Each command with the form of each of its arguments, as `Lattice.Op` lists them. */
+const sizeExemptCommands: Readonly<Record<string, readonly ExemptArgument[]>> = {
+  archive_thread: [], author_tombstone: ["id", "id"], close_matter: [], custody_transfer: ["key", "id", "signature"],
+  delete_message: ["any"], delist_tool: ["any"], drop_neighbor: ["any"], leave: ["any"], lock: [],
+  moderator_tombstone: ["id", "id"], remove_member: ["any"],
+  replace_catalog_v1: ["claim", "signature", "signature"], revoke_invitation: ["id"],
+};
+
+function isArgumentTerm(term: CarrierTerm, form: ExemptArgument): boolean {
+  switch (form) {
+    case "any": return true;
+    case "claim": return term[0] === "map";
+    case "id": return isIdTerm(term);
+    case "key": return term[0] === "bin" && canonicalBase64Bytes(term[1], 32) !== null;
+    case "signature": return term[0] === "bin" && canonicalBase64Bytes(term[1], 64) !== null;
+  }
+}
+
+function sizeExempt({ replica, deps, kind, body, cap }: CarrierOpFrame): boolean {
+  // No judge reads any other form of cap on these, and nothing unsigned may ride past the limit with them.
+  return typeof replica === "string" && deps.every((dep) => typeof dep === "string") &&
+    isExactTerm(cap) && (cap[0] === "nil" || isIdTerm(cap)) && isExactTerm(body) && exemptShape(replica, kind, body);
+}
+
+/** The longest inbox ref `Lattice.Registry` answers, BEAM `Lattice.Op.is_inbox_ref/1`. */
+const maxRefBytes = 256;
+
+/** A term holding only what its canonical bytes carry: no trailing element, unknown property or repeated name. */
+function isExactTerm(term: CarrierTerm): boolean {
+  try {
+    return orderless(term) === orderless(canonicalCarrierTerm(term));
+  } catch {
+    return false;
+  }
+}
+
+/** Order is the caller's: map pairs, mapset elements and delegation names have none on the BEAM. */
+function orderless(value: unknown): string {
+  if (Array.isArray(value)) {
+    // The BEAM reads a decimal string and a number as the same integer.
+    if (value.length === 2 && value[0] === "int") return `int:${String(value[1])}`;
+    return `[${value.map(orderless).sort().join()}]`;
+  }
+  if (typeof value !== "object" || value === null) return JSON.stringify(value);
+  return `{${Object.entries(value).map(([key, entry]) => `${JSON.stringify(key)}:${orderless(entry)}`).sort().join()}}`;
+}
+
+function exemptShape(replica: string, kind: CarrierOpFrame["kind"], body: CarrierTerm): boolean {
+  // The judge honours a root's tombstone-kind op whatever its body says.
+  if (kind === "tombstone") return true;
+  if (body[0] !== "tuple" || body[1][0]?.[0] !== "atom") return false;
+  const [[, name], ...rest] = body[1] as [["atom", string], ...CarrierTerm[]];
+  switch (kind) {
+    case "authority": {
+      if (name === "revoke") return rest.length === 1 && isIdTerm(rest[0]!);
+      // The judge refuses a transfer whose tick is not one, and a succession proof of any other form.
+      if (name === "transfer" || name === "succeed") {
+        const [role, delegation, last] = rest;
+        return rest.length === 3 && isRoleTerm(role!) && isDelegationTerm(delegation!, replica) &&
+          (name === "transfer" ? isTickTerm(last!) : isProofTerm(last!));
+      }
+      return name === "beacon" && (rest.length === 1 || rest.length === 2) && isTickTerm(rest[0]!) &&
+        (rest.length === 1 || isCertificateTerm(rest[1]!));
+    }
+    case "inbox":
+      if (rest.length !== 1) return false;
+      if (name === "response") return rest[0]![0] === "bin" && (canonicalBase64Bytes(rest[0]![1])?.length ?? Infinity) <= maxRefBytes;
+      return name === "delivered" && isIdTerm(rest[0]!);
+    case "command": {
+      if (rest.length !== 1 || rest[0]![0] !== "list" || !Object.hasOwn(sizeExemptCommands, name)) return false;
+      const forms = sizeExemptCommands[name]!;
+      const args = rest[0]![1];
+      return args.length === forms.length && args.every((arg, i) => isArgumentTerm(arg, forms[i]!));
+    }
+  }
+}
+
+/** The form every op id and delegation id has: 32 bytes in unpadded base64url. */
+const idForm = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
+
+function isIdTerm(term: CarrierTerm): boolean {
+  if (term[0] !== "bin") return false;
+  const value = canonicalBase64Bytes(term[1], 43);
+  return value !== null && idForm.test(String.fromCharCode(...value));
+}
+
+/** `nil` and the booleans are atoms on the BEAM, and no role. */
+function isRoleTerm(term: CarrierTerm): boolean {
+  return term[0] === "atom" && term[1] !== "nil" && term[1] !== "true" && term[1] !== "false";
+}
+
+function isTickTerm(term: CarrierTerm): boolean {
+  return term[0] === "int";
+}
+
+/** Its keys and signature already have their widths, or the canonical encoder has thrown. */
+function isDelegationTerm(term: CarrierTerm, replica: string): boolean {
+  if (term[0] !== "delegation") return false;
+  const delegation = term[1];
+  return delegation.replica === replica && idForm.test(delegation.id) &&
+    (delegation.parent_id === null || idForm.test(delegation.parent_id)) &&
+    Array.isArray(delegation.ops) && Array.isArray(delegation.roles) && typeof delegation.live === "boolean";
+}
+
+function isProofTerm(term: CarrierTerm): boolean {
+  if (term[0] !== "tuple") return isTickTerm(term);
+  const [tag, certificate] = term[1];
+  return term[1].length === 2 && tag![0] === "atom" && (tag![1] === "witnessed" || tag![1] === "continuation_v1") &&
+    isCertificateTerm(certificate!);
+}
+
+/**
+ * The form all three certificate judges require, down to their signature entries in witness order. What the claim
+ * holds is theirs to judge.
+ */
+function isCertificateTerm(term: CarrierTerm): boolean {
+  const fields = recordFields(term, "claim", "signatures");
+  if (fields === null || fields[0]![0] !== "map" || fields[1]![0] !== "list") return false;
+  let previous: Uint8Array | null = null;
+  return fields[1]![1].every((entry) => {
+    const parts = recordFields(entry, "witness", "signature");
+    if (parts === null || !isArgumentTerm(parts[0]!, "key") || !isArgumentTerm(parts[1]!, "signature")) return false;
+    const witness = requireCanonicalBase64Bytes(parts[0]![1], 32);
+    const ordered = previous === null || compareBytes(previous, witness) < 0;
+    previous = witness;
+    return ordered;
+  });
+}
+
+/** The values of a map term with exactly these two atom keys, in the order named. */
+function recordFields(term: CarrierTerm, first: string, second: string): [CarrierTerm, CarrierTerm] | null {
+  if (term[0] !== "map" || term[1].length !== 2) return null;
+  const fields = new Map(term[1].map(([key, value]) => [key[0] === "atom" ? key[1] : "", value]));
+  const a = fields.get(first), b = fields.get(second);
+  return a === undefined || b === undefined ? null : [a, b];
+}
+
+/** Whether `authorCarrierOp` refused because the signed frame would be over the relay's limit. */
+export function isCarrierOpTooLarge(error: unknown): boolean {
+  return error instanceof Error && error.message === opTooLarge;
+}
+
 export async function authorCarrierOp(input: AuthorCarrierOpInput): Promise<CarrierOpFrame> {
+  // One private copy, taken before anything is read twice: the caller can change its objects while the op is hashed
+  // and signed, and what is measured, signed and returned has to be the same op. The JSON round trip is the wire's own.
+  const { signer } = input;
+  const op = JSON.parse(JSON.stringify({
+    replica: input.replica, deps: input.deps, kind: input.kind, body: input.body, cap: input.cap,
+  })) as Omit<AuthorCarrierOpInput, "signer">;
   // Refuse before anything is hashed or signed: every peer would refuse an off-list name.
-  assertWireVocabularyTerm(input.body);
-  assertWireVocabularyTerm(input.cap);
-  assertPortableIntegers(input);
+  assertWireVocabularyTerm(op.body);
+  assertWireVocabularyTerm(op.cap);
+  assertPortableIntegers(op);
   const unsignedFrame: CarrierOpFrame = {
     v: 1,
     id: "",
-    replica: input.replica,
-    author: bytesToBase64(input.signer.publicKey),
-    deps: uniqueSorted(input.deps),
-    kind: input.kind,
-    body: input.body,
-    cap: input.cap,
+    replica: op.replica,
+    author: bytesToBase64(signer.publicKey),
+    deps: uniqueSorted(op.deps),
+    kind: op.kind,
+    body: op.body,
+    cap: op.cap,
     sig: "",
   };
   const canonicalBytes = canonicalBytesForCarrierOp(unsignedFrame);
-  refuseUnpairedText([input.replica, input.deps, input.body, input.cap]);
+  refuseUnpairedText([op.replica, op.deps, op.body, op.cap]);
+  // Measured with a 43-character id and a 64-byte zero signature, so the signer is never asked for an op no relay
+  // would take.
+  const measured = { ...unsignedFrame, id: "0".repeat(43), sig: bytesToBase64(new Uint8Array(64)) };
+  if (new TextEncoder().encode(JSON.stringify(measured)).length > maxAdmittedOpBytes && !sizeExempt(unsignedFrame)) {
+    throw new Error(opTooLarge);
+  }
   const id = await canonicalHash(canonicalBytes);
-  const signature = await input.signer.sign(canonicalBytes);
+  const signature = await signer.sign(canonicalBytes);
 
   return {
     ...unsignedFrame,

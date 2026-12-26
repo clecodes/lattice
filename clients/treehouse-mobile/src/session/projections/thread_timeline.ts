@@ -161,7 +161,8 @@ export function projectThreadTimeline(inputs: ThreadTimelineInputs): ThreadTimel
     if (outbox.has(id) && refused.has(id)) return "relay_refused";
     // A post of mine not in this phone's outbox was pulled, so the relay held it.
     if (acked.has(id) || !outbox.has(id)) return "on_relay";
-    if (inputs.route?.submitStopped === "unavailable" || inputs.route?.submitStopped === "read_only") return "stopped";
+    const stop = inputs.route?.submitStopped;
+    if (stop === "unavailable" || stop === "read_only" || stop === "log_full") return "stopped";
     return inputs.route?.connection === "live" ? "sending" : "saved";
   };
   // A message's delivery is the least delivered of my ops in its lineage (the root post, the winning edit,

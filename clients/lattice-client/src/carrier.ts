@@ -905,6 +905,10 @@ const firstReadBackoffMs = 250;
 const maxReadBackoffMs = 4_000;
 const maxReadBackoffTotalMs = 10_000;
 
+// Row 803: the log changed between two pages, so the relay refused the cursor. The read starts again from the
+// first page at most twice. Three reads of 1,024 pages fit the relay's 4,096-read burst.
+const maxCarrierReadAttempts = 3;
+
 interface CarrierReadAllowance {
   waitedMs: number;
 }
@@ -969,10 +973,27 @@ export class CarrierWebSocketClient {
     kind: "frontier" | "pull",
     initial: Record<string, unknown>,
   ): Promise<unknown[]> {
+    const allowance: CarrierReadAllowance = { waitedMs: 0 };
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.readPagesOnce(kind, initial, allowance);
+      } catch (error) {
+        // Only the relay's own reply restarts a read; a snapshot change this client detects still fails.
+        const stale = error instanceof CarrierPeerError && error.reason === "stale_cursor";
+        if (!stale || attempt >= maxCarrierReadAttempts) throw error;
+      }
+    }
+  }
+
+  /** One read from the first page. Nothing it gathered survives a throw. */
+  private async readPagesOnce(
+    kind: "frontier" | "pull",
+    initial: Record<string, unknown>,
+    allowance: CarrierReadAllowance,
+  ): Promise<unknown[]> {
     const entries: unknown[] = [];
     const seen = new Set<string>();
     let cursor: CarrierReadCursor | undefined;
-    const allowance: CarrierReadAllowance = { waitedMs: 0 };
 
     for (let page = 0; page < maxCarrierReadPages; page++) {
       const response = await this.readRequest(cursor ? { ...initial, cursor } : initial, allowance);

@@ -135,3 +135,31 @@ test("a command refused at pre-judge leaves the outbox unchanged", async () => {
     await phone.close();
   }
 });
+
+// Row 787: past the relay's size limit a post is refused without blaming the key, and a delete still goes through.
+test("past the size limit a post is refused as too large and a delete is still saved", async () => {
+  const { buildGroup, heads } = await import("../support/group_fixture");
+  const { openPhone } = await import("../support/command_session");
+  const { postAt } = await import("../support/authoring");
+
+  const group = await buildGroup({ members: 2 });
+  const bob = group.members[1]!;
+  const base = group.thread.frames;
+  const at = heads(base);
+  const mine = await bob.post(base, "mine");
+  const concurrent = [mine];
+  for (let i = 0; i < 1500; i++) concurrent.push(await postAt(bob, base, String(i), at));
+  const phone = await openPhone({ group, as: () => bob });
+  try {
+    const thread = group.thread.replica;
+    await phone.deliver(thread, concurrent);
+    const held = phone.threadProfile().frames.length;
+    assert.deepEqual(await phone.session.postMessage(thread, "one more"), { ok: false, reason: "op_too_large" });
+    assert.equal(phone.threadProfile().frames.length, held);
+    const deleted = await phone.session.deleteMessage(thread, { root: mine.id, latest: mine.id });
+    assert.equal(deleted.ok, true, JSON.stringify(deleted));
+    assert.equal(phone.threadProfile().frames.length, held + 1);
+  } finally {
+    await phone.session.close();
+  }
+});

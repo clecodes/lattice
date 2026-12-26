@@ -533,9 +533,10 @@ defmodule Treehouse.Space do
         op
 
       {:error, reason}
-      when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
+      when reason in [:unknown_atom, :unportable_integer, :unportable_delegation, :op_too_large] ->
         raise ArgumentError,
-              "operation names an atom outside the wire vocabulary, or an unportable integer or delegation"
+              "operation is over the relay's size limit, names an atom outside the wire vocabulary, " <>
+                "or holds an unportable integer or delegation"
     end
   end
 

@@ -82,6 +82,84 @@ test("message delivery: saved, sending, on_relay, relay_refused, stopped", async
     assert.equal(route.submitStopped, "read_only", "shell-kit reports the stop");
     assert.equal(delivery(third.value.id), "stopped");
     assert.equal(delivery(first.value.id), "on_relay", "an acked message stays on relay");
+
+    // A full log (log_full) stops submission the same way.
+    relay.errors.set("*", "log_full");
+    await link.syncNow();
+    const full = link.state().routes.find((r) => r.replica === group.thread.replica)!;
+    assert.equal(full.submitStopped, "log_full", "shell-kit reports the full log as a stop");
+    assert.equal(delivery(third.value.id), "stopped");
+  } finally {
+    await session.close();
+  }
+});
+
+test("an unknown relay refusal fails the route: nothing acked, the outbox kept, pulled frames kept (row 803, old clients)", async () => {
+  const { createTreehouseSession } = await import("../../src/session/session");
+  const { MemoryReplicaStore, MemoryReplicaDisk } = await import("../../src/session/memory/replica_store");
+  const { MemoryKeyCustody } = await import("../../src/session/memory/key_custody");
+  const { ManualClock } = await import("../../src/session/memory/clock");
+  const { buildGroup } = await import("../support/group_fixture");
+  const { createFakeFeed, loopbackRoutes } = await import("../support/fake_feed_link");
+
+  const group = await buildGroup({ members: 2 });
+  const [member, other] = [group.members[0]!, group.members[1]!];
+  const thread = group.thread.replica;
+  const store = new MemoryReplicaStore(new MemoryReplicaDisk(), new ManualClock(1_000));
+  await store.open();
+  for (const [replica, product, frames] of [
+    [group.space.replica, "Treehouse.Space", group.space.frames],
+    [thread, "Treehouse.Thread", group.thread.frames],
+  ] as const) {
+    await store.adopt(replica, product);
+    await store.mergeSync(replica, frames, []);
+  }
+  const feed = createFakeFeed();
+  feed.seed(group.space.replica, group.space.frames);
+  feed.seed(thread, group.thread.frames);
+  let link!: ReturnType<typeof feed.link>;
+  const session = createTreehouseSession({
+    local: await (await import("../../src/local/local_store")).openMemoryLocalStore(),
+    custody: MemoryKeyCustody.holding(member.signer),
+    store,
+    clock: new ManualClock(2_000),
+    link: (host) => (link = feed.link(host)),
+  });
+  await session.open();
+  try {
+    await link.configure(loopbackRoutes([group.space.replica, thread], member.realm));
+    const relay = feed.relay(thread);
+    await link.start();
+    await link.syncNow();
+
+    // A reason this client does not know, and a frame only the relay holds.
+    relay.errors.set("*", "log_other");
+    const theirs = await other.post(group.thread.frames, "from the other phone");
+    feed.seed(thread, [theirs]);
+    const submits = () => relay.events.filter((e) => e.startsWith("relay:")).length;
+    const syncs = relay.connects;
+    const submitted = submits();
+    const first = await session.postMessage(thread, "first");
+    const second = await session.postMessage(thread, "second");
+    assert.ok(first.ok && second.ok);
+    await link.syncNow();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const route = link.state().routes.find((r) => r.replica === thread)!;
+    assert.match(route.message, /log_other/, "the route fails with the relay\u0027s reason");
+    assert.equal(route.submitStopped, null, "an unknown reason is not a known stop");
+    const ran = relay.connects - syncs;
+    assert.ok(ran >= 1 && ran <= 3, `only the syncs the two posts and Sync now asked for: ${ran}`);
+    assert.equal(submits() - submitted, ran, "one relay call per sync");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(relay.connects, syncs + ran, "no further sync on its own");
+
+    const profile = store.profile(thread)!;
+    for (const id of [first.value.id, second.value.id]) {
+      assert.ok(profile.outbox.includes(id), "kept in the outbox");
+      assert.ok(!profile.acked.includes(id), "never acked");
+    }
+    assert.ok(profile.frames.some((f) => f.id === theirs.id), "the pulled frame is kept");
   } finally {
     await session.close();
   }
