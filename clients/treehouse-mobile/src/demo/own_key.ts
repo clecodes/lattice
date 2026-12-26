@@ -37,8 +37,14 @@ export function routesOnOrigin(origin: string, routes: readonly { url: string }[
   return host !== null && routes.length > 0 && routes.every((route) => hostOf(route.url) === host);
 }
 
+/**
+ * The host, or null when there is none or when the authority (from `://` to the first `/`, `?` or `#`) holds `@` or
+ * `\`: a parser that reads either as userinfo, or `\` as a path start, would see another host.
+ */
 function hostOf(url: string): string | null {
-  const match = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]+)/i.exec(url.trim());
+  const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(url.trim())?.[1];
+  if (authority === undefined || /[@\\]/.test(authority)) return null;
+  const match = /^(\[[^\]]*\]|[^:]+)/.exec(authority);
   if (!match) return null;
   const host = match[1]!.toLowerCase();
   return host === "localhost" ? "127.0.0.1" : host;
