@@ -216,7 +216,8 @@ Newest first.
   save during a check repeats the check. A merge still commits when the app goes to the background, as before.
 - Node 22 user CPU, Hermes hash shape, cold check: longest block about 560 ms to 20 ms at 300 posts and about
   3.3 s to 80 ms at 2,000. Total CPU about the same. The warm check (pull) is mostly unchanged, and the judge after
-  the frames is still one block. New `test/core/verify_yield.test.mts`. `tsc --noEmit` clean; `npm test` 621/621. Core only: not run on Hermes or a device,
+  the frames is still one block. New `test/core/verify_yield.test.mts`. `tsc --noEmit` clean; `npm test` 615/621 on a loaded Mac: the six in
+  `ceremony_saga.test.mts` failed in setup (local relay `unavailable`) and pass 6/6 alone. Core only: not run on Hermes or a device,
   so the timer delay per yield there, and so the total open time, is unmeasured.
 
 ### 2026-12-23 · fix(treehouse-mobile): never turn a paused sync on to leave a Group (rows 666, 635, 733)

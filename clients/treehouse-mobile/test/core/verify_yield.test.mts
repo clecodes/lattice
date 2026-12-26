@@ -84,7 +84,7 @@ async function merging(t: TestContext) {
   await turn();
   assert.equal(settled, false, "the merge gave up the JS thread before it finished");
   const ids = () => disk.replicas.get(thread)!.frames.map((f) => f.id);
-  return { session, merge, thread, pulled, ids, checked, settled: () => settled, stopped: () => stopped };
+  return { session, host, merge, thread, pulled, ids, checked, settled: () => settled, stopped: () => stopped };
 }
 
 test("verifyHeld gives up the JS thread once per slice and keeps its verdict", async (t) => {
@@ -153,6 +153,20 @@ test("close and reopen during a yielding merge: the old merge still writes nothi
   await m.session.open();
   await assert.rejects(m.merge, /session_closed/);
   assert.deepEqual(m.ids(), before);
+  await m.session.close();
+});
+
+test("a merge still queued when the session closes and reopens writes nothing; a later one does", async (t) => {
+  const m = await merging(t);
+  const before = m.ids();
+  const queued = m.host.mergeSync(m.thread, [m.pulled], []);
+  const refused = [assert.rejects(m.merge, /session_closed/), assert.rejects(queued, /session_closed/)];
+  await m.session.close();
+  await m.session.open();
+  await Promise.all(refused);
+  assert.deepEqual(m.ids(), before);
+  assert.equal(await m.host.mergeSync(m.thread, [m.pulled], []), true);
+  assert.ok(m.ids().includes(m.pulled.id));
   await m.session.close();
 });
 
