@@ -5,8 +5,9 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
   materialized state must not depend on the order the ops arrived in.
 
   Order 1 respects dependencies; order 2 is an arbitrary shuffle, with some ops
-  repeated, that goes through the sync delivery path, which buffers ops whose
-  dependencies are missing. Each batch is then delivered a second time.
+  repeated and some `deps` lists reordered and repeated (same ids), that goes
+  through the sync delivery path, which buffers ops whose dependencies are
+  missing. Each batch is then delivered a second time.
   """
   use ExUnit.Case, async: true
   use ExUnitProperties
@@ -166,10 +167,22 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
 
   # A shuffle that also repeats a random non-empty subset of the ops, so one batch
   # carries in-batch duplicates (for example child, child, genesis) that arrive both
-  # before and after their dependencies.
+  # before and after their dependencies. About half the entries carry altered
+  # `deps`, so canonical and altered copies of one op arrive in either order.
   defp random_shuffle_with_duplicates(ops, rand_seed) do
     :rand.seed(:exsss, {rand_seed, 11, 13})
-    Enum.shuffle(ops ++ Enum.take_random(ops, :rand.uniform(length(ops))))
+
+    (ops ++ Enum.take_random(ops, :rand.uniform(length(ops))))
+    |> Enum.shuffle()
+    |> Enum.map(fn op -> if :rand.uniform(2) == 1, do: alter_deps(op), else: op end)
+  end
+
+  # The signed bytes hold the sorted, de-duplicated list, so the id is unchanged.
+  defp alter_deps(%{deps: []} = op), do: op
+
+  defp alter_deps(%{deps: deps} = op) do
+    extra = Enum.take_random(deps, :rand.uniform(length(deps)))
+    %{op | deps: Enum.shuffle(deps ++ extra)}
   end
 
   defp assert_same(sim, authored, ops_in_order) do
@@ -248,6 +261,32 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
 
       for s <- order_seeds,
           do: assert_same(sim, authored, random_shuffle_with_duplicates(ops, s))
+    end
+  end
+
+  test "reordered and repeated deps on every op give the same ops, verdicts and state" do
+    actions = [
+      {:partition, 0, 1},
+      {:post, 0, "a"},
+      {:post, 1, "b"},
+      {:heal, 0, 1},
+      {:sync, 0, 1},
+      {:post, 0, "c"},
+      {:revoke, 2},
+      {:sync, 0, 2},
+      {:post, 2, "after"}
+    ]
+
+    {sim, authored} = run(actions, "deps")
+    ops = Dag.topo_sort(authored)
+
+    for alter <- [&Enum.reverse/1, &Enum.reverse(&1 ++ &1)] do
+      altered = Enum.map(ops, &%{&1 | deps: alter.(&1.deps)})
+      assert Enum.any?(Enum.zip(ops, altered), fn {a, b} -> a.deps != b.deps end)
+
+      # Altered copies alone, then canonical and altered copies in both orders.
+      for batch <- [altered, ops ++ altered, altered ++ ops],
+          do: assert_same(sim, authored, batch)
     end
   end
 
