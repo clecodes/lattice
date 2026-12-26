@@ -528,6 +528,41 @@ console.log("PASS fake-relay enrollment: pull, accept, grant, member post and co
   const caught = await sync();
   assert.equal(caught.result.pulledFrames, 1);
   assert.equal(caught.result.matchesRelay, true);
+
+  // An idle sync judges the match on its opening list. A post the relay gains after it waits one sync.
+  const behind = new FaultNative();
+  behind.seed = f.native.seed;
+  behind.record = f.native.record;
+  await (await fresh(behind)).command(f.thread, { command: "post", text: "after an idle list" });
+  const next = profileOf(behind, f.thread).frames.at(-1)!;
+  relay.advertisedIds = () => {
+    const ids = listing.call(relay);
+    relay.advertisedIds = listing;
+    relay.log.set(next.id, structuredClone(next));
+    return ids;
+  };
+  const early = await sync();
+  assert.deepEqual(early.asked, ["advertise"]);
+  assert.equal(early.result.relayIdCount, relay.log.size - 1);
+  const follow = await sync();
+  assert.equal(follow.result.pulledFrames, 1);
+  assert.equal(follow.result.matchesRelay, true);
+
+  // The relay loses a post right after listing it: the ack stands, and the next sync still sends it again.
+  const lost = await f.app.command(f.thread, { command: "post", text: "listed then lost" });
+  relay.log.set(lost, structuredClone(profileOf(f.native, f.thread).frames.find((x) => x.id === lost)!));
+  relay.advertisedIds = () => {
+    const ids = listing.call(relay);
+    relay.advertisedIds = listing;
+    relay.log.delete(lost);
+    return ids;
+  };
+  assert.deepEqual((await sync()).asked, ["advertise"]);
+  assert(profileOf(f.native, f.thread).acked.includes(lost));
+  const again = await sync();
+  assert.deepEqual(again.asked, ["advertise", "relay", "advertise"]);
+  assert(relay.log.has(lost));
+  assert.equal(again.result.matchesRelay, true);
   console.log("PASS a caught-up sync advertises once and pulls nothing; sends and receives end on a fresh list");
 }
 

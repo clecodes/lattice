@@ -55,7 +55,7 @@ and one pull, about 2.67 MB at 4,000 ops. Since 2026-12-25 `syncRoute`
 every listed id is held, so a caught-up route with an empty outbox downloads one list and sends no
 pull, above and below the cliff (184,450 bytes at 4,000 ops). A route with something to send reads
 a second list after it. A route with something to receive still pulls, and past the cliff that pull
-is the whole log (about 2.49 MB downloaded at 4,000 ops). Measured on the model relay with the real
+is the whole log (about 2.49 MB for the whole sync, up and down, at 4,000 ops). Measured on the model relay with the real
 `syncRoute` and `CarrierWebSocketClient`. `syncCarrierOnce` and `syncRoute` use the advertised set to decide which local
 frames to push and which to acknowledge, so shrinking it is its own design question (see open
 questions).
@@ -224,9 +224,10 @@ protocol-free improvement that is worth landing regardless.
   (nothing or little new): the pull drops to about 83 bytes up and 23 bytes down instead of 2.1 MB
   down at 4,000 ops, with no verification at all because nothing is returned. The whole sync is
   still not constant: the advertise before it downloads every op id, about 184 KB at 4,000 ops, so
-  one caught-up `syncCarrierOnce` goes from about 2.30 MB to about 184 KB, and a caught-up
-  Treehouse `syncRoute` (three advertises) from about 2.67 MB to about 553 KB, not to a few hundred
-  bytes. Making the advertise incremental is a separate follow-up.
+  one caught-up `syncCarrierOnce` goes from about 2.30 MB to about 184 KB, not to a few hundred
+  bytes. A caught-up Treehouse `syncRoute` is already at about 184 KB since 2026-12-25 (one list, no
+  pull; before that, three advertises and one pull, about 2.67 MB), so option 1 would not shrink it.
+  Making the advertise incremental is a separate follow-up.
 - It degrades safely: against an old server the reply is a superset, which is today's behavior.
 - Option 3 keeps the upload O(log) on every sync and adds server state. Option 2 does not touch
   bandwidth or server work.
