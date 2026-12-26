@@ -285,6 +285,40 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
 
   const productOf = (replica: string) => store.replicas().find((r) => r.replica === replica)?.product;
 
+  let merging: Promise<unknown> = Promise.resolve();
+
+  /** Checks the held set with `pulled` in it, then writes. `at` is the generation the merge was asked in. */
+  const mergeChecked = async (at: number, replica: string, pulled: Parameters<SessionHost["mergeSync"]>[1], acked: string[]): Promise<boolean> => {
+    if (at !== generation) throw new Error("session_closed");
+    if (!history.ok) throw new Error("history_invalid");
+    // The check yields, so a command or close() can run before it ends.
+    const heldFrames = () => store.replicas().reduce((n, r) => n + (store.profile(r.replica)?.frames.length ?? 0), 0);
+    for (;;) {
+      const current = store.profile(replica);
+      const product = productOf(replica);
+      if (!current || !product) throw new Error("unknown_replica");
+      // Deduplicated within the pulled batch too (closing review, Neon), as the store's own mergeSync does: a
+      // repeated id must not make the candidate fail verifyHeld's unique-id check and stall the route.
+      const ids = new Set(current.frames.map((f) => f.id));
+      const added = pulled.filter((f) => !ids.has(f.id) && (ids.add(f.id), true));
+      const candidate = {
+        frames: [...current.frames, ...added],
+        outbox: current.outbox,
+        acked: [...new Set([...current.acked, ...acked])],
+      };
+      const checked = heldFrames();
+      const verdict = await verify(
+        store.replicas().map((r) => ({ ...r, profile: r.replica === replica ? candidate : store.profile(r.replica) })),
+        verifier,
+      );
+      if (at !== generation) throw new Error("session_closed");
+      // Frames are only ever added: a higher count means more were saved during the check, so check them too.
+      if (heldFrames() !== checked) continue;
+      if (!verdict.ok) throw new Error(verdict.reason);
+      return store.mergeSync(replica, pulled, acked);
+    }
+  };
+
   const host: SessionHost = {
     maxRoutes: MAX_ROUTES,
     validators: sessionRouteValidators(),
@@ -300,26 +334,13 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     },
     // A pull is retained only if the held set would still verify with it (as the Tauri shell's mergeSync
     // runs verifyProfile first): held frames are never deleted, so a bad pull must not reach the store.
-    async mergeSync(replica, pulled, acked) {
-      if (!history.ok) throw new Error("history_invalid");
-      const current = store.profile(replica);
-      const product = productOf(replica);
-      if (!current || !product) throw new Error("unknown_replica");
-      // Deduplicated within the pulled batch too (closing review, Neon), as the store's own mergeSync does: a
-      // repeated id must not make the candidate fail verifyHeld's unique-id check and stall the route.
-      const ids = new Set(current.frames.map((f) => f.id));
-      const added = pulled.filter((f) => !ids.has(f.id) && (ids.add(f.id), true));
-      const candidate = {
-        frames: [...current.frames, ...added],
-        outbox: current.outbox,
-        acked: [...new Set([...current.acked, ...acked])],
-      };
-      const verdict = await verify(
-        store.replicas().map((r) => ({ ...r, profile: r.replica === replica ? candidate : store.profile(r.replica) })),
-        verifier,
-      );
-      if (!verdict.ok) throw new Error(verdict.reason);
-      return store.mergeSync(replica, pulled, acked);
+    // One merge at a time, until its write settles: a frame count cannot see a write still queued in the store, so
+    // two merges could each pass alone and leave a set nobody checked together.
+    mergeSync(replica, pulled, acked) {
+      const at = generation;
+      const run = merging.then(() => mergeChecked(at, replica, pulled, acked));
+      merging = run.catch(() => undefined);
+      return run;
     },
     signer(): CarrierSigner {
       if (myKey === null) throw new Error("identity_unavailable");
