@@ -297,24 +297,33 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     // runs verifyProfile first): held frames are never deleted, so a bad pull must not reach the store.
     async mergeSync(replica, pulled, acked) {
       if (!history.ok) throw new Error("history_invalid");
-      const current = store.profile(replica);
-      const product = productOf(replica);
-      if (!current || !product) throw new Error("unknown_replica");
-      // Deduplicated within the pulled batch too (closing review, Neon), as the store's own mergeSync does: a
-      // repeated id must not make the candidate fail verifyHeld's unique-id check and stall the route.
-      const ids = new Set(current.frames.map((f) => f.id));
-      const added = pulled.filter((f) => !ids.has(f.id) && (ids.add(f.id), true));
-      const candidate = {
-        frames: [...current.frames, ...added],
-        outbox: current.outbox,
-        acked: [...new Set([...current.acked, ...acked])],
-      };
-      const verdict = await verify(
-        store.replicas().map((r) => ({ ...r, profile: r.replica === replica ? candidate : store.profile(r.replica) })),
-        verifier,
-      );
-      if (!verdict.ok) throw new Error(verdict.reason);
-      return store.mergeSync(replica, pulled, acked);
+      // The check yields, so a command, another merge or close() can run before it ends.
+      const at = generation;
+      const heldFrames = () => store.replicas().reduce((n, r) => n + (store.profile(r.replica)?.frames.length ?? 0), 0);
+      for (;;) {
+        const current = store.profile(replica);
+        const product = productOf(replica);
+        if (!current || !product) throw new Error("unknown_replica");
+        // Deduplicated within the pulled batch too (closing review, Neon), as the store's own mergeSync does: a
+        // repeated id must not make the candidate fail verifyHeld's unique-id check and stall the route.
+        const ids = new Set(current.frames.map((f) => f.id));
+        const added = pulled.filter((f) => !ids.has(f.id) && (ids.add(f.id), true));
+        const candidate = {
+          frames: [...current.frames, ...added],
+          outbox: current.outbox,
+          acked: [...new Set([...current.acked, ...acked])],
+        };
+        const checked = heldFrames();
+        const verdict = await verify(
+          store.replicas().map((r) => ({ ...r, profile: r.replica === replica ? candidate : store.profile(r.replica) })),
+          verifier,
+        );
+        if (at !== generation) throw new Error("session_closed");
+        // Frames are only ever added: a count that grew means the set just checked is not the one to be held.
+        if (heldFrames() !== checked) continue;
+        if (!verdict.ok) throw new Error(verdict.reason);
+        return store.mergeSync(replica, pulled, acked);
+      }
     },
     signer(): CarrierSigner {
       if (myKey === null) throw new Error("identity_unavailable");

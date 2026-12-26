@@ -59,6 +59,20 @@ const PREFIX: Record<TreehouseProduct, string> = {
   "Treehouse.Thread": "replica:treehouse:thread:",
 };
 
+// Hermes resolves every await below as a microtask (verify is synchronous and so is the SHA-256 polyfill), so
+// without a timer the whole history is one JS task. setTimeout, because React Native's setImmediate is one too.
+const SLICE_MS = 16;
+
+/** Gives up the JS thread once a slice has run for SLICE_MS. */
+function pacer(): () => Promise<void> {
+  let since = Date.now();
+  return async () => {
+    if (Date.now() - since < SLICE_MS) return;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    since = Date.now();
+  };
+}
+
 const empty = (p: HeldProfile | undefined) =>
   !p || (p.frames.length === 0 && p.outbox.length === 0 && p.acked.length === 0);
 
@@ -83,7 +97,7 @@ export async function committedRootAuthor(replica: string, frames: readonly Carr
 }
 
 /** One replica's checks. Returns the observation, whose Space state lists the referenced Threads. */
-async function verifyOne(entry: HeldEntry, verifier: Verifier) {
+async function verifyOne(entry: HeldEntry, verifier: Verifier, pace: () => Promise<void>) {
   const { replica, product } = entry;
   const profile = entry.profile!;
   if (!replica.startsWith(PREFIX[product]) || townshipReplicaCommitment(replica) === null)
@@ -99,6 +113,7 @@ async function verifyOne(entry: HeldEntry, verifier: Verifier) {
       valid = false;
     }
     if (!valid) throw new Invalid("invalid_retained_history");
+    await pace();
   }
   if (
     ids.size === 0 ||
@@ -144,7 +159,10 @@ async function verifyOne(entry: HeldEntry, verifier: Verifier) {
   return view;
 }
 
-/** Verifies every held replica and the set as a whole. The first failure names its replica. */
+/**
+ * Verifies every held replica and the set as a whole. The first failure names its replica. Other work can run
+ * before it resolves, so a caller re-checks whatever it read before the call.
+ */
 export async function verifyHeld(
   held: readonly HeldEntry[],
   options: { verifier?: Verifier } = {},
@@ -152,9 +170,10 @@ export async function verifyHeld(
   const verifier = options.verifier ?? strictOpVerifier;
   const present = held.filter((entry) => !empty(entry.profile));
   const views = new Map<string, Awaited<ReturnType<typeof verifyOne>>>();
+  const pace = pacer();
   for (const entry of present) {
     try {
-      views.set(entry.replica, await verifyOne(entry, verifier));
+      views.set(entry.replica, await verifyOne(entry, verifier, pace));
     } catch (error) {
       if (error instanceof Invalid) return { ok: false, replica: entry.replica, reason: error.reason };
       throw error;
