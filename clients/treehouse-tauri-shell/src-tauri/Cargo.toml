@@ -29,3 +29,8 @@ curve25519-dalek = "=4.1.3"
 tauri = { version = "2.11.5", default-features = false, features = ["test"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 tempfile = "3"
+
+# The catalog tests hash, parse and verify tens of MiB inside the test process, one at a time, so
+# unoptimised code sets the CI job time. Only test builds; debug assertions and overflow checks stay on.
+[profile.test]
+opt-level = 2

@@ -57,7 +57,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | M1b.6 Archived thread | done (some parts Core only; accessibility partly outstanding: dark mode and large type seen for the banner and info screen only) (VoiceOver not run; accessibility tree only) | Simulator (the Archive hint changed after the device run) | `archived_thread.test.mts` (5; RED 5/5) against the Sim `treehouse_thread_archive` vector and `observeTreehouse`. Founder archived from Thread info; the banner replaced the composer (`docs/treehouse-mobile/evidence/m1b6_founder_archived_banner.png`); a later neighbor post was held as `application_archived_thread`; as neighbor, a remote archive turned the composer into the banner with no manual sync (`docs/treehouse-mobile/evidence/m1b6_neighbor_live_banner.png`). Core only: the confirmation closing on a remote archive, moderator Remove after archive; the 1.5x Info cap was not re-seen on a device |
 | M1b.7 Group tab | done (some parts Core only; accessibility partly outstanding: the audit screen never seen in dark mode or at large text; the closing round's audit and custody fixes Core only) (VoiceOver not run; accessibility tree only) | Simulator (foreground pull screenshot scratchpad only; the audit grant-state screenshot predates the review round that moved grant states onto `treehouseDelegationStates`; the closing-round audit screenshot is on the final source) | `group_tab.test.mts` (5 plus 1 review test; RED 5/5, review RED 1/1); since the review round a grant's usability is checked by a signed post the judge honors, and lapsed and never-honored grants have a Core fixture. Audit listed the revoked grant and the not-counted op with `revoked_capability`, and `--show founder` printed the same independently (`docs/treehouse-mobile/evidence/m1b7_audit_revoked_not_counted.png`); Export wrote a 5-frame file; foreground pull of ops authored while backgrounded (`/private/tmp/claude-501/-Users-nicholas-develop-lattice/7ca0f07f-6bd2-42cc-82d3-4b6ed54121d7/scratchpad/m1b7_02_foreground_pull.png`, scratchpad only); recovery rerun (`docs/treehouse-mobile/evidence/m1b7_history_invalid_recovery.png`); closing round: Verify & audit after a post on the final source (`docs/treehouse-mobile/evidence/m1_close_audit.png`). Not seen on a device: audit screen in dark mode or at large text, the final Safety wording, `lapsed`/`not_usable` states |
 | M1 exit check (public demo relay, browser starter) | done, Sim comparison open (the exit criterion's "results equal to Sim" is not met; browser-side edit and delete not exercised; offline period by Pause sync, not a network cut; reference is lattice-client `observeTreehouse`, which the phone and the browser also use, so only the app's sync, store, outbox and timeline wrapper were checked independently) | Simulator | 2026-11-30, iPhone 17 Pro iOS 26.5 dev build (Metro `--clear`, no `CI`, demo origin unset = public relay) as demo-founder; `clients/lattice-browser-starter` from this branch under Vite as demo-neighbor, dialling `wss://lattice-demo-wss.fly.dev` directly. Phone to browser and browser to phone with no manual sync (operator's account; stills cannot show it); phone paused, both posted, resume converged with "Arrived later" on the phone; phone edit and delete reached the browser. `test/support/m1_exit_observe.mts` pulled the relay's Space and Thread frames at five beats and its order, authors, text, edit and tombstone matched both screens, 0 not counted; ids matched the browser's 10-character prefixes, the phone shows no ids on the thread screen (matched by unique marker text), and the phone's Verify & audit showed Thread 10 ops with frontier `BoUXAA9hs9uJ…` (the observer's tombstone op id prefix), Matches relay Yes, every entry counts (`m1_exit_11_phone_audit.png`), and Space 5 ops, Matches relay Yes, every entry counts (`m1_exit_12_phone_audit_space.png`, taken after the run on the same app session). No screenshot shows the browser's relay address (its banner reads "Plaintext Loopback Relay"); that it dialled the public relay is inferred from matching ids and generations (`docs/treehouse-mobile/evidence/m1_exit_comparison.txt`, `m1_exit_10_browser_snapshot.yml`, `m1_exit_*.png`; there is no `m1_exit_06` or `m1_exit_09`) |
-| M2.0 public demo relay access for device keys | done (Core; the own-key choice on a simulator against a local demo-admission relay, 2026-11-30; never against the public relay on a simulator or device) | Core (public relay); Simulator (local demo-admission relay only) | Simulator pass 2 beat A (`docs/treehouse-mobile/evidence/sim2_record.md`): fresh install, "This phone's key", onboarding, join through the in-app ceremony with the demo-founder admin, post, one logged re-admit line after a relay restart (untested logging), second post, observer 0 not counted. Core: `demo_admission.test.mts` 14/14 (pure; review round 1 adds terminal refusals, ensure backoff, the loopback alias, the realm choice and `admitFor`; round 2 adds bounded replies, the retry-after cap and the honest status lines), `demo_own_key.test.mts` 4/4 (local `scripts/demo_relay_node.exs` relay: refused until admitted; a fresh key joins through the ceremony, dials `demo-key-…` while the saved Group keeps `j-00`, posts, judged by an observer; one re-admit after a relay restart; `read_only` after the 32 KiB budget with no admit loop), `loopback_demo.test.mts` 4/4, `npm run demo:own-key` (Log) |
+| M2.0 public demo relay access for device keys | done (Core; the own-key choice on a simulator against a local demo-admission relay, 2026-11-30; never against the public relay on a simulator or device) | Core (public relay); Simulator (local demo-admission relay only) | Simulator pass 2 beat A (`docs/treehouse-mobile/evidence/sim2_record.md`): fresh install, "This phone's key", onboarding, join through the in-app ceremony with the demo-founder admin, post, one logged re-admit line after a relay restart (untested logging), second post, observer 0 not counted. Core: `demo_admission.test.mts` 14/14 (pure; review round 1 adds terminal refusals, ensure backoff, the loopback alias, the realm choice and `admitFor`; round 2 adds bounded replies, the retry-after cap and the honest status lines), `demo_own_key.test.mts` 4/4 (local `scripts/demo_relay_node.exs` relay: refused until admitted; a fresh key joins through the ceremony, dials `demo-key-…` while the saved Group keeps `j-00`, posts, judged by an observer; one re-admit after a relay restart; `read_only` after the 32 KiB budget with no admit loop), `loopback_demo.test.mts` 4/4, `npm run demo:own-key` (Log); rows 674, 734, 732 (2026-12-25, Core only) tighten its reply, host and download bounds |
 | Row 641 Start a group on the demo testbed (demo builds only) | done (Core) (never seen on a simulator, a device or the hosted relay; release `expo export` not run) | Core (local `scripts/demo_relay_node.exs` with demo admission and slots) | `demo_start_group_unit.test.mts` 13/13 (fake relay and connector: reply checks, status mapping, frames and no secret in the record, read_only then Continue, Cancel window, SQLite round-trip, Choose and launch facts, the Start route after the reconnect, the Group opened whole with sync paused, Trust revisited after a finished start), `demo_start_group.test.mts` 8/8 (crash at every step before and after its save, one group and two claims; land, post, join, observer; full pool, full_after_space, no slots; manifest key refused; claimant re-admits), `enrollment_commands.test.mts` chained grant both ways, `demo_fence.test.mts` slot literals and copy fenced, `npm run demo:start-group` (Log) |
 | Row 625 relay-loss beat (AF-1 demo of the mechanism) | done at Simulator (2026-11-30, simulator pass 2 beat B: two simulators, local relay, the own-key member sent its copy, a fresh install pulled everything; the relay comparison was shown by the card's Check lines, Verify & audit's Matches relay was not opened after the wipe; the wipe kept the same routes and relay key, so R16 (a relay with a new identity) stays open; hosted CI not recorded) | Simulator | `docs/treehouse-mobile/evidence/sim2_record.md` beat B: Check "the relay has 0 of this phone's 7" on both routes, "Sent 14. The relay now holds everything this phone holds.", a second Check says nothing to send, a fresh install of the other simulator shows all three posts; the observer's frame ids before the wipe and after the reseed are identical (shared judge, not `Lattice.Sim`). Core: `relay_reseed.test.mts` (review round 1: every route rechecked before its result, backgrounding stops a send and the feed link's stop closes the copy socket, a failed last advertise keeps the typed stop) and `npm run demo:relay-loss` (RELAY_LOSS_DEMO OK) |
 | M2.1 Onboarding (joiner side) | done (Keychain key-creation failure not induced; the key-unavailable card is typechecked only, its launch stage Core; admin-side screens are M2.4) | Simulator | `onboarding.test.mts` 3/3, `keychain_custody.test.mts` 5/5. iPhone 17 Pro, iOS 26.5, dev build with `EXPO_PUBLIC_TREEHOUSE_DEMO=0`: Welcome, Trust card, Create key, Choose, Join (`docs/treehouse-mobile/evidence/m2_1_welcome.png`, `m2_1_trust_card.png`, `m2_1_choose.png`). The install was not fresh (reinstall refused, see Log), but it held no device key, so onboarding ran from Welcome. Since the M2 exit run (2026-11-30) the same screens ran on a fresh install (`simctl uninstall`, Keychain reset, install) on C6AA2B68 (`docs/treehouse-mobile/evidence/m2_exit_01` to `_04`) |
@@ -73,11 +73,12 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 
 | Gap | Effect | Tracked in |
 |---|---|---|
+| Row 732: the capped demo download has not run on a phone | that React Native delivers progress as the body arrives and that abort stops the native download are read from its source, not observed; admit and claim replies on a runtime without a body stream are still buffered before the size check | row 732 |
 | G-1 relay admits only manifest realms | option (b) is built as demo scaffolding (server row 621, phone row 632; Core, and on a simulator against a local demo-admission relay in simulator pass 2): on a demo-admission relay a self-made key admits itself and joins; a relay without admission still refuses it, and (c), relay access derived from the Space log, is open. Re-admission matches shell-kit's refusal text (`unauthenticated`), not a typed reason; `read_only` cannot say which bound was hit | 05 |
 | Row 638: a referenced Thread this phone never holds | removeMember and changeModerator refuse `thread_not_available` while any Thread the Space references is not held with frames, and the Person screen hides Remove and Make moderator; if that Thread can never be pulled (no route, relay lost it), the block is permanent and "Sync and try again" does not help | row 638 follow-up |
 | Row 625: stale "On relay" marks after a relay loss | `acked` never shrinks, so after a relay wipe this phone's posts still read "On relay" until the relay holds them again; fixing it means changing shell-kit's ack semantics | row 625 follow-up |
 | Row 625: Re-sync against an emptied relay | Re-sync opens a fresh store that verifies as empty and saves its pointer, so the person sees an empty group while the old store stays on disk untouched; the relay-loss copy never points to Re-sync | row 625 follow-up |
-| Row 625: read_only is ambiguous | the phone cannot tell "no submit access" from "demo budget used up" or "relay full"; with nothing accepted in this run the line now names all three (review round 1), so it is no longer wrong, only vague | row 625 follow-up (a typed relay reason needs an apps/ change) |
+| Row 625: read_only is ambiguous | the phone cannot tell "no submit access" from "demo budget used up" or a demo ceiling; with nothing accepted in this run the line names the possibilities (review round 1). A log at the relay's general entry or byte cap answers `log_full` instead (row 803) | row 625 follow-up (typed reasons for the demo refusals) |
 | Row 625: own-key demo budget | under "This phone's key" the 32 KiB budget per admitted key stops a larger reseed part way (`read_only` after some accepted); honest, but not a full reseed | row 625 |
 | Row 625: a stale copy reseeds a smaller set | a phone that missed ops sends what it holds and cannot know it is not the whole history; the copy says so and never claims completeness | Plan 177 AF-1 |
 | Row 758: someone who admitted others can't be removed | a newcomer's General grant is chained from the admin who admitted them, so removing that admin later is refused `grant_has_dependents`; and an admin whose own General access is missing or leased is refused `thread_key_unavailable` for a recipient that needs a new grant | row 814 |
@@ -133,7 +134,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Copy has no visible acknowledgement | only the screen reader hears "Copied" | M3 |
 | Demo role not persisted across launches | the app comes back as the first demo role (labelled "Started this group" since the closing round, "Founder" before) after a relaunch (dev only) | M1b |
 | Expo patch versions behind SDK 58.1 | `npx expo install --check` (2026-11-30, after the ERESOLVE fix) asks for expo ~58.1.0, expo-file-system ~58.0.15 and expo-router ~58.0.33; react and react-dom are not flagged. Not changed in the CI fix, because moving expo needs a dev-build rebuild and a simulator rerun | M1b |
-| Audit relay comparison is a last-result flag | closed in part in the closing round: a Core test now syncs against the local BEAM relay and checks Matches relay Yes, the frontier against the relay's ids, and that a local post or a non-live route no longer reads Yes (`comparisonCurrent`, "Changed since the last comparison"); a No is never softened. shell-kit keeps `matchesRelay` across a failed sync (its `forget` clears refusals only), so the app can only infer staleness from the route being live with nothing pending; a remote change since the last completed sync on a still-live route is not detected | M1b, lattice-shell-kit |
+| Audit relay comparison is a last-result flag | a Core test syncs against the local BEAM relay and checks Matches relay Yes and the frontier against the relay's ids. Since rows 658 and 659, Yes needs a comparison completed on the current feed subscription over as many frames as are held; a No is never softened. Yes still means at the last completed comparison: a change on the relay before the next hint or poll is not seen. The Tauri panel still reads the retained `matchesRelay` | M1b, lattice-shell-kit |
 | Review-round strings not seen on a device | the Archive hint, the copy-failed line and the export write-failed line changed after the simulator runs; the Android export (text as `message`) never ran | M3 |
 | Judge allows `archive_thread` after an archive | a Core test pins it; Thread info hides Archive on `timeline.archived` instead | lattice-client |
 | No successor link or rollover | the Thread replica records no successor; Continue in a new thread and the near-threshold prompt need G-2 | 05 |
@@ -203,6 +204,192 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 ## Log
 
 Newest first.
+
+### 2026-12-25 · perf(shell-kit): an idle route sync reads the relay id list once
+
+- `syncRoute` read the relay's whole id list three times and pulled once even with nothing new. It now reuses the
+  opening list, skips the pull when every listed id is held, and reads a closing list only after it sent a frame or
+  retained one. No wire change and no change to `carrier.ts`.
+- A match on a caught-up route is now judged on the opening list, read by that same sync. An op the relay gains after
+  that list waits for the next hint or poll.
+- Bytes for one route sync on a model relay (read and relay requests, not the Elixir server, no handshake or TLS):
+  nothing new 92,206 to 23,053 at 500 ops, 184,206 to 46,053 at 1,000, 2,676,235 to 184,845 at 4,000; one unsent op
+  about 2x at 500 and 1,000 and 7x at 4,000; one incoming op about 1.3x, 1.3x and 1.07x.
+- Ran: tauri-shell `test/sync.ts` and `test/feed.ts` (the new caught-up case fails on the previous `sync.ts`), full
+  tauri-shell `npm test`, mobile Core, both typechecks and the shell-kit boundary check. Tier: Core; no simulator run.
+
+### 2026-12-25 · fix(treehouse): publish route state as it changes and keep one feed per route (rows 658, 659, 662)
+
+- Review of the entries below. A reconfigure now publishes its cleared state at once, not when the old sync ends;
+  overlapping reconfigures run one after another, so one feed per route survives, and a stop meanwhile starts nothing.
+  A subscription that closes ends its comparison where the close is first seen, and every completed route sync is
+  published when it settles, matching or not. A sync of an older route set no longer writes its failure into the new one.
+- Changed premise in `relay_status.test.mts`: a completed Space sync stamps the last sync time even if the Thread then
+  fails or finishes late. Those tests now advance the clock at the Thread step and check it stamps nothing.
+- Ran: `relay_status.test.mts` (26 of 26; 12 fail on the previous `feed.ts`); seven single mutations of `feed.ts`
+  each fail at least one test. The Core suite three times: 639 of 640, then 640 of 640, then 642 of 642 with the last two tests. The
+  one failure was `demo_own_key` (three admit POSTs where two are allowed); it did not recur, and ten runs of that file,
+  five on each `feed.ts`, logged one POST each, so its cause is not established. `tsc --noEmit`; shell-kit typecheck and
+  boundary check; Tauri shell and browser starter typecheck and tests. Tier: Core. Not run: Simulator, device; the
+  production `createFeedRelayLink` over a real socket.
+- Not covered: the state shown after going offline.
+
+### 2026-12-25 · fix(treehouse): publish each relay outcome and keep the last failure (rows 658, 659, 662)
+
+- Review of the entries below. A failed or unmatched route sync now reaches the screen at once, not when the other
+  routes of a Sync now finish, and the Thread sync that follows a Space pull publishes its success. A reconfigure
+  drops the old route state before anything can publish it, so it no longer moves the last sync time. A failed route
+  still reads "Connected, last sync failed" after sync is paused and resumed or the routes are saved again, until a
+  sync of it completes; the session holds that, so a relaunched app starts without it. A stopped shell-kit snapshot
+  now lists the refusals that its counts use.
+- Ran: `relay_status.test.mts` (the seven new tests failed before the change; 19 of 19 after), the Core suite (635 of
+  635), `tsc --noEmit`; shell-kit typecheck and boundary check; Tauri shell and browser starter typecheck and tests.
+  Tier: Core. Not run: Simulator, device; the production `createFeedRelayLink` over a real socket.
+
+### 2026-12-25 · test(treehouse-mobile): cover the comparison reset on a new subscription (row 658)
+
+- Test only; no source change. Review found that removing the comparison reset at subscribe left the Core suite green.
+  A test now records a comparison while the Thread is reconnecting (the fake feed link can hold a connect) and checks
+  that the new subscription starts without it, and that a route that is not live does not stamp. A second test checks
+  that a state with no new comparison leaves the last sync time where it was.
+- Ran: nine single-line mutations of the comparison and stamp guards against `relay_status.test.mts`, each failing at
+  least one test; the Core suite (628 of 628); `tsc --noEmit`. Shell-kit, Tauri shell and browser starter: not run,
+  their files are unchanged. Tier: Core.
+
+### 2026-12-24 · fix(treehouse): report a stopped link as idle after an in-flight sync (rows 658, 659)
+
+- Review of the two entries below. Going to the background or offline during a Sync now left the screen showing a live,
+  compared link: the sync resolved with the stopped controller's retained state and the session applied it. A stopped
+  shell-kit controller now reports idle with no comparison, and the session reads the link's current state after a sync,
+  so a sync begun before a restart cannot replace the new link's state either.
+- Correction to the entry below: its pause and resume test did not guard the module-wide comparison number (it passed
+  with a per-controller one). It now asserts the number and fails under that change. A new test covers a Thread whose
+  sync ends in the Space pre-sync.
+- Ran: `relay_status.test.mts` (the three stop and restart tests failed before the change), the Core suite (626 of 626),
+  `tsc --noEmit`; shell-kit typecheck and boundary check; Tauri shell and browser starter typecheck and tests. Tier: Core.
+  Not run: Simulator, device; the production `createFeedRelayLink` over a real socket with a stop during a sync.
+
+### 2026-12-24 · fix(treehouse-mobile): show a failed sync on the Relay card (row 662)
+
+- A route whose subscription is up but whose last sync failed now reads "Connected, last sync failed" on the Relay
+  card instead of "Connected", until a sync completes. The pills on this and other screens still say Live.
+- Ran: `relay_status.test.mts` (the row words failed before the change), the Core suite, `tsc --noEmit`. Tier: Core.
+  Not run: Simulator, device; the words have not been seen on screen.
+
+### 2026-12-24 · fix(treehouse): record what each relay comparison covered (rows 658, 659)
+
+- Matches relay could read Yes before the first sync of a reconnected subscription, and after frames were pulled
+  without a completed comparison; the last sync time moved on a failed Sync now. shell-kit now records each completed
+  comparison (`comparison`: a new number and the frame count) for the current subscription and marks a failed sync.
+  The audit says Yes only over as many frames as are held, and the session stamps only on a new comparison. The check
+  that read route messages for "Sync failed" is gone, so a match with no comparison is never current. `matchesRelay`
+  and `message` keep their meaning for the Tauri shell and the browser starter.
+- Ran: `relay_status.test.mts` (five of its six tests failed before the change; the pause and resume one guards it),
+  the Core suite, `tsc --noEmit`; shell-kit typecheck and boundary check; Tauri shell and browser starter typecheck
+  and tests. Tier: Core. Not run: Simulator, device.
+
+### 2026-12-24 · test(treehouse-mobile): carry a legacy unsent post through the retried connect (row 662)
+
+- The retried connect after a failed first store open now starts from an M0 snapshot with an unsent post: the post is
+  carried into the Thread, waits to be sent, and the snapshot is unchanged. The test name already said "carries over";
+  it passed no snapshot. Coverage only, no product change; it passed at once.
+- Ran: that test alone in `app_session.test.mts`. Tier: Core. Not run: Simulator, device.
+
+### 2026-12-25 · test(803): the full-log line is asserted by its difference
+
+- Tests only: the Send copy and Start a group cases check that the full-log line differs from the `read_only` one.
+- Covered by the full Core run on the finished branch (620 of 620). Tier: Core. Not run: Simulator, device.
+
+### 2026-12-25 · fix(787): name a step refused for its size
+
+- When authoring refuses a step as `op_too_large`, the app says it is too large; nothing is signed or sent.
+- Covered by `command_denials.test.mts` and `strings.test.mts`, in the full Core run on the finished branch (620 of 620).
+  Tier: Core. Not run: Simulator, device.
+
+### 2026-12-24 · docs(803): record the Core run for the full-log change
+
+- The Core suite on the finished branch: 619 tests, 584 pass, 35 fail, each with `carrier peer error: unavailable`
+  from the local relay while the machine's load average was above 100. The three files that failed (`app_session`,
+  `join_discard`, `people_two_phones`) pass when run alone (63 of 63). `tsc --noEmit` clean. Tier: Core. Not run:
+  Simulator, device.
+
+### 2026-12-24 · feat(803): a full log has its own reason on the client
+
+- `log_full` stops submission like `read_only` (shell-kit), shows My posts as stopped, and gives Send copy and Start a
+  group their own line: "The relay's log is full. What it already took stays." This phone's key state is unchanged.
+  The server does not send it yet in this commit.
+- Ran: the new cases failed first (3 of 3), then passed; `tsc --noEmit`; shell-kit `typecheck` and `check`. The
+  real-relay cases of `relay_reseed` are left to the full Core run. Tier: Core. Not run: Simulator, device.
+
+### 2026-12-24 · test(803): record what a client does with a relay refusal it does not know
+
+- A characterization before the relay starts saying `log_full`: with an unknown reason the route fails, one relay call
+  is made per sync, nothing is acked, the outbox is kept and the pulled frames are kept. It passed before any source
+  change.
+- Ran: that test in `thread_timeline.test.mts`. Tier: Core. Not run: Simulator, device.
+
+### 2026-12-24 · ci(treehouse-mobile): scan the release bundle for demo literals (row 692)
+
+- Added `npm run export:fence`: `expo export` for iOS with a cleared Metro cache, then
+  `test/support/export_fence.mts` over `_expo/static/js`. It fails on a demo or self-check literal,
+  on a missing bundle and when the known app string is absent. The `Treehouse mobile core` job runs
+  it with both demo variables empty.
+- Ran: the fence on the clean bundle (ok); the same with `EXPO_PUBLIC_TREEHOUSE_DEMO=1` (failed,
+  naming four demo literals). The self-check literals sit behind `__DEV__`, so that control does not
+  reach them; a `--dev --no-bytecode` export showed all nine literals. The scanner tests use fixtures.
+- Review follow-up (2026-12-25): the fence requires the iOS bundle that `metadata.json` names, with the
+  known app string in that bundle, and each run exports into a directory of its own, removed afterwards.
+  Tests run `npm run export:fence` as written, with a stub `expo`. The named bundle must also lie
+  under the iOS output directory once its path is resolved.
+  A bundle reached through a link fails too.
+- Proves the iOS JavaScript bundle only: not Android, a device or the Simulator. The hosted step has
+  not run. Tier: Core.
+
+### 2026-12-25 · perf(treehouse-mobile): give up the JS thread while verifying held history
+
+- With the polyfilled SHA-256 the app uses on Hermes, every await in `verifyHeld` was a microtask, so checking the
+  whole history on open was one JS task. It now waits on a 0 ms timer once about 16 ms have passed. Verdicts are the
+  same.
+- Other work can now run during a check, so a pull merge re-checks after it: a close (also with a reopen) writes
+  nothing, and frames saved meanwhile (a post, another merge) are checked together with the pulled ones before the
+  write. Merges run one at a time until each write settles, so two of them are always checked together. A post
+  still being saved when the check ends is not part of it (the old code had a similar window). Each
+  save during a check repeats the check. A merge still commits when the app goes to the background, as before.
+- Node 22 user CPU, Hermes hash shape, cold check: longest block about 560 ms to 20 ms at 300 posts and about
+  3.3 s to 80 ms at 2,000. Total CPU about the same. The warm check (pull) is mostly unchanged, and the judge after
+  the frames is still one block. New `test/core/verify_yield.test.mts`. `tsc --noEmit` clean; `npm test` 615/621 on a loaded Mac: the six in
+  `ceremony_saga.test.mts` failed in setup (local relay `unavailable`) and pass 6/6 alone. Core only: not run on Hermes or a device,
+  so the timer delay per yield there, and so the total open time, is unmeasured.
+
+### 2026-12-25 · fix(treehouse-mobile): a phone takes demo downloads uncompressed (row 732)
+
+- On React Native the reader sends `Accept-Encoding: identity` and `Cache-Control: no-cache`, and refuses a 2xx reply
+  still encoded at its headers, because Android counts progress on compressed bytes. A browser gets no header, and the
+  URL is left as written (the demo servers send `no-store`). Ran: `demo_fetch_bounds.test.mts` with a fake
+  XMLHttpRequest. Tier: Core. Not run: Simulator, any Android device.
+
+### 2026-12-25 · fix(treehouse-mobile): demo downloads are taken as bytes, not text (row 732)
+
+- The XMLHttpRequest reader takes an arraybuffer: the cap counts received bytes and the finished body is decoded
+  strictly, where text mode can leave bytes out. It sends no request header (a query keeps caches out), so a browser
+  does not preflight it. Ran: `npm run test:core`, `tsc --noEmit`, fake XMLHttpRequest only. Tier: Core. Not run:
+  Simulator, device.
+
+### 2026-12-25 · fix(treehouse-mobile): cap demo manifest and seed downloads while receiving (row 732)
+
+- Where XMLHttpRequest exists, these two downloads go through it and abort at the first progress event past the cap
+  (received UTF-8 bytes too, because Android reports a `loaded` that does not grow). Ran: `demo_admission.test.mts`,
+  `demo_fetch_bounds.test.mts` with a fake XMLHttpRequest, `tsc --noEmit`. Tier: Core. Not run: Simulator, device.
+
+### 2026-12-25 · fix(treehouse-mobile): stricter demo route host check (row 734)
+
+- `routesOnOrigin` names no host for an authority holding `@` or a backslash, so the manifest check no longer needs its
+  own copy of that rule. Ran: `demo_admission.test.mts`, `demo_fetch_bounds.test.mts`, `tsc --noEmit`. Tier: Core. Not run: Simulator, device.
+
+### 2026-12-25 · fix(treehouse-mobile): tighten demo admission limits (row 674)
+
+- Admit and claim replies are bounded in UTF-8 bytes. A 429 hold now counts from the reply. A caller that joins a
+  lookup which found no key looks once more. Ran: `demo_admission.test.mts`, `demo_fetch_bounds.test.mts`, `tsc --noEmit`. Tier: Core. Not run: Simulator, device.
 
 ### 2026-12-23 · fix(treehouse-mobile): never turn a paused sync on to leave a Group (rows 666, 635, 733)
 

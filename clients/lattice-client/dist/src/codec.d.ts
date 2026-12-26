@@ -79,6 +79,8 @@ export declare function verifyCarrierOp(frame: CarrierOpFrame, verifier: Verifie
  * name type are checked here: the BEAM refuses the whole batch for a malformed atom term.
  */
 export declare function assertWireVocabularyTerm(term: unknown, depth?: number): void;
+/** Whether `authorCarrierOp` refused because the signed frame would be over the relay's limit. */
+export declare function isCarrierOpTooLarge(error: unknown): boolean;
 export declare function authorCarrierOp(input: AuthorCarrierOpInput): Promise<CarrierOpFrame>;
 export declare function canonicalBytesForCarrierDelegation(delegation: CarrierDelegationCore): Uint8Array;
 /** Canonical policy-id preimage shared with `Lattice.Authority.SuccessionCertificate`. */

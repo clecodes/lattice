@@ -267,6 +267,11 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
   let myKey: string | null = null;
   let lastSyncMs: number | null = null;
   let lastSyncMark = "";
+  /**
+   * Routes whose last sync failed (row 662). Held here because a restarted or reconfigured link has no outcome
+   * to report until its first sync ends.
+   */
+  const failedRoutes = new Set<string>();
   const views = new Map<string, { count: number; view: ReplicaView }>();
   /** Per Thread: the inputs its timeline was last projected from, so an untouched thread is not re-projected. */
   const timelineInputs = new Map<string, { view: ReplicaView; outbox: number; acked: number; route: string; read: ReadonlySet<string>; key: string | null; timeline: ThreadTimeline }>();
@@ -279,6 +284,40 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
   const subscribers = new Set<{ select: (m: ReadModels) => unknown; listener: (v: unknown) => void; last: unknown }>();
 
   const productOf = (replica: string) => store.replicas().find((r) => r.replica === replica)?.product;
+
+  let merging: Promise<unknown> = Promise.resolve();
+
+  /** Checks the held set with `pulled` in it, then writes. `at` is the generation the merge was asked in. */
+  const mergeChecked = async (at: number, replica: string, pulled: Parameters<SessionHost["mergeSync"]>[1], acked: string[]): Promise<boolean> => {
+    if (at !== generation) throw new Error("session_closed");
+    if (!history.ok) throw new Error("history_invalid");
+    // The check yields, so a command or close() can run before it ends.
+    const heldFrames = () => store.replicas().reduce((n, r) => n + (store.profile(r.replica)?.frames.length ?? 0), 0);
+    for (;;) {
+      const current = store.profile(replica);
+      const product = productOf(replica);
+      if (!current || !product) throw new Error("unknown_replica");
+      // Deduplicated within the pulled batch too (closing review, Neon), as the store's own mergeSync does: a
+      // repeated id must not make the candidate fail verifyHeld's unique-id check and stall the route.
+      const ids = new Set(current.frames.map((f) => f.id));
+      const added = pulled.filter((f) => !ids.has(f.id) && (ids.add(f.id), true));
+      const candidate = {
+        frames: [...current.frames, ...added],
+        outbox: current.outbox,
+        acked: [...new Set([...current.acked, ...acked])],
+      };
+      const checked = heldFrames();
+      const verdict = await verify(
+        store.replicas().map((r) => ({ ...r, profile: r.replica === replica ? candidate : store.profile(r.replica) })),
+        verifier,
+      );
+      if (at !== generation) throw new Error("session_closed");
+      // Frames are only ever added: a higher count means more were saved during the check, so check them too.
+      if (heldFrames() !== checked) continue;
+      if (!verdict.ok) throw new Error(verdict.reason);
+      return store.mergeSync(replica, pulled, acked);
+    }
+  };
 
   const host: SessionHost = {
     maxRoutes: MAX_ROUTES,
@@ -295,26 +334,13 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     },
     // A pull is retained only if the held set would still verify with it (as the Tauri shell's mergeSync
     // runs verifyProfile first): held frames are never deleted, so a bad pull must not reach the store.
-    async mergeSync(replica, pulled, acked) {
-      if (!history.ok) throw new Error("history_invalid");
-      const current = store.profile(replica);
-      const product = productOf(replica);
-      if (!current || !product) throw new Error("unknown_replica");
-      // Deduplicated within the pulled batch too (closing review, Neon), as the store's own mergeSync does: a
-      // repeated id must not make the candidate fail verifyHeld's unique-id check and stall the route.
-      const ids = new Set(current.frames.map((f) => f.id));
-      const added = pulled.filter((f) => !ids.has(f.id) && (ids.add(f.id), true));
-      const candidate = {
-        frames: [...current.frames, ...added],
-        outbox: current.outbox,
-        acked: [...new Set([...current.acked, ...acked])],
-      };
-      const verdict = await verify(
-        store.replicas().map((r) => ({ ...r, profile: r.replica === replica ? candidate : store.profile(r.replica) })),
-        verifier,
-      );
-      if (!verdict.ok) throw new Error(verdict.reason);
-      return store.mergeSync(replica, pulled, acked);
+    // One merge at a time, until its write settles: a frame count cannot see a write still queued in the store, so
+    // two merges could each pass alone and leave a set nobody checked together.
+    mergeSync(replica, pulled, acked) {
+      const at = generation;
+      const run = merging.then(() => mergeChecked(at, replica, pulled, acked));
+      merging = run.catch(() => undefined);
+      return run;
     },
     signer(): CarrierSigner {
       if (myKey === null) throw new Error("identity_unavailable");
@@ -334,18 +360,24 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
   };
 
   /**
-   * Stamp a completed sync: every route is live and has compared with the relay (matchesRelay is a result,
-   * true or false), and either some route's relay result (match, acknowledged count, generation) moved, or
-   * `completed` says a syncNow just finished. An offline post changes only the pending count, so it never
-   * stamps; a route that is reconnecting keeps its last result but is not a completed sync.
+   * Stamp a completed sync: every route is live with a comparison on its current subscription, and some route
+   * recorded a new one. A failed sync and a reconnect drop the comparison, so neither stamps; nor does an
+   * offline post, which records none.
    */
-  const stampSync = (state: FeedState, completed = false): void => {
+  const stampSync = (state: FeedState): void => {
     if (!state.configured || state.routes.length === 0) return;
-    if (state.routes.some((r) => r.matchesRelay === null || r.connection !== "live")) return;
-    const mark = JSON.stringify(state.routes.map((r) => [r.replica, r.matchesRelay, r.acked, r.generation]));
-    if (mark === lastSyncMark && !completed) return;
+    if (state.routes.some((r) => !r.comparison || r.connection !== "live")) return;
+    const mark = JSON.stringify(state.routes.map((r) => [r.replica, r.comparison!.seq]));
+    if (mark === lastSyncMark) return;
     lastSyncMark = mark;
     lastSyncMs = ports.clock.now();
+  };
+
+  const rememberFailures = (state: FeedState): void => {
+    for (const r of state.routes) {
+      if (r.syncFailed === true) failedRoutes.add(r.replica);
+      else if (r.syncFailed === false) failedRoutes.delete(r.replica);
+    }
   };
 
   const build = (state: FeedState, previous: ReadModels | null): ReadModels => {
@@ -363,8 +395,9 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
       const profile = profiles[view.replica];
       const route = routeOf(view.replica);
       const read = local.readIds(view.replica);
-      // First-seen times are written with the frame, so a grown view covers them.
-      const inputs = { view, outbox: profile?.outbox.length ?? 0, acked: profile?.acked.length ?? 0, route: JSON.stringify(route), read, key: myKey };
+      // First-seen times are written with the frame, so a grown view covers them. A timeline does not read the
+      // comparison, which is new after every completed poll.
+      const inputs = { view, outbox: profile?.outbox.length ?? 0, acked: profile?.acked.length ?? 0, route: JSON.stringify(route && { ...route, comparison: undefined }), read, key: myKey };
       const cached = timelineInputs.get(view.replica);
       if (
         cached &&
@@ -438,7 +471,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
       status,
       group: projectGroupSummary({ space, myKey }),
       linkStatus: projectLinkStatus({
-        feed: state,
+        feed: { ...state, routes: state.routes.map((r) => ({ ...r, syncFailed: failedRoutes.has(r.replica) })) },
         space: space?.replica ?? null,
         syncEnabled: local.setting("syncEnabled"),
         waiting,
@@ -476,7 +509,10 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
 
   /** Recompute every read model from its inputs, keeping each unchanged one identical, then publish. */
   const recompute = (linkState?: FeedState): void => {
-    if (linkState) stampSync(linkState);
+    if (linkState) {
+      stampSync(linkState);
+      rememberFailures(linkState);
+    }
     const next = build(linkState ?? models.link, models);
     if (next === models) return;
     models = next;
@@ -702,10 +738,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
     syncNow: () =>
       whenOpen(async () => {
         const outcome = await linkCommands.syncNow(linkCtx);
-        if (outcome.ok) {
-          stampSync(outcome.value, true);
-          recompute(outcome.value);
-        }
+        if (outcome.ok) recompute(link.state());
         return outcome;
       }),
     // `backgrounded` is set before the first await (whenOpen runs the callback at once while open), so a running
@@ -714,10 +747,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
       whenOpen(async () => {
         backgrounded = false;
         const outcome = await linkCommands.foreground(linkCtx);
-        if (outcome.ok) {
-          stampSync(outcome.value, true);
-          recompute(outcome.value);
-        }
+        if (outcome.ok) recompute(link.state());
         return outcome;
       }),
     background: () =>
@@ -725,7 +755,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
         backgrounded = true;
         backgroundEpoch++;
         const outcome = await linkCommands.background(linkCtx);
-        if (outcome.ok) recompute(outcome.value);
+        if (outcome.ok) recompute(link.state());
         return outcome;
       }),
     exportSpaceFrames: () => whenOpen(() => exportSpaceFramesCommand(store)),

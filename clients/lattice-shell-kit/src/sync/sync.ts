@@ -40,11 +40,11 @@ export interface RouteSyncResult {
   replica: string;
   /** Frames newly retained from the relay by this sync. */
   pulledFrames: number;
-  /** Locally authored frames the relay made durable (accepted, or listed by a fresh advertise). */
+  /** Locally authored frames the relay made durable (accepted, or listed by this sync's advertise). */
   ackedSubmissions: number;
   accepted: string[];
   /**
-   * Frames this sync submitted that the relay quarantined, minus any the closing advertise lists. Like
+   * Frames this sync submitted that the relay quarantined, minus any the closing list names. Like
    * `rejected`, an entry naming an id the round did not submit is ignored.
    */
   quarantined: [string, string][];
@@ -63,13 +63,18 @@ export interface RouteSyncResult {
   /** The relay kept rate-limiting and the retry bound ran out; pending is left for the next sync. */
   rateLimited: boolean;
   /**
-   * The relay answered a submit with `unavailable` or `read_only`: submission stopped at that frame for this
+   * The relay answered a submit with `unavailable`, `read_only` or `log_full`: submission stopped at that frame for this
    * sync (the pull half and every earlier ack are kept), and the next sync offers it again.
    */
   submitStopped: { id: string; reason: string } | null;
-  /** Local ids equal the relay's advertised ids after the sync. Never labelled peer convergence. */
+  /**
+   * Local ids equal the relay's advertised ids: the closing list, or the opening list when this sync sent and
+   * retained nothing. Never labelled peer convergence.
+   */
   matchesRelay: boolean;
   relayIdCount: number;
+  /** Frames held when `matchesRelay` was judged. Held histories only grow, so the count names what was compared. */
+  heldFrames: number;
 }
 
 export type RouteOutcome =
@@ -108,6 +113,35 @@ function bounded(connection: RelayConnection, ms: number): RelayConnection {
     },
   });
 }
+
+/**
+ * The connection as the exchange rounds use it. An id list names every op on the relay, so the first round
+ * reads the list the sync opened with, and a pull is sent only when the round's list names an op not held.
+ * `sent()` tells whether any frame went to the relay.
+ */
+function sparing(client: RelayConnection, opening: string[]) {
+  let unread: string[] | null = opening;
+  let listed = opening;
+  let sent = false;
+  const rounds: CarrierSyncClient & CarrierRelayClient = {
+    async advertise() {
+      listed = unread ?? (await client.advertise());
+      unread = null;
+      return listed;
+    },
+    async pull(have) {
+      const held = new Set(have);
+      return listed.every((id) => held.has(id)) ? [] : client.pull(have);
+    },
+    push: (ops) => client.push(ops),
+    relay(op) {
+      sent = true;
+      return client.relay(op);
+    },
+  };
+  return { rounds, sent: () => sent };
+}
+
 /** One relay token refills in about 83 ms, so a sleeping retry always earns progress when the relay is healthy. */
 const STALL_SLEEP_MS = 250;
 const MAX_STALLS = 40;
@@ -153,8 +187,8 @@ export async function syncRoutes(
 /**
  * One verified sync of one replica route. Pulled frames are retained only as a dependency-closed set
  * through `mergeSync` (one CAS commit with their acks). Locally authored frames are submitted one at a
- * time; an id enters `acked` only after the relay's persisted report (accepted) or a fresh advertise that
- * lists it. The quarantined, rejected and pending buckets never ack; each id is submitted at most once per
+ * time; an id enters `acked` only after the relay's persisted report (accepted) or an advertise of this sync
+ * that lists it. The quarantined, rejected and pending buckets never ack; each id is submitted at most once per
  * sync and is offered again by the next one.
  */
 export async function syncRoute(
@@ -197,12 +231,15 @@ export async function syncRoute(
     submitStopped: null,
     matchesRelay: false,
     relayIdCount: 0,
+    heldFrames: 0,
   };
   try {
     // What to submit comes from the relay's own ids, not from the local `acked` set: an ack that is stale
     // (a relay restored from an older backup) or was written without relay evidence never suppresses
     // delivery of a frame the relay does not hold.
-    const relayHeld = new Set(await client.advertise());
+    const opening = await client.advertise();
+    const relayHeld = new Set(opening);
+    const exchange = sparing(client, opening);
     const deliveredNow = new Set<string>();
     // Every authored id the relay has replied to in this sync, acked or not.
     const attemptedNow = new Set<string>();
@@ -236,7 +273,7 @@ export async function syncRoute(
         decoders,
       );
       const submitting = stop === null || stop.reason === "rate_limited";
-      const synced = await syncCarrierOnce(client, localOps, submitting ? candidates : [], {}, {
+      const synced = await syncCarrierOnce(exchange.rounds, localOps, submitting ? candidates : [], {}, {
         verifier,
         submission: "relay",
         expectedReplica: replica,
@@ -302,7 +339,7 @@ export async function syncRoute(
       }
       // The relay's error reply decides what happens next, after the pass's progress is committed.
       if (stop !== null && stop.reason !== "rate_limited") {
-        if (stop.reason === "unavailable" || stop.reason === "read_only") {
+        if (stop.reason === "unavailable" || stop.reason === "read_only" || stop.reason === "log_full") {
           result.submitStopped = { id: stop.frameId, reason: stop.reason };
           break;
         }
@@ -330,9 +367,12 @@ export async function syncRoute(
       break;
     }
 
-    // A fresh advertise settles duplicates (an empty reply for an op the relay already holds) and gives
-    // the matches-relay flag. Only authored, retained, unacked ids can be acked from it.
-    const frontier = new Set(await client.advertise());
+    // The closing list settles duplicates (an empty reply for an op the relay already holds) and gives the
+    // matches-relay flag. Only authored, retained, unacked ids can be acked from it. A sync that sent and
+    // retained nothing has nothing to settle and takes its opening list, read on this same connection; an op
+    // the relay gains after that is left to the next hint or poll.
+    const moved = exchange.sent() || result.pulledFrames > 0;
+    const frontier = moved ? new Set(await client.advertise()) : relayHeld;
     const profile = profileNow();
     const late = (profile?.outbox ?? []).filter(
       (id) => !profile!.acked.includes(id) && frontier.has(id),
@@ -354,6 +394,7 @@ export async function syncRoute(
     );
     result.relayIdCount = frontier.size;
     result.matchesRelay = sameSet(new Set((final?.frames ?? []).map(frameId)), frontier);
+    result.heldFrames = final?.frames.length ?? 0;
     return result;
   } finally {
     connection.close();

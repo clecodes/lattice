@@ -17,6 +17,8 @@ defmodule LatticeCarrierServer.DurabilityTest do
 
   @replica "replica:carrier-durability:test"
 
+  @effective_uid {Durability, :effective_uid}
+
   defmodule InjectedDurability do
     @moduledoc """
     Test durability implementation keyed by the log's directory.
@@ -395,7 +397,126 @@ defmodule LatticeCarrierServer.DurabilityTest do
     assert relayed.id in Log.op_ids(persisted)
   end
 
-  defp durable_holder(tmp_dir) do
+  @tag :tmp_dir
+  test "a directory open to others keeps the mktemp path", %{tmp_dir: tmp_dir} do
+    File.chmod!(tmp_dir, 0o755)
+    path = Path.join(tmp_dir, "matter.log")
+    # Otherwise the missing `id` would raise the same error as a missing `mktemp`.
+    warm_effective_uid(tmp_dir)
+
+    without_path(fn ->
+      assert {:error, {:secure_temp_unavailable, :enoent}} = Durability.secure_temp(path)
+    end)
+
+    assert File.ls!(tmp_dir) == []
+    assert {:ok, temp_path} = Durability.secure_temp(path)
+    assert Bitwise.band(File.lstat!(temp_path).mode, 0o777) == 0o600
+  end
+
+  @tag :tmp_dir
+  test "a group or world writable directory is refused", %{tmp_dir: tmp_dir} do
+    File.chmod!(tmp_dir, 0o770)
+
+    assert {:error, :insecure_target_directory} =
+             Durability.secure_temp(Path.join(tmp_dir, "matter.log"))
+
+    assert File.ls!(tmp_dir) == []
+  end
+
+  @tag :tmp_dir
+  test "a directory owned by another user is refused before anything is created", %{
+    tmp_dir: tmp_dir
+  } do
+    File.chmod!(tmp_dir, 0o700)
+    %File.Stat{uid: owner} = File.stat!(tmp_dir)
+    on_exit(fn -> :persistent_term.erase(@effective_uid) end)
+    :persistent_term.put(@effective_uid, owner + 1)
+
+    # With no PATH, reaching `mktemp` would report a different error.
+    without_path(fn ->
+      assert {:error, :insecure_target_directory} =
+               Durability.secure_temp(Path.join(tmp_dir, "matter.log"))
+    end)
+
+    assert File.ls!(tmp_dir) == []
+  end
+
+  if match?({:unix, :linux}, :os.type()) do
+    @tag :tmp_dir
+    test "nothing is created while the effective user is unknown", %{tmp_dir: tmp_dir} do
+      File.chmod!(tmp_dir, 0o700)
+      :persistent_term.erase(@effective_uid)
+
+      without_path(fn ->
+        assert {:error, {:secure_temp_unavailable, :enoent}} =
+                 Durability.secure_temp(Path.join(tmp_dir, "matter.log"))
+      end)
+
+      assert File.ls!(tmp_dir) == []
+    end
+
+    @tag :tmp_dir
+    test "a long log name still gets a temp file", %{tmp_dir: tmp_dir} do
+      File.chmod!(tmp_dir, 0o700)
+      path = Path.join(tmp_dir, String.duplicate("m", 240))
+
+      assert {:ok, _temp_path} = Durability.secure_temp(path)
+    end
+
+    # With no PATH any subprocess fails, so success proves none was started.
+    @tag :tmp_dir
+    test "a private directory persists a relay without any subprocess", %{tmp_dir: tmp_dir} do
+      File.chmod!(tmp_dir, 0o700)
+      # `id -u` runs once per VM, not once per relay.
+      warm_effective_uid(tmp_dir)
+
+      without_path(fn ->
+        %{holder: holder, path: path, relay_identity: relay_identity, relayed: relayed} =
+          durable_holder(tmp_dir, Durability.Posix)
+
+        assert {:ok, temp_path} = Durability.secure_temp(path)
+        assert Bitwise.band(File.lstat!(temp_path).mode, 0o777) == 0o600
+        File.rm!(temp_path)
+
+        assert {:ok, %{accepted: [id]}} =
+                 Holder.relay(holder, relay_identity.realm_id, relayed)
+
+        assert {:ok, persisted} = Log.restore(path)
+        assert id in Log.op_ids(persisted)
+        assert File.ls!(tmp_dir) == ["matter.log"]
+      end)
+    end
+
+    @tag :tmp_dir
+    test "a directory that cannot be opened or synced is an error", %{tmp_dir: tmp_dir} do
+      assert :ok = Durability.Posix.sync_directory(tmp_dir)
+
+      assert {:error, {:directory_sync_failed, :enoent}} =
+               Durability.Posix.sync_directory(Path.join(tmp_dir, "missing"))
+
+      # procfs opens but refuses fsync, so this is the sync error itself.
+      assert {:error, {:directory_sync_failed, :einval}} =
+               Durability.Posix.sync_directory("/proc/self")
+    end
+  end
+
+  defp warm_effective_uid(tmp_dir) do
+    {:ok, temp_path} = Durability.secure_temp(Path.join(tmp_dir, "warm.log"))
+    File.rm!(temp_path)
+  end
+
+  defp without_path(fun) do
+    previous = System.get_env("PATH")
+    System.put_env("PATH", "")
+
+    try do
+      fun.()
+    after
+      System.put_env("PATH", previous)
+    end
+  end
+
+  defp durable_holder(tmp_dir, durability \\ InjectedDurability) do
     server_identity = Identity.from_seed("town-node", "carrier-durability-server")
     relay_identity = Identity.from_seed("resident", "carrier-durability-client")
     author = Identity.from_seed("author", "carrier-durability-author")
@@ -413,7 +534,7 @@ defmodule LatticeCarrierServer.DurabilityTest do
          identity: server_identity,
          source: {:path, path},
          relay_realms: [relay_identity.realm_id],
-         durability: InjectedDurability}
+         durability: durability}
       )
 
     %{

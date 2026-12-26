@@ -115,6 +115,29 @@ test("catalog_command_too_large before any signature", async () => {
         return;
     assert.equal(push(placeholder), push(result.frame));
 });
+// A replacement retires the old catalog key, so the relay's frame limit (row 787) does not stop it being authored: it
+// keeps the one-push envelope bound it has on the reader side.
+test("a replacement over the relay's frame limit is still prepared and signed", async () => {
+    const f = await fixture();
+    const posts = [];
+    const signedOver = async (count) => {
+        while (posts.length < count)
+            posts.push(await post(f, `post ${posts.length + 1}`));
+        const frames = [f.threadGenesis, f.threadCreation, ...posts.slice(0, count)];
+        const prepared = await prepare(f, f.frames, request(f, {}, frames));
+        if (!prepared.ok)
+            assert.fail(prepared.reason);
+        const result = await authorTreehouseCatalogReplacementFromFrames({ currentFrames: () => f.frames, attempt: prepared.attempt,
+            possession: possess(f, prepared.attempt), signer: f.nominee });
+        if (!result.ok)
+            assert.fail(result.reason);
+        return new TextEncoder().encode(JSON.stringify(result.frame)).length;
+    };
+    const small = await signedOver(100);
+    const perHead = (await signedOver(200) - small) / 100;
+    const bytes = await signedOver(100 + Math.trunc((63_700 - small) / perHead));
+    assert.ok(bytes > 63_450 && bytes < 63_900, String(bytes));
+});
 test("catalog_epoch_missing with zero beacons", async () => {
     signed = [];
     const f = await fixture({ beacon: false });

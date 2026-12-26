@@ -96,4 +96,35 @@ defmodule Lattice2.UnifiedChainTest do
     {:ok, _log} = Live.revoke(log, server, d.id, cap.id)
     assert {:error, :revoked} = Gateway.call("tab", cap.id, %{direct: true})
   end
+
+  test "the live path follows the whole grant chain" do
+    replica = "replica:thread:unified-chain"
+    server = Identity.from_seed("server", "seed:server")
+    tab = Identity.from_seed("tab", "seed:tab")
+    third = Identity.from_seed("third", "seed:third")
+
+    genesis = Delegation.genesis(server, replica, ops: [:post], roles: [:moderator], live: true)
+    d = Delegation.new(server, replica, tab.pub, ops: [:post], live: true, parent_id: genesis.id)
+    c = Delegation.new(tab, replica, third.pub, ops: [:post], live: true, parent_id: d.id)
+
+    log =
+      [{server, {:genesis, genesis, %{}}}, {server, {:grant, d}}, {tab, {:grant, c}}]
+      |> Enum.reduce(Log.new(replica), fn {author, body}, log ->
+        Log.append!(log, Op.new(author, replica, Log.frontier(log), :authority, body))
+      end)
+
+    {:ok, _realm} =
+      Lattice.connect_tab(%{id: "third", connection_pid: self(), transport: Lattice.Transport})
+
+    {:ok, echo} = start_supervised(Echo)
+    {:ok, v1cap} = Lattice.grant("third", {:server, echo}, [:call])
+    cap = Cap.with_chain(v1cap, replica, [genesis, d, c])
+
+    assert :ok = Live.authorize(cap, log)
+
+    revoke = Op.new(server, replica, Log.frontier(log), :authority, {:revoke, d.id})
+    log = Log.append!(log, revoke)
+
+    assert {:error, :revoked} = Live.authorize(cap, log)
+  end
 end

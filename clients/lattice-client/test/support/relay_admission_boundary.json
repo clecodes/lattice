@@ -1,0 +1,17 @@
+{
+  "author": "hWLwk7uRoiXBhVo2FBDy5++kjVmBiHvMwYCzkNjvKOk=",
+  "fits": {
+    "bytes": 63450,
+    "id": "_L96Y92SbYWeET3brOf6zMXmU1p3wmo__Q3yydqnq90",
+    "pad": 3098,
+    "sig": "aB/kDLVQogEMzil51wWyyWrFRnQZc4z2A/TnHYmCKguLkjsJA7+qQAYciHTqmUAuVKfIWe3tDqrbpXebBntwBA=="
+  },
+  "over": {
+    "bytes": 63451,
+    "id": "CaIDmItVBOHjq3LULCZKt2UVcIx6frxHSnHnmgmKGFQ",
+    "pad": 3099,
+    "sig": "NZPsAi5t3ro6WjGmKhAm8w10ZdeFgNX2JNldvvYwg78ZaRTJUAfm4tPsBqKebTZ86iq1wRSRptwLJPABM+W4Cw=="
+  },
+  "replicaPrefix": "replica:boundary:\"\\\n😀é:",
+  "textBytes": 45000
+}

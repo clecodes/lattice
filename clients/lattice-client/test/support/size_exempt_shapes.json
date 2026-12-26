@@ -1,0 +1,41 @@
+{
+  "command": {
+    "archive_thread": [],
+    "author_tombstone": ["id", "id"],
+    "close_matter": [],
+    "custody_transfer": ["key", "id", "signature"],
+    "delete_message": ["any"],
+    "delist_tool": ["any"],
+    "drop_neighbor": ["any"],
+    "leave": ["any"],
+    "lock": [],
+    "moderator_tombstone": ["id", "id"],
+    "remove_member": ["any"],
+    "replace_catalog_v1": ["claim", "signature", "signature"],
+    "revoke_invitation": ["id"]
+  },
+  "authority": {
+    "beacon": [["epoch"], ["epoch", "certificate"]],
+    "revoke": [["id"]],
+    "succeed": [["role", "delegation", "epoch"], ["role", "delegation", "witnessed"], ["role", "delegation", "continuation"]],
+    "transfer": [["role", "delegation", "epoch"]]
+  },
+  "inbox": {
+    "delivered": [["id"]],
+    "response": [["ref"]]
+  },
+  "max_ref_bytes": 256,
+  "refused": {
+    "certificate": ["text", "other_map", "extra_key", "struct_claim", "entry", "repeated_entry"],
+    "claim": ["text", "struct"],
+    "continuation": ["text", "tagged_text"],
+    "delegation": ["text", "other_replica", "other_parent", "other_ops"],
+    "epoch": ["text"],
+    "id": ["short", "oversize", "nil"],
+    "key": ["short", "oversize"],
+    "ref": ["oversize", "nil"],
+    "role": ["text", "nil", "true", "false"],
+    "signature": ["short", "oversize"],
+    "witnessed": ["text", "tagged_text", "other_tag"]
+  }
+}

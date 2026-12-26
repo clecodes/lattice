@@ -16,6 +16,8 @@ export interface LinkRouteStatus {
   connection: RouteConnection;
   /** Authored ids not yet durable on the relay (shell-kit's count). */
   waiting: number;
+  /** The last sync of this route failed, and none has completed since (row 662). */
+  syncFailed: boolean;
 }
 
 export interface LinkStatus {
@@ -41,7 +43,7 @@ export interface LinkStatusInputs {
 }
 
 export function projectLinkStatus(inputs: LinkStatusInputs): LinkStatus {
-  const routes = inputs.feed.routes.map((r) => ({ replica: r.replica, connection: r.connection, waiting: r.pending }));
+  const routes = inputs.feed.routes.map((r) => ({ replica: r.replica, connection: r.connection, waiting: r.pending, syncFailed: r.syncFailed === true }));
   return { pill: pill(inputs), routes, waiting: inputs.waiting, lastSyncMs: inputs.lastSyncMs, syncEnabled: inputs.syncEnabled };
 }
 

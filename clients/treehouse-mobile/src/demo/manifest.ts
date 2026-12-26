@@ -1,6 +1,6 @@
 import type { CarrierRoute } from "@treetopdevs/lattice-shell-kit";
 import { boundedText, releaseBody } from "./admission";
-import type { FetchLike } from "./admission";
+import type { FetchLike, FetchReply } from "./admission";
 import { routesOnOrigin } from "./own_key";
 import { sessionRouteValidators, SPACE_PREFIX, THREAD_PREFIX } from "../session/route_validators";
 
@@ -66,6 +66,112 @@ export const MAX_MANIFEST_BYTES = 262_144;
 /** A seed reply is a realm and 64 hex characters. */
 export const MAX_SEED_BYTES = 4_096;
 
+/** The part of XMLHttpRequest the capped reader uses (no DOM lib). */
+interface XhrLike {
+  readonly readyState: number;
+  readonly status: number;
+  responseType: string;
+  readonly response: unknown;
+  open(method: string, url: string): void;
+  setRequestHeader(name: string, value: string): void;
+  getResponseHeader(name: string): string | null;
+  send(): void;
+  abort(): void;
+  onreadystatechange: (() => void) | null;
+  onprogress: ((event: { loaded: number }) => void) | null;
+  onload: (() => void) | null;
+  onerror: (() => void) | null;
+  onabort: (() => void) | null;
+  ontimeout: (() => void) | null;
+}
+
+const HEADERS_RECEIVED = 2;
+
+/** Strict UTF-8 decoding without TextDecoder, which a phone may lack; a leading byte-order mark is dropped. */
+function decodeUtf8(bytes: Uint8Array): string {
+  const escaped = Array.from(bytes, (byte) => `%${byte.toString(16).padStart(2, "0")}`).join("");
+  return decodeURIComponent(escaped).replace(/^\uFEFF/, "");
+}
+
+/**
+ * A GET over XMLHttpRequest that stops a download while it arrives (row 732): React Native reports progress and
+ * aborts, where a fetch without a body stream only hands over the whole text. The body is taken as bytes, never as
+ * text: React Native's text mode drops bytes it cannot decode, so neither the text nor `loaded` would count them. It
+ * rejects `too_large` at an announced length over `maxBytes`, at the first progress event past it, or when the
+ * finished body is larger. A non-2xx body is not read. Handlers are set before send(). Every outcome settles before
+ * abort(), which dispatches inline. The URL is left alone. A browser gets no request header (one would make it preflight
+ * the GET). A phone asks for no compression and no cache: Android counts `loaded` on the compressed bytes and buffers
+ * the decoded body whole, so a 2xx reply still encoded is refused at its headers.
+ */
+function xhrFetch(maxBytes: number, Xhr: new () => XhrLike): FetchLike {
+  return (url, init) =>
+    new Promise<FetchReply>((resolve, reject) => {
+      const xhr = new Xhr();
+      const onPhone = (globalThis as { navigator?: { product?: string } }).navigator?.product === "ReactNative";
+      let settled = false;
+      const onSignal = () => stop("network");
+      const settle = (outcome: () => void) => {
+        if (settled) return;
+        settled = true;
+        init?.signal?.removeEventListener("abort", onSignal);
+        outcome();
+      };
+      const fail = (reason: "network" | "too_large" | "invalid_json") => settle(() => reject(new Error(reason)));
+      const stop = (reason: "network" | "too_large") => {
+        if (settled) return;
+        fail(reason);
+        xhr.abort();
+      };
+      const reply = (text: string): FetchReply => ({ status: xhr.status, headers: { get: (name) => xhr.getResponseHeader(name) }, text: async () => text, body: null });
+      xhr.onreadystatechange = () => {
+        if (settled || xhr.readyState !== HEADERS_RECEIVED) return;
+        if (xhr.status < 200 || xhr.status > 299) {
+          const refused = reply("");
+          settle(() => resolve(refused));
+          xhr.abort();
+          return;
+        }
+        const encoding = xhr.getResponseHeader("content-encoding")?.trim().toLowerCase();
+        if (onPhone && encoding && encoding !== "identity") return stop("too_large");
+        const length = xhr.getResponseHeader("content-length")?.trim();
+        if (length !== undefined && /^\d+$/.test(length) && Number(length) > maxBytes) stop("too_large");
+      };
+      xhr.onprogress = (event) => {
+        if (!settled && event.loaded > maxBytes) stop("too_large");
+      };
+      xhr.onload = () => {
+        if (settled) return;
+        const body = xhr.response;
+        if (!(body instanceof ArrayBuffer)) return fail("network");
+        if (body.byteLength > maxBytes) return fail("too_large");
+        let text: string;
+        try {
+          text = decodeUtf8(new Uint8Array(body));
+        } catch {
+          return fail("invalid_json");
+        }
+        const done = reply(text);
+        settle(() => resolve(done));
+      };
+      xhr.onerror = xhr.onabort = xhr.ontimeout = () => fail("network");
+      xhr.open("GET", url);
+      xhr.responseType = "arraybuffer";
+      if (onPhone) {
+        xhr.setRequestHeader("Accept-Encoding", "identity");
+        xhr.setRequestHeader("Cache-Control", "no-cache");
+      }
+      init?.signal?.addEventListener("abort", onSignal, { once: true });
+      xhr.send();
+    });
+}
+
+/** The injected fetch; else XMLHttpRequest where the runtime has it (the phone); else the global fetch (Node). */
+function cappedFetch(maxBytes: number, fetchImpl: FetchLike | undefined): FetchLike {
+  if (fetchImpl) return fetchImpl;
+  const Xhr = (globalThis as { XMLHttpRequest?: new () => XhrLike }).XMLHttpRequest;
+  return Xhr ? xhrFetch(maxBytes, Xhr) : (fetch as unknown as FetchLike);
+}
+
 /**
  * GET `url` and parse its JSON, with a timeout, a size bound and no cache. Resolves to `{ status }` for a
  * non-2xx reply; throws `Error(reason)` with reason `timeout`, `network`, `too_large` or `invalid_json`.
@@ -73,8 +179,9 @@ export const MAX_SEED_BYTES = 4_096;
 export async function fetchBoundedJson(
   url: string,
   maxBytes: number,
-  fetchImpl: FetchLike = fetch as unknown as FetchLike,
+  fetchImpl?: FetchLike,
 ): Promise<{ status: number } | { value: unknown }> {
+  const get = cappedFetch(maxBytes, fetchImpl);
   const abort = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -84,7 +191,7 @@ export async function fetchBoundedJson(
   // The race makes the timeout hold even for a fetch that ignores its abort signal.
   const expired = new Promise<never>((_, reject) => abort.signal.addEventListener("abort", () => reject(new Error("timeout")), { once: true }));
   const read = async (): Promise<{ status: number } | { value: unknown }> => {
-    const res = await fetchImpl(url, { cache: "no-store", signal: abort.signal });
+    const res = await get(url, { cache: "no-store", signal: abort.signal });
     if (res.status < 200 || res.status > 299) {
       // The body is not read: release a stream, without waiting on it (the abort in `finally` ends the request too).
       releaseBody(res);
@@ -127,24 +234,13 @@ function portInRange(url: string): boolean {
   return /^:[1-9]\d{0,4}$/.test(port) && Number(port.slice(1)) <= 65_535;
 }
 
-/**
- * No `@` or `\` in the authority (from `scheme://` to the first `/`, `?` or `#`): a parser that reads either as
- * userinfo, or `\` as a path start, would see another host. Past the authority both are plain characters.
- */
-function authorityPlain(url: string, scheme: string): boolean {
-  const rest = url.slice(scheme.length + 2);
-  const end = rest.search(/[/?#]/);
-  const authority = end < 0 ? rest : rest.slice(0, end);
-  return !/[@\\]/.test(authority);
-}
-
 /** The replica name prefix each dialled product's replica must carry (the held-history check's rule). */
 const PRODUCT_PREFIX: Record<"Treehouse.Space" | "Treehouse.Thread", string> = { "Treehouse.Space": SPACE_PREFIX, "Treehouse.Thread": THREAD_PREFIX };
 
 /**
  * The manifest's shape, as far as the app reads it: a string mode, and endpoints, each with string replica, product,
  * ws_url, peer_realm and peer_pubkey, and every ws_url on the demo origin's host (wss, or ws or wss when the origin is http)
- * with a port, if written, in range, and no `@` or `\` in its authority (authorityPlain). Ports are not compared, and `localhost` equals `127.0.0.1` (routesOnOrigin). The endpoints the app dials
+ * with a port, if written, in range. routesOnOrigin also refuses `@` or `\` in the authority, does not compare ports, and reads `localhost` as `127.0.0.1`. The endpoints the app dials
  * (a Treehouse Space or Thread) must be a route set the session accepts (the same validators: exactly one Space, no
  * duplicate replica, valid URLs and peer keys), each replica named for its product, so nothing an open would refuse,
  * or adopt under the wrong product, is accepted here. An empty list, or only other products, leaves no route.
@@ -157,7 +253,7 @@ function validManifest(value: unknown, origin: string): value is DemoEndpointsMa
     for (const key of ["replica", "product", "ws_url", "peer_realm", "peer_pubkey"]) if (typeof ep[key] !== "string") return false;
     const url = ep.ws_url as string;
     const scheme = schemes.find((candidate) => url.toLowerCase().startsWith(`${candidate}//`));
-    return scheme !== undefined && authorityPlain(url, scheme) && portInRange(url) && routesOnOrigin(origin, [{ url }]);
+    return scheme !== undefined && portInRange(url) && routesOnOrigin(origin, [{ url }]);
   });
   if (!shaped) return false;
   const dialled = (value.endpoints as DemoEndpoint[]).filter((ep) => isTreehouseRouteProduct(ep.product));

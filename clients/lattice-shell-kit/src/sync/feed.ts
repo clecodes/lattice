@@ -46,9 +46,20 @@ export interface RouteFeedState {
    * cleared when a later sync fails. An id listed here counts as pending, never as acknowledged.
    */
   refused: [string, string][];
-  /** The relay's error reason when the last sync stopped submitting (`unavailable`, `read_only`), else null. */
+  /** The relay's error reason when the last sync stopped submitting (`unavailable`, `read_only`, `log_full`), else null. */
   submitStopped: string | null;
   message: string;
+  /**
+   * The comparison completed on the current feed subscription: `seq` is new for every completed sync, and
+   * `heldFrames` is what it covered. Null or absent when there is none: before the first sync of a
+   * subscription, and after a failed sync. `matchesRelay` keeps the older result.
+   */
+  comparison?: { seq: number; heldFrames: number } | null;
+  /**
+   * The last sync of this route failed, and none has completed since. Absent when this controller has no
+   * outcome for the route (before its first sync, after a reconfigure, once stopped): the last one still stands.
+   */
+  syncFailed?: boolean;
 }
 
 export interface FeedState {
@@ -88,6 +99,9 @@ export interface FeedController {
 }
 
 export const DEFAULT_POLL_MS = 60_000;
+
+/** Numbers every completed comparison. Module-wide, so a rebuilt controller never repeats one. */
+let comparisons = 0;
 
 /** A relay that does not hold the pinned identity is refused, not retried. */
 function refusal(error: unknown): boolean {
@@ -138,7 +152,11 @@ export function createFeedController(
   let running = false;
   let pollHandle: unknown = null;
   let workers = new Map<string, Worker>();
+  /** The latest reconfigure, settled or not: the next one starts after it, so one set of workers survives. */
+  let reconfiguring: Promise<unknown> = Promise.resolve();
   const link = new Map<string, RouteFeedState>();
+  /** Per route: bumped when its subscription starts or ends, so an older sync does not count for the new one. */
+  const subscriptions = new Map<string, number>();
   // Syncs are serialized across routes through one queue, the Space first, so a joiner holds the Space
   // before the Threads that reference it. A hint that arrives mid-sync waits as one trailing sync.
   const queued = new Map<
@@ -229,20 +247,28 @@ export function createFeedController(
   const snapshot = (): FeedState => ({
     configured: host.relay() !== null,
     routes: routes().map((route) => {
-      const own = link.get(route.replica);
+      // A stopped controller holds no subscription, so it reports idle: a sync that was in flight at stop()
+      // still resolves with this snapshot and must not read as live or compared.
+      const own = stopped ? undefined : link.get(route.replica);
       return {
         replica: route.replica,
         connection: own?.connection ?? "idle",
         generation: own?.generation ?? null,
         matchesRelay: own?.matchesRelay ?? null,
-        refused: own?.refused ?? [],
+        // Kept when stopped: `counts` still reads it, so the list and the counts agree.
+        refused: link.get(route.replica)?.refused ?? [],
         submitStopped: own?.submitStopped ?? null,
         message: own?.message ?? "Not connected.",
+        comparison: own?.comparison ?? null,
+        ...(own?.syncFailed === undefined ? {} : { syncFailed: own.syncFailed }),
         ...counts(route.replica),
       };
     }),
   });
 
+  // When route state is published: a write that changes what a route claims (its connection, its comparison,
+  // whether its last sync failed) is published at once, never left for other routes or teardown to finish. A
+  // worker or sync of an older epoch neither writes route state nor publishes it.
   const emit = (gate?: Worker): void => {
     if (stopped) return;
     if (gate && (gate.cancelled || gate.epoch !== epoch)) return;
@@ -264,6 +290,12 @@ export function createFeedController(
     link.set(replica, { ...current, ...patch });
   };
 
+  /** A subscription started or ended: what was compared before does not count from here. */
+  const subscriptionChanged = (replica: string): void => {
+    subscriptions.set(replica, (subscriptions.get(replica) ?? 0) + 1);
+    setLink(replica, { comparison: null });
+  };
+
   const syncRoute = async (route: CarrierRoute, at: number): Promise<RouteSyncResult> => {
     const sync = syncOptions(syncAbort.signal);
     // A sync that outlives its epoch must not write route state into the next one.
@@ -271,11 +303,18 @@ export function createFeedController(
     const forget = (replica: string): void => {
       if (stopped || at !== epoch) return;
       setLink(replica, { refused: [], submitStopped: null });
+      uncompared(replica);
     };
-    const record = (replica: string, result: RouteSyncResult): void => {
+    const uncompared = (replica: string): void => {
+      if (stopped || at !== epoch) return;
+      setLink(replica, { comparison: null, syncFailed: true });
+    };
+    const record = (replica: string, result: RouteSyncResult, current: boolean): void => {
       if (stopped || at !== epoch) return;
       const submitStopped = result.submitStopped?.reason ?? null;
+      if (current) setLink(replica, { comparison: { seq: ++comparisons, heldFrames: result.heldFrames } });
       setLink(replica, {
+        syncFailed: false,
         matchesRelay: result.matchesRelay,
         refused: [...result.quarantined, ...result.rejected],
         submitStopped,
@@ -283,6 +322,24 @@ export function createFeedController(
       // The subscription message only describes a live connection; any other state keeps its own message.
       if (link.get(replica)?.connection === "live")
         setLink(replica, { message: liveMessage(submitStopped) });
+    };
+    /** One sync of `target`. It counts as a comparison only if the subscription did not change meanwhile. */
+    const compare = async (target: CarrierRoute, failure: (error: unknown) => never): Promise<RouteSyncResult> => {
+      const subscription = subscriptions.get(target.replica);
+      // Published here, failed or completed: a caller may wait for other routes too (Sync now).
+      const publish = (): void => {
+        if (at === epoch) emit();
+      };
+      const result = await syncOneRoute(host, target, sync).catch((error: unknown) => {
+        try {
+          return failure(error);
+        } finally {
+          publish();
+        }
+      });
+      record(target.replica, result, subscriptions.get(target.replica) === subscription);
+      publish();
+      return result;
     };
     // Each route's worker subscribes on its own socket, so a Thread hint can arrive before the Space has
     // synced even though the queue orders routes that wait together. A Thread merged without its Space
@@ -292,8 +349,10 @@ export function createFeedController(
       if (space) {
         // A paused anchor is not retried from here; the pause belongs to the anchor, this route only waits.
         if (isFull(space.replica)) throw new AnchorPaused();
-        const first = await syncOneRoute(host, space, sync).catch((error: unknown) => {
+        await compare(space, (error: unknown) => {
           forget(space.replica);
+          // This route was not compared either: its sync ends here.
+          uncompared(route.replica);
           if (!capacity(error)) throw error;
           if (!stopped && at === epoch) {
             pauseFull(space.replica, false);
@@ -301,17 +360,14 @@ export function createFeedController(
           }
           throw new AnchorPaused();
         });
-        record(space.replica, first);
         // A reconfigure or stop during the Space pre-sync ends this sync before it dials the next route.
         if (stopped || at !== epoch) throw new Error("feed_reconfigured");
       }
     }
-    const result = await syncOneRoute(host, route, sync).catch((error: unknown) => {
+    return compare(route, (error: unknown) => {
       forget(route.replica);
       throw error;
     });
-    record(route.replica, result);
-    return result;
   };
 
   const drain = (): Promise<void> => {
@@ -337,10 +393,7 @@ export function createFeedController(
         waiter.resolve(result);
         if (host.isAnchor(replica) && result.pulledFrames > 0 && waiter.epoch === epoch && !stopped)
           for (const thread of routes().filter((r) => !host.isAnchor(r.replica) && !isFull(r.replica)))
-            request(thread.replica).catch((error: unknown) => {
-              failed(thread.replica, "Sync failed", error);
-              emit();
-            });
+            unattended(thread.replica, "Sync failed");
       } catch (error) {
         const dependent = error instanceof AnchorPaused;
         if ((dependent || capacity(error)) && waiter.epoch === epoch && !stopped && !isFull(replica)) {
@@ -374,18 +427,21 @@ export function createFeedController(
     return promise;
   };
 
+  /** A sync that no caller waits for (poll, follow-up after the anchor) records its own failure. */
+  const unattended = (replica: string, what: string): void => {
+    const at = epoch;
+    request(replica).catch((error: unknown) => {
+      if (at !== epoch) return;
+      failed(replica, what, error);
+      emit();
+    });
+  };
+
   const startPoll = (): void => {
     if (pollMs <= 0 || pollHandle !== null) return;
     pollHandle = timers.set(() => {
       if (stopped) return;
-      for (const route of routes().filter((r) => !isFull(r.replica)))
-        request(route.replica).then(
-          () => emit(),
-          (error: unknown) => {
-            failed(route.replica, "Poll sync failed", error);
-            emit();
-          },
-        );
+      for (const route of routes().filter((r) => !isFull(r.replica))) unattended(route.replica, "Poll sync failed");
     }, pollMs);
   };
 
@@ -454,6 +510,7 @@ export function createFeedController(
         if (!active(worker)) return;
         const subscription = await session.subscribeAvailability();
         if (!active(worker)) return;
+        subscriptionChanged(replica);
         setLink(replica, {
           connection: "live",
           generation: subscription.baseline.generation,
@@ -467,6 +524,7 @@ export function createFeedController(
         });
       } catch (error) {
         if (!active(worker)) return;
+        subscriptionChanged(replica);
         if (refusal(error)) {
           setLink(replica, {
             connection: "refused",
@@ -544,7 +602,17 @@ export function createFeedController(
 
     offer(subscription.baseline);
     const pump = (async (): Promise<void> => {
-      while (active(worker)) offer(await subscription.next());
+      while (active(worker)) {
+        const hint = await subscription.next().catch((error: unknown) => {
+          // Known here first. A sync that settles from now on is not this subscription's comparison.
+          if (active(worker)) {
+            subscriptionChanged(replica);
+            emit(worker);
+          }
+          throw error;
+        });
+        offer(hint);
+      }
     })();
     // The pump can only end by throwing; a refresh failure ends the session the same way.
     pump.catch(() => undefined);
@@ -582,6 +650,35 @@ export function createFeedController(
     for (const waiter of queued.values()) waiter.reject(new Error("feed_reconfigured"));
     queued.clear();
     await Promise.all(previous.map((w) => w.done));
+  };
+
+  const restart = async (): Promise<void> => {
+    if (stopped) return;
+    const wasRunning = running;
+    epoch++;
+    // The subscriptions of this state are closing: its comparisons stop showing now, not after teardown.
+    link.clear();
+    emit();
+    // Stop the poll before waiting: a tick during a slow drain would keep refilling the queue.
+    stopPoll();
+    await teardown();
+    // A cancelled worker stops waiting on its sync, but the sync itself runs on to its commit. Abort its
+    // relay I/O, then wait for the drain, so no old-epoch commit or route state lands after the relaunch
+    // and a relay that stops answering cannot hold the reconfigure open.
+    syncAbort.abort();
+    await draining;
+    syncAbort = new AbortController();
+    // A stop() meanwhile ends here: nothing is launched or polled after it.
+    if (stopped) return;
+    link.clear();
+    running = false;
+    if (host.relay() === null) {
+      options.onState(snapshot());
+      return;
+    }
+    if (routes().length > host.maxRoutes) throw new Error("too_many_routes");
+    options.onState(snapshot());
+    if (autosync || wasRunning) launch();
   };
 
   return {
@@ -622,10 +719,11 @@ export function createFeedController(
             await worker.first;
             return;
           }
+          const at = epoch;
           try {
             await request(worker.route.replica);
           } catch (error) {
-            failed(worker.route.replica, "Sync failed", error);
+            if (at === epoch) failed(worker.route.replica, "Sync failed", error);
           }
         }),
       );
@@ -633,28 +731,10 @@ export function createFeedController(
       return snapshot();
     },
 
-    async reconfigure() {
-      if (stopped) return;
-      const wasRunning = running;
-      epoch++;
-      // Stop the poll before waiting: a tick during a slow drain would keep refilling the queue.
-      stopPoll();
-      await teardown();
-      // A cancelled worker stops waiting on its sync, but the sync itself runs on to its commit. Abort its
-      // relay I/O, then wait for the drain, so no old-epoch commit or route state lands after the relaunch
-      // and a relay that stops answering cannot hold the reconfigure open.
-      syncAbort.abort();
-      await draining;
-      syncAbort = new AbortController();
-      link.clear();
-      running = false;
-      if (host.relay() === null) {
-        options.onState(snapshot());
-        return;
-      }
-      if (routes().length > host.maxRoutes) throw new Error("too_many_routes");
-      options.onState(snapshot());
-      if (autosync || wasRunning) launch();
+    reconfigure() {
+      const run = reconfiguring.then(restart);
+      reconfiguring = run.catch(() => undefined);
+      return run;
     },
 
     async stop() {

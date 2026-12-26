@@ -1,7 +1,7 @@
 import { verifyEd25519 } from "./signature";
 import { analyzeAuthority, continuationFamily, resolveContinuationProfileFromFrames } from "./authority";
 import { base64ToBytes, carrierOpsToSemanticOps, decodeCarrierOpFrame } from "./carrier";
-import { authorCarrierOp, canonicalBase64Bytes, verifyCarrierOp } from "./codec";
+import { authorCarrierOp, canonicalBase64Bytes, isCarrierOpTooLarge, verifyCarrierOp } from "./codec";
 import { ancestors, canonicalOrder, concurrent } from "./dag";
 import { materialize } from "./materialize";
 import { normalizeDeps } from "./op";
@@ -253,11 +253,17 @@ async function reviewAuthorityPreflight(frames, claim, author, capId) {
     const zero = b64(new Uint8Array(64));
     const certificate = { claim, possession: zero, vouches: claim.vouchers.map((voucher) => ({ member: voucher.member, signature: zero })) };
     const args = memberContinuityCommandArgumentsToCarrierTerm(certificate);
-    const candidate = await authorCarrierOp({ replica: claim.space, deps: [...claim.deps], kind: "command",
-        cap: townshipCapTerm(capId), body: ["tuple", [["atom", "attest_member_key_v1"], args]],
-        signer: { publicKey: base64ToBytes(author), sign: () => new Uint8Array(64) } });
-    if (envelopeBytes(candidate) > 64_000)
-        return "continuity_capacity_stop";
+    let candidate;
+    try {
+        candidate = await authorCarrierOp({ replica: claim.space, deps: [...claim.deps], kind: "command",
+            cap: townshipCapTerm(capId), body: ["tuple", [["atom", "attest_member_key_v1"], args]],
+            signer: { publicKey: base64ToBytes(author), sign: () => new Uint8Array(64) } });
+    }
+    catch (error) {
+        if (isCarrierOpTooLarge(error))
+            return "continuity_capacity_stop";
+        throw error;
+    }
     return (await judgeCandidate(frames, candidate)).quarantineReasons.get(candidate.id);
 }
 /** Recheck consent, preflight an unsigned intent, sign once, then re-fold the public signed history. */
@@ -285,22 +291,28 @@ export async function assembleMemberContinuityFromFrames(input) {
         if (args === null || args[0] !== "list")
             return refuse("application_invalid_continuity");
         const body = ["tuple", [["atom", "attest_member_key_v1"], args]];
-        const placeholder = await authorCarrierOp({ replica: current.review.claim.space, deps: [...current.review.claim.deps],
-            kind: "command", cap: townshipCapTerm(current.review.capId), body, signer: { publicKey: input.signer.publicKey,
-                sign: () => new Uint8Array(64) } });
+        let placeholder;
+        try {
+            placeholder = await authorCarrierOp({ replica: current.review.claim.space, deps: [...current.review.claim.deps],
+                kind: "command", cap: townshipCapTerm(current.review.capId), body, signer: { publicKey: input.signer.publicKey,
+                    sign: () => new Uint8Array(64) } });
+        }
+        catch (error) {
+            if (isCarrierOpTooLarge(error))
+                return refuse("continuity_capacity_stop");
+            throw error;
+        }
         const preflight = await judgeCandidate(frozen.frames, placeholder);
         const preflightReason = preflight.quarantineReasons.get(placeholder.id);
         if (preflightReason !== undefined)
             return refuse(preflightReason);
-        if (envelopeBytes(placeholder) > 64_000)
-            return refuse("continuity_capacity_stop");
         let frame;
         try {
             frame = await authorCarrierOp({ replica: current.review.claim.space, deps: [...current.review.claim.deps],
                 kind: "command", cap: townshipCapTerm(current.review.capId), body, signer: input.signer });
         }
-        catch {
-            return refuse("signer_failed");
+        catch (error) {
+            return refuse(isCarrierOpTooLarge(error) ? "continuity_capacity_stop" : "signer_failed");
         }
         try {
             if (!(await verifyCarrierOp(frame, { verify: async (author, bytes, signature) => verifyEd25519(signature, bytes, base64ToBytes(author)) })).valid) {

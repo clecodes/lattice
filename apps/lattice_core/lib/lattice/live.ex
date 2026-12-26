@@ -35,7 +35,8 @@ defmodule Lattice.Live do
     3. the leaf confers `:live`,
     4. the leaf delegation is admitted in the log (so the live path cannot accept a
        chain the append path would reject — same admission rule for both uses),
-    5. the leaf is not revoked in the log (same revocation as the append path).
+    5. no link of the leaf's delegation chain is revoked in the log (same revocation as
+       the append path).
   """
   @spec authorize(Cap.t(), Log.t()) :: :ok | {:error, atom()}
   def authorize(%Cap{} = cap, %Log{} = log) do
@@ -78,11 +79,11 @@ defmodule Lattice.Live do
   *direct* `Lattice.Gateway.call` bypassing `authorize/2`. Returns the updated log, or
   `{:error, :unknown_atom}` (nothing signed, nothing revoked) if the revoke op would name an
   atom outside the closed wire vocabulary. The other refusals of `Lattice.Op.authored/6` pass
-  through, though a revoke op, which only names a delegation id, gives no reason for one.
+  through, though a revoke op that names a delegation id gives no reason for one.
   """
   @spec revoke(Log.t(), Identity.t(), String.t(), String.t()) ::
           {:ok, Log.t()}
-          | {:error, :unknown_atom | :unportable_integer | :unportable_delegation}
+          | {:error, :unknown_atom | :unportable_integer | :unportable_delegation | :op_too_large}
   def revoke(%Log{} = log, %Identity{} = issuer, delegation_id, v1_cap_id) do
     with {:ok, op} <-
            Op.authored(

@@ -36,6 +36,7 @@ defmodule Lattice.Carrier.Wire do
 
   @version 1
   @max_json_safe_integer 9_007_199_254_740_991
+  @max_admitted_op_bytes 63_450
   @max_canonical_integer 18_446_744_073_709_551_615
   @max_decode_depth 64
   @max_observation_depth 65
@@ -43,6 +44,15 @@ defmodule Lattice.Carrier.Wire do
 
   @spec version() :: pos_integer()
   def version, do: @version
+
+  @doc """
+  The largest JSON frame a relay admits for a new operation, in bytes (row 787). The carrier
+  server derives the same number from its page budget (`RelayBounds.max_op_bytes/0`, pinned
+  equal by its tests); `Lattice.Op.authored/6` and the TypeScript `authorCarrierOp` refuse to
+  author past it. Readers and judges do not apply it.
+  """
+  @spec max_admitted_op_bytes() :: pos_integer()
+  def max_admitted_op_bytes, do: @max_admitted_op_bytes
 
   @doc "The op kinds a carrier frame may name."
   @spec op_kinds() :: [Op.kind()]

@@ -281,7 +281,7 @@ export function createDemoStartGroup(opts: CreateDemoStartGroupOptions): StartGr
         } catch (error) {
           const reason = carrierPeerErrorReason(error);
           if (reason === "read_only") throw new Stop(reason, undefined, run.accepted);
-          if (reason === "unavailable") throw new Stop(reason);
+          if (reason === "log_full" || reason === "unavailable") throw new Stop(reason);
           if (reason === "rate_limited") throw new Stop("rate_limited", 60);
           throw new Stop("unreachable");
         }

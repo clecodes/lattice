@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { semanticCorpus, semanticSummary, verifySemanticCorpus } from "./support/export_member_continuity_semantics";
 import { observeMemberContinuityFromFrames } from "../src/treehouse_member_continuity";
+import { ed25519 } from "@noble/curves/ed25519.js";
+import { verifyCarrierOp } from "../src/codec";
 const vector = (producer) => fileURLToPath(new URL(`./vectors/member_continuity_semantics/${producer}_semantics.json`, import.meta.url));
 for (const producer of ["beam", "ts"]) {
     test(`${producer} independently authored signed histories replay and assemble with exact bytes`, async () => {
@@ -44,3 +46,32 @@ test("BEAM-judged repeated wrapper dependency list gives the same verdict and re
         assert.equal(observed.quarantine.some(entry => entry.opId === item.wrapper_id), false, item.name);
     }
 });
+// Row 792: two competing wrappers for one old target are both refused. A relay may repeat a stored dependency of
+// either one without changing its id or signature, and the refusal must not change.
+for (const producer of ["beam", "ts"]) {
+    test(`${producer} competing wrappers stay refused when either repeats a dependency`, async () => {
+        const corpus = JSON.parse(await readFile(vector(producer), "utf8"));
+        const item = corpus.cases.find((entry) => entry.name === "cross_old_target_collision");
+        const reason = "application_continuity_conflicting_target";
+        const observe = async (frames) => {
+            const observed = await observeMemberContinuityFromFrames({ replica: item.replica, frames, oldPub: item.old_pub });
+            assert.ok(observed.ok, JSON.stringify(observed));
+            return { records: observed.records, quarantine: observed.quarantine.map(entry => `${entry.opId} ${entry.reason}`).sort() };
+        };
+        const honest = await observe(item.frames);
+        assert.deepEqual(honest.records, []);
+        assert.equal(honest.quarantine.length, 2);
+        assert.ok(honest.quarantine.every(entry => entry.endsWith(` ${reason}`)), honest.quarantine.join(", "));
+        const verifier = { verify: async (pub, bytes, sig) => ed25519.verify(sig, bytes, Buffer.from(pub, "base64")) };
+        for (const entry of honest.quarantine) {
+            const id = entry.split(" ")[0];
+            const original = item.frames.find((frame) => frame.id === id);
+            const copy = { ...original, deps: [...original.deps, original.deps[0]] };
+            assert.equal(copy.id, original.id);
+            assert.equal((await verifyCarrierOp(copy, verifier)).valid, true);
+            const frames = item.frames.map((frame) => frame.id === id ? copy : frame);
+            for (const ordered of [frames, [...frames].reverse()])
+                assert.deepEqual(await observe(ordered), honest);
+        }
+    });
+}

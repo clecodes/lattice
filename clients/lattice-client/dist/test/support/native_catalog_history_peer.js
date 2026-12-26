@@ -65,7 +65,8 @@ async function cutoffCases() {
     const large = await Promise.all(Array.from({ length: 32 }, (_, index) => authorCarrierOp({ replica: f.replica, signer: f.signer,
         deps: [f.genuine.id], kind: "command", cap: ["nil"], body: ["bin", Buffer.from(`${index}:` + "x".repeat(8192)).toString("base64")] })));
     cases.push({ ...base, name: "ts-cutoff-larger-than-an-artifact", frames: [...f.frames, ...large] });
-    const huge = await authorCarrierOp({ replica: f.replica, signer: f.signer, deps: [], kind: "command", cap: ["nil"],
+    // Over the relay's frame limit (row 787), like the exact push-size pair below: only the unchecked author signs them.
+    const huge = await authorCarrierOpUnchecked({ replica: f.replica, signer: f.signer, deps: [], kind: "command", cap: ["nil"],
         body: ["bin", Buffer.alloc(512 * 1024, 120).toString("base64")] });
     const hugeForgery = { ...huge, sig: Buffer.alloc(64).toString("base64") };
     const emptyDelegation = ["delegation", { id: "", replica: "", parent_id: "",
@@ -76,7 +77,7 @@ async function cutoffCases() {
     let exact = false;
     for (let padding = 0; padding < 4 && !exact; padding++) {
         const replica = f.replica + "x".repeat(padding);
-        const make = (size) => authorCarrierOp({ replica, signer: f.signer, deps: [], kind: "command", cap: ["nil"], body: ["bin", Buffer.alloc(size, 120).toString("base64")] });
+        const make = (size) => authorCarrierOpUnchecked({ replica, signer: f.signer, deps: [], kind: "command", cap: ["nil"], body: ["bin", Buffer.alloc(size, 120).toString("base64")] });
         let low = 0, high = 50_000;
         while (low < high) {
             const middle = Math.ceil((low + high) / 2);
@@ -90,7 +91,7 @@ async function cutoffCases() {
         if (Buffer.byteLength(JSON.stringify({ type: "push", ops: [frame] })) !== 64_000)
             continue;
         exact = true;
-        const tooLarge = await authorCarrierOp({ replica: replica + "x", signer: f.signer, deps: [], kind: "command", cap: ["nil"], body: frame.body });
+        const tooLarge = await authorCarrierOpUnchecked({ replica: replica + "x", signer: f.signer, deps: [], kind: "command", cap: ["nil"], body: frame.body });
         assert.equal(Buffer.byteLength(JSON.stringify({ type: "push", ops: [tooLarge] })), 64_001);
         cases.push({ name: "ts-exact-push-limit", replica, frames: [frame], rejected: [] }, { name: "ts-one-push-byte-over", replica: replica + "x", frames: [tooLarge], rejected: [] }, { name: "ts-forged-oversize-still-invalid", replica: replica + "x", frames: [{ ...tooLarge, sig: Buffer.alloc(64).toString("base64") }], rejected: [] });
     }

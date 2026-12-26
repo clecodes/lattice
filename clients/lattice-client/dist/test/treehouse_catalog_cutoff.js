@@ -134,11 +134,11 @@ async function sizedFrame(size) {
     const f = await cutoffFixture();
     for (let padding = 0; padding < 4; padding++) {
         const replica = "treehouse:cutoff:size" + "x".repeat(padding);
-        const empty = await authorCarrierOp({ replica, signer: f.signer, deps: [], kind: "command", cap: ["nil"], body: ["bin", ""] });
+        const empty = await authorCarrierOpUnchecked({ replica, signer: f.signer, deps: [], kind: "command", cap: ["nil"], body: ["bin", ""] });
         const overhead = Buffer.byteLength(JSON.stringify({ type: "push", ops: [empty] }));
         if ((size - overhead) % 4 !== 0)
             continue;
-        return authorCarrierOp({ replica, signer: f.signer, deps: [], kind: "command", cap: ["nil"], body: bin(new Uint8Array((size - overhead) / 4 * 3)) });
+        return authorCarrierOpUnchecked({ replica, signer: f.signer, deps: [], kind: "command", cap: ["nil"], body: bin(new Uint8Array((size - overhead) / 4 * 3)) });
     }
     throw new Error("could not construct exact size fixture");
 }

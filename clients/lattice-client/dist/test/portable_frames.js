@@ -5,8 +5,9 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { authorCarrierDelegation, authorCarrierOp, authorTownshipGenesis, CarrierWebSocketClient, canonicalBytesForCarrierOp, canonicalBytesForCarrierTerm, carrierDelegationsFromFrames, carrierOpToSemanticOp, carrierOpsToSemanticOps, createJsonLocalOpLogStore, decodeCarrierOpFrame, materialize, syncCarrierOnce, } from "../src/index";
+import { authorCarrierDelegation, authorCarrierOp, authorTownshipGenesis, authorTreehouseGrantRevocation, authorTownshipCommand, authorTreehouseCommand, authorTreehouseRoleTransfer, CarrierWebSocketClient, canonicalBytesForCarrierOp, canonicalBytesForCarrierTerm, carrierDelegationsFromFrames, carrierOpToSemanticOp, carrierOpsToSemanticOps, createJsonLocalOpLogStore, decodeCarrierOpFrame, isCarrierOpTooLarge, materialize, syncCarrierOnce, verifyCarrierOp, } from "../src/index";
 import { parseCarrierMessage } from "../src/wire_json";
+import { WIRE_VOCABULARY } from "../src/wire_vocabulary";
 import { previousLoad, previousTickVerdict } from "./support/previous_local_log";
 const load = (name) => JSON.parse(readFileSync(new URL(`./vectors/${name}.json`, import.meta.url), "utf8"));
 const verifier = { verify: async (author, bytes, signature) => ed25519.verify(signature, bytes, Buffer.from(author, "base64"), { zip215: false }) };
@@ -306,4 +307,226 @@ test("numbers are found only outside strings, however a string is escaped", () =
         assert.throws(() => parseCarrierMessage(JSON.stringify(message).replace("1.5", "1e400")));
     }
     assert.deepEqual(parseCarrierMessage(`{"type":"ops","3.0":[3.0,"3.0"]}`), { type: "ops", "3.0": [0.5, "3.0"] });
+});
+// Row 787: an authored operation is one the relay admits. The vector is shared with the BEAM
+// (`relay_admission_boundary_test.exs`, `relay_bounds_test.exs`).
+test("authorCarrierOp stops at the relay's frame limit, and readers do not", async () => {
+    const v = JSON.parse(readFileSync(new URL("./support/relay_admission_boundary.json", import.meta.url), "utf8"));
+    let signs = 0;
+    const author = (at) => authorCarrierOp({
+        replica: v.replicaPrefix + "a".repeat(at.pad), deps: [], kind: "command", cap: ["nil"],
+        body: ["tuple", [["atom", "post"], ["list", [["bin", Buffer.from("x".repeat(v.textBytes)).toString("base64")]]]]],
+        signer: { publicKey: new Uint8Array(Buffer.from(v.author, "base64")),
+            sign: () => { signs += 1; return new Uint8Array(Buffer.from(at.sig, "base64")); } },
+    });
+    const bytes = (frame) => Buffer.byteLength(JSON.stringify(frame));
+    const fits = await author(v.fits);
+    assert.equal(fits.id, v.fits.id);
+    assert.equal(bytes(fits), 63_450);
+    assert.equal(signs, 1);
+    await assert.rejects(author(v.over), (error) => isCarrierOpTooLarge(error));
+    assert.equal(signs, 1, "refused before the signer is asked");
+    const over = { ...fits, replica: v.replicaPrefix + "a".repeat(v.over.pad), id: v.over.id, sig: v.over.sig };
+    assert.equal(bytes(over), 63_451);
+    assert.deepEqual(decodeCarrierOpFrame(JSON.parse(JSON.stringify(over))), over);
+    assert.equal((await verifyCarrierOp(over, verifier)).valid, true);
+});
+// Row 787 with D-1027: the authoring limit never stops an action that takes access away, asked here on a log
+// whose next op is over the relay's frame limit.
+test("the frame limit never stops taking access away", async () => {
+    const { schema } = load("township_delegation_chain");
+    const seed = createHash("sha256").update("authoring-limit").digest();
+    const signer = { publicKey: ed25519.getPublicKey(seed), sign: (bytes) => ed25519.sign(bytes, seed) };
+    const genesis = await authorTownshipGenesis({ replica: "replica:matter:many-heads", signer, ops: ["post"], roles: ["clerk"] });
+    const replica = genesis.replica;
+    const grant = await authorCarrierDelegation({ replica, audiencePubkey: signer.publicKey,
+        parentId: carrierDelegationsFromFrames([genesis])[0].id, ops: ["post"], roles: [], live: false, signer });
+    const granted = await authorCarrierOp({ replica, deps: [genesis.id], kind: "authority", cap: ["nil"], signer,
+        body: ["tuple", [["atom", "grant"], ["delegation", grant]]] });
+    const text = (value) => ["bin", Buffer.from(value).toString("base64")];
+    const post = (deps, value) => authorCarrierOp({ replica, deps, kind: "command", cap: text(grant.id), signer,
+        body: ["tuple", [["atom", "post"], ["list", [text(value)]]]] });
+    const heads = [];
+    for (let i = 0; i < 1500; i++)
+        heads.push(await post([granted.id], String(i)));
+    const deps = heads.map((frame) => frame.id);
+    await assert.rejects(post(deps, "one more"), (error) => isCarrierOpTooLarge(error));
+    const revoke = await authorTreehouseGrantRevocation({ replica, deps, signer, delegationId: grant.id });
+    const after = await post([revoke.id], "after the revoke");
+    const judged = materialize(schema, carrierOpsToSemanticOps([genesis, granted, ...heads, revoke, after]));
+    assert.equal(judged.quarantineReasons.get(after.id), "revoked_capability");
+    assert.equal(judged.quarantineReasons.has(revoke.id), false);
+    // The real authoring calls, so the exempt names are the ones they emit.
+    const space = (command) => authorTreehouseCommand({ product: "Treehouse.Space", replica, deps, signer, capId: grant.id, command });
+    const thread = (command) => authorTreehouseCommand({ product: "Treehouse.Thread", replica, deps, signer, capId: grant.id, command });
+    await space({ command: "revoke_invitation", invitationId: genesis.id });
+    await space({ command: "remove_member", recipient: genesis.author });
+    await thread({ command: "author_tombstone", postId: genesis.id, targetId: genesis.id });
+    await thread({ command: "moderator_tombstone", postId: genesis.id, targetId: genesis.id });
+    await authorTreehouseRoleTransfer({ replica, deps, signer, parent: grant, recipient: signer.publicKey, action: "transfer_admin" });
+    await authorTownshipCommand({ replica, deps, signer, capId: grant.id, command: { command: "remove_member", member: genesis.author } });
+    await authorTownshipCommand({ replica, deps, signer, capId: grant.id, command: { command: "close_matter" } });
+    await thread({ command: "archive_thread" });
+    await assert.rejects(space({ command: "issue_invitation", recipient: genesis.author, threads: [] }), (error) => isCarrierOpTooLarge(error));
+    // Every vocabulary name against the shapes the BEAM suite reads too: the same tag in any other shape is refused.
+    const listed = JSON.parse(readFileSync(new URL("./support/size_exempt_shapes.json", import.meta.url), "utf8"));
+    // One term of each listed type, and the other forms named in the fixture under "refused".
+    const long = "x".repeat(50_000);
+    const record = (...fields) => ["map", fields.map(([key, value]) => [["atom", key], value])];
+    const claim = ["claim", record()];
+    const entry = (signature) => record(["witness", text("w".repeat(32))], ["signature", text(signature)]);
+    const signed = (...entries) => record(claim, ["signatures", ["list", entries]]);
+    const certificate = signed(entry("s".repeat(64)));
+    const tagged = (tag, value) => ["tuple", [["atom", tag], value]];
+    const delegation = (change) => ["delegation", { ...grant, ...change }];
+    const fill = {
+        id: text(grant.id), ref: text(`ref:${grant.id}`), role: ["atom", "admin"], delegation: ["delegation", grant], epoch: ["int", 0],
+        certificate, witnessed: tagged("witnessed", certificate), continuation: tagged("continuation_v1", certificate),
+        any: text("x"), key: text("k".repeat(32)), signature: text("s".repeat(64)), claim: record(),
+    };
+    const refused = {
+        claim: { text: text(long), struct: ["mapset", [text(long)]] },
+        key: { short: text("x"), oversize: text(long) },
+        signature: { short: text("x"), oversize: text(long) },
+        certificate: { text: text(long), other_map: record(["claim", text(long)]),
+            struct_claim: record(["claim", ["mapset", [text(long)]]], ["signatures", ["list", []]]),
+            entry: signed(entry(long)), repeated_entry: signed(...Array.from({ length: 1_000 }, () => entry("s".repeat(64)))),
+            extra_key: record(claim, ["signatures", ["list", []]], ["replica", text(long)]) },
+        continuation: { text: text(long), tagged_text: tagged("continuation_v1", text(long)) },
+        delegation: { text: text(long), other_replica: delegation({ replica: long }), other_parent: delegation({ parent_id: long }),
+            other_ops: delegation({ ops: long }) },
+        epoch: { text: text(long) },
+        id: { short: text("x"), oversize: text(long), nil: ["nil"] },
+        ref: { oversize: text(`ref:${long}`), nil: ["nil"] },
+        role: { text: text(long), nil: ["nil"], true: ["bool", true], false: ["bool", false] },
+        witnessed: { text: text(long), tagged_text: tagged("witnessed", text(long)), other_tag: tagged("replica", certificate) },
+    };
+    const authored = (kind, ...terms) => authorCarrierOp({ replica, deps, kind, cap: ["nil"], signer, body: ["tuple", terms] }).then(() => true, (error) => { if (!isCarrierOpTooLarge(error))
+        throw error; return false; });
+    const wrong = [];
+    for (const name of WIRE_VOCABULARY) {
+        const tag = ["atom", name];
+        const types = Object.hasOwn(listed.command, name) ? listed.command[name] : null;
+        for (const arity of [0, 1, 2, 3, 4]) {
+            const exempt = types?.length === arity;
+            const args = exempt ? types.map((type) => fill[type]) : Array.from({ length: arity }, () => text("x"));
+            if (await authored("command", tag, ["list", args]) !== exempt)
+                wrong.push(`command ${name}/${arity}`);
+        }
+        // An argument a judge reads has one form, and any other form there is content.
+        for (const [at, type] of (types ?? []).entries()) {
+            if (type === "any")
+                continue;
+            for (const label of listed.refused[type]) {
+                const args = types.map((other, i) => i === at ? refused[type][label] : fill[other]);
+                if (await authored("command", tag, ["list", args]))
+                    wrong.push(`command ${name} ${type} ${label}`);
+            }
+        }
+        for (const kind of ["authority", "inbox"]) {
+            const shapes = Object.hasOwn(listed[kind], name) ? listed[kind][name] : [];
+            for (const shape of shapes) {
+                const terms = shape.map((type) => fill[type]);
+                if (!await authored(kind, tag, ...terms))
+                    wrong.push(`${kind} ${name} refused ${shape.join()}`);
+                // Each term has a fixed form, and any other form there is content.
+                for (const [at, type] of shape.entries()) {
+                    for (const label of listed.refused[type]) {
+                        const other = terms.map((term, i) => i === at ? refused[type][label] : term);
+                        if (await authored(kind, tag, ...other))
+                            wrong.push(`${kind} ${name} ${type} ${label}`);
+                    }
+                }
+                if (shapes.some((other) => other.length === shape.length + 1))
+                    continue;
+                if (await authored(kind, tag, ...terms, text("x")))
+                    wrong.push(`${kind} ${name} longer than ${shape.join()}`);
+            }
+            if (shapes.length === 0 && (await authored(kind, tag, text("x")) ||
+                await authored(kind, tag, ["atom", "admin"], ["delegation", grant], ["int", 0])))
+                wrong.push(`${kind} ${name}`);
+        }
+    }
+    assert.deepEqual(wrong, []);
+    const accepted = (kind, body, cap = ["nil"], cited = deps) => authorCarrierOp({ replica, deps: cited, kind, cap: cap, signer, body: body })
+        .then(() => true, (error) => { if (!isCarrierOpTooLarge(error))
+        throw error; return false; });
+    const max = listed.max_ref_bytes;
+    for (const ref of [text(""), text("ref:1"), text("r".repeat(max))]) {
+        assert.equal(await authored("inbox", ["atom", "response"], ref), true);
+    }
+    for (const ref of [text("r".repeat(max + 1)), ["int", 7], ["nil"]]) {
+        assert.equal(await authored("inbox", ["atom", "response"], ref), false);
+    }
+    // An exempt op carries as cap nothing or a delegation id.
+    const delivered = ["tuple", [["atom", "delivered"], text(grant.id)]];
+    assert.equal(await accepted("inbox", delivered, text(grant.id)), true);
+    for (const cap of [text(long), ["list", [text(long)]], ["nil", long], [...text(grant.id), long]]) {
+        assert.equal(await accepted("inbox", delivered, cap), false, "cap");
+    }
+    // Nothing the signed bytes do not carry rides along on an exempt op.
+    const transfer = (grown) => ["tuple", [["atom", "transfer"], ["atom", "admin"], grown, ["int", 0]]];
+    const lock = (args) => ["tuple", [["atom", "lock"], args]];
+    const many = (name) => Array(10_000).fill(name);
+    const padded = [
+        ["inbox", ["tuple", delivered[1], long]],
+        ["inbox", ["tuple", [["atom", "delivered"], [...text(grant.id), long]]]],
+        ["command", lock(["list", [], long])],
+        ["command", [...lock(["list", []]), long]],
+        ["authority", ["tuple", [["atom", "beacon"], ["int", 0, long]]]],
+        ["authority", transfer(["delegation", grant, long])],
+        ["authority", transfer(["delegation", { ...grant, extra: long }])],
+        ["authority", transfer(["delegation", { ...grant, ops: many("post") }])],
+        ["authority", transfer(["delegation", { ...grant, roles: many("admin") }])],
+        ["tombstone", ["tuple", [["atom", "tombstone"], text("key")], long]],
+    ];
+    for (const [index, [kind, body]] of padded.entries())
+        assert.equal(await accepted(kind, body), false, `padded ${index}`);
+    assert.equal(await accepted("inbox", delivered, ["nil"], [...deps, { extra: long }]), false, "dep");
+    // The order of an unordered part is the caller's, and either form of an integer: the judge reads them the same.
+    const wide = await authorCarrierDelegation({ replica, audiencePubkey: signer.publicKey, parentId: grant.id,
+        ops: ["lock", "post"], roles: [], live: false, signer });
+    assert.equal(await accepted("authority", transfer(["delegation", { ...wide, ops: ["post", "lock"] }])), true);
+    assert.equal(await accepted("authority", ["tuple", [["atom", "beacon"], ["int", "0"]]]), true);
+    assert.equal(await accepted("authority", ["tuple", [["atom", "beacon"], ["int", 0], ["map", [
+                    [["atom", "signatures"], ["list", []]], [["atom", "claim"], ["map", [[text("b"), text("2")], [text("a"), text("1")]]]],
+                ]]]]), true);
+    // The tag alone, or the right arity around the wrong term, is content.
+    assert.equal(await authored("command", ["atom", "lock"], text("x")), false);
+    assert.equal(await authored("command", ["atom", "lock"]), false);
+    assert.equal(await authored("tombstone", ["atom", "tombstone"], text("key")), true);
+    assert.equal(await authored("tombstone", ["atom", "tombstone"], text("key"), text("extra")), true);
+    // What the limit judged is what was passed in, whatever the caller changes while the op is hashed.
+    let asked = 0;
+    const input = { replica, deps, kind: "command", cap: ["nil"],
+        body: ["tuple", [["atom", "post"], ["list", [text("late")]]]],
+        signer: { publicKey: signer.publicKey, sign: (bytes) => { asked++; return signer.sign(bytes); } } };
+    const pending = authorCarrierOp(input);
+    input.kind = "tombstone";
+    input.body = ["tuple", [["atom", "tombstone"], text("key")]];
+    await assert.rejects(pending, (error) => isCarrierOpTooLarge(error));
+    assert.equal(asked, 0);
+});
+// The signed and returned op is a copy of what was passed in: nothing the caller changes afterwards reaches it.
+test("authoring keeps its own copy of the terms", async () => {
+    const seed = createHash("sha256").update("authoring-copy").digest();
+    const publicKey = ed25519.getPublicKey(seed);
+    const cap = ["bin", Buffer.from("cap").toString("base64")];
+    const deps = ["a"];
+    const delegation = await authorCarrierDelegation({ replica: "replica:copy", audiencePubkey: publicKey, parentId: null,
+        ops: ["post"], roles: [], live: false, signer: { publicKey, sign: (bytes) => ed25519.sign(bytes, seed) } });
+    const ops = [...delegation.ops];
+    const grow = () => {
+        for (let i = 0; i < 10_000; i++)
+            ops.push("post");
+        deps.push("b");
+        cap[1] = Buffer.from("changed").toString("base64");
+    };
+    const body = ["tuple", [["atom", "grant"], ["delegation", { ...delegation, ops }]]];
+    const expected = JSON.stringify({ body, cap, deps });
+    const pending = authorCarrierOp({ replica: "replica:copy", deps, kind: "authority", cap, body,
+        signer: { publicKey, sign: (bytes) => { grow(); return ed25519.sign(bytes, seed); } } });
+    grow();
+    const frame = await pending;
+    assert.equal(JSON.stringify({ body: frame.body, cap: frame.cap, deps: frame.deps }), expected);
 });

@@ -120,4 +120,121 @@ defmodule LatticeCarrierServer.DemoSlotFixtureTest do
     assert_received {:signal, "CONT"}
     refute_received {:signal, "KILL"}
   end
+
+  # Row 820: a child can refuse and exit before its token is read, and that refusal is what the
+  # relay retry looks for.
+  test "a node that exited before its token was read is reported as exited" do
+    script = ["-e", "IO.puts(:stderr, \"PILOT_REFUSED :taken\"); System.halt(1)"]
+
+    assert {:error, "node exited (1) before ready:\n" <> output} =
+             Slots.try_spawn_node(script, [], read: fn _ -> :error end, exit_wait: 60_000)
+
+    assert output =~ "PILOT_REFUSED :taken"
+  end
+
+  test "a running node without a token is never returned" do
+    assert {:error, "process token unavailable for pid " <> _} =
+             Slots.try_spawn_node(["-e", "IO.gets(\"\")"], [],
+               read: fn _ -> :error end,
+               exit_wait: 200
+             )
+  end
+
+  # The pid may be reused between reading it from the port and reading its token, so a token is
+  # taken only for a process this BEAM spawned.
+  test "a token read for a process this BEAM did not spawn is not used" do
+    script = ["-e", "IO.puts(\"PILOT_READY 0\"); IO.gets(\"\")"]
+
+    assert {:error, "process token unavailable for pid " <> _} =
+             Slots.try_spawn_node(script, [], parent: fn _ -> {:ok, 1} end, exit_wait: 200)
+  end
+
+  test "only a process this BEAM spawned counts as its child" do
+    port =
+      Port.open({:spawn_executable, System.find_executable("sleep")}, [
+        :exit_status,
+        {:args, ["30"]}
+      ])
+
+    {:os_pid, os_pid} = Port.info(port, :os_pid)
+    token = Slots.process_token!(os_pid)
+    on_exit(fn -> Slots.terminate(os_pid, token) end)
+
+    assert Slots.child?(os_pid)
+    refute Slots.child?(String.to_integer(System.pid()))
+    refute Slots.child?(1)
+  end
+
+  test "a token that changes across the parent check is not used" do
+    {:ok, reads} = Agent.start_link(fn -> 0 end)
+    read = fn _ -> {:ok, Agent.get_and_update(reads, &{&1, &1 + 1})} end
+    script = ["-e", "IO.puts(\"PILOT_READY 0\"); IO.gets(\"\")"]
+
+    assert {:error, "process token unavailable for pid " <> _} =
+             Slots.try_spawn_node(script, [], read: read, parent: &ours/1, exit_wait: 200)
+  end
+
+  # A child this BEAM spawned later could hold the pid of one that has exited, and would pass the
+  # parent check, so a cleanup kill is dropped once the port reports the exit.
+  test "no cleanup kill is left for a node whose exit the port reported" do
+    assert {:error, "node exited (1) before ready:\n" <> _} =
+             Slots.try_spawn_node(["-e", "System.halt(1)"], [], cleanup_opts())
+
+    assert_received {:cleanup, cleanup}
+    cleanup.()
+    refute_received {:killed, _pid, _token}
+  end
+
+  test "the cleanup kill stays for a node that is running" do
+    script = ["-e", "IO.puts(\"PILOT_READY 0\"); IO.gets(\"\")"]
+    assert {:ok, node} = Slots.try_spawn_node(script, [], cleanup_opts())
+
+    assert_received {:cleanup, cleanup}
+    cleanup.()
+    assert_received {:killed, pid, :mine}
+    assert pid == node.os_pid
+    Port.close(node.port)
+  end
+
+  defp cleanup_opts do
+    test = self()
+
+    [
+      read: fn _ -> {:ok, :mine} end,
+      parent: &ours/1,
+      register: &send(test, {:cleanup, &1}),
+      kill: &send(test, {:killed, &1, &2})
+    ]
+  end
+
+  # A parent read that makes any pid a child of this BEAM.
+  defp ours(:setup), do: {:ok, String.to_integer(System.pid())}
+  defp ours(_os_pid), do: {:ok, :setup}
+
+  # The child can exit after the deadline passes and before its port is closed.
+  test "a node that exits as the token wait ends is reported as exited" do
+    script = ["-e", "IO.gets(\"\"); IO.puts(\"PILOT_REFUSED :taken\"); System.halt(1)"]
+
+    exit_first = fn port ->
+      Port.command(port, "go\n")
+      await_closed(port, 3_000)
+    end
+
+    assert {:error, "node exited (1) before ready:\n" <> output} =
+             Slots.try_spawn_node(script, [],
+               read: fn _ -> :error end,
+               exit_wait: 200,
+               before_close: exit_first
+             )
+
+    assert output =~ "PILOT_REFUSED :taken"
+  end
+
+  defp await_closed(port, tries) do
+    cond do
+      Port.info(port) == nil -> :ok
+      tries == 0 -> flunk("the node did not exit")
+      true -> Process.sleep(10) && await_closed(port, tries - 1)
+    end
+  end
 end

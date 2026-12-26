@@ -19,7 +19,8 @@ defmodule Lattice.Registry do
       the target materialization answers with a `{:response, ref, result}` op;
       `await/3` reads the result from the log, surviving dormancy of either side
       (behavior 12). If the materialized result names an atom outside the closed wire
-      vocabulary, the answer is instead the 2-tuple `{:response, ref}` ("answered, result
+      vocabulary, or makes the response larger than any relay takes (`Lattice.Op.authored/6`),
+      the answer is instead the 2-tuple `{:response, ref}` ("answered, result
       unrepresentable"), built only from names already on the vocabulary, so it is
       admitted by peers; `await/3` then returns `{:error, :unrepresentable_result}` (a
       local return value, never on the wire) and the request is not retried. The guarantee
@@ -48,6 +49,7 @@ defmodule Lattice.Registry do
   use GenServer
 
   alias Lattice.{Authority, Dag, Identity, Log, Materializer, Op, Promise, Reduce, Sync}
+  require Op
 
   @name __MODULE__
 
@@ -116,7 +118,8 @@ defmodule Lattice.Registry do
   @doc """
   Resolve a promise from `realm`'s log: `{:ok, result}`, `:pending` while unanswered, or
   `{:error, :unrepresentable_result}` when the target answered but its result names an atom
-  outside the wire vocabulary (so no representable response could be signed).
+  outside the wire vocabulary, or the response would be over the relay's size limit (so no
+  representable response could be signed).
   """
   def await(realm, replica, %Promise{} = promise) do
     GenServer.call(@name, {:await, {realm, replica}, promise})
@@ -206,7 +209,12 @@ defmodule Lattice.Registry do
               {:reply, :ok, put_entry(st, key, entry)}
 
             {:error, reason} = refused
-            when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
+            when reason in [
+                   :unknown_atom,
+                   :unportable_integer,
+                   :unportable_delegation,
+                   :op_too_large
+                 ] ->
               {:reply, refused, st}
           end
         else
@@ -260,7 +268,7 @@ defmodule Lattice.Registry do
           {:reply, :ok, st}
 
         {:error, reason} = refused
-        when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
+        when reason in [:unknown_atom, :unportable_integer, :unportable_delegation, :op_too_large] ->
           {:reply, refused, st}
       end
     else
@@ -288,7 +296,7 @@ defmodule Lattice.Registry do
           {:reply, {:ok, promise}, st}
 
         {:error, reason} = refused
-        when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
+        when reason in [:unknown_atom, :unportable_integer, :unportable_delegation, :op_too_large] ->
           {:reply, refused, st}
       end
     else
@@ -429,7 +437,9 @@ defmodule Lattice.Registry do
           {:message, ^realm, payload} when op.kind == :inbox ->
             ack_message(entry, log, delivered, MapSet.member?(acked, op.id), op.id, payload)
 
-          {:request, ref, ^realm, query} when op.kind == :inbox ->
+          # A ref of any other form is ignored before its query is run: a request that could not
+          # be marked answered would be run again at every materialization (row 787).
+          {:request, ref, ^realm, query} when op.kind == :inbox and Op.is_inbox_ref(ref) ->
             answer_request(
               entry,
               log,
@@ -461,7 +471,7 @@ defmodule Lattice.Registry do
         {Log.append!(log, ack), [{id, payload} | delivered]}
 
       {:error, reason}
-      when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
+      when reason in [:unknown_atom, :unportable_integer, :unportable_delegation, :op_too_large] ->
         {log, delivered}
     end
   end
@@ -471,13 +481,14 @@ defmodule Lattice.Registry do
   defp answer_request(entry, log, delivered, state, false, ref, query) do
     result = answer_query(query, state)
 
-    # The result is materialized state, which may hold an atom outside the wire vocabulary.
-    # No peer would admit such a response, so instead of signing it (or staying silent, which
-    # left `await/3` at `:pending` forever) answer with the 2-tuple `{:response, ref}`: it uses
-    # only vocabulary names and a binary, counts as answered (never retried), and `await/3`
-    # maps it to `{:error, :unrepresentable_result}`. Its deps are the target frontier, which
-    # may hold the off-vocabulary op itself, so only peers that already have those ancestors
-    # (in-process sync) receive it; a checked carrier pull refuses that page (row 208).
+    # The result is materialized state, which may hold an atom outside the wire vocabulary or be
+    # over the relay's size limit. No peer would admit such a response, so instead of signing it
+    # (or staying silent, which left `await/3` at `:pending` forever) answer with the 2-tuple
+    # `{:response, ref}`: it uses only vocabulary names and a binary, counts as answered (never
+    # retried), and `await/3` maps it to `{:error, :unrepresentable_result}`. It is never refused
+    # for size. Its deps are the target frontier, which may hold the off-vocabulary op itself, so
+    # only peers that already have those ancestors (in-process sync) receive it; a checked carrier
+    # pull refuses that page (row 208).
     resp =
       case Op.authored(
              entry.identity,
@@ -490,7 +501,7 @@ defmodule Lattice.Registry do
           {:ok, resp}
 
         {:error, reason}
-        when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
+        when reason in [:unknown_atom, :unportable_integer, :unportable_delegation, :op_too_large] ->
           Op.authored(entry.identity, entry.replica, Log.frontier(log), :inbox, {:response, ref})
       end
 
@@ -499,7 +510,7 @@ defmodule Lattice.Registry do
         {Log.append!(log, resp), delivered}
 
       {:error, reason}
-      when reason in [:unknown_atom, :unportable_integer, :unportable_delegation] ->
+      when reason in [:unknown_atom, :unportable_integer, :unportable_delegation, :op_too_large] ->
         {log, delivered}
     end
   end
@@ -520,15 +531,21 @@ defmodule Lattice.Registry do
   defp response_ref({:response, ref}), do: {:ok, ref}
   defp response_ref(_), do: :error
 
+  # Two copies of a target can each answer one request, one with the result and one with the
+  # receipt. The result wins, whichever id sorts first.
   defp find_response(log, ref) do
-    log
-    |> Log.ops()
-    |> Map.values()
-    |> Enum.find_value(:error, fn
+    ops = log |> Log.ops() |> Map.values()
+
+    Enum.find_value(ops, fn
       %Op{kind: :inbox, body: {:response, ^ref, result}} -> {:ok, result}
-      %Op{kind: :inbox, body: {:response, ^ref}} -> :unrepresentable
       _ -> nil
-    end)
+    end) || receipt_only(ops, ref)
+  end
+
+  defp receipt_only(ops, ref) do
+    if Enum.any?(ops, &match?(%Op{kind: :inbox, body: {:response, ^ref}}, &1)),
+      do: :unrepresentable,
+      else: :error
   end
 
   defp answer_query({:get, field}, state) when is_map(state), do: Map.get(state, field)

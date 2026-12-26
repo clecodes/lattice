@@ -547,12 +547,13 @@ test("audit relay comparison against the local relay: Yes after a sync, not curr
   const { projectAuditView } = await import("../../src/session/projections/audit_view");
   const { viewReplica } = await import("../../src/session/projections/replica_view");
   const view = viewReplica(group.thread.replica, "Treehouse.Thread", group.thread.frames);
-  const route = { replica: group.thread.replica, connection: "live" as const, pending: 0, acked: 0, generation: 3, matchesRelay: true, refused: [], submitStopped: null, message: "" };
-  const shown = (r: typeof route | (Omit<typeof route, "connection"> & { connection: "reconnecting" })) =>
+  const route = { replica: group.thread.replica, connection: "live" as const, pending: 0, acked: 0, generation: 3, matchesRelay: true, refused: [], submitStopped: null, message: "", comparison: { seq: 1, heldFrames: view.frames.length } };
+  const shown = (r: Omit<typeof route, "connection" | "comparison"> & { connection: "live" | "reconnecting"; comparison?: typeof route.comparison }) =>
     auditSections(projectAuditView({ views: [view], feed: { configured: true, routes: [r] } }), { spaceReplica: null, threads: null, name: (k) => k })[0]!.facts.find((f) => f.key === "matchesRelay")!.value;
   assert.equal(shown(route), auditCopy.yes);
   assert.equal(shown({ ...route, pending: 1 }), auditCopy.notCurrent);
   assert.equal(shown({ ...route, connection: "reconnecting" }), auditCopy.notCurrent);
+  assert.equal(shown({ ...route, comparison: undefined }), auditCopy.notCurrent);
   // A "No" is never softened: a relay-refused op stays pending after a completed sync, and syncing would not
   // clear a "changed since" line.
   assert.equal(shown({ ...route, matchesRelay: false, pending: 1 }), auditCopy.no);
@@ -782,8 +783,18 @@ test("a store whose first open failed is refused, and the next connect carries o
   // open then succeeded on the same handle, and goOnline, Sync now or foreground took it online without them.
   const app = await load();
   const group = await buildGroup({ members: 1 });
-  const identity = mobile(group.admin);
-  const { deps: d, closes, opens } = await closingDeps(dir(t), null);
+  const member = group.members[0]!;
+  const identity = mobile(member);
+  // The M0 host saved a post offline, never sent: the retried connect has it to carry.
+  const post = await member.post(group.thread.frames, "written before the failed first open");
+  const root = dir(t);
+  const legacy = writeLegacy(join(root, "treehouse_mobile_v1.db"), app.legacyNamespace(identity), {
+    [group.space.replica]: { frames: group.space.frames, outbox: [], acked: [] },
+    [group.thread.replica]: { frames: [...group.thread.frames, post], outbox: [post.id], acked: [] },
+  });
+  const snapshot = async () => JSON.stringify(await legacy.getAllAsync("SELECT namespace, payload, updated_at FROM snapshots"));
+  const legacyBefore = await snapshot();
+  const { deps: d, closes, opens } = await closingDeps(root, legacy);
   await d.local.setSetting("syncEnabled", true);
   const open = d.openReplicaDb;
   let failed = false;
@@ -808,6 +819,11 @@ test("a store whose first open failed is refused, and the next connect carries o
   t.after(() => a.close());
   assert.ok(a.session.read().history.ok);
   assert.deepEqual(a.adoptFailed, []);
+  assert.deepEqual(a.carryOver && a.carryOver.ok, true);
+  assert.ok(a.session.read().timelines[group.thread.replica]!.messages.some((m) => m.id === post.id), "the M0 post is in the Thread");
+  // The routes point at a closed port, so it waits to be sent.
+  assert.equal(a.session.read().linkStatus.waiting, 1);
+  assert.equal(await snapshot(), legacyBefore, "the M0 snapshot is only read");
   assert.ok(a.session.read().link.routes.some((r) => r.connection !== "idle"), "online");
 });
 

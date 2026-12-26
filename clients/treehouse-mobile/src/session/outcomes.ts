@@ -62,6 +62,7 @@ export function quarantineReason(raw: string): QuarantineReason {
 export type PostRefusal =
   | "identity_unavailable"
   | "no_capability"
+  | "op_too_large"
   | "empty_text"
   | "text_too_long"
   | "malformed_text"
@@ -84,6 +85,7 @@ export type ThreadCommandRefusal =
   | "identity_unavailable"
   | "no_capability"
   | "storage_failed"
+  | "op_too_large"
   | "history_invalid"
   | "identity_mismatch"
   /** Row 638: this key was removed from the group (SessionStatus phase removed); nothing is signed. */
@@ -237,6 +239,8 @@ export const CEREMONY_REFUSALS = [
   "identity_mismatch",
   "history_invalid",
   "storage_failed",
+  // Row 787: lattice-client refuses to author a frame the relay would not take.
+  "op_too_large",
   "relay_refused",
   "not_open",
   "quarantined",

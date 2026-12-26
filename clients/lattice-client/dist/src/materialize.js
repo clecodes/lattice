@@ -51,6 +51,17 @@ export class CarrierAuthorityReportDivergenceError extends Error {
     }
 }
 /**
+ * The judge's ancestor cache for one call. A Thread or Space answers membership from bitsets. An op
+ * given twice keeps the Sets, as do other schemas.
+ */
+function judgeCache(schema, ops, byId) {
+    const cache = new Map();
+    if ((schema.name === "Treehouse.Thread" || schema.name === "Treehouse.Space") && byId.size === ops.length) {
+        indexAncestors(cache, byId);
+    }
+    return cache;
+}
+/**
  * Materialize a replica from ops. `included` optionally bounds the visible set
  * (a frontier); default is all ops. `carrierAuthorityReport` is an optional,
  * domain-bounded diagnostic: local analysis always decides authority and applied
@@ -65,7 +76,7 @@ export function authoritySecurity(schema, ops, expectedReplica) {
     const byId = index(ops);
     const authorityIncluded = new Set(ops.filter((op) => op.structuralError === undefined).map((op) => op.id));
     const authorityOrder = canonicalOrder(ops, byId).filter((id) => authorityIncluded.has(id));
-    return analyzeAuthority(schema, ops, authorityIncluded, authorityOrder, byId, expectedReplica).security;
+    return analyzeAuthority(schema, ops, authorityIncluded, authorityOrder, byId, expectedReplica, judgeCache(schema, ops, byId)).security;
 }
 export function materialize(schema, ops, included, carrierAuthorityReport = null, expectedReplica) {
     const byId = index(ops);
@@ -83,7 +94,7 @@ export function materialize(schema, ops, included, carrierAuthorityReport = null
     const authorityOrder = order.filter((id) => authorityIncluded.has(id));
     // The judge's shared ancestor cache for this call, read again by the OR-set reducer and released
     // after reduction.
-    const ancCache = new Map();
+    const ancCache = judgeCache(schema, ops, byId);
     const ancestorsOf = (id) => ancestors(id, byId, ancCache);
     const depthCache = new Map();
     const depthOf = (id) => depth(id, byId, depthCache);
@@ -96,16 +107,14 @@ export function materialize(schema, ops, included, carrierAuthorityReport = null
         throw new V01UnvalidatedAuthorityError(role, authorityWriteCount(schema, ops, authorityIncluded), error);
     }
     const quarantineReasons = new Map(authority.quarantineReasons);
-    // A Thread or Space judges from an ancestry index and a context of only the ops its policy
-    // needs. An included id with no op keeps the full-context path, and its errors. So does an op
-    // given twice, which can put a command before its dependencies in `order`.
+    // A Thread or Space judges from a context of only the ops its policy needs, over the index of
+    // `judgeCache`. An included id with no op keeps the full-context path, and its errors. So does an
+    // op given twice, which can put a command before its dependencies in `order`.
     const contextCandidates = byId.size !== ops.length ? undefined : schema.name === "Treehouse.Thread"
         ? threadContextCandidates(authorityIncluded, byId, quarantineReasons, ancCache)
         : schema.name === "Treehouse.Space"
             ? spaceContextCandidates(authorityIncluded, byId, quarantineReasons)
             : undefined;
-    if (contextCandidates !== undefined)
-        indexAncestors(ancCache, byId);
     // 1. quarantine pass (deps-decidable, over the included set)
     const quarantine = [];
     for (const id of structurallyQuarantined) {

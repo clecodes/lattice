@@ -256,6 +256,43 @@ defmodule Treehouse.CatalogReplacementAuthoringTest do
     assert push_bytes(placeholder_frame) == push_bytes(result.frame)
   end
 
+  # A replacement retires the old catalog key, so the relay's frame limit (row 787) does not stop
+  # it being authored: it keeps the one-push envelope bound it has on the reader side.
+  test "a replacement over the relay's frame limit is still prepared and signed" do
+    f = fixture()
+
+    widened = fn posts ->
+      Enum.reduce(1..posts, f.thread_log, fn n, log ->
+        Log.append!(
+          log,
+          Op.new(f.root, f.thread, [f.thread_genesis.id], :command, {:post, ["post #{n}"]})
+        )
+      end)
+    end
+
+    signed_over = fn posts ->
+      log = widened.(posts)
+
+      {:ok, attempt} =
+        Space.prepare_replace_catalog(
+          f.space_log,
+          request(f, %{replica_logs: %{f.thread => log}}),
+          %{}
+        )
+
+      {:ok, result} =
+        Space.author_replace_catalog(op_signer(f), f.space_log, attempt, possess(f, attempt))
+
+      byte_size(Jason.encode!(result.frame))
+    end
+
+    small = signed_over.(100)
+    per_head = (signed_over.(200) - small) / 100
+    bytes = signed_over.(100 + trunc((63_700 - small) / per_head))
+
+    assert bytes > Wire.max_admitted_op_bytes() and bytes < 63_900
+  end
+
   # --- 2 --------------------------------------------------------------------
 
   test "catalog_epoch_missing with zero beacons" do

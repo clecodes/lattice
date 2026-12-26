@@ -18,10 +18,12 @@ defmodule LatticeCarrierServer.Health do
   derives the identity and invokes `id -u`. The durability rehearsal then
   restores and structurally validates the custody log, including content
   hashing and Ed25519 verification for every operation. It performs a second
-  full read, then two secure sibling allocations (each invoking `id -u` before
-  `mktemp`), a full-size sibling write and file sync, a replacement rename, and
-  a directory `sync` subprocess in the live log directory: six subprocesses in
-  total. This cost grows with both log bytes and operation count; operators with
+  full read, then two secure sibling allocations, a full-size sibling write and
+  file sync, a replacement rename, and a directory sync in the live log
+  directory. Allocation runs `id -u` once per VM. After that, on Linux with a
+  log directory closed to group and others, the rehearsal starts no subprocess;
+  otherwise each allocation runs `mktemp`.
+  This cost grows with both log bytes and operation count; operators with
   large logs may need to raise `:storage_check_timeout_ms`. It transiently needs room for a full second
   copy of the custody log in the same directory and holds another full byte
   copy in the BEAM heap. Concurrent cache misses for one log share a

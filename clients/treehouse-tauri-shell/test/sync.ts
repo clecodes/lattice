@@ -251,8 +251,8 @@ async function founder(trace: string[] = []) {
   assert.equal(stranded.acked.length, 0, "pending survives");
   f.native.failCommit = false;
   const rebooted = await fresh(f.native);
-  // The relay advertises stale first (hides the frame from the sync's opening advertise and the exchange's
-  // own), so the frame is resubmitted and the relay answers with an empty report (it already holds the op).
+  // The relay advertises stale first (hides the frame from the sync's opening advertise and the duplicate
+  // check after the submit), so the frame is resubmitted and the relay answers with an empty report (it already holds the op).
   // The id is acked only through the closing advertise.
   relay.hideOnce = new Set(stranded.outbox);
   relay.hideOnceFor = 2;
@@ -389,10 +389,16 @@ await joiner.confirmOffer();
   assert.equal(j3.record, mark);
   assert.equal(j3.writes, writes);
   // A relay that re-serves every known frame changes nothing (duplicates are byte-equal).
+  // It lists one id it never serves, so the sync has a reason to pull.
+  const listing = sRelay.advertisedIds;
+  sRelay.advertisedIds = () => [...listing.call(sRelay), "listed-and-never-served"];
   sRelay.ignoreHave = true;
+  const asked = sRelay.events.length;
   await syncTreehouseRoute(probe, route, relays.options());
+  assert(sRelay.events.slice(asked).includes("pull"), "the whole log was served again");
   assert.equal(j3.record, mark, "byte-equal duplicates are ignored without a write");
   sRelay.ignoreHave = false;
+  sRelay.advertisedIds = listing;
   console.log("PASS corrupt pulled frames change nothing; duplicates must be byte-equal and write nothing");
 }
 
@@ -449,6 +455,117 @@ for (const replica of [f.space, f.thread]) {
 const final = await syncTreehouse(f.app, relays.options());
 assert.equal(final.routes.every((r) => r.ok && r.matchesRelay), true, "matches relay after a settled sync");
 console.log("PASS fake-relay enrollment: pull, accept, grant, member post and convergence with acked equal retained");
+
+// ---- a route asks the relay only for what it cannot already know -------------------------------------
+{
+  const f = await founder();
+  const relays = new Relays();
+  const route = f.app.state.relay!.routes.find((r) => r.replica === f.thread)!;
+  const relay = relays.for(f.thread);
+  const sync = async () => {
+    const from = relay.events.length;
+    const result = await syncTreehouseRoute(f.app, route, relays.options());
+    return { result, asked: relay.events.slice(from).map((e) => e.split(":")[0]) };
+  };
+  await sync();
+
+  const writes = f.native.writes;
+  const idle = await sync();
+  assert.deepEqual(idle.asked, ["advertise"], "caught up: one id list and no pull");
+  assert.equal(idle.result.matchesRelay, true);
+  assert.equal(idle.result.relayIdCount, relay.log.size);
+  assert.equal(f.native.writes, writes);
+
+  const post = await f.app.command(f.thread, { command: "post", text: "to send" });
+  const send = await sync();
+  assert.deepEqual(send.asked, ["advertise", "relay", "advertise"], "a send is settled by a closing list");
+  assert.deepEqual(send.result.accepted, [post]);
+  assert.equal(send.result.matchesRelay, true);
+
+  // The relay holds a post this device saved as unsent: the opening list settles it.
+  const held = await f.app.command(f.thread, { command: "post", text: "already there" });
+  const frame = profileOf(f.native, f.thread).frames.find((x) => x.id === held)!;
+  relay.log.set(held, structuredClone(frame));
+  const late = await sync();
+  assert.deepEqual(late.asked, ["advertise"]);
+  assert.equal(late.result.ackedSubmissions, 1);
+  assert.deepEqual(late.result.pendingIds, []);
+  assert(profileOf(f.native, f.thread).acked.includes(held));
+
+  // The relay restored an older copy: the shorter list is seen and the frame goes again.
+  relay.log.delete(held);
+  const restored = await sync();
+  assert.deepEqual(restored.asked, ["advertise", "relay", "advertise"]);
+  assert.equal(restored.result.matchesRelay, true);
+
+  // Another device adds a post: pulled in the same sync, then compared with a closing list.
+  const twin = new FaultNative();
+  twin.seed = f.native.seed;
+  twin.record = f.native.record;
+  const other = await fresh(twin);
+  await other.command(f.thread, { command: "post", text: "from elsewhere" });
+  await syncTreehouseRoute(other, route, relays.options());
+  const receive = await sync();
+  assert.deepEqual(receive.asked, ["advertise", "pull", "advertise"]);
+  assert.equal(receive.result.pulledFrames, 1);
+  assert.equal(receive.result.matchesRelay, true);
+
+  // The relay gains a post right after the opening list, while this device is sending. The closing list
+  // names it, so no match is claimed, and the next sync pulls it.
+  await other.command(f.thread, { command: "post", text: "arrives mid-sync" });
+  await f.app.command(f.thread, { command: "post", text: "crosses it" });
+  const theirs = profileOf(twin, f.thread).frames.at(-1)!;
+  const listing = relay.advertisedIds;
+  relay.advertisedIds = () => {
+    const ids = listing.call(relay);
+    relay.advertisedIds = listing;
+    relay.log.set(theirs.id, structuredClone(theirs));
+    return ids;
+  };
+  const crossed = await sync();
+  assert.equal(crossed.result.matchesRelay, false);
+  assert.equal(crossed.result.relayIdCount, relay.log.size);
+  const caught = await sync();
+  assert.equal(caught.result.pulledFrames, 1);
+  assert.equal(caught.result.matchesRelay, true);
+
+  // An idle sync judges the match on its opening list. A post the relay gains after it waits one sync.
+  const behind = new FaultNative();
+  behind.seed = f.native.seed;
+  behind.record = f.native.record;
+  await (await fresh(behind)).command(f.thread, { command: "post", text: "after an idle list" });
+  const next = profileOf(behind, f.thread).frames.at(-1)!;
+  relay.advertisedIds = () => {
+    const ids = listing.call(relay);
+    relay.advertisedIds = listing;
+    relay.log.set(next.id, structuredClone(next));
+    return ids;
+  };
+  const early = await sync();
+  assert.deepEqual(early.asked, ["advertise"]);
+  assert.equal(early.result.matchesRelay, true);
+  assert.equal(early.result.relayIdCount, relay.log.size - 1);
+  const follow = await sync();
+  assert.equal(follow.result.pulledFrames, 1);
+  assert.equal(follow.result.matchesRelay, true);
+
+  // The relay loses a post right after listing it: the ack stands, and the next sync still sends it again.
+  const lost = await f.app.command(f.thread, { command: "post", text: "listed then lost" });
+  relay.log.set(lost, structuredClone(profileOf(f.native, f.thread).frames.find((x) => x.id === lost)!));
+  relay.advertisedIds = () => {
+    const ids = listing.call(relay);
+    relay.advertisedIds = listing;
+    relay.log.delete(lost);
+    return ids;
+  };
+  assert.deepEqual((await sync()).asked, ["advertise"]);
+  assert(profileOf(f.native, f.thread).acked.includes(lost));
+  const again = await sync();
+  assert.deepEqual(again.asked, ["advertise", "relay", "advertise"]);
+  assert(relay.log.has(lost));
+  assert.equal(again.result.matchesRelay, true);
+  console.log("PASS a caught-up sync advertises once and pulls nothing; sends and receives end on a fresh list");
+}
 
 // ---- an ack without relay evidence never suppresses delivery ------------------------------------------
 {
