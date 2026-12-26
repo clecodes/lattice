@@ -327,6 +327,23 @@ Newest first.
   change.
 - Ran: that test in `thread_timeline.test.mts`. Tier: Core. Not run: Simulator, device.
 
+### 2026-12-24 · ci(treehouse-mobile): scan the release bundle for demo literals (row 692)
+
+- Added `npm run export:fence`: `expo export` for iOS with a cleared Metro cache, then
+  `test/support/export_fence.mts` over `_expo/static/js`. It fails on a demo or self-check literal,
+  on a missing bundle and when the known app string is absent. The `Treehouse mobile core` job runs
+  it with both demo variables empty.
+- Ran: the fence on the clean bundle (ok); the same with `EXPO_PUBLIC_TREEHOUSE_DEMO=1` (failed,
+  naming four demo literals). The self-check literals sit behind `__DEV__`, so that control does not
+  reach them; a `--dev --no-bytecode` export showed all nine literals. The scanner tests use fixtures.
+- Review follow-up (2026-12-25): the fence requires the iOS bundle that `metadata.json` names, with the
+  known app string in that bundle, and each run exports into a directory of its own, removed afterwards.
+  Tests run `npm run export:fence` as written, with a stub `expo`. The named bundle must also lie
+  under the iOS output directory once its path is resolved.
+  A bundle reached through a link fails too.
+- Proves the iOS JavaScript bundle only: not Android, a device or the Simulator. The hosted step has
+  not run. Tier: Core.
+
 ### 2026-12-23 · fix(treehouse-mobile): never turn a paused sync on to leave a Group (rows 666, 635, 733)
 
 - Second review round. A discard no longer pulls while sync is paused: pausing it again afterwards could fail, or be cut

@@ -1,0 +1,53 @@
+# Monthly grouped version updates (backlog row 707).
+#
+# Left out on purpose: docker (base image pins), gradle (verification metadata), township-tauri-shell and
+# township_bench (frozen), and treehouse-mobile (its versions follow the Expo SDK, and each change needs a
+# PROGRESS entry). dependency-audit.yml still audits their lockfiles.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directories:
+      - /
+      - /apps/lattice_popcorn_spike
+      - /clients/lattice-browser-starter
+      - /clients/lattice-client
+      - /clients/lattice-mobile-core
+      - /clients/lattice-shell-kit
+      - /clients/treehouse-tauri-shell
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      npm:
+        patterns: ["*"]
+        update-types: [minor, patch]
+  - package-ecosystem: cargo
+    directories:
+      - /clients/lattice-mobile-core/native
+      - /clients/treehouse-tauri-shell/src-tauri
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      cargo:
+        patterns: ["*"]
+        update-types: [minor, patch]
+  - package-ecosystem: mix
+    directories:
+      - /
+      - /apps/lattice_popcorn_spike/browser
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      mix:
+        patterns: ["*"]
+        update-types: [minor, patch]

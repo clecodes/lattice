@@ -346,3 +346,18 @@ for (const [label, input, due] of POPCORN_ROWS) {
     assert.deepEqual(outputs(input, popcornClassify), { popcorn: String(due) });
   });
 }
+
+// Rows 692 and 765: the two checks stay wired. Neither test file can notice its own step being removed.
+test("the mobile job fences the release bundle with the demo variables empty", () => {
+  const step = flagship.jobs.treehouse_mobile.steps.find((s) => s.run?.trim() === "npm run export:fence");
+  assert.ok(step, "no release bundle fence step");
+  assert.equal(step.if, undefined);
+  assert.equal(step["working-directory"], "clients/treehouse-mobile");
+  assert.equal(step.env.EXPO_PUBLIC_TREEHOUSE_DEMO, "");
+  assert.equal(step.env.EXPO_PUBLIC_TREEHOUSE_DEMO_ORIGIN, "");
+});
+
+test("the unit job runs the dependency audit contract", () => {
+  const command = "node --test scripts/tests/dependency_audit.mjs";
+  assert.ok(flagship.jobs.unit.steps.some((s) => s.run?.trim() === command && s.if === undefined));
+});

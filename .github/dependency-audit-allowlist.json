@@ -1,0 +1,245 @@
+[
+  {
+    "tool": "npm",
+    "lockfile": "clients/treehouse-mobile/package-lock.json",
+    "id": "GHSA-g3hv-75wg-m249",
+    "package": "minimatch",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "npm",
+    "lockfile": "clients/treehouse-mobile/package-lock.json",
+    "id": "GHSA-c859-jr93-m5j4",
+    "package": "minimatch",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "apps/township_bench/native/townshipbench_groupops/Cargo.lock",
+    "id": "RUSTSEC-2026-0620",
+    "package": "curve25519-dalek",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/lattice-mobile-core/native/Cargo.lock",
+    "id": "RUSTSEC-2026-0620",
+    "package": "curve25519-dalek",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/township-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2026-0620",
+    "package": "curve25519-dalek",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/treehouse-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2026-0620",
+    "package": "curve25519-dalek",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/lattice-mobile-core/native/Cargo.lock",
+    "id": "RUSTSEC-2026-0459",
+    "package": "libsqlite3-sys",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/township-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2026-0459",
+    "package": "libsqlite3-sys",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/treehouse-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2026-0459",
+    "package": "libsqlite3-sys",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/township-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2026-0543",
+    "package": "chrono",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/township-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2024-0370",
+    "package": "proc-macro-error",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/township-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2026-0371",
+    "package": "zbus_names",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/township-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2026-0370",
+    "package": "zvariant",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/township-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2026-0372",
+    "package": "zvariant_derive",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/township-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2024-0429",
+    "package": "glib",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/treehouse-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2026-0543",
+    "package": "chrono",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/treehouse-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2024-0370",
+    "package": "proc-macro-error",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/treehouse-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2026-0371",
+    "package": "zbus_names",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/treehouse-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2026-0370",
+    "package": "zvariant",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/treehouse-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2026-0372",
+    "package": "zvariant_derive",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/treehouse-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2024-0429",
+    "package": "glib",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/treehouse-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2025-0081",
+    "package": "unic-char-property",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/treehouse-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2025-0075",
+    "package": "unic-char-range",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/treehouse-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2025-0080",
+    "package": "unic-common",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/treehouse-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2025-0100",
+    "package": "unic-ucd-ident",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/treehouse-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2025-0098",
+    "package": "unic-ucd-version",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/treehouse-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2026-0717",
+    "package": "tao",
+    "added": "2026-12-24",
+    "review_by": "2027-03-24",
+    "reason": "no release compatible with the current requirement fixes it"
+  }
+]
