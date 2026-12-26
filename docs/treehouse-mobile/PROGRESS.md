@@ -205,6 +205,13 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-25 · fix(treehouse-mobile): a phone takes demo downloads uncompressed (row 732)
+
+- On React Native the reader sends `Accept-Encoding: identity` and `Cache-Control: no-cache`, and refuses a 2xx reply
+  still encoded at its headers, because Android counts progress on compressed bytes. A browser gets no header, and the
+  URL is left as written (the demo servers send `no-store`). Ran: `demo_fetch_bounds.test.mts` with a fake
+  XMLHttpRequest. Tier: Core. Not run: Simulator, any Android device.
+
 ### 2026-12-25 · fix(treehouse-mobile): demo downloads are taken as bytes, not text (row 732)
 
 - The XMLHttpRequest reader takes an arraybuffer: the cap counts received bytes and the finished body is decoded

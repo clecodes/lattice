@@ -392,6 +392,7 @@ interface Script {
   quiet?: boolean;
   fail?: boolean;
   hang?: boolean;
+  encoding?: string;
 }
 
 // Captured once: a test may install several fakes, and each restore must give back the real globals.
@@ -429,6 +430,7 @@ function fakeXhr(t: import("node:test").TestContext, script: Script) {
       seen.headers[name.toLowerCase()] = value;
     }
     getResponseHeader(name: string) {
+      if (name.toLowerCase() === "content-encoding") return script.encoding ?? null;
       return name.toLowerCase() === "content-length" ? (script.length ?? null) : null;
     }
     private state(next: number) {
@@ -505,15 +507,15 @@ test("bytes that do not decode still count against the cap, and within it are re
   await assert.rejects(fetchDemoSeed("https://demo.example", "steward"), /demo_seed_fetch_failed:steward:invalid_json/);
 });
 
-test("a download within the cap is read through XMLHttpRequest, asking for no cached copy and sending no header", async (t) => {
+test("a download within the cap is read through XMLHttpRequest, sending no request header of its own", async (t) => {
   const { fetchDemoEndpoints } = await import("../../src/demo/manifest");
   const { fetchDemoSeed } = await import("../../src/demo/identities");
   const own = manifest("wss://demo.example/carrier");
   const body = JSON.stringify(own);
   let seen = fakeXhr(t, { chunks: [body.slice(0, 20), body.slice(20)] });
   assert.deepEqual(await fetchDemoEndpoints("https://demo.example"), own);
-  // A query no cache has seen, and no request header: a header would make a browser preflight the GET.
-  assert.match(seen.url, /^https:\/\/demo\.example\/demo-endpoints\.json\?nocache=[0-9a-z]+$/);
+  // No request header: a header would make a browser preflight the GET.
+  assert.equal(seen.url, "https://demo.example/demo-endpoints.json");
   assert.deepEqual(seen.headers, {});
   seen = fakeXhr(t, { chunks: [JSON.stringify({ realm: "r", seedHex })] });
   assert.deepEqual(await fetchDemoSeed("https://demo.example", "steward"), { realm: "r", seedHex });
@@ -549,4 +551,40 @@ test("an XMLHttpRequest error is a network failure, and the timeout aborts the r
   t.mock.timers.tick(10_000);
   await settled;
   assert.equal(seen.aborts, 1);
+});
+
+/** Run as React Native for one test: its `navigator.product` is what tells it from a browser. */
+function onReactNative(t: import("node:test").TestContext) {
+  const before = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { value: { product: "ReactNative" }, configurable: true });
+  t.after(() => void (before ? Object.defineProperty(globalThis, "navigator", before) : delete (globalThis as { navigator?: unknown }).navigator));
+}
+
+test("on a phone a download asks for no compression and no cache", async (t) => {
+  const { fetchDemoSeed } = await import("../../src/demo/identities");
+  onReactNative(t);
+  for (const encoding of [undefined, "identity"]) {
+    const seen = fakeXhr(t, { chunks: [JSON.stringify({ realm: "r", seedHex })], ...(encoding ? { encoding } : {}) });
+    await fetchDemoSeed("https://demo.example", "steward");
+    assert.deepEqual(seen.headers, { "accept-encoding": "identity", "cache-control": "no-cache" });
+  }
+});
+
+test("on a phone a compressed reply is aborted at the headers", async (t) => {
+  const { fetchDemoSeed } = await import("../../src/demo/identities");
+  onReactNative(t);
+  for (const encoding of ["gzip", "br", "deflate"]) {
+    // Few bytes on the wire: progress never passes the cap.
+    const seen = fakeXhr(t, { encoding, chunks: ["x"] });
+    await assert.rejects(fetchDemoSeed("https://demo.example", "steward"), /demo_seed_fetch_failed:steward:too_large/);
+    assert.deepEqual([seen.delivered, seen.bodyReads, seen.aborts], [0, 0, 1], encoding);
+  }
+});
+
+test("the finished bytes are bounded before a byte-order mark is dropped", async (t) => {
+  const { MAX_SEED_BYTES } = await import("../../src/demo/manifest");
+  const { fetchDemoSeed } = await import("../../src/demo/identities");
+  const body = JSON.stringify({ realm: "r", seedHex });
+  fakeXhr(t, { chunks: ["\uFEFF" + body + " ".repeat(MAX_SEED_BYTES - body.length)], quiet: true });
+  await assert.rejects(fetchDemoSeed("https://demo.example", "steward"), /demo_seed_fetch_failed:steward:too_large/);
 });

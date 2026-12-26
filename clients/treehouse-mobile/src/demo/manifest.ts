@@ -73,6 +73,7 @@ interface XhrLike {
   responseType: string;
   readonly response: unknown;
   open(method: string, url: string): void;
+  setRequestHeader(name: string, value: string): void;
   getResponseHeader(name: string): string | null;
   send(): void;
   abort(): void;
@@ -98,13 +99,15 @@ function decodeUtf8(bytes: Uint8Array): string {
  * text: React Native's text mode drops bytes it cannot decode, so neither the text nor `loaded` would count them. It
  * rejects `too_large` at an announced length over `maxBytes`, at the first progress event past it, or when the
  * finished body is larger. A non-2xx body is not read. Handlers are set before send(). Every outcome settles before
- * abort(), which dispatches inline. The query is one no cache has seen: a request header would make a browser
- * preflight the GET.
+ * abort(), which dispatches inline. The URL is left alone. A browser gets no request header (one would make it preflight
+ * the GET). A phone asks for no compression and no cache: Android counts `loaded` on the compressed bytes and buffers
+ * the decoded body whole, so a 2xx reply still encoded is refused at its headers.
  */
 function xhrFetch(maxBytes: number, Xhr: new () => XhrLike): FetchLike {
   return (url, init) =>
     new Promise<FetchReply>((resolve, reject) => {
       const xhr = new Xhr();
+      const onPhone = (globalThis as { navigator?: { product?: string } }).navigator?.product === "ReactNative";
       let settled = false;
       const onSignal = () => stop("network");
       const settle = (outcome: () => void) => {
@@ -128,6 +131,8 @@ function xhrFetch(maxBytes: number, Xhr: new () => XhrLike): FetchLike {
           xhr.abort();
           return;
         }
+        const encoding = xhr.getResponseHeader("content-encoding")?.trim().toLowerCase();
+        if (onPhone && encoding && encoding !== "identity") return stop("too_large");
         const length = xhr.getResponseHeader("content-length")?.trim();
         if (length !== undefined && /^\d+$/.test(length) && Number(length) > maxBytes) stop("too_large");
       };
@@ -149,8 +154,12 @@ function xhrFetch(maxBytes: number, Xhr: new () => XhrLike): FetchLike {
         settle(() => resolve(done));
       };
       xhr.onerror = xhr.onabort = xhr.ontimeout = () => fail("network");
-      xhr.open("GET", `${url}?nocache=${Date.now().toString(36)}`);
+      xhr.open("GET", url);
       xhr.responseType = "arraybuffer";
+      if (onPhone) {
+        xhr.setRequestHeader("Accept-Encoding", "identity");
+        xhr.setRequestHeader("Cache-Control", "no-cache");
+      }
       init?.signal?.addEventListener("abort", onSignal, { once: true });
       xhr.send();
     });
