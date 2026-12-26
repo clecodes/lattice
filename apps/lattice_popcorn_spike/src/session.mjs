@@ -29,7 +29,7 @@ export function createSession({ createVM, openSocket, onEvent = () => {}, heartb
     return result;
   };
   const call = async (command) => {
-    const result = await vm.genserver.call(INGRESS, command, { timeoutMs: 2000 });
+    const result = await vm.tryCall(INGRESS, command, { timeoutMs: 2000 });
     if (!result.ok) throw new Error(result.error?.t || "bridge_failed");
     if (!result.data?.ok) throw new Error("invalid_command");
     return result.data;
@@ -48,8 +48,8 @@ export function createSession({ createVM, openSocket, onEvent = () => {}, heartb
       started = true;
       try {
         vm = createVM({ onError: stop });
-        const boot = await vm.boot();
-        if (!boot.ok || closed) throw new Error("vm_boot_failed");
+        await vm.boot();
+        if (closed) throw new Error("vm_boot_failed");
         socket = openSocket();
         socket.addEventListener("close", stop);
         socket.addEventListener("error", stop);

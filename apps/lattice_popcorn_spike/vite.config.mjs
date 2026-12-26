@@ -9,7 +9,7 @@ export const headers = {
   "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-eval'; worker-src 'self' blob:; connect-src 'self' ws://127.0.0.1:*; style-src 'self'; object-src 'none'; base-uri 'none'"
 };
 export default defineConfig({
-  plugins: [popcorn({ rootDir: fileURLToPath(new URL("browser", import.meta.url)), app: "lattice_browser", runtimeVariant: "crypto" })],
+  plugins: [popcorn({ rootDir: fileURLToPath(new URL("browser", import.meta.url)) })],
   build: { rollupOptions: { input: { index: "index.html", replica: "replica.html", judge: "judge.html" } } },
   server: {
     host: "127.0.0.1", port: 5179, strictPort: true, headers,

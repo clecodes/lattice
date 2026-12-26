@@ -6,12 +6,12 @@ function fixture({ save = async () => {}, load = async () => null } = {}) {
   let stopped = false, commands = [];
   const session = createReplicaSession({
     createVM: () => ({
-      boot: async () => ({ ok: true }), deinit: () => { stopped = true; },
-      genserver: { call: async (ingress, command) => {
+      boot: async () => {}, deinit: () => { stopped = true; },
+      tryCall: async (ingress, command) => {
         assert.equal(ingress, "Elixir.LatticeBrowser.Bridge");
         commands.push(command.command);
         return { ok: true, data: { ok: true, view: { public_key: "public", notes: [], op_ids: [] }, capsule: { seed: "private" } } };
-      } }
+      }
     }),
     openSocket: () => { throw new Error("must_not_open_socket"); },
     store: { load, save }

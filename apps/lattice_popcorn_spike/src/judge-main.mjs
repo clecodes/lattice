@@ -17,14 +17,14 @@ const ready = (async () => {
   // A 4,000-op vector is a multi-megabyte message; allow its send to take longer than the 5 s default.
   vm = new Popcorn({ timeoutsMs: { send: 600000 }, onStdout: output("stdout"), onStderr: output("stderr"), onError: error => { vmErrors.push(error); trace("vm_error", { error: JSON.stringify(error).slice(0, 4000) }); status(`VM error: ${JSON.stringify(error)}`); } });
   trace("boot_start");
-  const boot = await vm.boot();
+  try { await vm.boot(); }
+  catch (error) { throw new Error(`vm_boot_failed: ${String(error)} ${JSON.stringify(error)} ${String(error?.cause ?? "")} ${JSON.stringify(vmErrors)}`); }
   marks.bootDoneMs = performance.now();
-  if (!boot.ok) throw new Error(`vm_boot_failed: ${JSON.stringify(boot.error ?? boot)} ${String(boot.error?.cause ?? "")} ${JSON.stringify(vmErrors)}`);
   status("Browser OTP ready");
 })();
 const call = async (command, timeoutMs) => {
   await ready;
-  const result = await vm.genserver.call(INGRESS, command, { timeoutMs });
+  const result = await vm.tryCall(INGRESS, command, { timeoutMs });
   if (!result.ok) throw new Error(`vm_call_failed: ${JSON.stringify(result.error ?? result)}`);
   return result.data;
 };
@@ -38,7 +38,7 @@ window.judge = Object.freeze({
       if (realms) command.realms = realms;
       return call(command, timeoutMs);
     }
-    // Popcorn 0.4.0-next.0 cannot deliver one JS-to-VM message much above 64 KiB: send base64 chunks.
+    // Popcorn before 1.0.1 could not deliver one JS-to-VM message much above 64 KiB, so send base64 chunks.
     for (let i = 0; i < bytes.length; i += CHUNK_BYTES) {
       const reply = await call({ command: "vector_chunk", data: toBase64(bytes.subarray(i, i + CHUNK_BYTES)) }, 60000);
       if (!reply.ok) return reply;
