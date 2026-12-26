@@ -8,7 +8,7 @@ import { tickBigInt } from "./uint64";
 import { canonicalOrder, index } from "./dag";
 import { pastView } from "./reach";
 import { effectViews } from "./op";
-import { isAuthorityField } from "./schema";
+import { declaresRole } from "./schema";
 import { frontier } from "./sync";
 import { continuationProfileId, normalizeContinuationCertificate, normalizeContinuationProfile, verifyContinuationCertificate, } from "./continuation";
 /** Observe an actual root-authenticated pin; the caller owns complete store snapshots. */
@@ -228,10 +228,10 @@ export function analyzeAuthority(schema, ops, included, order, byId, expectedRep
                 const heartbeat = op.authority;
                 const state = states.get(heartbeat.role) ?? emptyRoleState();
                 const anc = pastView(op.id, byId, ancCache);
-                const holderAtDeps = [...state.acquires]
+                const acquired = [...state.acquires]
                     .reverse()
-                    .find((acquire) => anc.has(acquire.opId))?.holder;
-                if (holderAtDeps === op.author) {
+                    .find((acquire) => anc.has(acquire.opId));
+                if (acquired !== undefined && isAuthor(op, acquired.holderPubkey, acquired.holder)) {
                     state.heartbeats.push({ opId: op.id, atTick: tickBigInt(heartbeat.atTick) });
                 }
                 states.set(heartbeat.role, state);
@@ -565,11 +565,15 @@ function honoredAcquire(op, evidence, holder) {
     }
     return acquire;
 }
+/**
+ * Whether a key is the one that signed `op`. Two keys may carry one realm name, so names are
+ * compared only where an op or the evidence holds no key.
+ */
+function isAuthor(op, pubkey, realm) {
+    return pubkey === undefined || op.authorPubkey === undefined ? realm === op.author : pubkey === op.authorPubkey;
+}
 function authorityRoleWrite(schema, op) {
-    if (op.kind !== "authority" || op.mutation !== "write")
-        return false;
-    const spec = schema.fields[op.field];
-    return spec !== undefined && isAuthorityField(spec);
+    return op.kind === "authority" && op.mutation === "write" && declaresRole(schema, op.field);
 }
 function authorityWriteHonored(op, evidence, state, delegations, policies, honoredSuccessionIntroductions, byId, revocation, revocationAncestors) {
     if (evidence.type === "heartbeat" ||
@@ -667,8 +671,8 @@ function successionRejectionReason(op, evidence, state, delegations, policies, b
         !delegation.roles.includes(op.field) ||
         (!validDelegation(delegation, delegations) &&
             !successionCandidate(delegation, delegations)) ||
-        delegation.issuerRealm !== op.author ||
-        delegation.audienceRealm !== op.author) {
+        !isAuthor(op, delegation.issuer, delegation.issuerRealm) ||
+        !isAuthor(op, delegation.audience, delegation.audienceRealm)) {
         return "invalid_succession";
     }
     if (revokedAsOf(op, delegation.id, byId, revocation, revocationAncestors)) {
@@ -677,7 +681,7 @@ function successionRejectionReason(op, evidence, state, delegations, policies, b
     const policy = policies.get(op.field);
     if (policy === undefined ||
         (policy.mode === "invalid" && policy.shape === "successorless") ||
-        policy.successorRealm !== op.author) {
+        !isAuthor(op, policy.successor, policy.successorRealm)) {
         return "unauthorized_succession";
     }
     // Elixir `decide_succeed/9`: a policy carrying both arms refuses every proof shape.

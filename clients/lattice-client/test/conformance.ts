@@ -1050,6 +1050,15 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
     check("unproven-tick clerk winner", full.winners.clerk, successionId);
   }
 
+  // Row 800: a role gated on but tracked by no field is still a role, and no holder reaches a value field.
+  if (vec.scenario === "township_authority_holder_field_name") {
+    const { chair: _chair, ...fields } = vec.schema.fields;
+    const gatedOnly = materialize({ ...vec.schema, fields }, ops);
+    check("a gatedBy-only role honors its holder", sortedPairs([...gatedOnly.quarantineReasons]), []);
+    const { chair: _holder, ...values } = exp.state;
+    check("a gatedBy-only role adds no holder to the state", gatedOnly.state, values);
+  }
+
   if (vec.scenario === "township_genesis_projection_parity") {
     const projection = vec.genesisProjection;
     const byId = index(ops);

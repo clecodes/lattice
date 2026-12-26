@@ -25,10 +25,12 @@ export declare function isAuthorityField(spec: FieldSpec): spec is {
 export declare function gatedBy(schema: ReplicaSchema, field: string): string | null;
 /** The role name a field tracks the holder of, if it is an authority field. */
 export declare function authorityRole(schema: ReplicaSchema, field: string): string | null;
+/** A role is one some field tracks the holder of, or is gated on; its name need not be a field. */
+export declare function declaresRole(schema: ReplicaSchema, role: string): boolean;
 /**
  * The effects of `op` that may reach a field of `schema`, as in Elixir. Only a command writes state.
- * An authority op writes a role holder and nothing else, so one whose role is not declared has no
- * effect. Inbox and tombstone ops have none.
+ * An authority op writes a role holder and nothing else: one view for each field that tracks its
+ * role, and none for a role no field tracks. Inbox and tombstone ops have none.
  */
 export declare function fieldEffects(schema: ReplicaSchema, op: Op): Op[];
 /** Validate complete ordered effects before any capability or reduction work. */

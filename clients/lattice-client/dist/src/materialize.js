@@ -1,5 +1,5 @@
 import { cmpHash, compareUtf8 } from "./op";
-import { fieldEffects, isAuthorityField } from "./schema";
+import { declaresRole, fieldEffects, isAuthorityField } from "./schema";
 import { index, depth, ancestors, canonicalOrder } from "./dag";
 import { isQuarantined } from "./quarantine";
 import { indexAncestors } from "./reach";
@@ -231,15 +231,13 @@ function authorityWriteCount(schema, ops, included) {
     return ops.filter((op) => {
         if (!included.has(op.id) || op.kind !== "authority")
             return false;
-        const spec = schema.fields[op.field];
-        return spec !== undefined && isAuthorityField(spec);
+        return declaresRole(schema, op.field);
     }).length;
 }
 function authorityFailureRole(schema, ops, included) {
     return (ops.find((op) => {
         if (!included.has(op.id) || op.kind !== "authority")
             return false;
-        const spec = schema.fields[op.field];
-        return spec !== undefined && isAuthorityField(spec);
+        return declaresRole(schema, op.field);
     })?.field ?? "unknown");
 }

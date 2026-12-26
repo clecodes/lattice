@@ -1,0 +1,164 @@
+{
+  "expectAtFrontier": [],
+  "expectAtFullFrontier": {
+    "authorityQuarantine": [],
+    "quarantine": [],
+    "state": {
+      "chair": "clerk",
+      "clerk_locked": true,
+      "members": [],
+      "posts": [],
+      "summary": "",
+      "title": ""
+    },
+    "winners": {
+      "chair": "sxi70pnYjkVY7oMvVleNeFktXQpZ4TbuIlCbKdcNEpI",
+      "clerk_locked": "SIZCSV3K972h-xWGOghNkT37t4-BUqul1Hzz8vk3cbk",
+      "summary": null,
+      "title": null
+    }
+  },
+  "generatedBy": "Lattice.Sim",
+  "ops": [
+    {
+      "author": "clerk",
+      "command": "genesis clerk",
+      "deps": [],
+      "field": "clerk",
+      "hash": "sxi70pnYjkVY7oMvVleNeFktXQpZ4TbuIlCbKdcNEpI",
+      "id": "sxi70pnYjkVY7oMvVleNeFktXQpZ4TbuIlCbKdcNEpI",
+      "kind": "authority",
+      "mutation": "write",
+      "value": "clerk"
+    },
+    {
+      "author": "clerk",
+      "command": "close_matter",
+      "deps": [
+        "sxi70pnYjkVY7oMvVleNeFktXQpZ4TbuIlCbKdcNEpI"
+      ],
+      "field": "clerk_locked",
+      "hash": "SIZCSV3K972h-xWGOghNkT37t4-BUqul1Hzz8vk3cbk",
+      "id": "SIZCSV3K972h-xWGOghNkT37t4-BUqul1Hzz8vk3cbk",
+      "kind": "command",
+      "mutation": "write",
+      "value": true
+    }
+  ],
+  "oracleCarrierOps": [
+    {
+      "author": "D3MqOhFTYQ/sNy7yoXZFqJIm+j6Oe+Lc1vDPNMZsnjc=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "genesis"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "D3MqOhFTYQ/sNy7yoXZFqJIm+j6Oe+Lc1vDPNMZsnjc=",
+              "id": "q63BlLMoSgTlrBDX9jz3svEPv68PwCO0WbyeMyNKcL4",
+              "issuer": "D3MqOhFTYQ/sNy7yoXZFqJIm+j6Oe+Lc1vDPNMZsnjc=",
+              "live": true,
+              "ops": [
+                "admit",
+                "close_matter",
+                "link_election",
+                "post",
+                "remove_member",
+                "reopen_matter",
+                "set_summary",
+                "set_title"
+              ],
+              "parent_id": null,
+              "replica": "replica:matter:authority-holder-field-name#root:lUwZ8cJLQ-1rfxJsmbjdUJUCbOVYjL4XxB9yAk02C-E",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "NiquUTZTJnXGWAPcRmYAlt93tlVTMw5Qaa2TUKYzBeLYdCAE/IKjGQrMX4sPrgBeJ71QrZFKPwX0IxTdUsHMBw=="
+            }
+          ],
+          [
+            "map",
+            []
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [],
+      "id": "sxi70pnYjkVY7oMvVleNeFktXQpZ4TbuIlCbKdcNEpI",
+      "kind": "authority",
+      "replica": "replica:matter:authority-holder-field-name#root:lUwZ8cJLQ-1rfxJsmbjdUJUCbOVYjL4XxB9yAk02C-E",
+      "sig": "l19ek8seLesR3TM/A6OlcMzK1gK3ysGeVuEA1C2SmXwBE4AZY8QyL6iFwMS+IxAHpET0Id9fjDCZXrsE2py3CA==",
+      "v": 1
+    },
+    {
+      "author": "D3MqOhFTYQ/sNy7yoXZFqJIm+j6Oe+Lc1vDPNMZsnjc=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "close_matter"
+          ],
+          [
+            "list",
+            []
+          ]
+        ]
+      ],
+      "cap": [
+        "bin",
+        "cTYzQmxMTW9TZ1RsckJEWDlqejNzdkVQdjY4UHdDTzBXYnllTXlOS2NMNA=="
+      ],
+      "deps": [
+        "sxi70pnYjkVY7oMvVleNeFktXQpZ4TbuIlCbKdcNEpI"
+      ],
+      "id": "SIZCSV3K972h-xWGOghNkT37t4-BUqul1Hzz8vk3cbk",
+      "kind": "command",
+      "replica": "replica:matter:authority-holder-field-name#root:lUwZ8cJLQ-1rfxJsmbjdUJUCbOVYjL4XxB9yAk02C-E",
+      "sig": "SBAzSoYk/1Eb/FAlkRsJquQF+q0YjstnQSnpbjy5m2Xp+C65522zleDB3rJX+cpw8WcbwVjIoXPl4sExCRbtDg==",
+      "v": 1
+    }
+  ],
+  "perspectives": [],
+  "realmByPubkey": {
+    "0foUtJsjVYI8wh2I6PB8K+OUvwuhHCGaGU6z5EtBmL4=": "mallory",
+    "D3MqOhFTYQ/sNy7yoXZFqJIm+j6Oe+Lc1vDPNMZsnjc=": "clerk",
+    "IdqRx0FU9CPI7ooMD1dFOd3R5WwcaZKQ62hYkPVsrX4=": "resident"
+  },
+  "replica": "replica:matter:authority-holder-field-name#root:lUwZ8cJLQ-1rfxJsmbjdUJUCbOVYjL4XxB9yAk02C-E",
+  "scenario": "township_authority_holder_field_name",
+  "scenarioKind": "adversarial",
+  "schema": {
+    "fields": {
+      "chair": {
+        "authority": "clerk"
+      },
+      "clerk_locked": {
+        "default": false,
+        "gatedBy": "clerk",
+        "merge": "lww"
+      },
+      "members": {
+        "merge": "or_set"
+      },
+      "posts": {
+        "merge": "causal_list"
+      },
+      "summary": {
+        "default": "",
+        "merge": "lww"
+      },
+      "title": {
+        "default": "",
+        "merge": "lww"
+      }
+    },
+    "name": "Township.Matter"
+  }
+}

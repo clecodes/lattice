@@ -32,7 +32,7 @@ import type {
   WitnessedSuccessionSignatureEvidence,
 } from "./op";
 import { effectViews } from "./op";
-import { isAuthorityField } from "./schema";
+import { declaresRole } from "./schema";
 import type { ReplicaSchema } from "./schema";
 import { frontier } from "./sync";
 import {
@@ -399,10 +399,10 @@ export function analyzeAuthority(
         const heartbeat = op.authority;
         const state = states.get(heartbeat.role) ?? emptyRoleState();
         const anc = pastView(op.id, byId as Map<string, Op>, ancCache);
-        const holderAtDeps = [...state.acquires]
+        const acquired = [...state.acquires]
           .reverse()
-          .find((acquire) => anc.has(acquire.opId))?.holder;
-        if (holderAtDeps === op.author) {
+          .find((acquire) => anc.has(acquire.opId));
+        if (acquired !== undefined && isAuthor(op, acquired.holderPubkey, acquired.holder)) {
           state.heartbeats.push({ opId: op.id, atTick: tickBigInt(heartbeat.atTick) });
         }
         states.set(heartbeat.role, state);
@@ -802,10 +802,16 @@ function honoredAcquire(
   return acquire;
 }
 
+/**
+ * Whether a key is the one that signed `op`. Two keys may carry one realm name, so names are
+ * compared only where an op or the evidence holds no key.
+ */
+function isAuthor(op: Op, pubkey: string | undefined, realm: string): boolean {
+  return pubkey === undefined || op.authorPubkey === undefined ? realm === op.author : pubkey === op.authorPubkey;
+}
+
 function authorityRoleWrite(schema: ReplicaSchema, op: Op): boolean {
-  if (op.kind !== "authority" || op.mutation !== "write") return false;
-  const spec = schema.fields[op.field];
-  return spec !== undefined && isAuthorityField(spec);
+  return op.kind === "authority" && op.mutation === "write" && declaresRole(schema, op.field);
 }
 
 function authorityWriteHonored(
@@ -981,8 +987,8 @@ function successionRejectionReason(
     !delegation.roles.includes(op.field) ||
     (!validDelegation(delegation, delegations) &&
       !successionCandidate(delegation, delegations)) ||
-    delegation.issuerRealm !== op.author ||
-    delegation.audienceRealm !== op.author
+    !isAuthor(op, delegation.issuer, delegation.issuerRealm) ||
+    !isAuthor(op, delegation.audience, delegation.audienceRealm)
   ) {
     return "invalid_succession";
   }
@@ -995,7 +1001,7 @@ function successionRejectionReason(
   if (
     policy === undefined ||
     (policy.mode === "invalid" && policy.shape === "successorless") ||
-    policy.successorRealm !== op.author
+    !isAuthor(op, policy.successor, policy.successorRealm)
   ) {
     return "unauthorized_succession";
   }

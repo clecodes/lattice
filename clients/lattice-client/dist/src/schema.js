@@ -17,10 +17,17 @@ export function authorityRole(schema, field) {
     const spec = schema.fields[field];
     return spec && isAuthorityField(spec) ? spec.authority : null;
 }
+/** A role is one some field tracks the holder of, or is gated on; its name need not be a field. */
+export function declaresRole(schema, role) {
+    return Object.values(schema.fields).some((spec) => (isAuthorityField(spec) ? spec.authority : spec.gatedBy) === role);
+}
+function holderFields(schema, role) {
+    return Object.keys(schema.fields).filter((field) => authorityRole(schema, field) === role);
+}
 /**
  * The effects of `op` that may reach a field of `schema`, as in Elixir. Only a command writes state.
- * An authority op writes a role holder and nothing else, so one whose role is not declared has no
- * effect. Inbox and tombstone ops have none.
+ * An authority op writes a role holder and nothing else: one view for each field that tracks its
+ * role, and none for a role no field tracks. Inbox and tombstone ops have none.
  */
 export function fieldEffects(schema, op) {
     const views = effectViews(op);
@@ -28,7 +35,7 @@ export function fieldEffects(schema, op) {
         return views.filter((view) => authorityRole(schema, view.field) === null);
     if (op.kind !== "authority")
         return [];
-    return views.filter((view) => view.mutation === "write" && authorityRole(schema, view.field) !== null);
+    return views.filter((view) => view.mutation === "write").flatMap((view) => holderFields(schema, view.field).map((field) => ({ ...view, field })));
 }
 /** Validate complete ordered effects before any capability or reduction work. */
 export function validCommandEffects(schema, op) {

@@ -502,6 +502,9 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       township_authority_non_atom_policy_key(),
       township_authority_delegation_width(),
       township_authority_beacon_policy_non_atom_key(),
+      township_authority_succession_shared_name(),
+      township_authority_holder_field_name(),
+      township_authority_two_role_genesis(),
       township_authority_dormant_succession_stale_holder(),
       township_authority_dormant_succession_stale_acquire(),
       township_authority_command_shaped_revoke(),
@@ -2855,6 +2858,108 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       sim,
       [{genesis, nil}, {beacon, nil}]
     )
+  end
+
+  # Row 800: succession and heartbeats are the holder keys, never the names a realm map gives
+  # them. `mallory` shares the named successor's name and `trudy` the holder's.
+  defp township_authority_succession_shared_name do
+    sim =
+      Sim.new(
+        Matter,
+        "replica:matter:authority-succession-shared-name",
+        ["clerk", "resident", "mallory", "trudy"],
+        seed: "township:authority-succession-shared-name"
+      )
+
+    {sim, genesis} =
+      Sim.create_replica(sim, "clerk",
+        policies: %{clerk: %{successor: "resident", dormant_ticks: 5}}
+      )
+
+    sim = Sim.sync_all(sim)
+    {sim, heartbeat} = Sim.heartbeat(sim, "trudy", :clerk, 100)
+    sim = Sim.sync_all(sim)
+
+    {sim, outsider} =
+      Sim.succeed(sim, "mallory", :clerk, at_tick: 10, ops: [:close_matter, :reopen_matter])
+
+    sim = Sim.sync_all(sim)
+
+    {sim, claim} =
+      Sim.succeed(sim, "resident", :clerk, at_tick: 10, ops: [:close_matter, :reopen_matter])
+
+    scenario =
+      authority_shape_scenario("township_authority_succession_shared_name", sim, [
+        {genesis, nil},
+        {heartbeat, nil},
+        {outsider, :unauthorized_succession},
+        {claim, nil}
+      ])
+
+    shared = %{"mallory" => "resident", "trudy" => "clerk"}
+
+    realms =
+      Map.new(scenario.realms, fn {pub, name} -> {pub, Map.get(shared, name, name)} end)
+
+    %{scenario | realms: realms, realmByPubkey: carrier_realm_by_pubkey(realms)}
+  end
+
+  # Row 800: a role's holder field may have another name than the role.
+  defp township_authority_holder_field_name do
+    {sim, root} = authority_shape_sim("authority-holder-field-name")
+    {sim, close} = Sim.command(sim, "clerk", :close_matter, [], cap: root.id)
+
+    rename = fn map ->
+      {value, map} = Map.pop!(map, "clerk")
+      Map.put(map, "chair", value)
+    end
+
+    "township_authority_holder_field_name"
+    |> authority_shape_scenario(sim, [{close, nil}])
+    |> Map.put(:transform, fn vector ->
+      vector
+      |> update_in(["schema", "fields"], rename)
+      |> update_in(["expectAtFullFrontier", "state"], rename)
+      |> update_in(["expectAtFullFrontier", "winners"], rename)
+    end)
+  end
+
+  # Row 800: one genesis seats every role its delegation names.
+  defp township_authority_two_role_genesis do
+    sim =
+      Sim.new(
+        DualAuthorityFixture,
+        "replica:matter:authority-two-role-genesis",
+        ["root"],
+        seed: "township:authority-two-role-genesis"
+      )
+
+    {sim, genesis} = Sim.create_replica(sim, "root")
+    log = Sim.log(sim, "root")
+    root = Sim.identity(sim, "root").pub
+
+    unless authority_quarantine(DualAuthorityFixture, log) == [] and
+             Authority.holder(DualAuthorityFixture, log, :clerk) == root and
+             Authority.holder(DualAuthorityFixture, log, :mayor) == root do
+      raise "expected one root genesis to seat both roles"
+    end
+
+    realms = realm_index(sim)
+
+    %{
+      name: "township_authority_two_role_genesis",
+      kind: "adversarial",
+      module: DualAuthorityFixture,
+      log: log,
+      realms: realms,
+      perspectives: [],
+      replica: Sim.replica(sim),
+      realmByPubkey: carrier_realm_by_pubkey(realms),
+      oracleCarrierOps: carrier_ops(log),
+      authorityQuarantine: [],
+      # The winner column reads one field per operation; this one seats both roles.
+      transform: &put_in(&1, ["expectAtFullFrontier", "winners", "mayor"], genesis.id)
+    }
   end
 
   # Row 191 review: a non-integer `dormant_ticks` reaches Elixir's dormant clause, whose
@@ -7682,6 +7787,7 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     |> maybe_put("applicationPolicyCase", Map.get(scenario, :applicationPolicyCase))
     |> maybe_put("commandNames", Map.get(scenario, :commandNames))
     |> maybe_put("commandTable", Map.get(scenario, :commandTable))
+    |> then(Map.get(scenario, :transform, &Function.identity/1))
   end
 
   defp to_vector(%{carrier?: true} = scenario) do

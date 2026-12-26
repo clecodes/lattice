@@ -1944,9 +1944,9 @@ function payloadFromBody(
             value: realmForPubkey(delegation.issuer, realmByPubkey),
             command: `genesis ${role}`,
             authority,
-            ...(commandDecoders === undefined ? {} : { effects: [...new Set(delegation.roles)].map((field) => ({
+            effects: [...new Set(delegation.roles)].map((field) => ({
               field, mutation: "write" as const, value: realmForPubkey(delegation.issuer, realmByPubkey),
-            })) }),
+            })),
           };
         }
         return { ...neutralPayload("genesis"), authority };
