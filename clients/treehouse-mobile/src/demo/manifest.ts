@@ -127,24 +127,13 @@ function portInRange(url: string): boolean {
   return /^:[1-9]\d{0,4}$/.test(port) && Number(port.slice(1)) <= 65_535;
 }
 
-/**
- * No `@` or `\` in the authority (from `scheme://` to the first `/`, `?` or `#`): a parser that reads either as
- * userinfo, or `\` as a path start, would see another host. Past the authority both are plain characters.
- */
-function authorityPlain(url: string, scheme: string): boolean {
-  const rest = url.slice(scheme.length + 2);
-  const end = rest.search(/[/?#]/);
-  const authority = end < 0 ? rest : rest.slice(0, end);
-  return !/[@\\]/.test(authority);
-}
-
 /** The replica name prefix each dialled product's replica must carry (the held-history check's rule). */
 const PRODUCT_PREFIX: Record<"Treehouse.Space" | "Treehouse.Thread", string> = { "Treehouse.Space": SPACE_PREFIX, "Treehouse.Thread": THREAD_PREFIX };
 
 /**
  * The manifest's shape, as far as the app reads it: a string mode, and endpoints, each with string replica, product,
  * ws_url, peer_realm and peer_pubkey, and every ws_url on the demo origin's host (wss, or ws or wss when the origin is http)
- * with a port, if written, in range, and no `@` or `\` in its authority (authorityPlain). Ports are not compared, and `localhost` equals `127.0.0.1` (routesOnOrigin). The endpoints the app dials
+ * with a port, if written, in range. routesOnOrigin also refuses `@` or `\` in the authority, does not compare ports, and reads `localhost` as `127.0.0.1`. The endpoints the app dials
  * (a Treehouse Space or Thread) must be a route set the session accepts (the same validators: exactly one Space, no
  * duplicate replica, valid URLs and peer keys), each replica named for its product, so nothing an open would refuse,
  * or adopt under the wrong product, is accepted here. An empty list, or only other products, leaves no route.
@@ -157,7 +146,7 @@ function validManifest(value: unknown, origin: string): value is DemoEndpointsMa
     for (const key of ["replica", "product", "ws_url", "peer_realm", "peer_pubkey"]) if (typeof ep[key] !== "string") return false;
     const url = ep.ws_url as string;
     const scheme = schemes.find((candidate) => url.toLowerCase().startsWith(`${candidate}//`));
-    return scheme !== undefined && authorityPlain(url, scheme) && portInRange(url) && routesOnOrigin(origin, [{ url }]);
+    return scheme !== undefined && portInRange(url) && routesOnOrigin(origin, [{ url }]);
   });
   if (!shaped) return false;
   const dialled = (value.endpoints as DemoEndpoint[]).filter((ep) => isTreehouseRouteProduct(ep.product));

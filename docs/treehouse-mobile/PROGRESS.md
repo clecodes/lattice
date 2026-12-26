@@ -204,6 +204,11 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-25 · fix(treehouse-mobile): stricter demo route host check (row 734)
+
+- `routesOnOrigin` names no host for an authority holding `@` or a backslash, so the manifest check no longer needs its
+  own copy of that rule. Ran: `demo_admission.test.mts`, `demo_fetch_bounds.test.mts`, `tsc --noEmit`. Tier: Core. Not run: Simulator, device.
+
 ### 2026-12-25 · fix(treehouse-mobile): tighten demo admission limits (row 674)
 
 - Admit and claim replies are bounded in UTF-8 bytes. A 429 hold now counts from the reply. A caller that joins a

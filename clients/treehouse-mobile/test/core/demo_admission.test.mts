@@ -448,6 +448,15 @@ test("routesOnOrigin equates the loopback names localhost and 127.0.0.1, and not
   assert.ok(!routesOnOrigin("http://localhost:4177", [{ url: "ws://127.0.0.2:1/carrier" }]));
 });
 
+test("routesOnOrigin names no host for an authority holding userinfo or a backslash", async () => {
+  const { routesOnOrigin } = await import("../../src/demo/own_key");
+  for (const url of ["wss://evil.example\\@demo.example/c", "wss://user@demo.example/c", "wss://demo.example\\x/c"])
+    assert.ok(!routesOnOrigin("https://demo.example", [{ url }]), url);
+  assert.ok(!routesOnOrigin("https://user@demo.example", [{ url: "wss://demo.example/c" }]));
+  for (const url of ["wss://demo.example/a@b", "wss://demo.example?x=a@b", "wss://demo.example#\\"])
+    assert.ok(routesOnOrigin("https://demo.example", [{ url }]), url);
+});
+
 test("the realm to dial: the offer's after no demo access or a key the relay already lists, else the derived one", async () => {
   const { dialRealm } = await import("../../src/demo/own_key");
   const { demoTransportRealm } = await import("../../src/demo/admission");
