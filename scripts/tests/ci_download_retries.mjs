@@ -409,7 +409,7 @@ test("workflow: every job that runs Gradle writes the retry properties first", (
 
 /** Steps that cache anything under a Gradle home. */
 const gradleCaches = steps.filter(({ step }) => String(step.with?.path ?? "").includes(".gradle"));
-const CACHE_SHA = "0057852bfaa89a56745cba8c7296529d2fc39830";
+const CACHE_SHA = "55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
 const ANDROID_CACHE_JOBS = ["treehouse_android_launch", "treehouse_android_preview"];
 const byHalf = (half) => gradleCaches.filter(({ step }) => step.uses === `actions/cache/${half}@${CACHE_SHA}`);
 
