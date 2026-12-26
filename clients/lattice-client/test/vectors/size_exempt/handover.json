@@ -1,0 +1,247 @@
+{
+  "replica": "replica:matter:size-exempt-handover",
+  "cases": [
+    {
+      "name": "transfer",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "transfer"
+          ],
+          [
+            "atom",
+            "clerk"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "u5ylsn4AM9UsQp1BLslCc/jZ1zjV5oJLkfCw86q8hrg=",
+              "id": "1pwGqp1TlebrywEfgqnOGYHIeYkwfCO3Q6NceIdNndU",
+              "issuer": "/kt7eAe+kVkIP/4reDsS1IjGvVtNj0ExWL41oYx47Fg=",
+              "live": false,
+              "ops": [
+                "post"
+              ],
+              "parent_id": "5HEllos7cQSfvEgC0eQKceoTWd7Pq6z3CzRYgDfU_ww",
+              "replica": "replica:matter:size-exempt-handover",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "WGBE8QBtfm7rdSslXP2ziUIRAUvX8hxMJoTXhX8/mhOj3e7El5KbPPeHsjGNpOkyQIMN0PEqjdxn4q0bTqvnAA=="
+            }
+          ],
+          [
+            "int",
+            1
+          ]
+        ]
+      ],
+      "kind": "authority",
+      "expected": "authored"
+    },
+    {
+      "name": "transfer with an altered signature",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "transfer"
+          ],
+          [
+            "atom",
+            "clerk"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "u5ylsn4AM9UsQp1BLslCc/jZ1zjV5oJLkfCw86q8hrg=",
+              "id": "1pwGqp1TlebrywEfgqnOGYHIeYkwfCO3Q6NceIdNndU",
+              "issuer": "/kt7eAe+kVkIP/4reDsS1IjGvVtNj0ExWL41oYx47Fg=",
+              "live": false,
+              "ops": [
+                "post"
+              ],
+              "parent_id": "5HEllos7cQSfvEgC0eQKceoTWd7Pq6z3CzRYgDfU_ww",
+              "replica": "replica:matter:size-exempt-handover",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "WWBE8QBtfm7rdSslXP2ziUIRAUvX8hxMJoTXhX8/mhOj3e7El5KbPPeHsjGNpOkyQIMN0PEqjdxn4q0bTqvnAA=="
+            }
+          ],
+          [
+            "int",
+            1
+          ]
+        ]
+      ],
+      "kind": "authority",
+      "expected": "op_too_large"
+    },
+    {
+      "name": "transfer with an altered id",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "transfer"
+          ],
+          [
+            "atom",
+            "clerk"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "u5ylsn4AM9UsQp1BLslCc/jZ1zjV5oJLkfCw86q8hrg=",
+              "id": "5tD4-UA7V2VHcE_Z9TBG3HalXmttLpI2Z82U1euYRhg",
+              "issuer": "/kt7eAe+kVkIP/4reDsS1IjGvVtNj0ExWL41oYx47Fg=",
+              "live": false,
+              "ops": [
+                "post"
+              ],
+              "parent_id": "5HEllos7cQSfvEgC0eQKceoTWd7Pq6z3CzRYgDfU_ww",
+              "replica": "replica:matter:size-exempt-handover",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "WGBE8QBtfm7rdSslXP2ziUIRAUvX8hxMJoTXhX8/mhOj3e7El5KbPPeHsjGNpOkyQIMN0PEqjdxn4q0bTqvnAA=="
+            }
+          ],
+          [
+            "int",
+            1
+          ]
+        ]
+      ],
+      "kind": "authority",
+      "expected": "op_too_large"
+    },
+    {
+      "name": "transfer signed by another key",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "transfer"
+          ],
+          [
+            "atom",
+            "clerk"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "u5ylsn4AM9UsQp1BLslCc/jZ1zjV5oJLkfCw86q8hrg=",
+              "id": "1pwGqp1TlebrywEfgqnOGYHIeYkwfCO3Q6NceIdNndU",
+              "issuer": "/kt7eAe+kVkIP/4reDsS1IjGvVtNj0ExWL41oYx47Fg=",
+              "live": false,
+              "ops": [
+                "post"
+              ],
+              "parent_id": "5HEllos7cQSfvEgC0eQKceoTWd7Pq6z3CzRYgDfU_ww",
+              "replica": "replica:matter:size-exempt-handover",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "De5pqkaNc0uShK5XJJgW0SyZtvAh/bXKLNwTk6jvHQxpRBNRmqNYtC8Wq0JxHsDIV5sg0q5BE520IUd4TVn/Cw=="
+            }
+          ],
+          [
+            "int",
+            1
+          ]
+        ]
+      ],
+      "kind": "authority",
+      "expected": "op_too_large"
+    },
+    {
+      "name": "succeed",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "succeed"
+          ],
+          [
+            "atom",
+            "clerk"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "u5ylsn4AM9UsQp1BLslCc/jZ1zjV5oJLkfCw86q8hrg=",
+              "id": "1pwGqp1TlebrywEfgqnOGYHIeYkwfCO3Q6NceIdNndU",
+              "issuer": "/kt7eAe+kVkIP/4reDsS1IjGvVtNj0ExWL41oYx47Fg=",
+              "live": false,
+              "ops": [
+                "post"
+              ],
+              "parent_id": "5HEllos7cQSfvEgC0eQKceoTWd7Pq6z3CzRYgDfU_ww",
+              "replica": "replica:matter:size-exempt-handover",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "WGBE8QBtfm7rdSslXP2ziUIRAUvX8hxMJoTXhX8/mhOj3e7El5KbPPeHsjGNpOkyQIMN0PEqjdxn4q0bTqvnAA=="
+            }
+          ],
+          [
+            "int",
+            1
+          ]
+        ]
+      ],
+      "kind": "authority",
+      "expected": "authored"
+    },
+    {
+      "name": "succeed with an altered signature",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "succeed"
+          ],
+          [
+            "atom",
+            "clerk"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "u5ylsn4AM9UsQp1BLslCc/jZ1zjV5oJLkfCw86q8hrg=",
+              "id": "1pwGqp1TlebrywEfgqnOGYHIeYkwfCO3Q6NceIdNndU",
+              "issuer": "/kt7eAe+kVkIP/4reDsS1IjGvVtNj0ExWL41oYx47Fg=",
+              "live": false,
+              "ops": [
+                "post"
+              ],
+              "parent_id": "5HEllos7cQSfvEgC0eQKceoTWd7Pq6z3CzRYgDfU_ww",
+              "replica": "replica:matter:size-exempt-handover",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "WWBE8QBtfm7rdSslXP2ziUIRAUvX8hxMJoTXhX8/mhOj3e7El5KbPPeHsjGNpOkyQIMN0PEqjdxn4q0bTqvnAA=="
+            }
+          ],
+          [
+            "int",
+            1
+          ]
+        ]
+      ],
+      "kind": "authority",
+      "expected": "op_too_large"
+    }
+  ],
+  "depCount": 1500,
+  "generatedBy": "Lattice.Op.authored/6"
+}

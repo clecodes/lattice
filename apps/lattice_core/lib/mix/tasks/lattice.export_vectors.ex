@@ -189,6 +189,7 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     end
 
     write_lifecycle(out)
+    write_size_exempt(out)
 
     # Only a run into the committed vectors directory regenerates src/; a scratch --out
     # directory (the tests') has no side effect on the tree.
@@ -198,6 +199,76 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     end
 
     :ok
+  end
+
+  # Row 823: a handover is exempt from the size limit only when its delegation carries a valid
+  # signature. A subdirectory: these are authoring answers, not a reducer vector.
+  defp write_size_exempt(out) do
+    path = Path.join([out, "size_exempt", "handover.json"])
+    File.mkdir_p!(Path.dirname(path))
+    File.write!(path, Jason.encode!(size_exempt_handover(), pretty: true))
+    Mix.shell().info("wrote #{path}")
+  end
+
+  defp size_exempt_handover do
+    replica = "replica:matter:size-exempt-handover"
+
+    [clerk, resident] =
+      Enum.map(["clerk", "resident"], &Identity.from_seed(&1, "size-exempt:#{&1}"))
+
+    handover_id = &Base.url_encode64(:crypto.hash(:sha256, &1), padding: false)
+    deps = for i <- 1..1_500, do: handover_id.("dep:#{i}")
+
+    d =
+      Delegation.new(clerk, replica, resident.pub,
+        ops: [:post],
+        roles: [:clerk],
+        parent_id: handover_id.("parent")
+      )
+
+    <<first, rest::binary>> = d.sig
+    bad_sig = %{d | sig: <<Bitwise.bxor(first, 1), rest::binary>>}
+    bad_id = %{d | id: handover_id.("another id")}
+
+    encoding =
+      Canonical.delegation_bytes(
+        d.replica,
+        d.issuer,
+        d.audience,
+        d.parent_id,
+        d.ops,
+        d.roles,
+        d.live,
+        d.expires_epoch
+      )
+
+    other_key = %{d | sig: Identity.sign(resident, encoding)}
+
+    cases =
+      for {name, body} <- [
+            {"transfer", {:transfer, :clerk, d, 1}},
+            {"transfer with an altered signature", {:transfer, :clerk, bad_sig, 1}},
+            {"transfer with an altered id", {:transfer, :clerk, bad_id, 1}},
+            {"transfer signed by another key", {:transfer, :clerk, other_key, 1}},
+            {"succeed", {:succeed, :clerk, d, 1}},
+            {"succeed with an altered signature", {:succeed, :clerk, bad_sig, 1}}
+          ] do
+        expected =
+          case Op.authored(clerk, replica, deps, :authority, body) do
+            {:ok, _} -> "authored"
+            {:error, :op_too_large} -> "op_too_large"
+          end
+
+        frame = clerk |> Op.new(replica, [], :authority, body) |> CarrierWire.encode_op()
+        %{name: name, kind: "authority", body: frame["body"], expected: expected}
+      end
+
+    %{
+      generatedBy: "Lattice.Op.authored/6",
+      replica: replica,
+      depCount: length(deps),
+      cases: cases
+    }
   end
 
   # Row 805: the ended-log predicate. A subdirectory, because conformance loads every

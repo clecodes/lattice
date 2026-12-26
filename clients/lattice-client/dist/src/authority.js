@@ -1,6 +1,6 @@
 import { verifyEd25519 } from "./signature";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { canonicalBase64Bytes, canonicalBytesForWitnessedBeaconClaim, canonicalBytesForCarrierDelegation, canonicalBytesForWitnessedRecoveryPolicy, canonicalBytesForWitnessedSuccessionArtifactId, canonicalBytesForWitnessedSuccessionClaim, verifyCarrierOp, } from "./codec";
+import { canonicalBase64Bytes, canonicalBytesForWitnessedBeaconClaim, carrierDelegationSelfConsistent, canonicalBytesForWitnessedRecoveryPolicy, canonicalBytesForWitnessedSuccessionArtifactId, canonicalBytesForWitnessedSuccessionClaim, verifyCarrierOp, } from "./codec";
 import { revokedAsOf } from "./capability";
 import { carrierOpsToSemanticOps, decodeCarrierOpFrame } from "./carrier";
 import { decodeCatalogCarrierOpFrame } from "./treehouse_catalog_frame_reader";
@@ -1411,29 +1411,18 @@ function expiryWithin(child, parent) {
 function delegationSelfConsistent(delegation) {
     if (delegation.sig === undefined)
         return false;
-    try {
-        const canonicalBytes = canonicalBytesForCarrierDelegation({
-            replica: delegation.replica,
-            issuer: delegation.issuer,
-            audience: delegation.audience,
-            parent_id: delegation.parentId,
-            ops: delegation.ops,
-            roles: delegation.roles,
-            live: delegation.live,
-            ...(delegation.expiresEpoch === undefined
-                ? {}
-                : { expires_epoch: delegation.expiresEpoch }),
-        });
-        const signature = canonicalBase64Bytes(delegation.sig, 64);
-        const issuer = canonicalBase64Bytes(delegation.issuer, 32);
-        return (signature !== null &&
-            issuer !== null &&
-            bytesToBase64Url(sha256(canonicalBytes)) === delegation.id &&
-            verifyEd25519(signature, canonicalBytes, issuer));
-    }
-    catch {
-        return false;
-    }
+    return carrierDelegationSelfConsistent({
+        id: delegation.id,
+        replica: delegation.replica,
+        issuer: delegation.issuer,
+        audience: delegation.audience,
+        parent_id: delegation.parentId,
+        ops: delegation.ops,
+        roles: delegation.roles,
+        live: delegation.live,
+        sig: delegation.sig,
+        ...(delegation.expiresEpoch === undefined ? {} : { expires_epoch: delegation.expiresEpoch }),
+    });
 }
 function subset(child, parent) {
     const parentSet = new Set(parent);

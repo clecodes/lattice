@@ -534,6 +534,26 @@ test("the frame limit never stops taking access away", async () => {
 });
 
 // The signed and returned op is a copy of what was passed in: nothing the caller changes afterwards reaches it.
+// Row 823: the limit lifts for a handover only when its delegation is validly signed, as on BEAM.
+test("a handover is exempt from the frame limit exactly when Op.authored says so", async () => {
+  const v = JSON.parse(readFileSync(new URL("./vectors/size_exempt/handover.json", import.meta.url), "utf8")) as {
+    replica: string; depCount: number;
+    cases: { name: string; kind: CarrierOpFrame["kind"]; body: CarrierTerm; expected: "authored" | "op_too_large" }[];
+  };
+  const deps = Array.from({ length: v.depCount }, (_, i) => createHash("sha256").update(`dep:${i}`).digest("base64url"));
+  const answers: [string, string][] = [];
+  for (const c of v.cases) {
+    try {
+      await authorCarrierOp({ replica: v.replica, deps, signer: signerFor("handover"), kind: c.kind, body: c.body, cap: ["nil"] });
+      answers.push([c.name, "authored"]);
+    } catch (error) {
+      if (!isCarrierOpTooLarge(error)) throw error;
+      answers.push([c.name, "op_too_large"]);
+    }
+  }
+  assert.deepEqual(answers, v.cases.map((c) => [c.name, c.expected]));
+});
+
 test("authoring keeps its own copy of the terms", async () => {
   const seed = createHash("sha256").update("authoring-copy").digest();
   const publicKey = ed25519.getPublicKey(seed);

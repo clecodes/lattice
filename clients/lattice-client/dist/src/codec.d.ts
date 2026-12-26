@@ -82,6 +82,8 @@ export declare function assertWireVocabularyTerm(term: unknown, depth?: number):
 /** Whether `authorCarrierOp` refused because the signed frame would be over the relay's limit. */
 export declare function isCarrierOpTooLarge(error: unknown): boolean;
 export declare function authorCarrierOp(input: AuthorCarrierOpInput): Promise<CarrierOpFrame>;
+/** BEAM `Delegation.valid_sig?/1`: the id is the hash of the content and the issuer signed it. */
+export declare function carrierDelegationSelfConsistent(delegation: CarrierDelegation): boolean;
 export declare function canonicalBytesForCarrierDelegation(delegation: CarrierDelegationCore): Uint8Array;
 /** Canonical policy-id preimage shared with `Lattice.Authority.SuccessionCertificate`. */
 export declare function canonicalBytesForWitnessedRecoveryPolicy(policy: WitnessedRecoveryPolicyEvidence): Uint8Array;
