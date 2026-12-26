@@ -35,6 +35,15 @@ fn pure_value_node_limit_resource_profile() {
     );
 }
 
+// The test profile is optimised for the capacity tests below (Cargo.toml). Optimising must not
+// turn off the checks that test builds rely on.
+#[test]
+fn optimised_test_profile_keeps_debug_and_overflow_checks() {
+    assert!(cfg!(debug_assertions));
+    let max = std::hint::black_box(u8::MAX);
+    assert!(std::panic::catch_unwind(|| max + 1).is_err());
+}
+
 #[test]
 fn genuine_logical_capacity_matches_both_public_owners() {
     assert_genuine_capacity(false);
