@@ -226,7 +226,7 @@ const live = (h: Harness, replica: string) => h.routeState(replica)?.connection 
   const feed = h.controller(f.app);
   await feed.start();
   await until(() => live(h, f.thread) && live(h, f.space), "both routes live");
-  await until(() => h.syncs.length === 2 && h.pulls.length >= 2, "baseline syncs");
+  await until(() => h.syncs.length === 2, "baseline syncs");
   await quiet();
   assert.equal(h.syncs.filter((r) => r === f.thread).length, 1, "the baseline is one sync of the Thread");
   assert.equal(h.syncs.filter((r) => r === f.space).length, 1);
@@ -238,17 +238,33 @@ const live = (h: Harness, replica: string) => h.routeState(replica)?.connection 
   );
   assert.equal(h.routeState(f.thread).pending, 0);
   assert.equal(h.routeState(f.thread).matchesRelay, true);
-  const before = h.pulls.filter((r) => r === f.thread).length;
+  const count = (all: string[]) => all.filter((r) => r === f.thread).length;
+  let syncs = count(h.syncs);
+  let pulls = count(h.pulls);
   h.sessions.get(f.thread)![0]!.hints.push(2);
-  await until(() => h.syncs.filter((r) => r === f.thread).length === 2, "hint triggers a sync");
+  await until(() => count(h.syncs) === syncs + 1, "hint triggers a sync");
   await quiet();
-  assert.equal(h.syncs.filter((r) => r === f.thread).length, 2, "exactly one more sync");
-  assert.equal(h.pulls.filter((r) => r === f.thread).length - before, 1, "exactly one pull for the hint");
+  assert.equal(count(h.syncs), syncs + 1, "exactly one more sync");
+  assert.equal(count(h.pulls), pulls, "a caught-up route pulls nothing");
   await until(() => h.routeState(f.thread).generation === 2, "the hint sync records its generation");
   assert.equal(h.routeState(f.thread).generation, 2);
+  // Another device with the same key adds a post to the relay: the next hint pulls it, once.
+  const twin = new FaultNative();
+  twin.seed = f.native.seed;
+  twin.record = f.native.record;
+  const other = await fresh(twin);
+  await other.command(f.thread, { command: "post", text: "from the other device" });
+  await syncTreehouseRoute(other, other.state.relay!.routes.find((r) => r.replica === f.thread)!, h.syncOptions());
+  syncs = count(h.syncs);
+  pulls = count(h.pulls);
+  h.sessions.get(f.thread)![0]!.hints.push(3);
+  await until(() => h.routeState(f.thread).generation === 3, "the second hint sync records its generation");
+  await quiet();
+  assert.equal(count(h.syncs), syncs + 1, "exactly one more sync");
+  assert.equal(count(h.pulls), pulls + 1, "exactly one pull for the hint");
   assert.equal(h.syncs.filter((r) => r === f.space).length, 1, "the other route is not synced");
   await feed.stop();
-  console.log("PASS baseline syncs once; a hint triggers exactly one pull of its own route");
+  console.log("PASS baseline syncs once; a hint pulls its own route once, and only when the relay lists something new");
 }
 
 // ---- 2. hints coalesce into one trailing sync -------------------------------------------------------
@@ -786,6 +802,8 @@ console.log("PASS nonce and protocol-version failures settle in refused instead 
   await until(() => live(h, f.thread) && live(h, f.space) && h.syncs.length === 2, "settled");
   h.stallPulls = true;
   const pulls = h.pulls.length;
+  // A sync pulls only when the relay lists an id it does not hold.
+  h.relay(f.thread).log.set("unheld", { id: "unheld" } as CarrierOpFrame);
   h.sessions.get(f.thread)![0]!.hints.push(5);
   await until(() => h.pulls.length > pulls, "a pull is waiting on a silent relay");
   let reconfigured = false;

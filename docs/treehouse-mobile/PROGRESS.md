@@ -204,6 +204,19 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-25 · perf(shell-kit): an idle route sync reads the relay id list once
+
+- `syncRoute` read the relay's whole id list three times and pulled once even with nothing new. It now reuses the
+  opening list, skips the pull when every listed id is held, and reads a closing list only after it sent a frame or
+  retained one. No wire change and no change to `carrier.ts`.
+- A match on a caught-up route is now judged on the opening list, read by that same sync. An op the relay gains after
+  that list waits for the next hint or poll.
+- Bytes for one route sync on a model relay (read and relay requests, not the Elixir server, no handshake or TLS):
+  nothing new 92,206 to 23,053 at 500 ops, 184,206 to 46,053 at 1,000, 2,676,235 to 184,845 at 4,000; one unsent op
+  about 2x at 500 and 1,000 and 7x at 4,000; one incoming op about 1.3x, 1.3x and 1.07x.
+- Ran: tauri-shell `test/sync.ts` and `test/feed.ts` (the new caught-up case fails on the previous `sync.ts`), full
+  tauri-shell `npm test`, mobile Core, both typechecks and the shell-kit boundary check. Tier: Core; no simulator run.
+
 ### 2026-12-25 · fix(treehouse): publish route state as it changes and keep one feed per route (rows 658, 659, 662)
 
 - Review of the entries below. A reconfigure now publishes its cleared state at once, not when the old sync ends;

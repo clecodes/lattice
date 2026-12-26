@@ -40,25 +40,27 @@ cap is crossed at 1,043 ops (1,042 ops is 47,956 bytes, 1,043 is 48,002). The pr
 the wire: at 1,042 ops it requires the exact list and an empty reply, and at 1,043 it requires
 `have: []` and the whole log back, and it fails otherwise. Past the cap the client sends
 `have: []`, the server returns the whole log, and the client downloads and re-verifies all of it
-on every sync, including push-triggered ones. At 4,000 ops (the op count Treehouse Mobile shows as
-its rollover threshold) the pull is 2.1 MB and 4,000 verifications to learn nothing.
+on every pull. `syncCarrierOnce` pulls on every call. Since 2026-12-25 `syncRoute` sends no pull when
+it already holds every listed id (below), but one new id still costs the whole log, push-triggered
+syncs included. At 4,000 ops (the op count Treehouse Mobile shows as its rollover threshold) the
+pull is 2.1 MB and 4,000 verifications, even when there is nothing to learn.
 
 The advertise is a second, separate O(log) cost that the cliff does not cause and no option below
 removes. `syncCarrierOnce` calls `advertise()` before every pull, and the relay answers it with
 every op id, not the DAG tips: about 46 bytes per op, 184,450 bytes in 3 pages at 4,000 ops, also
-below the cliff (23 KB at 500 ops). One caught-up `syncCarrierOnce` at 4,000 ops therefore
-downloads about 2.30 MB today (184,450 advertise + 2,112,839 pull) and would still download about
-184 KB with a fix that shrinks the pull reply (option 1 against a relay that honors the frontier
-selector). Option 2 does not shrink the reply, so with it the pull still downloads 2,112,839 bytes. A whole Treehouse route sync costs more: `syncRoute`
-(`clients/lattice-shell-kit/src/sync/sync.ts`) advertises once before its loop and once after it,
-around a `syncCarrierOnce` that advertises again, so a caught-up route with an empty outbox makes
-three advertises and one pull (the loop exits after its first round when no pulled frame is new
-and nothing is left to submit). Computed from that code path and the measured sizes, not run as a
-route, that is about 2.67 MB today
-(3 x 184,450 + 2,112,839 = 2,666,189 bytes), unchanged with option 2 alone, and about 553 KB with
-option 1 against an upgraded relay (3 x 184,450 plus a pull of a few hundred bytes). `syncCarrierOnce` and `syncRoute` use the advertised set to decide which local
-frames to push and which to acknowledge, so shrinking it is its own design question (see open
-questions).
+below the cliff (23 KB at 500 ops). One caught-up `syncCarrierOnce` at 4,000 ops therefore downloads
+about 2.30 MB today (184,450 advertise + 2,112,839 pull) and would still download about 184 KB with
+a fix that shrinks the pull reply (option 1 against a relay that honors the frontier selector).
+Option 2 does not shrink the reply, so with it the pull still downloads 2,112,839 bytes. A whole
+Treehouse route sync used to make three advertises and one pull, about 2.67 MB at 4,000 ops. Since
+2026-12-25 `syncRoute` (`clients/lattice-shell-kit/src/sync/sync.ts`) reads its opening list once
+and skips the pull when every listed id is held, so a caught-up route with an empty outbox downloads
+one list and sends no pull, above and below the cliff (184,450 bytes at 4,000 ops). A route with
+something to send reads a second list after it. A route with something to receive still pulls, and
+past the cliff that pull is the whole log (about 2.49 MB for the whole sync, up and down, at 4,000
+ops). Measured on the model relay with the real `syncRoute` and `CarrierWebSocketClient`.
+`syncCarrierOnce` and `syncRoute` use the advertised set to decide which local frames to push and
+which to acknowledge, so shrinking it is its own design question (see open questions).
 
 Two further facts from reading the code:
 
@@ -224,9 +226,10 @@ protocol-free improvement that is worth landing regardless.
   (nothing or little new): the pull drops to about 83 bytes up and 23 bytes down instead of 2.1 MB
   down at 4,000 ops, with no verification at all because nothing is returned. The whole sync is
   still not constant: the advertise before it downloads every op id, about 184 KB at 4,000 ops, so
-  one caught-up `syncCarrierOnce` goes from about 2.30 MB to about 184 KB, and a caught-up
-  Treehouse `syncRoute` (three advertises) from about 2.67 MB to about 553 KB, not to a few hundred
-  bytes. Making the advertise incremental is a separate follow-up.
+  one caught-up `syncCarrierOnce` goes from about 2.30 MB to about 184 KB, not to a few hundred
+  bytes. A caught-up Treehouse `syncRoute` is already at about 184 KB since 2026-12-25 (one list, no
+  pull; before that, three advertises and one pull, about 2.67 MB), so option 1 would not shrink it.
+  Making the advertise incremental is a separate follow-up.
 - It degrades safely: against an old server the reply is a superset, which is today's behavior.
 - Option 3 keeps the upload O(log) on every sync and adds server state. Option 2 does not touch
   bandwidth or server work.
