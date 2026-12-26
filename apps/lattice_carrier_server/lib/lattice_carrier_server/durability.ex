@@ -101,29 +101,70 @@ defmodule LatticeCarrierServer.Durability do
   @doc false
   @spec secure_temp(Path.t()) :: {:ok, Path.t()} | {:error, term()}
   def secure_temp(path) when is_binary(path) do
-    template = "#{path}.tmp.XXXXXXXX"
-
-    with :ok <- secure_parent(path) do
-      case System.cmd("mktemp", [template], stderr_to_stdout: true) do
-        {output, 0} ->
-          temp_path = String.trim(output)
-
-          with true <- String.starts_with?(temp_path, path <> ".tmp."),
-               {:ok, %File.Stat{type: :regular, mode: mode}} <- File.lstat(temp_path),
-               true <- Bitwise.band(mode, 0o077) == 0 do
-            {:ok, temp_path}
-          else
-            _invalid ->
-              _ = File.rm(temp_path)
-              {:error, :secure_temp_invalid}
-          end
-
-        {_output, status} ->
-          {:error, {:secure_temp_failed, status}}
-      end
+    with {:ok, parent_mode} <- secure_parent(path),
+         {:ok, temp_path} <- create_temp(path, parent_mode) do
+      check_temp(temp_path)
     end
   rescue
     error in [ErlangError] -> {:error, {:secure_temp_unavailable, error.original}}
+  end
+
+  # Erlang cannot set a mode at create, so the file is private only after the
+  # chmod. Create it here only when the parent already keeps everyone else out.
+  # Linux only: elsewhere an ACL can grant access past the mode bits.
+  defp create_temp(path, parent_mode) do
+    if :os.type() == {:unix, :linux} and Bitwise.band(parent_mode, 0o077) == 0,
+      do: exclusive_temp(path),
+      else: mktemp(path)
+  end
+
+  defp exclusive_temp(path) do
+    # Eight characters, as `mktemp` used, so long log names still fit.
+    suffix = Base.url_encode64(:crypto.strong_rand_bytes(6), padding: false)
+    temp_path = path <> ".tmp." <> suffix
+
+    case :file.open(temp_path, [:write, :exclusive, :raw]) do
+      {:ok, file} ->
+        with :ok <- :file.close(file),
+             :ok <- File.chmod(temp_path, 0o600) do
+          {:ok, temp_path}
+        else
+          {:error, reason} ->
+            _ = File.rm(temp_path)
+            {:error, {:secure_temp_failed, reason}}
+        end
+
+      {:error, reason} ->
+        {:error, {:secure_temp_failed, reason}}
+    end
+  end
+
+  defp mktemp(path) do
+    case System.cmd("mktemp", ["#{path}.tmp.XXXXXXXX"], stderr_to_stdout: true) do
+      {output, 0} ->
+        temp_path = String.trim(output)
+
+        if String.starts_with?(temp_path, path <> ".tmp.") do
+          {:ok, temp_path}
+        else
+          _ = File.rm(temp_path)
+          {:error, :secure_temp_invalid}
+        end
+
+      {_output, status} ->
+        {:error, {:secure_temp_failed, status}}
+    end
+  end
+
+  defp check_temp(temp_path) do
+    case File.lstat(temp_path) do
+      {:ok, %File.Stat{type: :regular, mode: mode}} when Bitwise.band(mode, 0o077) == 0 ->
+        {:ok, temp_path}
+
+      _invalid ->
+        _ = File.rm(temp_path)
+        {:error, :secure_temp_invalid}
+    end
   end
 
   @doc false
@@ -175,7 +216,7 @@ defmodule LatticeCarrierServer.Durability do
         path,
         fn ->
           with :ok <- cleanup_orphaned_temps(path) do
-            # A killed task can leave its `mktemp` subprocess just enough
+            # A killed task can leave a `mktemp` subprocess just enough
             # time to create a sibling after the first sweep. This short,
             # lock-protected second sweep is best-effort crash cleanup.
             Process.sleep(10)
@@ -210,22 +251,27 @@ defmodule LatticeCarrierServer.Durability do
            File.stat(Path.dirname(path)),
          true <- Bitwise.band(mode, 0o022) == 0,
          {:ok, ^uid} <- effective_uid() do
-      :ok
+      {:ok, mode}
     else
       _invalid -> {:error, :insecure_target_directory}
     end
   end
 
+  # The VM never changes user, so ask once. A failure is not cached.
   defp effective_uid do
-    case System.cmd("id", ["-u"], stderr_to_stdout: true) do
-      {output, 0} ->
-        case Integer.parse(String.trim(output)) do
-          {uid, ""} when uid >= 0 -> {:ok, uid}
-          _invalid -> {:error, :invalid_uid}
-        end
+    case :persistent_term.get({__MODULE__, :effective_uid}, nil) do
+      nil -> read_effective_uid()
+      uid -> {:ok, uid}
+    end
+  end
 
-      {_output, _status} ->
-        {:error, :uid_unavailable}
+  defp read_effective_uid do
+    with {output, 0} <- System.cmd("id", ["-u"], stderr_to_stdout: true),
+         {uid, ""} when uid >= 0 <- Integer.parse(String.trim(output)) do
+      :persistent_term.put({__MODULE__, :effective_uid}, uid)
+      {:ok, uid}
+    else
+      _unavailable -> {:error, :uid_unavailable}
     end
   end
 end
