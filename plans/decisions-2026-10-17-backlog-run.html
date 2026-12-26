@@ -5252,6 +5252,44 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Limits</dt><dd>Two heavy builds at a time and six open pull requests. The operator merges and deploys.</dd>
 <dt>Status</dt><dd>Operator asked for an unattended run (2026-12-24); the selection is assumed under delegation.</dd>
 </dl></section>
+<section id="d1034"><h2><span>D-1034</span> After three review rounds, a pull request can open with its remaining findings listed</h2><dl>
+<dt>When</dt><dd>2026-12-25, rows 658, 659, 662, 692 and 765</dd>
+<dt>Decision</dt><dd>Two branches with findings left after their review rounds were opened with every finding in the description, instead of a further repair round. What is left gets its own row.</dd>
+<dt>Reason</dt><dd>Working policy rule 3: a third round on the same class of finding is a design question.</dd>
+<dt>Status</dt><dd>Operator agreed for these branches (2026-12-25). Any other branch is asked about separately.</dd>
+</dl></section>
+<section id="d1035"><h2><span>D-1035</span> Demo download limits ship without a shared, saved retry limit</h2><dl>
+<dt>When</dt><dd>2026-12-25, rows 674, 732 and 734</dd>
+<dt>Decision</dt><dd>The wait after a 429 stays per connection, as before, and is lost when the app restarts. A larger version that saved one limit for the whole app was left out.</dd>
+<dt>Reason</dt><dd>It added more risk than the rows ask for.</dd>
+<dt>Compressed replies</dt><dd>A phone asks for uncompressed manifest and seed downloads, and refuses a compressed one, because its decoded size cannot be bounded while it arrives.</dd>
+<dt>Status</dt><dd>Assumed under delegation; reversible.</dd>
+</dl></section>
+<section id="d1036"><h2><span>D-1036</span> The authoring size limit does not hold back actions that take access away</h2><dl>
+<dt>When</dt><dd>2026-12-25, rows 787 and 803</dd>
+<dt>Decision</dt><dd>An ordinary operation larger than the relay accepts is not signed. Revoking, removing, leaving, handing a role on, deleting, closing, locking and replacing a catalog key are exempt, and so are the two small inbox receipts.</dd>
+<dt>Reason</dt><dd>These must still take local effect, even if a relay may refuse them.</dd>
+<dt>Status</dt><dd>Assumed under delegation; reversible.</dd>
+</dl></section>
+<section id="d1037"><h2><span>D-1037</span> An accepted dependency finding has a review date</h2><dl>
+<dt>When</dt><dd>2026-12-25, rows 765 and 707</dd>
+<dt>Decision</dt><dd>The dependency audit passes a finding only if the allowlist accepts it for that lockfile. The first 27 entries are due for review on 2027-03-24. Expired and unused entries fail the audit.</dd>
+<dt>Plug</dt><dd>Raised to 1.21.0 to clear a published advisory. It lowers the default JSON body limit from 8 MB to 1 MB.</dd>
+<dt>Status</dt><dd>Assumed under delegation; reversible.</dd>
+</dl></section>
+<section id="d1038"><h2><span>D-1038</span> The invitation and Reconnect groups wait for one session design</h2><dl>
+<dt>When</dt><dd>2026-12-25, rows 636, 743, 668 and 669; rows 675 and 645</dd>
+<dt>Decision</dt><dd>Neither branch is merged. One design for how a session opens, closes and reconnects comes first, then both are rebuilt on it.</dd>
+<dt>Reason</dt><dd>Both reached their third review round, and both change the join screen and the session code.</dd>
+<dt>Status</dt><dd>Proposed to the operator; not yet decided.</dd>
+</dl></section>
+<section id="d1039"><h2><span>D-1039</span> The next batch is relay startup, the judge differences and the permission-test oracle</h2><dl>
+<dt>When</dt><dd>2026-12-26</dd>
+<dt>Decision</dt><dd>Continue D-1015 with rows 727, 728, 729 and 747; 213, 800, 801 and 823; 750; and 825.</dd>
+<dt>Scope rule</dt><dd>A finding that main already has becomes a follow-up row. A fix that needs a file outside its plan stops and is reported.</dd>
+<dt>Limits</dt><dd>Two heavy builds at a time and six open pull requests. The operator merges and deploys.</dd>
+<dt>Status</dt><dd>Operator asked to continue (2026-12-26); the selection is assumed under delegation.</dd>
+</dl></section>
 </main>
 </body>
 </html>
