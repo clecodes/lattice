@@ -49,14 +49,14 @@ every op id, not the DAG tips: about 46 bytes per op, 184,450 bytes in 3 pages a
 below the cliff (23 KB at 500 ops). One caught-up `syncCarrierOnce` at 4,000 ops therefore
 downloads about 2.30 MB today (184,450 advertise + 2,112,839 pull) and would still download about
 184 KB with a fix that shrinks the pull reply (option 1 against a relay that honors the frontier
-selector). Option 2 does not shrink the reply, so with it the pull still downloads 2,112,839 bytes. A whole Treehouse route sync costs more: `syncRoute`
-(`clients/lattice-shell-kit/src/sync/sync.ts`) advertises once before its loop and once after it,
-around a `syncCarrierOnce` that advertises again, so a caught-up route with an empty outbox makes
-three advertises and one pull (the loop exits after its first round when no pulled frame is new
-and nothing is left to submit). Computed from that code path and the measured sizes, not run as a
-route, that is about 2.67 MB today
-(3 x 184,450 + 2,112,839 = 2,666,189 bytes), unchanged with option 2 alone, and about 553 KB with
-option 1 against an upgraded relay (3 x 184,450 plus a pull of a few hundred bytes). `syncCarrierOnce` and `syncRoute` use the advertised set to decide which local
+selector). Option 2 does not shrink the reply, so with it the pull still downloads 2,112,839 bytes. A whole Treehouse route sync used to make three advertises
+and one pull, about 2.67 MB at 4,000 ops. Since 2026-12-25 `syncRoute`
+(`clients/lattice-shell-kit/src/sync/sync.ts`) reads its opening list once and skips the pull when
+every listed id is held, so a caught-up route with an empty outbox downloads one list and sends no
+pull, above and below the cliff (184,450 bytes at 4,000 ops). A route with something to send reads
+a second list after it. A route with something to receive still pulls, and past the cliff that pull
+is the whole log (about 2.49 MB downloaded at 4,000 ops). Measured on the model relay with the real
+`syncRoute` and `CarrierWebSocketClient`. `syncCarrierOnce` and `syncRoute` use the advertised set to decide which local
 frames to push and which to acknowledge, so shrinking it is its own design question (see open
 questions).
 
