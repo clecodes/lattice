@@ -1398,7 +1398,7 @@ function payloadFromBody(kind, body, realmByPubkey, rawBody, commandDecoders) {
         switch (command) {
             case "genesis": {
                 const delegation = delegationTerm(body.values[1]);
-                const beaconPolicy = witnessedBeaconPolicy(atomMap(body.values[2])?.get("__beacon__"));
+                const beaconPolicy = witnessedBeaconPolicy(atomKeyedEntries(body.values[2])?.get("__beacon__"));
                 const policies = successionPolicies(body.values[2], realmByPubkey);
                 const rawPolicies = rawBody[0] === "tuple" ? rawBody[1][2] : undefined;
                 const continuationTerm = rawMapValue(rawPolicies, "__continuation__");

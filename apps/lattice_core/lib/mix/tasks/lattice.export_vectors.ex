@@ -500,6 +500,8 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       township_authority_successorless_policy(),
       township_authority_non_map_policy(),
       township_authority_non_atom_policy_key(),
+      township_authority_delegation_width(),
+      township_authority_beacon_policy_non_atom_key(),
       township_authority_dormant_succession_stale_holder(),
       township_authority_dormant_succession_stale_acquire(),
       township_authority_command_shaped_revoke(),
@@ -2761,6 +2763,100 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     }
   end
 
+  # Row 801: core reads an audience of any length, and refuses a delegation whose issuer or
+  # signature has the wrong one. A term that is no delegation, where one belongs, is inert.
+  defp township_authority_delegation_width do
+    {sim, root} = authority_shape_sim("authority-delegation-width")
+    clerk = Sim.identity(sim, "clerk")
+    resident = Sim.identity(sim, "resident")
+    short = :binary.part(resident.pub, 0, 31)
+    long = resident.pub <> <<0>>
+
+    delegate = fn audience, ops ->
+      Delegation.new(clerk, sim.replica, audience,
+        ops: ops,
+        roles: [:clerk],
+        parent_id: root.id
+      )
+    end
+
+    short_grant = delegate.(short, [:post])
+    long_grant = delegate.(long, [:post])
+    short_issuer = %{delegate.(resident.pub, [:admit]) | issuer: short}
+    signed = delegate.(resident.pub, [:remove_member])
+    short_sig = %{signed | sig: :binary.part(signed.sig, 0, 63)}
+    handover = delegate.(short, [:close_matter, :reopen_matter])
+
+    {sim, grants} =
+      append_all(sim, "clerk", :authority, [
+        {:grant, short_grant},
+        {:grant, long_grant},
+        {:grant, short_issuer},
+        {:grant, short_sig}
+      ])
+
+    {sim, inert} =
+      append_all(sim, "clerk", :authority, [
+        {:genesis, "none", %{}},
+        {:grant, "none"},
+        {:transfer, :clerk, "none", 1},
+        {:succeed, :clerk, "none", 1}
+      ])
+
+    {sim, [transfer]} =
+      append_all(sim, "clerk", :authority, [{:transfer, :clerk, handover, 2}])
+
+    {sim, close} = Sim.command(sim, "clerk", :close_matter, [], cap: root.id)
+
+    [short_grant_op, long_grant_op, issuer_op, sig_op] = grants
+
+    scenario =
+      authority_shape_scenario(
+        "township_authority_delegation_width",
+        sim,
+        Enum.map([short_grant_op, long_grant_op, transfer | inert], &{&1, nil}) ++
+          [{issuer_op, :bad_delegation_sig}, {sig_op, :bad_delegation_sig}, {close, :not_holder}]
+      )
+
+    unless Authority.holder(Matter, scenario.log, :clerk) == short do
+      raise "expected the transfer to move clerk authority to the short audience"
+    end
+
+    realms = Map.put(scenario.realms, short, "short")
+    %{scenario | realms: realms, realmByPubkey: carrier_realm_by_pubkey(realms)}
+  end
+
+  # Row 801: a policy under a key that is no atom leaves the beacon policy beside it in force.
+  defp township_authority_beacon_policy_non_atom_key do
+    {sim, root} = authority_shape_sim_unstarted("authority-beacon-policy-non-atom-key")
+    witnesses = Enum.map(["resident", "mallory"], &Sim.identity(sim, &1).pub)
+
+    policy = %{
+      mode: :witnessed,
+      version: 1,
+      witnesses: witnesses,
+      threshold: 2,
+      max_epoch_step: 10
+    }
+
+    {sim, genesis} =
+      Sim.append(
+        sim,
+        "clerk",
+        :authority,
+        {:genesis, root, %{"x" => 1, __beacon__: policy}}
+      )
+
+    sim = Sim.sync_all(sim)
+    {sim, beacon} = Sim.beacon(sim, "clerk", 1, witnesses: ["resident", "mallory"])
+
+    authority_shape_scenario(
+      "township_authority_beacon_policy_non_atom_key",
+      sim,
+      [{genesis, nil}, {beacon, nil}]
+    )
+  end
+
   # Row 191 review: a non-integer `dormant_ticks` reaches Elixir's dormant clause, whose
   # stale-holder check refuses a claim that never saw the current acquire before it reads
   # the tick threshold.
@@ -3779,6 +3875,23 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     {sim, genesis} = Sim.create_replica(sim, "clerk")
     {:genesis, root, _policies} = genesis.body
     {Sim.sync_all(sim), root}
+  end
+
+  # The same realms before any operation, with the root delegation a genesis would carry.
+  defp authority_shape_sim_unstarted(label) do
+    sim =
+      Sim.new(Matter, "replica:matter:" <> label, ["clerk", "resident", "mallory"],
+        seed: "township:" <> label
+      )
+
+    root =
+      Delegation.genesis(Sim.identity(sim, "clerk"), sim.replica,
+        ops: [:close_matter, :reopen_matter],
+        roles: [:clerk],
+        live: true
+      )
+
+    {sim, root}
   end
 
   # Distinct delegations under the root, each of which allows `:post`.

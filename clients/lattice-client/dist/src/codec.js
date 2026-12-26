@@ -319,10 +319,13 @@ export async function authorCarrierOp(input) {
         sig: bytesToBase64(signature),
     };
 }
-/** BEAM `Delegation.valid_sig?/1`: the id is the hash of the content and the issuer signed it. */
+/**
+ * BEAM `Delegation.valid_sig?/1`: the id is the hash of the content and the issuer signed it. The
+ * audience may have any length, as it may there; authoring still requires a key.
+ */
 export function carrierDelegationSelfConsistent(delegation) {
     try {
-        const canonicalBytes = canonicalBytesForCarrierDelegation(delegation);
+        const canonicalBytes = delegationPayload(delegation, requireCanonicalBase64Bytes(delegation.audience));
         const signature = canonicalBase64Bytes(delegation.sig, 64);
         const issuer = canonicalBase64Bytes(delegation.issuer, 32);
         return (signature !== null &&
@@ -335,12 +338,15 @@ export function carrierDelegationSelfConsistent(delegation) {
     }
 }
 export function canonicalBytesForCarrierDelegation(delegation) {
+    return delegationPayload(delegation, requireCanonicalBase64Bytes(delegation.audience, 32));
+}
+function delegationPayload(delegation, audience) {
     const expiresEpoch = delegation.expires_epoch;
     const leased = expiresEpoch !== undefined && expiresEpoch !== null;
     const shared = [
         encodeBinaryString(delegation.replica),
         encodeBytes(requireCanonicalBase64Bytes(delegation.issuer, 32)),
-        encodeBytes(requireCanonicalBase64Bytes(delegation.audience, 32)),
+        encodeBytes(audience),
         delegation.parent_id === null ? bytes(0xf6) : encodeBinaryString(delegation.parent_id),
         encodeArray(uniqueSorted(delegation.ops).map(encodeAtom)),
         encodeArray(uniqueSorted(delegation.roles).map(encodeAtom)),
