@@ -23,7 +23,7 @@
     "test": "npm run manifest:contract && npm run handoff:contract && npm run deeplink:contract && tsx test/strict_signature.ts"
   },
   "dependencies": {
-    "@noble/curves": "^2.2.0",
+    "@noble/curves": "^2.5.2",
     "@treetopdevs/lattice-client": "file:../lattice-client",
     "jsqr": "^1.4.0",
     "qrcode": "^1.5.4"
@@ -31,7 +31,7 @@
   "devDependencies": {
     "@types/node": "^24.10.1",
     "@types/qrcode": "^1.5.6",
-    "tsx": "^4.23.0",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3"
   },
   "license": "Apache-2.0"

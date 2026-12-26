@@ -14,21 +14,21 @@
     "test:wss": "tsx --preserve-symlinks test/wss_smoke.ts"
   },
   "dependencies": {
-    "@noble/curves": "2.2.0",
+    "@noble/curves": "2.5.2",
     "@treetopdevs/lattice-client": "file:../lattice-client",
     "@treetopdevs/lattice-shell-kit": "file:../lattice-shell-kit",
-    "vue": "3.5.43"
+    "vue": "3.5.48"
   },
   "devDependencies": {
-    "@types/node": "^26.1.0",
-    "@vitejs/plugin-vue": "6.0.7",
-    "@vue/compiler-core": "3.5.39",
-    "@vue/compiler-sfc": "3.5.39",
-    "tsx": "4.23.0",
+    "@types/node": "^26.6.12",
+    "@vitejs/plugin-vue": "6.1.2",
+    "@vue/compiler-core": "3.5.48",
+    "@vue/compiler-sfc": "3.5.48",
+    "tsx": "4.23.16",
     "typescript": "5.9.3",
-    "vite": "8.4.4",
-    "vue-tsc": "3.3.6",
-    "ws": "^8.18.3",
+    "vite": "8.4.5",
+    "vue-tsc": "3.4.4",
+    "ws": "^8.23.4",
     "@types/ws": "^8.18.1"
   }
 }
