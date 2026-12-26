@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,7 +28,8 @@ function parse(file) {
 const flagship = parse("flagship.yml");
 const classify = flagship.jobs.changes.steps.find((step) => step.id === "classify").run;
 
-const FLAGS = ["core", "township", "treehouse", "legacy", "mobile", "starter", "native"];
+const PRODUCT_FLAGS = ["core", "township", "treehouse", "legacy", "mobile", "starter", "native"];
+const FLAGS = [...PRODUCT_FLAGS, "prose_only"];
 const ZERO = "0".repeat(40);
 
 const ENV = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
@@ -88,7 +89,7 @@ function outputs({ paths = [], rename, event = "pull_request", base }, script = 
 }
 
 const only = (...on) => Object.fromEntries(FLAGS.map((flag) => [flag, String(on.includes(flag))]));
-const ALL = FLAGS;
+const ALL = PRODUCT_FLAGS;
 
 const ROWS = [
   // [label, input, flags that are true]
@@ -120,10 +121,28 @@ const ROWS = [
   ["browser tests", { paths: ["tests/x"] }, ["legacy"]],
   ["pilot docs", { paths: ["docs/android_pilot_x.md"] }, ["township"]],
   ["township docs", { paths: ["docs/township_x.md"] }, ["township"]],
-  ["docs", { paths: ["docs/x.md"] }, []],
-  ["root prose", { paths: ["README.md"] }, []],
-  ["ledger html", { paths: ["plans/decisions-2026-12-22.html"] }, []],
-  ["ledger index", { paths: ["plans/README.md"] }, []],
+  ["docs", { paths: ["docs/x.md"] }, ["prose_only"]],
+  ["root prose", { paths: ["README.md"] }, ["prose_only"]],
+  ["ledger html", { paths: ["plans/decisions-2026-12-22.html"] }, ["prose_only"]],
+  ["ledger index", { paths: ["plans/README.md"] }, ["prose_only"]],
+  ["prose only, several", { paths: ["docs/x.md", "README.md", "plans/x.html"] }, ["prose_only"]],
+  // Folders that a check reads file by file: the full `unit` runs, and no product job.
+  ...[
+    "deploy/fly-demo/RUNBOOK.md",
+    ".github/scripts/README.md",
+    "scripts/tests/README.md",
+    "clients/lattice-client/test/README.md",
+    "clients/lattice-client/dist/README.md",
+    "clients/lattice-mobile-core/dist/README.md",
+    "artifacts/township/README.md",
+  ].map((path) => [`nested markdown ${path}`, { paths: [path] }, []]),
+  ["prose with nested markdown", { paths: ["docs/x.md", "formal/README.md"] }, []],
+  ["nested docs", { paths: ["docs/a/b.md", "plans/a/b.md"] }, ["prose_only"]],
+  ["prose with an unknown path", { paths: ["docs/x.md", "something/new"] }, ALL],
+  ["prose with a product path", { paths: ["docs/x.md", "clients/treehouse-mobile/x"] }, ["mobile"]],
+  ["prose with township docs", { paths: ["docs/x.md", "docs/township_x.md"] }, ["township"]],
+  ["app prose", { paths: ["apps/lattice_server/README.md"] }, ["legacy", "native"]],
+  ["core prose", { paths: ["apps/lattice_core/README.md"] }, ["native"]],
   ["core app", { paths: ["apps/lattice_core/x"] }, ALL],
   ["shell kit peer", { paths: ["scripts/strict_signature_peer.exs"] }, ALL],
   ["mobile core native", { paths: ["clients/lattice-mobile-core/native/x"] }, ALL],
@@ -235,6 +254,102 @@ test("a misspelled output in a job or a step condition is reported", () => {
     "browser_starter reads undeclared output startr",
     "unit reads undeclared output townshp",
   ]);
+});
+
+// 2026-12-25: a change that is only prose runs, in `unit`, the tests that read prose and not the full suite.
+// The docs-only rows above gained prose_only for this.
+const PROSE_STEP = "Prose pins (prose only change)";
+const FULL_ONLY = "needs.changes.outputs.prose_only != \x27true\x27";
+const PROSE_ONLY = "needs.changes.outputs.prose_only == \x27true\x27";
+const proseStep = flagship.jobs.unit.steps.find((step) => step.name === PROSE_STEP);
+assert.ok(proseStep, `unit has no step named ${PROSE_STEP}`);
+const PINNED = proseStep.run.match(/test\/\S+_test\.exs/g).map((file) => `apps/lattice_core/${file}`);
+
+test("unit runs the prose pins on a prose change and the full suite otherwise", () => {
+  const { steps } = flagship.jobs.unit;
+  assert.equal(flagship.jobs.changes.outputs.prose_only, "${{ steps.classify.outputs.prose_only }}");
+  assert.equal(flagship.jobs.unit.if, undefined);
+  assert.equal(proseStep.if, PROSE_ONLY);
+  assert.equal(steps.find((step) => step.run === "mix test").if, FULL_ONLY);
+  // These save what the job built; a prose run builds too little and would fill the key for good.
+  for (const step of steps.filter((s) => /^actions\/(cache|setup-node)@/.test(s.uses ?? ""))) {
+    assert.equal(step.if, FULL_ONLY, step.name);
+  }
+});
+
+// Test files `unit` runs, plus app code, which a test can call to read a file for it.
+const SCANNED = [
+  "apps/*/test/*",
+  "apps/*/test_support/*",
+  "apps/*/lib/*",
+  "scripts/tests/*",
+  ...["lattice-client", "lattice-mobile-core", "lattice-shell-kit", "treehouse-tauri-shell"].flatMap((client) => [
+    `clients/${client}/test/*`,
+    `clients/${client}/scripts/*`,
+  ]),
+];
+// Name prose paths without reading the repository\x27s prose in a test run.
+const NOT_READERS = [
+  "apps/lattice_core/lib/lattice/flagship/claims.ex", // read through Claims.validate, matched below
+  "scripts/tests/flagship_routing.mjs", // paths as classifier input
+  "scripts/tests/fly_image_dockerfile.mjs", // paths in a throwaway repository
+];
+
+/** A quoted or ~s/~w docs/, plans/ or .md path, or the call that checks the claimed documents exist. */
+const QUOTED = /["'](?:[^"'`\n]*\/)?(?:docs|plans)(?:\/[^"'`\n]*)?["']|["'][^"'`\n]*\.md["']|Claims\.validate/;
+// Elixir docs and comments put paths in backticks; only JS reads a path from a backtick string.
+const TEMPLATE = /`(?:[^"'`\n]*\/)?(?:docs|plans)(?:\/[^"'`\n]*)?`|`[^"'`\n]*\.md`/;
+const SIGIL = /~[sw][(\[{<|\/][^\n]*?(?:\b(?:docs|plans)\/|\.md\b)/i;
+const readsProse = (file, text) => QUOTED.test(text) || SIGIL.test(text) || (!/\.exs?$/.test(file) && TEMPLATE.test(text));
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const readRepo = (file) => readFileSync(join(ROOT, file), "utf8");
+const unlistedReaders = (files, read) =>
+  files.filter((file) => readsProse(file, read(file)) && !PINNED.includes(file) && !NOT_READERS.includes(file));
+const scanned = git(ROOT, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...SCANNED)
+  .split("\0")
+  .filter((file) => file && existsSync(join(ROOT, file)));
+
+test("every test that reads prose is in the prose step", () => {
+  assert.deepEqual(unlistedReaders(scanned, readRepo), []);
+});
+
+test("a new prose reader is reported", () => {
+  const added = {
+    "apps/x/test/a_test.exs": 'File.read!(Path.join(root, "docs/x.md"))',
+    "apps/x/test/b_test.exs": 'File.read!(Path.join([root, "plans", name]))',
+    "scripts/tests/c.mjs": "readFileSync(`${root}/README.md`)",
+    "apps/x/test/d_test.exs": "File.read!(~s(docs/x.md))",
+    "apps/x/test/e_test.exs": "Enum.map(~w[README.md], &File.read!/1)",
+    "apps/x/test/f_test.exs": "# see `docs/x.md`",
+  };
+  assert.deepEqual(unlistedReaders(Object.keys(added), (file) => added[file]), Object.keys(added).slice(0, -1));
+});
+
+// `--only prose_pin` skips an untagged test without a word.
+function untaggedReaders(file, text) {
+  if (/@moduletag :prose_pin\b/.test(text)) return [];
+  // Each chunk after the first is one test, also inside `describe`; its tag ends the chunk before it.
+  const chunks = text.split(/^[ \t]+(?:test|property) /m);
+  return chunks
+    .slice(1)
+    .filter((body, index) => readsProse(file, body) && !/@tag :prose_pin\n$/.test(chunks[index]))
+    .map((body) => body.split("\n")[0]);
+}
+
+test("every prose pin is selected by the tag", () => {
+  for (const file of PINNED) {
+    const text = readRepo(file);
+    assert.ok(readsProse(file, text), `${file} no longer reads prose`);
+    assert.match(text, /@(?:module)?tag :prose_pin\b/, file);
+    assert.deepEqual(untaggedReaders(file, text), [], file);
+  }
+});
+
+test("an untagged prose test inside describe is reported", () => {
+  const read = 'File.read!("docs/x.md")\n    end\n';
+  const text = `  describe "d" do\n    @tag :prose_pin\n    test "tagged" do\n      ${read}\n    test "untagged" do\n      ${read}  end\n`;
+  assert.deepEqual(untaggedReaders("apps/x/test/a_test.exs", text), ['"untagged" do']);
 });
 
 // Only a first-attempt pull request run may share a concurrency group or be cancelled: a group keeps a
