@@ -211,11 +211,12 @@ Newest first.
   same.
 - Other work can now run during a check, so a pull merge re-checks after it: a close (also with a reopen) writes
   nothing, and frames saved meanwhile (a post, another merge) are checked together with the pulled ones before the
-  write. A post still being saved when the check ends is not part of it (the old code had a similar window). Each
+  write. Merges run one at a time until each write settles, so two of them are always checked together. A post
+  still being saved when the check ends is not part of it (the old code had a similar window). Each
   save during a check repeats the check. A merge still commits when the app goes to the background, as before.
 - Node 22 user CPU, Hermes hash shape, cold check: longest block about 560 ms to 20 ms at 300 posts and about
   3.3 s to 80 ms at 2,000. Total CPU about the same. The warm check (pull) is mostly unchanged, and the judge after
-  the frames is still one block. New `test/core/verify_yield.test.mts`. `tsc --noEmit` clean; `npm test` 620/620. Core only: not run on Hermes or a device,
+  the frames is still one block. New `test/core/verify_yield.test.mts`. `tsc --noEmit` clean; `npm test` 621/621. Core only: not run on Hermes or a device,
   so the timer delay per yield there, and so the total open time, is unmeasured.
 
 ### 2026-12-23 · fix(treehouse-mobile): never turn a paused sync on to leave a Group (rows 666, 635, 733)

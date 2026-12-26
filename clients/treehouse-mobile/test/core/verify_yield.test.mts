@@ -155,3 +155,73 @@ test("close and reopen during a yielding merge: the old merge still writes nothi
   assert.deepEqual(m.ids(), before);
   await m.session.close();
 });
+
+test("a merge waits for the write before it, so the two are checked together", async (t) => {
+  const { createTreehouseSession } = await import("../../src/session/session");
+  const { SqliteReplicaStore } = await import("../../src/native/sqlite_replica_store");
+  const { MemoryKeyCustody } = await import("../../src/session/memory/key_custody");
+  const { ManualClock } = await import("../../src/session/memory/clock");
+  const { MemoryRelayLink } = await import("../../src/session/memory/relay_link");
+  const { openMemoryLocalStore } = await import("../../src/local/local_store");
+  const { verifyHeld } = await import("../../src/session/verify_held");
+  const { buildGroup, heads } = await import("../support/group_fixture");
+  const { nodeSqliteDb } = await import("../support/node_sqlite");
+  const { authorTreehouseRoleTransfer, carrierDelegationsFromFrames } = await import("@treetopdevs/lattice-client");
+
+  // The Space gives the admin role away beside the creation of the Thread, so each merge is good alone and the
+  // Thread is unreferenced once both are held.
+  const group = await buildGroup({ members: 1 });
+  const [genesis, creation] = group.space.frames;
+  const { frame: transfer } = await authorTreehouseRoleTransfer({
+    replica: group.space.replica,
+    deps: heads([genesis!, creation!]),
+    signer: group.admin.signer,
+    parent: carrierDelegationsFromFrames([genesis!])[0]!,
+    recipient: group.members[0]!.pubkey,
+    action: "transfer_admin",
+  });
+
+  // Holds the Space write open just before it commits.
+  const db = nodeSqliteDb(":memory:");
+  const entered = Promise.withResolvers<void>();
+  const commit = Promise.withResolvers<void>();
+  let gate = false;
+  const gated = {
+    ...db,
+    withTransactionAsync: (task: () => Promise<void>) =>
+      db.withTransactionAsync(async () => {
+        await task();
+        if (!gate) return;
+        gate = false;
+        entered.resolve();
+        await commit.promise;
+      }),
+  };
+  const store = new SqliteReplicaStore(async () => gated as never, new ManualClock(1_000));
+  await store.open();
+  await store.adopt(group.space.replica, "Treehouse.Space");
+  await store.adopt(group.thread.replica, "Treehouse.Thread");
+  await store.mergeSync(group.space.replica, group.space.frames, []);
+
+  let host!: Parameters<Parameters<typeof createTreehouseSession>[0]["link"]>[0];
+  const session = createTreehouseSession({
+    local: await openMemoryLocalStore(),
+    custody: MemoryKeyCustody.holding(group.members[0]!.signer),
+    store,
+    clock: new ManualClock(2_000),
+    link: (h) => ((host = h), new MemoryRelayLink()),
+  });
+  await session.open();
+  hermesShape(t);
+  gate = true;
+  const space = host.mergeSync(group.space.replica, [transfer], []);
+  await entered.promise;
+  const thread = host.mergeSync(group.thread.replica, group.thread.frames, []);
+  const refused = assert.rejects(thread, /unreferenced_local_thread/);
+  for (let i = 0; i < 50; i++) await turn();
+  commit.resolve();
+  assert.equal(await space, true);
+  await refused;
+  assert.deepEqual(await verifyHeld(store.replicas().map((r) => ({ ...r, profile: store.profile(r.replica) }))), { ok: true });
+  await session.close();
+});
