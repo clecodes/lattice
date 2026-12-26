@@ -395,7 +395,7 @@ test("the frame limit never stops taking access away", async () => {
   // Every vocabulary name against the shapes the BEAM suite reads too: the same tag in any other shape is refused.
   const listed = JSON.parse(readFileSync(new URL("./support/size_exempt_shapes.json", import.meta.url), "utf8")) as {
     command: Record<string, string[]>; authority: Record<string, string[][]>; inbox: Record<string, string[][]>;
-    refused: Record<string, string[]>;
+    max_ref_bytes: number; refused: Record<string, string[]>;
   };
   // One term of each listed type, and the other forms named in the fixture under "refused".
   const long = "x".repeat(50_000);
@@ -425,7 +425,7 @@ test("the frame limit never stops taking access away", async () => {
       other_ops: delegation({ ops: long as unknown as string[] }) },
     epoch: { text: text(long) },
     id: { short: text("x"), oversize: text(long), nil: ["nil"] },
-    ref: { short: text("ref:1"), oversize: text(`ref:${long}`), nil: ["nil"] },
+    ref: { oversize: text(`ref:${long}`), nil: ["nil"] },
     role: { text: text(long), nil: ["nil"], true: ["bool", true], false: ["bool", false] },
     witnessed: { text: text(long), tagged_text: tagged("witnessed", text(long)), other_tag: tagged("replica", certificate) },
   };
@@ -469,6 +469,52 @@ test("the frame limit never stops taking access away", async () => {
     }
   }
   assert.deepEqual(wrong, []);
+
+  const accepted = (kind: CarrierOpFrame["kind"], body: unknown, cap: unknown = ["nil"], cited: unknown[] = deps) =>
+    authorCarrierOp({ replica, deps: cited as string[], kind, cap: cap as CarrierTerm, signer, body: body as CarrierTerm })
+      .then(() => true, (error: unknown) => { if (!isCarrierOpTooLarge(error)) throw error; return false; });
+  const max = listed.max_ref_bytes;
+  for (const ref of [text(""), text("ref:1"), text("r".repeat(max))]) {
+    assert.equal(await authored("inbox", ["atom", "response"], ref), true);
+  }
+  for (const ref of [text("r".repeat(max + 1)), ["int", 7], ["nil"]] as CarrierTerm[]) {
+    assert.equal(await authored("inbox", ["atom", "response"], ref), false);
+  }
+
+  // An exempt op carries as cap nothing or a delegation id.
+  const delivered = ["tuple", [["atom", "delivered"], text(grant.id)]];
+  assert.equal(await accepted("inbox", delivered, text(grant.id)), true);
+  for (const cap of [text(long), ["list", [text(long)]], ["nil", long], [...text(grant.id), long]]) {
+    assert.equal(await accepted("inbox", delivered, cap), false, "cap");
+  }
+
+  // Nothing the signed bytes do not carry rides along on an exempt op.
+  const transfer = (grown: unknown) => ["tuple", [["atom", "transfer"], ["atom", "admin"], grown, ["int", 0]]];
+  const lock = (args: unknown) => ["tuple", [["atom", "lock"], args]];
+  const many = (name: string) => Array<string>(10_000).fill(name);
+  const padded: [CarrierOpFrame["kind"], unknown][] = [
+    ["inbox", ["tuple", delivered[1], long]],
+    ["inbox", ["tuple", [["atom", "delivered"], [...text(grant.id), long]]]],
+    ["command", lock(["list", [], long])],
+    ["command", [...lock(["list", []]), long]],
+    ["authority", ["tuple", [["atom", "beacon"], ["int", 0, long]]]],
+    ["authority", transfer(["delegation", grant, long])],
+    ["authority", transfer(["delegation", { ...grant, extra: long }])],
+    ["authority", transfer(["delegation", { ...grant, ops: many("post") }])],
+    ["authority", transfer(["delegation", { ...grant, roles: many("admin") }])],
+    ["tombstone", ["tuple", [["atom", "tombstone"], text("key")], long]],
+  ];
+  for (const [index, [kind, body]] of padded.entries()) assert.equal(await accepted(kind, body), false, `padded ${index}`);
+  assert.equal(await accepted("inbox", delivered, ["nil"], [...deps, { extra: long }]), false, "dep");
+
+  // The order of an unordered part is the caller's, and either form of an integer: the judge reads them the same.
+  const wide = await authorCarrierDelegation({ replica, audiencePubkey: signer.publicKey, parentId: grant.id,
+    ops: ["lock", "post"], roles: [], live: false, signer });
+  assert.equal(await accepted("authority", transfer(["delegation", { ...wide, ops: ["post", "lock"] }])), true);
+  assert.equal(await accepted("authority", ["tuple", [["atom", "beacon"], ["int", "0"]]]), true);
+  assert.equal(await accepted("authority", ["tuple", [["atom", "beacon"], ["int", 0], ["map", [
+    [["atom", "signatures"], ["list", []]], [["atom", "claim"], ["map", [[text("b"), text("2")], [text("a"), text("1")]]]],
+  ]]]]), true);
   // The tag alone, or the right arity around the wrong term, is content.
   assert.equal(await authored("command", ["atom", "lock"], text("x")), false);
   assert.equal(await authored("command", ["atom", "lock"]), false);
@@ -491,7 +537,6 @@ test("the frame limit never stops taking access away", async () => {
 test("authoring keeps its own copy of the terms", async () => {
   const seed = createHash("sha256").update("authoring-copy").digest();
   const publicKey = ed25519.getPublicKey(seed);
-  const terms: CarrierTerm[] = [["atom", "post"]];
   const cap: CarrierTerm = ["bin", Buffer.from("cap").toString("base64")];
   const deps = ["a"];
   const delegation = await authorCarrierDelegation({ replica: "replica:copy", audiencePubkey: publicKey, parentId: null,
@@ -501,7 +546,6 @@ test("authoring keeps its own copy of the terms", async () => {
     for (let i = 0; i < 10_000; i++) ops.push("post");
     deps.push("b");
     cap[1] = Buffer.from("changed").toString("base64");
-    terms.push(["atom", "lock"]);
   };
   const body: CarrierTerm = ["tuple", [["atom", "grant"], ["delegation", { ...delegation, ops }]]];
   const expected = JSON.stringify({ body, cap, deps });

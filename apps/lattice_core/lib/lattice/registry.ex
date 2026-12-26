@@ -49,6 +49,7 @@ defmodule Lattice.Registry do
   use GenServer
 
   alias Lattice.{Authority, Dag, Identity, Log, Materializer, Op, Promise, Reduce, Sync}
+  require Op
 
   @name __MODULE__
 
@@ -436,7 +437,9 @@ defmodule Lattice.Registry do
           {:message, ^realm, payload} when op.kind == :inbox ->
             ack_message(entry, log, delivered, MapSet.member?(acked, op.id), op.id, payload)
 
-          {:request, ref, ^realm, query} when op.kind == :inbox ->
+          # A ref of any other form is ignored before its query is run: a request that could not
+          # be marked answered would be run again at every materialization (row 787).
+          {:request, ref, ^realm, query} when op.kind == :inbox and Op.is_inbox_ref(ref) ->
             answer_request(
               entry,
               log,
@@ -482,10 +485,10 @@ defmodule Lattice.Registry do
     # over the relay's size limit. No peer would admit such a response, so instead of signing it
     # (or staying silent, which left `await/3` at `:pending` forever) answer with the 2-tuple
     # `{:response, ref}`: it uses only vocabulary names and a binary, counts as answered (never
-    # retried), and `await/3` maps it to `{:error, :unrepresentable_result}`. For a `ref` in the
-    # form `call/4` issues it is never refused for size. Its deps are the target frontier, which
-    # may hold the off-vocabulary op itself, so only peers that already have those ancestors
-    # (in-process sync) receive it; a checked carrier pull refuses that page (row 208).
+    # retried), and `await/3` maps it to `{:error, :unrepresentable_result}`. It is never refused
+    # for size. Its deps are the target frontier, which may hold the off-vocabulary op itself, so
+    # only peers that already have those ancestors (in-process sync) receive it; a checked carrier
+    # pull refuses that page (row 208).
     resp =
       case Op.authored(
              entry.identity,

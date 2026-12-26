@@ -262,7 +262,36 @@ function isArgumentTerm(term: CarrierTerm, form: ExemptArgument): boolean {
   }
 }
 
-function sizeExempt(replica: string, kind: CarrierOpFrame["kind"], body: CarrierTerm): boolean {
+function sizeExempt({ replica, deps, kind, body, cap }: CarrierOpFrame): boolean {
+  // No judge reads any other form of cap on these, and nothing unsigned may ride past the limit with them.
+  return typeof replica === "string" && deps.every((dep) => typeof dep === "string") &&
+    isExactTerm(cap) && (cap[0] === "nil" || isIdTerm(cap)) && isExactTerm(body) && exemptShape(replica, kind, body);
+}
+
+/** The longest inbox ref `Lattice.Registry` answers, BEAM `Lattice.Op.is_inbox_ref/1`. */
+const maxRefBytes = 256;
+
+/** A term holding only what its canonical bytes carry: no trailing element, unknown property or repeated name. */
+function isExactTerm(term: CarrierTerm): boolean {
+  try {
+    return orderless(term) === orderless(canonicalCarrierTerm(term));
+  } catch {
+    return false;
+  }
+}
+
+/** Order is the caller's: map pairs, mapset elements and delegation names have none on the BEAM. */
+function orderless(value: unknown): string {
+  if (Array.isArray(value)) {
+    // The BEAM reads a decimal string and a number as the same integer.
+    if (value.length === 2 && value[0] === "int") return `int:${String(value[1])}`;
+    return `[${value.map(orderless).sort().join()}]`;
+  }
+  if (typeof value !== "object" || value === null) return JSON.stringify(value);
+  return `{${Object.entries(value).map(([key, entry]) => `${JSON.stringify(key)}:${orderless(entry)}`).sort().join()}}`;
+}
+
+function exemptShape(replica: string, kind: CarrierOpFrame["kind"], body: CarrierTerm): boolean {
   // The judge honours a root's tombstone-kind op whatever its body says.
   if (kind === "tombstone") return true;
   if (body[0] !== "tuple" || body[1][0]?.[0] !== "atom") return false;
@@ -281,8 +310,7 @@ function sizeExempt(replica: string, kind: CarrierOpFrame["kind"], body: Carrier
     }
     case "inbox":
       if (rest.length !== 1) return false;
-      // `Lattice.Registry` names a request `"ref:"` and 32 random bytes in the form of an id.
-      if (name === "response") return isIdTerm(rest[0]!, "ref:") || isIdTerm(rest[0]!);
+      if (name === "response") return rest[0]![0] === "bin" && (canonicalBase64Bytes(rest[0]![1])?.length ?? Infinity) <= maxRefBytes;
       return name === "delivered" && isIdTerm(rest[0]!);
     case "command": {
       if (rest.length !== 1 || rest[0]![0] !== "list" || !Object.hasOwn(sizeExemptCommands, name)) return false;
@@ -296,12 +324,10 @@ function sizeExempt(replica: string, kind: CarrierOpFrame["kind"], body: Carrier
 /** The form every op id and delegation id has: 32 bytes in unpadded base64url. */
 const idForm = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 
-function isIdTerm(term: CarrierTerm, prefix = ""): boolean {
+function isIdTerm(term: CarrierTerm): boolean {
   if (term[0] !== "bin") return false;
-  const value = canonicalBase64Bytes(term[1], prefix.length + 43);
-  if (value === null) return false;
-  const text = String.fromCharCode(...value);
-  return text.startsWith(prefix) && idForm.test(text.slice(prefix.length));
+  const value = canonicalBase64Bytes(term[1], 43);
+  return value !== null && idForm.test(String.fromCharCode(...value));
 }
 
 /** `nil` and the booleans are atoms on the BEAM, and no role. */
@@ -387,8 +413,7 @@ export async function authorCarrierOp(input: AuthorCarrierOpInput): Promise<Carr
   // Measured with a 43-character id and a 64-byte zero signature, so the signer is never asked for an op no relay
   // would take.
   const measured = { ...unsignedFrame, id: "0".repeat(43), sig: bytesToBase64(new Uint8Array(64)) };
-  if (!sizeExempt(unsignedFrame.replica, unsignedFrame.kind, unsignedFrame.body) &&
-      new TextEncoder().encode(JSON.stringify(measured)).length > maxAdmittedOpBytes) {
+  if (new TextEncoder().encode(JSON.stringify(measured)).length > maxAdmittedOpBytes && !sizeExempt(unsignedFrame)) {
     throw new Error(opTooLarge);
   }
   const id = await canonicalHash(canonicalBytes);

@@ -35,6 +35,13 @@ defmodule Lattice.Op do
   @enforce_keys [:id, :replica, :author, :deps, :kind, :body, :sig]
   defstruct [:id, :replica, :author, :deps, :kind, :body, :cap, :sig]
 
+  # The longest inbox ref `Lattice.Registry` answers (row 787).
+  @max_ref_bytes 256
+
+  @doc false
+  # The one rule for an inbox ref, shared by the size exemption and `Lattice.Registry`.
+  defguard is_inbox_ref(ref) when is_binary(ref) and byte_size(ref) <= @max_ref_bytes
+
   @type kind :: :command | :authority | :inbox | :tombstone
   @type id :: String.t()
   @type t :: %__MODULE__{
@@ -97,7 +104,8 @@ defmodule Lattice.Op do
   id is 32 bytes in unpadded base64url, a role an atom other than `nil` and the booleans, a
   tick an integer in the uint64 range, a certificate a map of exactly `:claim` (a map) and
   `:signatures` (32-byte witnesses in order, each once, with 64-byte signatures), and a
-  delegation one `Delegation.valid_sig?/1` accepts for this replica:
+  delegation one `Delegation.valid_sig?/1` accepts for this replica. Its cap has to be `nil`
+  or an id:
 
     * any `:tombstone` op, whatever its body;
     * the authority forms `{:revoke, id}`, `{:transfer, role, delegation, tick}`,
@@ -112,9 +120,9 @@ defmodule Lattice.Op do
       `:delist_tool`, `:author_tombstone`, `:moderator_tombstone`, `:delete_message`,
       `:replace_catalog_v1`, `:archive_thread`, `:close_matter`, `:lock`, `:custody_transfer`);
     * the two fixed-size inbox receipts `{:delivered, id}` and `{:response, ref}`, without which
-      the same message would be handled again. A `ref` is an id, alone or after `"ref:"` as
-      `Lattice.Registry` names a request. A `{:response, ref, result}` carries its result and is
-      limited like any content.
+      the same message would be handled again. A `ref` is a binary of at most 256 bytes;
+      `Lattice.Registry` ignores a request with any other. A `{:response, ref, result}` carries
+      its result and is limited like any content.
   """
   @spec authored(Identity.t(), String.t(), [id()], kind(), term(), keyword()) ::
           {:ok, t()}
@@ -169,36 +177,38 @@ defmodule Lattice.Op do
     revoke_invitation: [:id]
   }
 
+  # No judge reads any other form of cap on these, and it would ride past the limit with them.
+  defp size_exempt?(%__MODULE__{cap: cap} = op),
+    do: (is_nil(cap) or id?(cap)) and exempt_shape?(op)
+
   # The judge honours a root's tombstone-kind op whatever its body says.
-  defp size_exempt?(%__MODULE__{kind: :tombstone}), do: true
-  defp size_exempt?(%__MODULE__{kind: :authority, body: {:revoke, id}}), do: id?(id)
+  defp exempt_shape?(%__MODULE__{kind: :tombstone}), do: true
+  defp exempt_shape?(%__MODULE__{kind: :authority, body: {:revoke, id}}), do: id?(id)
 
   # The judge refuses a transfer whose tick is not one, and a succession proof of any other form.
-  defp size_exempt?(
+  defp exempt_shape?(
          %__MODULE__{kind: :authority, body: {:transfer, role, delegation, tick}} = op
        ),
        do: role?(role) and delegation?(delegation, op.replica) and Authority.valid_tick?(tick)
 
-  defp size_exempt?(
+  defp exempt_shape?(
          %__MODULE__{kind: :authority, body: {:succeed, role, delegation, proof}} = op
        ),
        do: role?(role) and delegation?(delegation, op.replica) and proof?(proof)
 
-  defp size_exempt?(%__MODULE__{kind: :authority, body: {:beacon, epoch}}),
+  defp exempt_shape?(%__MODULE__{kind: :authority, body: {:beacon, epoch}}),
     do: Authority.valid_tick?(epoch)
 
-  defp size_exempt?(%__MODULE__{kind: :authority, body: {:beacon, epoch, certificate}}),
+  defp exempt_shape?(%__MODULE__{kind: :authority, body: {:beacon, epoch, certificate}}),
     do: Authority.valid_tick?(epoch) and certificate?(certificate)
 
-  defp size_exempt?(%__MODULE__{kind: :inbox, body: {:delivered, id}}), do: id?(id)
-  # `Lattice.Registry` names a request `"ref:"` and 32 random bytes in the form of an id.
-  defp size_exempt?(%__MODULE__{kind: :inbox, body: {:response, "ref:" <> ref}}), do: id?(ref)
-  defp size_exempt?(%__MODULE__{kind: :inbox, body: {:response, ref}}), do: id?(ref)
+  defp exempt_shape?(%__MODULE__{kind: :inbox, body: {:delivered, id}}), do: id?(id)
+  defp exempt_shape?(%__MODULE__{kind: :inbox, body: {:response, ref}}), do: is_inbox_ref(ref)
 
-  defp size_exempt?(%__MODULE__{kind: :command, body: {name, args}}) when is_list(args),
+  defp exempt_shape?(%__MODULE__{kind: :command, body: {name, args}}) when is_list(args),
     do: not List.improper?(args) and forms?(Map.get(@size_exempt_commands, name), args)
 
-  defp size_exempt?(_op), do: false
+  defp exempt_shape?(_op), do: false
 
   defp forms?(nil, _args), do: false
 

@@ -78,11 +78,11 @@ defmodule Lattice.Live do
   *direct* `Lattice.Gateway.call` bypassing `authorize/2`. Returns the updated log, or
   `{:error, :unknown_atom}` (nothing signed, nothing revoked) if the revoke op would name an
   atom outside the closed wire vocabulary. The other refusals of `Lattice.Op.authored/6` pass
-  through, though a revoke op, which only names a delegation id, gives no reason for one.
+  through, though a revoke op that names a delegation id gives no reason for one.
   """
   @spec revoke(Log.t(), Identity.t(), String.t(), String.t()) ::
           {:ok, Log.t()}
-          | {:error, :unknown_atom | :unportable_integer | :unportable_delegation}
+          | {:error, :unknown_atom | :unportable_integer | :unportable_delegation | :op_too_large}
   def revoke(%Log{} = log, %Identity{} = issuer, delegation_id, v1_cap_id) do
     with {:ok, op} <-
            Op.authored(

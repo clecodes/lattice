@@ -104,12 +104,14 @@ defmodule Lattice2.PromiseTest do
       assert map_size(Log.ops(Registry.log("server", @replica))) == held
     end
 
-    test "a request whose ref is nil or false is answered once, not on every materialization" do
+    test "a request whose ref is not a binary of at most 256 bytes is ignored" do
       sim = hosted(["hello"])
       Lattice.reset!()
 
+      refs = [nil, false, 7, String.duplicate("r", 257)]
+
       base =
-        Enum.reduce([nil, false], Sim.log(sim, "server"), fn ref, log ->
+        Enum.reduce(refs, Sim.log(sim, "server"), fn ref, log ->
           {:ok, req} =
             Op.authored(
               Sim.identity(sim, "tab"),
@@ -130,8 +132,8 @@ defmodule Lattice2.PromiseTest do
       end
 
       log = Registry.log("server", @replica)
-      assert [_] = response_ops(log, nil)
-      assert [_] = response_ops(log, false)
+      assert map_size(Log.ops(log)) == map_size(Log.ops(base))
+      for ref <- refs, do: assert(response_ops(log, ref) == [])
     end
 
     test "positive control: an ordinary result still resolves to {:ok, value}" do

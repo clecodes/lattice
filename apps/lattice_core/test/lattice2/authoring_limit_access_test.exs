@@ -125,6 +125,37 @@ defmodule Lattice.AuthoringLimitAccessTest do
         do: assert({:error, :op_too_large} = author.({body, String.duplicate("x", 50_000)}))
   end
 
+  test "an exempt op carries as cap nothing or a delegation id", ctx do
+    bloat = String.duplicate("x", 70_000)
+
+    for {kind, body} <- [
+          {:inbox, {:delivered, ctx.genesis.id}},
+          {:inbox, {:response, "ref:1"}},
+          {:authority, {:revoke, ctx.genesis.id}},
+          {:command, {:lock, []}},
+          {:tombstone, {:tombstone, "key"}}
+        ] do
+      author = &Op.authored(ctx.root, ctx.replica, [], kind, body, cap: &1)
+      assert {:ok, %Op{}} = author.(nil)
+      assert {:ok, %Op{}} = author.(ctx.genesis.id)
+
+      for cap <- [bloat, [ctx.genesis.id, bloat]],
+          do: assert({:error, :op_too_large} = author.(cap), "#{kind} #{inspect(body)}")
+    end
+  end
+
+  test "a ref is a binary of at most the listed length", ctx do
+    max = (@fixture |> File.read!() |> Jason.decode!())["max_ref_bytes"]
+    deps = Log.frontier(many_heads(ctx.log, ctx.root))
+    author = &Op.authored(ctx.root, ctx.replica, deps, :inbox, {:response, &1})
+
+    for ref <- ["", "ref:1", String.duplicate("r", max), :binary.copy(<<255>>, max)],
+        do: assert({:ok, %Op{}} = author.(ref))
+
+    for ref <- [String.duplicate("r", max + 1), 7, nil, false, ["ref:1"]],
+        do: assert({:error, :op_too_large} = author.(ref))
+  end
+
   test "Live.revoke/4 appends the revoke and revokes the v1 cap", ctx do
     {:ok, _realm} =
       Lattice.connect_tab(%{id: "tab", connection_pid: self(), transport: Lattice.Transport})
@@ -185,27 +216,39 @@ defmodule Lattice.AuthoringLimitAccessTest do
     refute Enum.any?(bodies, &match?({:response, _, _}, &1))
   end
 
-  # A request named any other way gets no receipt it cannot carry: nothing is appended, and it
-  # stays pending.
-  test "a request whose ref is not in the issued form stays pending on such a log", ctx do
+  test "a request with a ref of any other short form is answered once on such a log", ctx do
     log = append(ctx.log, ctx.root, :inbox, {:request, "ref:1", "server", {:get, :messages}})
     :ok = Registry.host(ctx.root, Thread, ctx.replica, many_heads(log, ctx.root))
-    held = map_size(Registry.log("server", ctx.replica).ops)
 
     for _ <- 1..2 do
       {:ok, _pid} = Registry.materialize("server", ctx.replica)
       :ok = Registry.go_dormant("server", ctx.replica)
     end
 
-    promise = %Lattice.Promise{
-      ref: "ref:1",
-      replica: ctx.replica,
-      target: "server",
-      from: "server"
-    }
+    bodies = for op <- Map.values(Registry.log("server", ctx.replica).ops), do: op.body
+    assert Enum.filter(bodies, &match?({:response, _}, &1)) == [{:response, "ref:1"}]
+  end
 
+  # The query is traced: a request that could not be marked answered must not be run at all.
+  test "a request whose ref is too long runs no query and appends nothing", ctx do
+    long = String.duplicate("r", 257)
+    log = append(ctx.log, ctx.root, :inbox, {:request, long, "server", {:get, :messages}})
+    :ok = Registry.host(ctx.root, Thread, ctx.replica, many_heads(log, ctx.root))
+    held = map_size(Registry.log("server", ctx.replica).ops)
+
+    registry = Process.whereis(Registry)
+    1 = :erlang.trace(registry, true, [:call])
+    1 = :erlang.trace_pattern({Registry, :answer_query, 2}, true, [:local])
+    on_exit(fn -> :erlang.trace_pattern({Registry, :answer_query, 2}, false, [:local]) end)
+
+    for _ <- 1..2 do
+      {:ok, _pid} = Registry.materialize("server", ctx.replica)
+      :ok = Registry.go_dormant("server", ctx.replica)
+    end
+
+    :erlang.trace(registry, false, [:call])
+    refute_receive {:trace, ^registry, :call, _}
     assert map_size(Registry.log("server", ctx.replica).ops) == held
-    assert Registry.await("server", ctx.replica, promise) == :pending
   end
 
   defp assert_refused_on(log, identity) do
@@ -290,7 +333,6 @@ defmodule Lattice.AuthoringLimitAccessTest do
       {"id", "short"} => "x",
       {"id", "oversize"} => long,
       {"id", "nil"} => nil,
-      {"ref", "short"} => "ref:1",
       {"ref", "oversize"} => "ref:" <> long,
       {"ref", "nil"} => nil,
       {"role", "text"} => long,

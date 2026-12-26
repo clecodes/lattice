@@ -607,9 +607,9 @@ answers `log_full` has no in-place repair (row 774). Clients author no operation
 limit, except one that takes something away (a tombstone, revocation, role handover or claim,
 beacon, invitation, member, neighbour, listing or content removal, a catalog key replacement,
 a leave, lock, archive or close, or a custody handoff) and the two fixed-size inbox receipts
-(delivered, and answered without a result, for a request named as the registry names one):
-those, in their usual form, are authored whatever their size, take local effect, and the relay
-may refuse them.
+(delivered, and answered without a result, for a ref of at most 256 bytes; the registry ignores
+a request with any other ref): those, in their usual form and citing at most one delegation id
+as cap, are authored whatever their size, take local effect, and the relay may refuse them.
 
 ## Demo slots (row 623)
 
