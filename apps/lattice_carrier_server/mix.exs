@@ -37,6 +37,9 @@ defmodule LatticeCarrierServer.MixProject do
       {:township_web, in_umbrella: true, only: :test, runtime: false},
       {:cowboy, "~> 2.22"},
       {:cowlib, "~> 2.23"},
+      # Listener passes Ranch its own transport option (release_bind). Ranch 2.4 refuses unknown
+      # options in child_spec, and 2.3 has not run this suite, so stay on 2.2.
+      {:ranch, "~> 2.2.0"},
       {:jason, "~> 1.4"}
     ]
   end
