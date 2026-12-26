@@ -2,7 +2,7 @@
 
 Optional research target based on Lattice `af84459` and Popcorn main
 `381a5d0e21fc1c853078457462537f0eec65db00`. Both npm and Hex are locked to
-`0.4.0-next.0`. The published crypto runtime manifest identifies OTP **29.0.6**.
+`1.0.2`. The published crypto runtime manifest identifies OTP **29.0.6**.
 
 **Status: implemented, built, and passing its Chromium gate.** Native realm,
 host lifecycle, and native WebSocket proof tests pass, and the `browser-proof` job of

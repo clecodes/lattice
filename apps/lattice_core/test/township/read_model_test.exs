@@ -98,6 +98,7 @@ defmodule Township.ReadModelTest do
     refute "intruder" in ReadModel.observe(denied_log).members.current
   end
 
+  @tag :prose_pin
   test "Plan 122 records the instrument read model without claiming rendered UI" do
     plan = File.read!(Path.join(@repo_root, "plans/122-township-instrument-read-model-g1.md"))
     plans_index = File.read!(Path.join(@repo_root, "plans/README.md"))
