@@ -35,6 +35,7 @@ import {
   witnessedRecoveryPolicyId,
   witnessedBeaconHorizon,
   treehouseCommandDecoders,
+  V01UnvalidatedAuthorityError,
 } from "../src/index";
 import type { CarrierOpFrame, Op, ReplicaSchema } from "../src/index";
 
@@ -1057,6 +1058,19 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
     check("a gatedBy-only role honors its holder", sortedPairs([...gatedOnly.quarantineReasons]), []);
     const { chair: _holder, ...values } = exp.state;
     check("a gatedBy-only role adds no holder to the state", gatedOnly.state, values);
+    // A write the judge cannot prove refuses the log under the role it changes, field or not.
+    const unproven: Op = {
+      id: "unproven", hash: "unproven", deps: [ops[0]!.id], kind: "authority", author: "mallory",
+      field: "clerk", mutation: "write", value: "mallory", replica: ops[0]!.replica!,
+    };
+    let refusal = "";
+    try {
+      materialize({ ...vec.schema, fields }, [...ops, unproven]);
+    } catch (error) {
+      const { role, message } = error as V01UnvalidatedAuthorityError;
+      refusal = `${role}: ${/\((\d+) authority writes/.exec(message)?.[1]}`;
+    }
+    check("an unproven write refuses under its gatedBy-only role", refusal, "clerk: 2");
   }
 
   if (vec.scenario === "township_genesis_projection_parity") {

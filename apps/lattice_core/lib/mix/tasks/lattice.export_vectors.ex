@@ -2885,6 +2885,48 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
 
     sim = Sim.sync_all(sim)
 
+    # The same outsider again, under granted delegations where only one end is its own key: one
+    # the named successor made out to it, and one it made out to the named successor.
+    successor = Sim.identity(sim, "resident")
+    mallory = Sim.identity(sim, "mallory")
+    {:genesis, root, _policies} = genesis.body
+
+    delegate = fn issuer, audience, parent ->
+      Delegation.new(issuer, sim.replica, audience,
+        ops: [:close_matter],
+        roles: [:clerk],
+        parent_id: parent.id
+      )
+    end
+
+    to_successor = delegate.(Sim.identity(sim, "clerk"), successor.pub, root)
+    to_mallory = delegate.(Sim.identity(sim, "clerk"), mallory.pub, root)
+
+    {sim, grants} =
+      append_all(sim, "clerk", :authority, [{:grant, to_successor}, {:grant, to_mallory}])
+
+    sim = Sim.sync_all(sim)
+    from_successor = delegate.(successor, mallory.pub, to_successor)
+    from_mallory = delegate.(mallory, successor.pub, to_mallory)
+
+    {sim, onward} =
+      Enum.map_reduce(
+        [{"resident", from_successor}, {"mallory", from_mallory}],
+        sim,
+        fn {realm, delegation}, sim ->
+          {sim, op} = Sim.append(sim, realm, :authority, {:grant, delegation})
+          {op, Sim.sync_all(sim)}
+        end
+      )
+      |> then(fn {ops, sim} -> {sim, ops} end)
+
+    {sim, borrowers} =
+      Enum.map_reduce([from_successor, from_mallory], sim, fn delegation, sim ->
+        {sim, op} = Sim.append(sim, "mallory", :authority, {:succeed, :clerk, delegation, 10})
+        {op, Sim.sync_all(sim)}
+      end)
+      |> then(fn {ops, sim} -> {sim, ops} end)
+
     {sim, claim} =
       Sim.succeed(sim, "resident", :clerk, at_tick: 10, ops: [:close_matter, :reopen_matter])
 
@@ -2894,6 +2936,8 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
         {heartbeat, nil},
         {outsider, :unauthorized_succession},
         {claim, nil}
+        | Enum.map(grants ++ onward, &{&1, nil}) ++
+            Enum.map(borrowers, &{&1, :invalid_succession})
       ])
 
     shared = %{"mallory" => "resident", "trudy" => "clerk"}

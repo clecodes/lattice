@@ -15,7 +15,7 @@ import { createPublicKey, verify as edVerify } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { runBoundedContinuationConformance } from "./bounded_continuation";
-import { analyzeAuthority, canonicalBytesForCarrierDelegation, canonicalHash, canonicalOrder, carrierDelegationsFromFrames, carrierOpsToSemanticOps, decodeCarrierOpFrame, index, materialize, toolshedCarrierCommandTable, toolshedCarrierCommandNames, townshipCarrierCommandTable, townshipCarrierCommandNames, verifyCarrierOp, verifyWitnessedSuccessionCertificate, witnessedRecoveryPolicyId, witnessedBeaconHorizon, treehouseCommandDecoders, } from "../src/index";
+import { analyzeAuthority, canonicalBytesForCarrierDelegation, canonicalHash, canonicalOrder, carrierDelegationsFromFrames, carrierOpsToSemanticOps, decodeCarrierOpFrame, index, materialize, toolshedCarrierCommandTable, toolshedCarrierCommandNames, townshipCarrierCommandTable, townshipCarrierCommandNames, verifyCarrierOp, verifyWitnessedSuccessionCertificate, witnessedRecoveryPolicyId, witnessedBeaconHorizon, treehouseCommandDecoders, V01UnvalidatedAuthorityError, } from "../src/index";
 const here = dirname(fileURLToPath(import.meta.url));
 const vecDir = join(here, "vectors");
 const verifier = { verify: verifyEd25519 };
@@ -547,6 +547,20 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
         check("a gatedBy-only role honors its holder", sortedPairs([...gatedOnly.quarantineReasons]), []);
         const { chair: _holder, ...values } = exp.state;
         check("a gatedBy-only role adds no holder to the state", gatedOnly.state, values);
+        // A write the judge cannot prove refuses the log under the role it changes, field or not.
+        const unproven = {
+            id: "unproven", hash: "unproven", deps: [ops[0].id], kind: "authority", author: "mallory",
+            field: "clerk", mutation: "write", value: "mallory", replica: ops[0].replica,
+        };
+        let refusal = "";
+        try {
+            materialize({ ...vec.schema, fields }, [...ops, unproven]);
+        }
+        catch (error) {
+            const { role, message } = error;
+            refusal = `${role}: ${/\((\d+) authority writes/.exec(message)?.[1]}`;
+        }
+        check("an unproven write refuses under its gatedBy-only role", refusal, "clerk: 2");
     }
     if (vec.scenario === "township_genesis_projection_parity") {
         const projection = vec.genesisProjection;
