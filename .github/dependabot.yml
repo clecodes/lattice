@@ -3,14 +3,27 @@
 # Left out on purpose: docker (base image pins), gradle (verification metadata), township-tauri-shell and
 # township_bench (frozen), and treehouse-mobile (its versions follow the Expo SDK, and each change needs a
 # PROGRESS entry). dependency-audit.yml still audits their lockfiles.
+#
+# An update that can be finished by hand in one PR gets its own group. One that cannot land in a single
+# Dependabot PR, or needs a port or a frozen product, is ignored by update type. Use update-types only:
+# a versions range would also hold security updates.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
-    open-pull-requests-limit: 2
+    open-pull-requests-limit: 3
     groups:
+      # The enrollment job contract pins these SHA lines, so a bump needs it re-pinned by hand.
+      # First match wins, so this group stays ahead of the catch-all.
+      pinned-actions:
+        patterns:
+          - "actions/checkout"
+          - "actions/setup-node"
+          - "actions/cache*"
+          - "actions/upload-artifact"
+          - "erlef/setup-beam"
       actions:
         patterns: ["*"]
   - package-ecosystem: npm
@@ -24,8 +37,24 @@ updates:
       - /clients/treehouse-tauri-shell
     schedule:
       interval: monthly
-    open-pull-requests-limit: 2
+    open-pull-requests-limit: 3
+    ignore:
+      # Must stay on the same minor as the tauri crate, which is in another ecosystem.
+      - dependency-name: "@tauri-apps/api"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "@tauri-apps/cli"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # Moves with the hex popcorn package and the browser proof.
+      - dependency-name: "@swmansion/popcorn"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
     groups:
+      # A bump needs the committed lattice-client dist rebuilt by hand.
+      noble:
+        patterns: ["@noble/*"]
+        update-types: [minor, patch]
       npm:
         patterns: ["*"]
         update-types: [minor, patch]
@@ -36,6 +65,13 @@ updates:
     schedule:
       interval: monthly
     open-pull-requests-limit: 2
+    ignore:
+      # Must stay on the same minor as the @tauri-apps npm packages.
+      - dependency-name: "tauri"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # The frozen Township shell shares a crate that pins it, so all three manifests move together.
+      - dependency-name: "rusqlite"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     groups:
       cargo:
         patterns: ["*"]
@@ -47,6 +83,16 @@ updates:
     schedule:
       interval: monthly
     open-pull-requests-limit: 2
+    ignore:
+      # lattice_carrier_server caps it; this stops Dependabot rewriting that requirement.
+      - dependency-name: "ranch"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # Moves with the npm @swmansion/popcorn package and the browser proof.
+      - dependency-name: "popcorn"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
     groups:
       mix:
         patterns: ["*"]
