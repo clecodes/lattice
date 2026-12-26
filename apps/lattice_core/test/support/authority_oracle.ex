@@ -345,11 +345,13 @@ defmodule Lattice.AuthorityOracle do
 
   defp judge_command(_base, _op, state), do: state
 
-  # design "Cap-gated append" and ADR 0003.
+  # design "Cap-gated append" and ADR 0003. A command introduces no delegation, so
+  # a broken chain makes its cap unusable and the grant-level reasons stay on the
+  # introducing op.
   defp command_faults(base, state, op, name, d, intro_ids) do
     needs_role? = name in @role_commands
 
-    delegation_faults(base, d)
+    []
     |> faulted?(not usable?(base, state, op, d), :invalid_capability)
     |> faulted?(d.audience != op.author, :capability_wrong_audience)
     |> faulted?(not MapSet.member?(d.ops, name), :operation_not_granted)

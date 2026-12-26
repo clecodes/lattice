@@ -184,6 +184,8 @@ defmodule Lattice2.ConvergencePropertyTest do
     not_attenuated: [{:lease, 0, 1}, {:lease, 1, 3}],
     # The third lease both outlives its parent and sits under a refused one.
     not_attenuated: [{:lease, 0, 1}, {:lease, 0, 2}, {:lease, 0, 3}],
+    # A post citing the refused lease.
+    invalid_capability: [{:lease, 0, 1}, {:lease, 0, 2}, {:post, 0, "x"}],
     capability_not_visible: [{:partition, 0, 1}, {:lease, 1, 4}, {:post, 1, "x"}],
     revoked_capability: [{:revoke, 2}, {:sync, 0, 2}, {:post, 2, "x"}],
     revoked_capability: [{:revoke, 0}, {:post, 0, "x"}],
@@ -266,6 +268,35 @@ defmodule Lattice2.ConvergencePropertyTest do
                "refused" => MapSet.new([:invalid_capability, :not_holder])
              },
              holder: "B"
+           }
+  end
+
+  # A broken chain is named on the op that introduces the delegation. A command
+  # citing it introduces nothing, so it may only report the cap as unusable.
+  test "oracle: grant-level reasons stay off commands that cite a broken chain" do
+    delegation = fn id, parent_id, lease ->
+      %{hand_delegation(id, "A") | ops: MapSet.new([:post]), parent_id: parent_id}
+      |> Map.put(:expires_epoch, lease)
+    end
+
+    grant = fn id, deps, d -> hand_op(id, "A", deps, :authority, {:grant, d}) end
+    post = fn id, deps, cap -> hand_op(id, "A", deps, :command, {:post, ["x"]}, cap) end
+
+    history =
+      Map.new([
+        hand_genesis(),
+        grant.("lease", ["g"], delegation.("short", nil, 1)),
+        grant.("outlives", ["lease"], delegation.("long", "short", 2)),
+        grant.("under", ["outlives"], delegation.("child", "long", 2)),
+        post.("by_outlives", ["under"], "long"),
+        post.("by_under", ["by_outlives"], "child")
+      ])
+
+    assert AuthorityOracle.judge(history).faults == %{
+             "outlives" => MapSet.new([:not_attenuated]),
+             "under" => MapSet.new([:invalid_parent]),
+             "by_outlives" => MapSet.new([:invalid_capability]),
+             "by_under" => MapSet.new([:invalid_capability])
            }
   end
 
