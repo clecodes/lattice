@@ -359,6 +359,39 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
     assert {:ok, %{accepted: [_]}} = Holder.relay(holder, "author", mine)
   end
 
+  # `mktemp` runs between the byte comparison and the stat before replacement,
+  # so a shim there removes the log at that point every time.
+  @tag :tmp_dir
+  test "a log removed after the comparison fences the holder", %{tmp_dir: dir} do
+    File.chmod!(dir, 0o755)
+    {holder, path, author} = holder(dir, gate!())
+    served = File.read!(path)
+    mine = op(author, "mine")
+    shim_dir = Path.join(dir, "shim")
+    File.mkdir!(shim_dir)
+    shim = Path.join(shim_dir, "mktemp")
+    real = System.find_executable("mktemp")
+    File.write!(shim, "#!/bin/sh\n/bin/rm #{path}\nexec #{real} \"$@\"\n")
+    File.chmod!(shim, 0o755)
+    previous = System.get_env("PATH")
+    on_exit(fn -> System.put_env("PATH", previous) end)
+    System.put_env("PATH", shim_dir <> ":" <> previous)
+
+    assert {:error, {:persistence_failed, :durability_unsupported}} =
+             Holder.relay(holder, "author", mine)
+
+    System.put_env("PATH", previous)
+    assert {:error, :persistence_ambiguous} = Holder.ready?(holder)
+
+    :ok =
+      LatticeCarrierServer.Durability.with_target_lock(path, fn ->
+        File.write!(path, served)
+      end)
+
+    await_ready(holder)
+    assert {:ok, %{accepted: [_]}} = Holder.relay(holder, "author", mine)
+  end
+
   @tag :tmp_dir
   test "a subscriber hears once of an operation adopted by recovery", %{tmp_dir: dir} do
     {holder, _path, author} = holder(dir, gate!())

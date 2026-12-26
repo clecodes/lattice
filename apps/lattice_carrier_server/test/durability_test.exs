@@ -435,6 +435,8 @@ defmodule LatticeCarrierServer.DurabilityTest do
   end
 
   # Only Linux file systems accept a name that is not UTF-8.
+  # The parent directory shape is a regression guard: `File.ls/1` took the raw
+  # directory path too. Only the log name shape fails without the raw listing.
   if match?({:unix, :linux}, :os.type()) do
     for {shape, directory, base} <- [
           {"log name", "plain", <<"m", 0xFF, ".log">>},

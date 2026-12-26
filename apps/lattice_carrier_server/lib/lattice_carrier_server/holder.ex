@@ -1233,7 +1233,7 @@ defmodule LatticeCarrierServer.Holder do
   # Persist-before-ack: write, sync the file, atomically rename, then sync
   # the containing directory. Only a fully synced sequence acknowledges.
   defp atomic_dump(log, path, temp_path, durability) do
-    with {:ok, %File.Stat{mode: mode}} <- File.stat(path),
+    with {:ok, mode} <- served_mode(path),
          :ok <- Log.dump(log, temp_path),
          :ok <- File.chmod(temp_path, Bitwise.band(mode, 0o777)),
          :ok <- durability.sync_file(temp_path) do
@@ -1245,6 +1245,14 @@ defmodule LatticeCarrierServer.Holder do
       end
     else
       {:error, reason} -> {:error, reason, :unchanged}
+    end
+  end
+
+  # The file can go after the comparison; that is unreadable too.
+  defp served_mode(path) do
+    case File.stat(path) do
+      {:ok, %File.Stat{mode: mode}} -> {:ok, mode}
+      {:error, _reason} -> {:error, {__MODULE__, :disk_unreadable}}
     end
   end
 
