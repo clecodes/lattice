@@ -10,7 +10,8 @@ defmodule Lattice2.ConvergencePropertyTest do
     b. the authoritative field (`locked?`) was only ever mutated by the holder at
        each honored op's causal position (single-writer authority);
     c. re-running the same action sequence is byte-identical;
-    d. quarantine sets are identical across all realms.
+    d. quarantine sets are identical across all realms, and they, their reasons
+       and the moderator holder match the independent `Lattice.AuthorityOracle`.
 
   Any failing seed must be recorded in docs/lattice_poc_status.md.
   """
@@ -264,6 +265,7 @@ defmodule Lattice2.ConvergencePropertyTest do
 
       assert states |> Enum.uniq() |> length() == 1, "states diverged: #{inspect(states)}"
       assert quarantines |> Enum.uniq() |> length() == 1, "quarantine sets diverged"
+      Enum.each(@realms, &assert_oracle(sim, &1))
     end
   end
 

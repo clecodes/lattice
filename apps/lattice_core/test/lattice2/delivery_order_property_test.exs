@@ -14,7 +14,7 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
 
   @moduletag timeout: 300_000
 
-  alias Lattice.{Authority, Dag, Log, Sim, Sync}
+  alias Lattice.{Authority, AuthorityOracle, Dag, Log, Sim, Sync}
   alias Lattice.Demo.Thread
 
   @replica "replica:thread:order"
@@ -233,6 +233,14 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
         do: assert(Log.op_ids(Sim.log(sim, r)) == authored_ids(authored), "realm #{r}")
   end
 
+  # Once per history, on the original log: assert_same/3 then holds every delivery
+  # order to that analysis.
+  defp assert_oracle(sim) do
+    log = Sim.log(sim, "r0")
+    verdicts = AuthorityOracle.judge(Log.ops(log))
+    assert AuthorityOracle.compare(Authority.analyze(Thread, log), verdicts) == :ok
+  end
+
   property "dependency-respecting delivery orders give the same ops, verdicts and state" do
     check all(
             actions <- list_of(action_gen(), max_length: 14),
@@ -242,6 +250,7 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
           ) do
       {sim, authored} = run(actions, seed)
       assert_synced_logs_complete(sim, authored)
+      assert_oracle(sim)
       ops = Dag.topo_sort(authored)
 
       for s <- order_seeds, do: assert_same(sim, authored, random_causal_order(ops, s))
@@ -257,6 +266,7 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
           ) do
       {sim, authored} = run(actions, seed)
       assert_synced_logs_complete(sim, authored)
+      assert_oracle(sim)
       ops = Dag.topo_sort(authored)
 
       for s <- order_seeds,
