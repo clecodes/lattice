@@ -992,6 +992,31 @@ defmodule LatticeCarrierServer.Holder do
     end
   end
 
+  # The startup proof of a relay-enabled path, shared with release preflight.
+  @doc false
+  @spec rehearse_path(Path.t(), Log.t(), module()) ::
+          :ok
+          | {:error,
+             :disk_encoding_drift
+             | :target_lock_unavailable
+             | {:durability_unsupported, term()}}
+  def rehearse_path(path, log, durability) do
+    case Durability.with_target_lock(
+           path,
+           fn ->
+             with :ok <- verify_round_trip(path, log) do
+               Durability.rehearse_target(durability, path)
+             end
+           end,
+           retries: 3
+         ) do
+      :ok -> :ok
+      {:error, {__MODULE__, :disk_encoding_drift}} -> {:error, :disk_encoding_drift}
+      {:error, {Durability, :target_lock_aborted}} -> {:error, :target_lock_unavailable}
+      {:error, reason} -> {:error, {:durability_unsupported, reason}}
+    end
+  end
+
   defp cleanup_startup_temps(path) do
     case Durability.with_target_lock(
            path,
@@ -1223,22 +1248,8 @@ defmodule LatticeCarrierServer.Holder do
   # re-serialize to its own bytes would boot ready and refuse every write;
   # refuse that boot instead. The comparison runs under the same target lock
   # as the rehearsal so no writer can change the file between the two.
-  defp rehearse_durability({:path, path}, [_realm | _realms], log, durability) do
-    case Durability.with_target_lock(
-           path,
-           fn ->
-             with :ok <- verify_round_trip(path, log) do
-               Durability.rehearse_target(durability, path)
-             end
-           end,
-           retries: 3
-         ) do
-      :ok -> :ok
-      {:error, {__MODULE__, :disk_encoding_drift}} -> {:error, :disk_encoding_drift}
-      {:error, {Durability, :target_lock_aborted}} -> {:error, :target_lock_unavailable}
-      {:error, reason} -> {:error, {:durability_unsupported, reason}}
-    end
-  end
+  defp rehearse_durability({:path, path}, [_realm | _realms], log, durability),
+    do: rehearse_path(path, log, durability)
 
   defp rehearse_durability(_source, _relay_realms, _log, _durability), do: :ok
 

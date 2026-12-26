@@ -445,6 +445,26 @@ defmodule LatticeCarrierServer.Operator.ReleaseActivationTest do
     assert Runtime.deployment().manifest_digest == :crypto.hash(:sha256, f.active_manifest)
   end
 
+  test "a drifted relay log refuses the boot before the incarnation marker moves", f do
+    Application.put_env(:lattice_carrier_server, :manifest, f.manifest)
+    Application.put_env(:lattice_carrier_server, :operator_root, f.root)
+    assert {:ok, _} = Application.ensure_all_started(:lattice_carrier_server)
+    marker = Path.join(f.root, "operator-incarnation")
+    before = File.read!(marker)
+    assert :ok = Application.stop(:lattice_carrier_server)
+
+    {:ok, log} = Log.restore(f.active_log)
+    drifted = :erlang.term_to_binary({:lattice_log_dump_v1, log}, [:compressed])
+    refute drifted == Log.dump_bytes(log)
+    File.write!(f.active_log, drifted)
+
+    assert {:error, {:lattice_carrier_server, {{:disk_encoding_drift, {:instance, _}}, _}}} =
+             Application.ensure_all_started(:lattice_carrier_server)
+
+    assert File.read!(marker) == before
+    assert File.read!(f.active_log) == drifted
+  end
+
   test "an owner that starts after a restart refuses the old incarnation", f do
     {_owner, observation} = sealed(f)
     logs = Enum.map(observation.receipt.evidence.logs, &%{path: &1.path, sha256: &1.sha256})
