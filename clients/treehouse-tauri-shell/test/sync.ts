@@ -543,6 +543,7 @@ console.log("PASS fake-relay enrollment: pull, accept, grant, member post and co
   };
   const early = await sync();
   assert.deepEqual(early.asked, ["advertise"]);
+  assert.equal(early.result.matchesRelay, true);
   assert.equal(early.result.relayIdCount, relay.log.size - 1);
   const follow = await sync();
   assert.equal(follow.result.pulledFrames, 1);
