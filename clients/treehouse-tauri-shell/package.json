@@ -21,13 +21,13 @@
   },
   "dependencies": {
     "@noble/curves": "2.5.2",
-    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/api": "2.11.1",
     "@treetopdevs/lattice-client": "file:../lattice-client",
     "@treetopdevs/lattice-shell-kit": "file:../lattice-shell-kit",
     "vue": "3.5.48"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.13.1",
+    "@tauri-apps/cli": "2.11.4",
     "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "6.1.2",
     "@vue/compiler-core": "3.5.48",
