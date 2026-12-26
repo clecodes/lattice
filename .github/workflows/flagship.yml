@@ -37,7 +37,7 @@ jobs:
       starter: ${{ steps.classify.outputs.starter }}
       native: ${{ steps.classify.outputs.native }}
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -105,7 +105,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
 
@@ -136,7 +136,7 @@ jobs:
           done
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -169,7 +169,7 @@ jobs:
         # cold cache seeds across reruns; the exact key is saved only when the install steps succeed
         # and is then immutable until the runner image or the hashed files change.
         id: apt_cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-archives
           key: ${{ runner.os }}-apt-verify-${{ steps.image.outputs.key }}-${{ hashFiles('package-lock.json', '.github/workflows/flagship.yml', '.github/scripts/apt_archive_cache.sh') }}
@@ -198,7 +198,7 @@ jobs:
         # After a failed install the key is run-specific, so the next attempt restores it by prefix
         # and downloads only what is still missing; the verify step above re-checks every file anyway.
         if: always() && steps.apt_cache.outputs.cache-primary-key != '' && steps.apt_cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-archives
           key: ${{ steps.apt_cache.outputs.cache-primary-key }}${{ job.status != 'success' && format('-partial-{0}-{1}', github.run_id, github.run_attempt) || '' }}
@@ -211,7 +211,7 @@ jobs:
 
       - name: Upload evidence artifacts
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lattice-flagship-evidence
           if-no-files-found: warn
@@ -229,7 +229,7 @@ jobs:
     # 46543248838).
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
       - name: Set up BEAM
@@ -258,7 +258,7 @@ jobs:
             done
           done
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -269,7 +269,7 @@ jobs:
             clients/township-tauri-shell/package-lock.json
             clients/treehouse-tauri-shell/package-lock.json
       - name: Cache deps and _build
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             deps
@@ -277,7 +277,7 @@ jobs:
           key: ${{ runner.os }}-mix-${{ hashFiles('mix.lock') }}
           restore-keys: ${{ runner.os }}-mix-
       - name: Cache Cargo dependencies and build
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -574,7 +574,7 @@ jobs:
         # cold cache seeds across reruns; the exact key is saved only when the install steps succeed
         # and is then immutable until the runner image or the hashed files change.
         id: apt_cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-archives
           key: ${{ runner.os }}-apt-tauri-${{ steps.image.outputs.key }}-${{ hashFiles('.github/workflows/flagship.yml', '.github/scripts/apt_archive_cache.sh', '.github/scripts/tauri_apt_install.sh', '.github/scripts/retry_download.sh') }}
@@ -595,7 +595,7 @@ jobs:
         # After a failed install the key is run-specific, so the next attempt restores it by prefix
         # and downloads only what is still missing; the verify step above re-checks every file anyway.
         if: always() && steps.apt_cache.outputs.cache-primary-key != '' && steps.apt_cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-archives
           key: ${{ steps.apt_cache.outputs.cache-primary-key }}${{ job.status != 'success' && format('-partial-{0}-{1}', github.run_id, github.run_attempt) || '' }}
@@ -656,7 +656,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
       - name: Set up BEAM
@@ -685,7 +685,7 @@ jobs:
             done
           done
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -694,7 +694,7 @@ jobs:
             clients/lattice-shell-kit/package-lock.json
             clients/treehouse-tauri-shell/package-lock.json
       - name: Cache deps and _build
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             deps
@@ -702,7 +702,7 @@ jobs:
           key: ${{ runner.os }}-treehouse-native-mix-${{ hashFiles('mix.lock') }}
           restore-keys: ${{ runner.os }}-treehouse-native-mix-
       - name: Cache Treehouse native Cargo dependencies and build
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -739,7 +739,7 @@ jobs:
         # cold cache seeds across reruns; the exact key is saved only when the install steps succeed
         # and is then immutable until the runner image or the hashed files change.
         id: apt_cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-archives
           key: ${{ runner.os }}-apt-treehouse-native-${{ steps.image.outputs.key }}-${{ hashFiles('.github/workflows/flagship.yml', '.github/scripts/apt_archive_cache.sh', '.github/scripts/tauri_apt_install.sh', '.github/scripts/retry_download.sh') }}
@@ -760,7 +760,7 @@ jobs:
         # After a failed install the key is run-specific, so the next attempt restores it by prefix
         # and downloads only what is still missing; the verify step above re-checks every file anyway.
         if: always() && steps.apt_cache.outputs.cache-primary-key != '' && steps.apt_cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-archives
           key: ${{ steps.apt_cache.outputs.cache-primary-key }}${{ job.status != 'success' && format('-partial-{0}-{1}', github.run_id, github.run_attempt) || '' }}
@@ -786,7 +786,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
       - name: Set up BEAM
@@ -815,7 +815,7 @@ jobs:
             done
           done
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -824,7 +824,7 @@ jobs:
             clients/lattice-shell-kit/package-lock.json
             clients/treehouse-mobile/package-lock.json
       - name: Cache deps and _build
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             deps
@@ -869,7 +869,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
           # The PROGRESS check walks every commit in BASE..HEAD, so it needs the full history.
@@ -918,7 +918,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
 
@@ -949,7 +949,7 @@ jobs:
           done
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -961,7 +961,7 @@ jobs:
             clients/treehouse-tauri-shell/package-lock.json
 
       - name: Cache Cargo dependencies and build
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -972,7 +972,7 @@ jobs:
 
       - name: Cache Elixir dependencies and build
         # The native library lives outside _build, which only links to it, so it is cached with the build.
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             deps
@@ -1073,7 +1073,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
 
@@ -1104,7 +1104,7 @@ jobs:
           done
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -1116,7 +1116,7 @@ jobs:
             clients/treehouse-tauri-shell/package-lock.json
 
       - name: Cache Cargo dependencies and build
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -1127,7 +1127,7 @@ jobs:
 
       - name: Cache Elixir dependencies and build
         # The native library lives outside _build, which only links to it, so it is cached with the build.
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             deps
@@ -1195,7 +1195,7 @@ jobs:
 
       - name: Upload public Treehouse preview evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: treehouse-ordinary-offline-enrollment
           if-no-files-found: warn
@@ -1216,7 +1216,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
 
@@ -1247,7 +1247,7 @@ jobs:
           done
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -1256,7 +1256,7 @@ jobs:
             clients/treehouse-tauri-shell/package-lock.json
 
       - name: Cache Cargo dependencies and build
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -1267,7 +1267,7 @@ jobs:
 
       - name: Cache Elixir dependencies and build
         # The native library lives outside _build, which only links to it, so it is cached with the build.
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             deps
@@ -1318,7 +1318,7 @@ jobs:
 
       - name: Upload public Treehouse enrollment evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: treehouse-enrollment-evidence
           if-no-files-found: error
@@ -1333,7 +1333,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
       - name: Set up BEAM
@@ -1364,7 +1364,7 @@ jobs:
       - name: Cache carrier release dependencies
         # Cache dependencies only. A restored _build could let the packaged
         # restart test execute stale BEAM artifacts instead of this checkout.
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: deps
           key: ${{ runner.os }}-carrier-release-${{ hashFiles('mix.lock') }}
@@ -1384,11 +1384,11 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -1411,7 +1411,7 @@ jobs:
         # Downloaded dependencies only, under an exact key with no restore-keys (backlog row 707). The
         # preview job on main writes the entry; no wrapper, NDK or build output is cached.
         id: gradle_cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/caches/modules-2
           key: ${{ runner.os }}-gradle-modules-${{ hashFiles('clients/treehouse-tauri-shell/src-tauri/gen/android/**/*.gradle.kts', 'clients/treehouse-tauri-shell/src-tauri/gen/android/settings.gradle', 'clients/treehouse-tauri-shell/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties', 'clients/treehouse-tauri-shell/src-tauri/gen/android/gradle/verification-metadata.xml', 'clients/treehouse-tauri-shell/src-tauri/Cargo.lock', 'tools/android-witness-validator/*.gradle.kts', 'tools/android-witness-validator/gradle/wrapper/gradle-wrapper.properties', 'tools/android-witness-validator/gradle/verification-metadata.xml') }}
@@ -1467,7 +1467,7 @@ jobs:
             > "$RUNNER_TEMP/treehouse-android/scope.txt"
       - name: Upload Treehouse compile evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: treehouse-android-compile-evidence
           if-no-files-found: warn
@@ -1481,7 +1481,7 @@ jobs:
         run: rm -f "$HOME/.gradle/caches/modules-2/modules-2.lock" "$HOME/.gradle/caches/modules-2/gc.properties"
       - name: Save Gradle dependencies
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gradle_cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/caches/modules-2
           key: ${{ steps.gradle_cache.outputs.cache-primary-key }}
@@ -1500,11 +1500,11 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -1526,7 +1526,7 @@ jobs:
       - name: Restore Gradle dependencies
         # The entry the preview job on main writes (backlog row 707). This job never saves it.
         id: gradle_cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/caches/modules-2
           key: ${{ runner.os }}-gradle-modules-${{ hashFiles('clients/treehouse-tauri-shell/src-tauri/gen/android/**/*.gradle.kts', 'clients/treehouse-tauri-shell/src-tauri/gen/android/settings.gradle', 'clients/treehouse-tauri-shell/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties', 'clients/treehouse-tauri-shell/src-tauri/gen/android/gradle/verification-metadata.xml', 'clients/treehouse-tauri-shell/src-tauri/Cargo.lock', 'tools/android-witness-validator/*.gradle.kts', 'tools/android-witness-validator/gradle/wrapper/gradle-wrapper.properties', 'tools/android-witness-validator/gradle/verification-metadata.xml') }}
@@ -1572,7 +1572,7 @@ jobs:
           script: bash clients/treehouse-tauri-shell/test/android_launch_smoke.sh clients/treehouse-tauri-shell/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk "$RUNNER_TEMP/treehouse-android-launch" 40
       - name: Upload launch evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: treehouse-android-launch-evidence
           if-no-files-found: warn
@@ -1589,12 +1589,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -1620,13 +1620,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
           fetch-depth: 0
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -1741,7 +1741,7 @@ jobs:
           fi
 
       - name: Upload verification evidence (no distribution artifact)
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: township-android-pilot-verification
           if-no-files-found: error
@@ -1770,13 +1770,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
           fetch-depth: 0
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -1936,7 +1936,7 @@ jobs:
 
       - name: Upload pilot artifact and manifest
         if: steps.pilot.outputs.present == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: township-android-pilot
           if-no-files-found: error
@@ -1993,11 +1993,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -2066,7 +2066,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
       - name: Fail on any failed or cancelled job
