@@ -211,6 +211,21 @@ defmodule Lattice2.ConvergencePropertyTest do
     end
   end
 
+  # :transfer_not_holder needs the unseen claim to sort before the first transfer,
+  # which depends on op ids and so on the seed: several fixed seeds, each compared.
+  test "the oracle agrees on a return transfer whose first transfer lost to a claim" do
+    actions = [{:transfer, 2}, {:sync, 0, 2}, {:transfer, 0}, {:succeed, 0}]
+
+    reached =
+      for seed <- ~w(a b c d e f g h), reduce: MapSet.new() do
+        reached ->
+          analysis = actions |> run(seed) |> assert_oracle("r0")
+          Enum.into(Map.values(analysis.reasons), reached)
+      end
+
+    assert :transfer_not_holder in reached, inspect(reached)
+  end
+
   # Hand-built histories (plain maps, made-up ids) pin the oracle to the ADR text
   # without the engine. Root "A" creates the replica; "B" is the policy successor.
   defp hand_delegation(id, who) do
