@@ -181,14 +181,16 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
     assert report.quarantined == []
     # Each authored op is stored exactly once; every further copy is a duplicate.
     assert Enum.sort(report.accepted) == Enum.sort(Map.keys(authored))
-    assert length(report.duplicate) == length(ops_in_order) - map_size(authored)
+    # Retry passes reorder the report, so compare which ids, not their order.
+    ids = Enum.map(ops_in_order, & &1.id)
+    assert Enum.sort(report.duplicate) == Enum.sort(ids -- Map.keys(authored))
     assert report.frontier_after == expected_frontier(authored)
     assert_log_matches(sim, authored, original, fresh)
 
     # Delivering the whole batch again changes nothing: every op is a duplicate.
     {again, report2} = Sync.deliver(fresh, ops_in_order)
     assert report2.accepted == [] and report2.pending == [] and report2.rejected == []
-    assert length(report2.duplicate) == length(ops_in_order)
+    assert Enum.sort(report2.duplicate) == Enum.sort(ids)
     assert_log_matches(sim, authored, original, again)
   end
 
