@@ -36,7 +36,7 @@ defmodule TownshipWeb.MixProject do
       {:lazy_html, "~> 0.1.16", only: :test},
       {:phoenix, "~> 1.8.17"},
       {:phoenix_html, "~> 4.4"},
-      {:phoenix_live_view, "~> 1.1.35"},
+      {:phoenix_live_view, "~> 1.2.18"},
       {:plug, ">= 1.20.4 and < 2.0.0"},
       {:plug_crypto, ">= 2.2.1 and < 3.0.0"},
       {:sobelow, "~> 0.14", only: [:dev, :test], runtime: false}
