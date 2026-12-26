@@ -158,11 +158,9 @@ defmodule Lattice.AuthorityOracle do
         [:missing_parent]
 
       {parent, _ids} ->
-        cond do
-          delegation_faults(base, parent) != [] -> [:invalid_parent]
-          not attenuates?(d, parent) -> [:not_attenuated]
-          true -> []
-        end
+        []
+        |> faulted?(delegation_faults(base, parent) != [], :invalid_parent)
+        |> faulted?(not attenuates?(d, parent), :not_attenuated)
     end
   end
 

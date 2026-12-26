@@ -154,8 +154,8 @@ defmodule Lattice2.ConvergencePropertyTest do
     log = Sim.log(sim, realm)
     analysis = Authority.analyze(Thread, log)
 
-    assert AuthorityOracle.compare(analysis, AuthorityOracle.judge(Log.ops(log))) == :ok,
-           "realm #{realm}"
+    result = AuthorityOracle.compare(analysis, AuthorityOracle.judge(Log.ops(log)))
+    assert result == :ok, "realm #{realm}: #{inspect(result)}"
 
     analysis
   end
@@ -168,6 +168,8 @@ defmodule Lattice2.ConvergencePropertyTest do
     double_transfer: [{:partition, 0, 1}, {:transfer, 2}, {:succeed, 2}],
     stale_beacon: [{:beacon, 2}, {:beacon, 1}],
     not_attenuated: [{:lease, 0, 1}, {:lease, 1, 3}],
+    # The third lease both outlives its parent and sits under a refused one.
+    not_attenuated: [{:lease, 0, 1}, {:lease, 0, 2}, {:lease, 0, 3}],
     capability_not_visible: [{:partition, 0, 1}, {:lease, 1, 4}, {:post, 1, "x"}],
     revoked_capability: [{:revoke, 2}, {:sync, 0, 2}, {:post, 2, "x"}],
     revoked_capability: [{:revoke, 0}, {:post, 0, "x"}],
