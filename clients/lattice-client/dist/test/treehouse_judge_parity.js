@@ -160,7 +160,8 @@ for (let round = 0; round < 40; round++) {
         else
             await history.add({ command: "archive_thread" }, tips(), rnd(2) ? "member" : "founder");
     }
-    const ops = history.ops();
+    // Each op once: an op given twice keeps the Sets, and this would compare them with themselves.
+    const ops = [...index(history.ops()).values()];
     const subset = new Set(ops.filter(() => rnd(10) !== 0).map((op) => op.id));
     compare(`role ${round}`, ops);
     compare(`role ${round}: any subset`, ops, subset);
