@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { isUtf8 } from "node:buffer";
 import { test } from "node:test";
 import type { FetchLike, FetchReply } from "../../src/demo/admission";
 
@@ -275,7 +276,7 @@ test("a streamed seed reply with no length one byte over the seed bound rejects 
 });
 
 // Row 674: every demo reply is bounded in UTF-8 bytes (this reverses plan 693, which kept UTF-16 for the admit reply).
-test("an admit or claim reply over 16,384 UTF-8 bytes is not parsed, however few code units it has", async () => {
+test("an admit or claim reply over 16,384 UTF-8 bytes is not parsed, however few code units it has", async (t) => {
   const { boundedText, requestDemoAdmission, demoTransportRealm } = await import("../../src/demo/admission");
   const MAX_REPLY_BYTES = 16_384; // admission.ts's admit reply bound
   const key = Buffer.alloc(32, 0x21).toString("base64");
@@ -283,7 +284,11 @@ test("an admit or claim reply over 16,384 UTF-8 bytes is not parsed, however few
   assert.ok(text.length <= MAX_REPLY_BYTES && Buffer.byteLength(text) > MAX_REPLY_BYTES);
   const res: FetchReply = { status: 200, headers: { get: (n) => (n.toLowerCase() === "content-length" ? "900" : null) }, text: async () => text, body: null };
   assert.equal(await boundedText(res), null);
+  const { requestDemoSlotClaim } = await import("../../src/demo/slots");
+  const parse = t.mock.method(JSON, "parse");
   assert.deepEqual(await requestDemoAdmission("https://demo.example", key, async () => res), { ok: false, reason: "no_demo_access", status: 200 });
+  assert.deepEqual(await requestDemoSlotClaim("https://demo.example", { replica: "replica:treehouse:space:x" } as never, async () => res), { ok: false, reason: "no_slots", maybeClaimed: true });
+  assert.equal(parse.mock.callCount(), 0, "an over-bound reply is never parsed");
 });
 
 /** Whether `p` settles within a number of event-loop turns (no timer runs: the tests that use it mock setTimeout). */
@@ -378,12 +383,12 @@ test("a steward seed that is not served is an error: the retired founder seed is
 
 // Row 732: with no injected fetch, the manifest and seed downloads go through XMLHttpRequest, which reports progress, so
 // an over-cap body is cut off while it arrives. This fake dispatches as React Native does: abort() fires the DONE state
-// change and `abort` inline, and Android reports a `loaded` that never grows.
+// change and `abort` inline. In text mode it loses data as React Native's Android does (an undecodable chunk adds no
+// text and `loaded` stays where it was); as an arraybuffer it hands over every byte and counts them.
 interface Script {
   status?: number;
   length?: string;
-  chunks?: string[];
-  frozenLoaded?: boolean;
+  chunks?: (string | Uint8Array)[];
   quiet?: boolean;
   fail?: boolean;
   hang?: boolean;
@@ -394,7 +399,7 @@ const realGlobals = globalThis as { XMLHttpRequest?: unknown; fetch: unknown };
 const real = { xhr: realGlobals.XMLHttpRequest, fetch: realGlobals.fetch };
 
 function fakeXhr(t: import("node:test").TestContext, script: Script) {
-  const seen = { aborts: 0, delivered: 0, textReads: 0, url: "", headers: {} as Record<string, string> };
+  const seen = { aborts: 0, delivered: 0, bodyReads: 0, url: "", headers: {} as Record<string, string> };
   class Xhr {
     readyState = 0;
     status = 0;
@@ -405,11 +410,16 @@ function fakeXhr(t: import("node:test").TestContext, script: Script) {
     onerror: (() => void) | null = null;
     onabort: (() => void) | null = null;
     ontimeout: (() => void) | null = null;
-    private text = "";
+    private parts: Buffer[] = [];
     private aborted = false;
     get responseText() {
-      seen.textReads++;
-      return this.text;
+      seen.bodyReads++;
+      assert.equal(this.responseType, "");
+      return this.parts.map((p) => (isUtf8(p) ? p.toString("utf8") : "")).join("");
+    }
+    get response() {
+      seen.bodyReads++;
+      return this.responseType === "arraybuffer" && this.readyState === 4 ? new Uint8Array(Buffer.concat(this.parts)).buffer : null;
     }
     open(_method: string, url: string) {
       seen.url = url;
@@ -440,11 +450,11 @@ function fakeXhr(t: import("node:test").TestContext, script: Script) {
         for (const chunk of script.chunks ?? []) {
           if (this.aborted) return;
           seen.delivered++;
-          this.text += chunk;
-          loaded += Buffer.byteLength(chunk);
+          this.parts.push(Buffer.from(chunk));
+          loaded += this.parts.at(-1)!.length;
           if (script.quiet) continue;
           this.state(3);
-          this.onprogress?.({ loaded: script.frozenLoaded ? 0 : loaded });
+          this.onprogress?.({ loaded: this.responseType === "arraybuffer" ? loaded : 0 });
         }
         if (this.aborted) return;
         this.state(4);
@@ -473,29 +483,38 @@ const seedHex = "ab".repeat(32);
 test("an over-cap download with no length is aborted at the first progress event past the cap", async (t) => {
   const { fetchDemoEndpoints, MAX_MANIFEST_BYTES, MAX_SEED_BYTES } = await import("../../src/demo/manifest");
   const { fetchDemoSeed } = await import("../../src/demo/identities");
-  for (const frozenLoaded of [false, true]) {
-    for (const unit of ["x", "\u00e9"]) {
+  for (const unit of ["x", "\u00e9"]) {
       // Each chunk is just over half the cap in bytes, so the second one passes it.
       const half = (max: number) => unit.repeat(Math.floor(max / 2 / Buffer.byteLength(unit)) + 1);
-      let seen = fakeXhr(t, { chunks: Array(8).fill(half(MAX_MANIFEST_BYTES)), frozenLoaded });
+    let seen = fakeXhr(t, { chunks: Array(8).fill(half(MAX_MANIFEST_BYTES)) });
       await assert.rejects(fetchDemoEndpoints("https://demo.example"), /demo_endpoints_fetch_failed:too_large/);
-      assert.deepEqual([seen.delivered, seen.aborts], [2, 1], `manifest ${unit} ${frozenLoaded}`);
-      seen = fakeXhr(t, { chunks: Array(8).fill(half(MAX_SEED_BYTES)), frozenLoaded });
+    assert.deepEqual([seen.delivered, seen.aborts], [2, 1], `manifest ${unit}`);
+    seen = fakeXhr(t, { chunks: Array(8).fill(half(MAX_SEED_BYTES)) });
       await assert.rejects(fetchDemoSeed("https://demo.example", "steward"), /demo_seed_fetch_failed:steward:too_large/);
-      assert.deepEqual([seen.delivered, seen.aborts], [2, 1], `seed ${unit} ${frozenLoaded}`);
-    }
+    assert.deepEqual([seen.delivered, seen.aborts], [2, 1], `seed ${unit}`);
   }
 });
 
-test("a download within the cap is read through XMLHttpRequest, asking for no cached copy", async (t) => {
+test("bytes that do not decode still count against the cap, and within it are refused", async (t) => {
+  const { MAX_SEED_BYTES } = await import("../../src/demo/manifest");
+  const { fetchDemoSeed } = await import("../../src/demo/identities");
+  const body = JSON.stringify({ realm: "r", seedHex });
+  fakeXhr(t, { chunks: [body, new Uint8Array(MAX_SEED_BYTES + 1).fill(0xff)] });
+  await assert.rejects(fetchDemoSeed("https://demo.example", "steward"), /demo_seed_fetch_failed:steward:too_large/);
+  fakeXhr(t, { chunks: [body, new Uint8Array(8).fill(0xff)] });
+  await assert.rejects(fetchDemoSeed("https://demo.example", "steward"), /demo_seed_fetch_failed:steward:invalid_json/);
+});
+
+test("a download within the cap is read through XMLHttpRequest, asking for no cached copy and sending no header", async (t) => {
   const { fetchDemoEndpoints } = await import("../../src/demo/manifest");
   const { fetchDemoSeed } = await import("../../src/demo/identities");
   const own = manifest("wss://demo.example/carrier");
   const body = JSON.stringify(own);
   let seen = fakeXhr(t, { chunks: [body.slice(0, 20), body.slice(20)] });
   assert.deepEqual(await fetchDemoEndpoints("https://demo.example"), own);
-  assert.equal(seen.url, "https://demo.example/demo-endpoints.json");
-  assert.equal(seen.headers["cache-control"], "no-cache");
+  // A query no cache has seen, and no request header: a header would make a browser preflight the GET.
+  assert.match(seen.url, /^https:\/\/demo\.example\/demo-endpoints\.json\?nocache=[0-9a-z]+$/);
+  assert.deepEqual(seen.headers, {});
   seen = fakeXhr(t, { chunks: [JSON.stringify({ realm: "r", seedHex })] });
   assert.deepEqual(await fetchDemoSeed("https://demo.example", "steward"), { realm: "r", seedHex });
 });
@@ -514,10 +533,10 @@ test("a non-2xx status or an announced over-cap length aborts before the body is
   const { MAX_SEED_BYTES } = await import("../../src/demo/manifest");
   let seen = fakeXhr(t, { status: 503, chunks: ["x"] });
   await assert.rejects(fetchDemoSeed("https://demo.example", "steward"), /demo_seed_fetch_failed:steward:503/);
-  assert.deepEqual([seen.delivered, seen.textReads, seen.aborts], [0, 0, 1]);
+  assert.deepEqual([seen.delivered, seen.bodyReads, seen.aborts], [0, 0, 1]);
   seen = fakeXhr(t, { length: String(MAX_SEED_BYTES + 1), chunks: ["x"] });
   await assert.rejects(fetchDemoSeed("https://demo.example", "steward"), /demo_seed_fetch_failed:steward:too_large/);
-  assert.deepEqual([seen.delivered, seen.textReads, seen.aborts], [0, 0, 1]);
+  assert.deepEqual([seen.delivered, seen.bodyReads, seen.aborts], [0, 0, 1]);
 });
 
 test("an XMLHttpRequest error is a network failure, and the timeout aborts the request", async (t) => {

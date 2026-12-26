@@ -1,5 +1,5 @@
 import type { CarrierRoute } from "@treetopdevs/lattice-shell-kit";
-import { boundedText, releaseBody, utf8Bytes } from "./admission";
+import { boundedText, releaseBody } from "./admission";
 import type { FetchLike, FetchReply } from "./admission";
 import { routesOnOrigin } from "./own_key";
 import { sessionRouteValidators, SPACE_PREFIX, THREAD_PREFIX } from "../session/route_validators";
@@ -66,13 +66,13 @@ export const MAX_MANIFEST_BYTES = 262_144;
 /** A seed reply is a realm and 64 hex characters. */
 export const MAX_SEED_BYTES = 4_096;
 
-/** The part of XMLHttpRequest the capped reader uses (no DOM lib). `responseType` stays unset, so the reply is text. */
+/** The part of XMLHttpRequest the capped reader uses (no DOM lib). */
 interface XhrLike {
   readonly readyState: number;
   readonly status: number;
-  readonly responseText: string;
+  responseType: string;
+  readonly response: unknown;
   open(method: string, url: string): void;
-  setRequestHeader(name: string, value: string): void;
   getResponseHeader(name: string): string | null;
   send(): void;
   abort(): void;
@@ -86,20 +86,26 @@ interface XhrLike {
 
 const HEADERS_RECEIVED = 2;
 
+/** Strict UTF-8 decoding without TextDecoder, which a phone may lack; a leading byte-order mark is dropped. */
+function decodeUtf8(bytes: Uint8Array): string {
+  const escaped = Array.from(bytes, (byte) => `%${byte.toString(16).padStart(2, "0")}`).join("");
+  return decodeURIComponent(escaped).replace(/^\uFEFF/, "");
+}
+
 /**
  * A GET over XMLHttpRequest that stops a download while it arrives (row 732): React Native reports progress and
- * aborts, where a fetch without a body stream only hands over the whole text. It rejects `too_large` at an announced
- * length over `maxBytes`, or at the first progress event past it: the received text is counted in UTF-8 bytes too,
- * because Android reports a `loaded` that does not grow. A non-2xx body is not read. Handlers are set before send():
- * React Native asks for incremental data only then. Every outcome settles before abort(), which dispatches inline.
+ * aborts, where a fetch without a body stream only hands over the whole text. The body is taken as bytes, never as
+ * text: React Native's text mode drops bytes it cannot decode, so neither the text nor `loaded` would count them. It
+ * rejects `too_large` at an announced length over `maxBytes`, at the first progress event past it, or when the
+ * finished body is larger. A non-2xx body is not read. Handlers are set before send(). Every outcome settles before
+ * abort(), which dispatches inline. The query is one no cache has seen: a request header would make a browser
+ * preflight the GET.
  */
 function xhrFetch(maxBytes: number, Xhr: new () => XhrLike): FetchLike {
   return (url, init) =>
     new Promise<FetchReply>((resolve, reject) => {
       const xhr = new Xhr();
       let settled = false;
-      let counted = 0;
-      let bytes = 0;
       const onSignal = () => stop("network");
       const settle = (outcome: () => void) => {
         if (settled) return;
@@ -107,7 +113,7 @@ function xhrFetch(maxBytes: number, Xhr: new () => XhrLike): FetchLike {
         init?.signal?.removeEventListener("abort", onSignal);
         outcome();
       };
-      const fail = (reason: "network" | "too_large") => settle(() => reject(new Error(reason)));
+      const fail = (reason: "network" | "too_large" | "invalid_json") => settle(() => reject(new Error(reason)));
       const stop = (reason: "network" | "too_large") => {
         if (settled) return;
         fail(reason);
@@ -126,20 +132,25 @@ function xhrFetch(maxBytes: number, Xhr: new () => XhrLike): FetchLike {
         if (length !== undefined && /^\d+$/.test(length) && Number(length) > maxBytes) stop("too_large");
       };
       xhr.onprogress = (event) => {
-        if (settled) return;
-        const text = xhr.responseText;
-        bytes += utf8Bytes(text.slice(counted));
-        counted = text.length;
-        if (event.loaded > maxBytes || bytes > maxBytes) stop("too_large");
+        if (!settled && event.loaded > maxBytes) stop("too_large");
       };
       xhr.onload = () => {
         if (settled) return;
-        const done = reply(xhr.responseText);
+        const body = xhr.response;
+        if (!(body instanceof ArrayBuffer)) return fail("network");
+        if (body.byteLength > maxBytes) return fail("too_large");
+        let text: string;
+        try {
+          text = decodeUtf8(new Uint8Array(body));
+        } catch {
+          return fail("invalid_json");
+        }
+        const done = reply(text);
         settle(() => resolve(done));
       };
       xhr.onerror = xhr.onabort = xhr.ontimeout = () => fail("network");
-      xhr.open("GET", url);
-      xhr.setRequestHeader("cache-control", "no-cache");
+      xhr.open("GET", `${url}?nocache=${Date.now().toString(36)}`);
+      xhr.responseType = "arraybuffer";
       init?.signal?.addEventListener("abort", onSignal, { once: true });
       xhr.send();
     });

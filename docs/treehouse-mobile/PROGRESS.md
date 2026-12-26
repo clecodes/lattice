@@ -205,6 +205,13 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-25 · fix(treehouse-mobile): demo downloads are taken as bytes, not text (row 732)
+
+- The XMLHttpRequest reader takes an arraybuffer: the cap counts received bytes and the finished body is decoded
+  strictly, where text mode can leave bytes out. It sends no request header (a query keeps caches out), so a browser
+  does not preflight it. Ran: `npm run test:core`, `tsc --noEmit`, fake XMLHttpRequest only. Tier: Core. Not run:
+  Simulator, device.
+
 ### 2026-12-25 · fix(treehouse-mobile): cap demo manifest and seed downloads while receiving (row 732)
 
 - Where XMLHttpRequest exists, these two downloads go through it and abort at the first progress event past the cap
