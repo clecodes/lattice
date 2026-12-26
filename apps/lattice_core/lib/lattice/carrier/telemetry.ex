@@ -49,8 +49,12 @@ defmodule Lattice.Carrier.Telemetry do
     end
   end
 
+  # The handler table is registered while telemetry runs, so a running
+  # application is not asked to start again on every event. No result is cached:
+  # a stopped application is started again.
   defp ensure_started? do
-    Code.ensure_loaded?(:telemetry) and
-      match?({:ok, _apps}, Application.ensure_all_started(:telemetry))
+    Process.whereis(:telemetry_handler_table) != nil or
+      (Code.ensure_loaded?(:telemetry) and
+         match?({:ok, _apps}, Application.ensure_all_started(:telemetry)))
   end
 end
