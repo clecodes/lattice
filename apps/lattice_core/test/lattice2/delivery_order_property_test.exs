@@ -199,12 +199,15 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
     assert Enum.sort(report.duplicate) == Enum.sort(ids -- Map.keys(authored))
     assert report.frontier_after == expected_frontier(authored)
     assert_log_matches(sim, authored, original, fresh)
+    # No copy left structural evidence behind, reported or not.
+    assert Log.quarantine(fresh) == []
 
     # Delivering the whole batch again changes nothing: every op is a duplicate.
     {again, report2} = Sync.deliver(fresh, ops_in_order)
     assert report2.accepted == [] and report2.pending == [] and report2.rejected == []
+    assert report2.quarantined == []
     assert Enum.sort(report2.duplicate) == Enum.sort(ids)
-    assert_log_matches(sim, authored, original, again)
+    assert again == fresh
   end
 
   defp assert_log_matches(sim, authored, original, fresh) do
@@ -213,8 +216,8 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
     # authored ops no authored op depends on, whatever order the ops arrived in.
     assert Log.frontier(fresh) == expected_frontier(authored)
 
-    assert Authority.analyze(Thread, fresh).reasons ==
-             Authority.analyze(Thread, original).reasons
+    # The whole analysis: reasons, quarantine set, holders and the rest.
+    assert Authority.analyze(Thread, fresh) == Authority.analyze(Thread, original)
 
     assert Lattice.state(Thread, fresh) == Sim.state(sim, "r0")
   end
@@ -284,10 +287,14 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
       {:post, 0, "c"},
       {:revoke, 2},
       {:sync, 0, 2},
-      {:post, 2, "after"}
+      {:post, 2, "after"},
+      {:succeed, 3}
     ]
 
     {sim, authored} = run(actions, "deps")
+    assert_oracle(sim)
+    # The holder has moved, so a replay that fell back to the root would show.
+    assert Sim.holder(sim, "r0", :moderator) == Sim.identity(sim, "r1").pub
     ops = Dag.topo_sort(authored)
 
     for alter <- [&Enum.reverse/1, &Enum.reverse(&1 ++ &1)] do

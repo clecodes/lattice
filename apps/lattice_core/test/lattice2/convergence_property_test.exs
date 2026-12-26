@@ -66,10 +66,17 @@ defmodule Lattice2.ConvergencePropertyTest do
     Sim.sync_all(sim)
   end
 
-  defp run(actions, seed) do
+  defp run(actions, seed), do: actions |> run_authored(seed) |> elem(0)
+
+  # Also every op any realm authored, recorded before sync can move (or lose) it.
+  defp run_authored(actions, seed) do
     sim = base_sim(seed)
 
-    {sim, _tick} = Enum.reduce(actions, {sim, 1}, &apply_action/2)
+    {sim, _tick, authored} =
+      Enum.reduce(actions, {sim, 1, all_ops(sim)}, fn action, {sim, t, authored} ->
+        {sim, t} = apply_action(action, {sim, t})
+        {sim, t, if(authoring?(action), do: Map.merge(authored, all_ops(sim)), else: authored)}
+      end)
 
     # Full heal + converge.
     sim =
@@ -77,8 +84,15 @@ defmodule Lattice2.ConvergencePropertyTest do
         Enum.reduce(@realms, acc, fn b, acc2 -> if a < b, do: Sim.heal(acc2, a, b), else: acc2 end)
       end)
 
-    Sim.sync_all(sim)
+    {Sim.sync_all(sim), authored}
   end
+
+  defp authoring?({kind, _i, _j}) when kind in [:partition, :heal, :sync], do: false
+  defp authoring?(_action), do: true
+
+  # Author-side union: a realm's own appends are in its log before any sync.
+  defp all_ops(sim),
+    do: Enum.reduce(@realms, %{}, &Map.merge(&2, Log.ops(Sim.log(sim, &1))))
 
   defp apply_action({:post, i, text}, {sim, t}),
     do: {elem(Sim.command(sim, realm(i), :post, [text]), 0), t}
@@ -176,7 +190,9 @@ defmodule Lattice2.ConvergencePropertyTest do
     revoked_capability: [{:revoke, 0}, {:transfer, 1}],
     lease_expired: [{:lease, 1, 1}, {:beacon, 2}, {:sync, 0, 1}, {:post, 1, "x"}],
     no_capability: [{:lock, 1}],
-    not_holder: [{:succeed, 2}, {:sync, 0, 1}, {:lock, 0}]
+    not_holder: [{:succeed, 2}, {:sync, 0, 1}, {:lock, 0}],
+    invalid_parent: [{:lease, 0, 1}, {:lease, 0, 2}, {:lease, 0, 2}],
+    invalid_transfer: [{:transfer, 1}, {:sync, 0, 1}, {:succeed, 0}, {:transfer, 2}]
   ]
 
   test "the oracle agrees with the engine on a history that reaches each rule" do
@@ -253,6 +269,33 @@ defmodule Lattice2.ConvergencePropertyTest do
            }
   end
 
+  # compare/2 is what turns a disagreement into a failure, so each kind must show.
+  test "the comparison reports each way an analysis can differ from the verdicts" do
+    verdicts = %{faults: %{"x" => MapSet.new([:not_holder])}, holder: "A"}
+
+    analysis = %{
+      reasons: %{"x" => :not_holder},
+      quarantine: MapSet.new(["x"]),
+      holders: %{moderator: "A"}
+    }
+
+    assert AuthorityOracle.compare(analysis, verdicts) == :ok
+
+    for {changed, differs, unexplained} <- [
+          {%{reasons: %{}}, [:reasons_for], []},
+          {%{reasons: %{"x" => :not_holder, "y" => :not_holder}}, [:reasons_for],
+           [{"y", :not_holder, []}]},
+          {%{quarantine: MapSet.new()}, [:quarantine], []},
+          {%{holders: %{moderator: "B"}}, [:holder], []},
+          {%{reasons: %{"x" => :stale_holder}}, [], [{"x", :stale_holder, [:not_holder]}]}
+        ] do
+      assert {:mismatch, differences, ^unexplained} =
+               AuthorityOracle.compare(Map.merge(analysis, changed), verdicts)
+
+      assert Keyword.keys(differences) == differs, inspect(changed)
+    end
+  end
+
   # --- properties ----------------------------------------------------------
 
   property "a+d: all realms converge to equal state and identical quarantine sets after heal+sync" do
@@ -261,7 +304,12 @@ defmodule Lattice2.ConvergencePropertyTest do
             seed <- string(:alphanumeric, min_length: 1, max_length: 6),
             max_runs: 500
           ) do
-      sim = run(actions, seed)
+      {sim, authored} = run_authored(actions, seed)
+      ids = authored |> Map.keys() |> MapSet.new()
+
+      # The oracle judges a realm's own log, so first hold that log to what was authored.
+      for r <- @realms, do: assert(Log.op_ids(Sim.log(sim, r)) == ids, "realm #{r}")
+
       states = Enum.map(@realms, &Sim.state(sim, &1))
       quarantines = Enum.map(@realms, &Sim.authority(sim, &1).quarantine)
 
