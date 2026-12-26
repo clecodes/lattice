@@ -51,10 +51,9 @@ updates:
           - "version-update:semver-minor"
           - "version-update:semver-patch"
     groups:
-      # A bump needs the committed lattice-client dist rebuilt by hand.
+      # A bump needs the committed lattice-client dist rebuilt by hand, so majors belong here too.
       noble:
         patterns: ["@noble/*"]
-        update-types: [minor, patch]
       npm:
         patterns: ["*"]
         update-types: [minor, patch]
