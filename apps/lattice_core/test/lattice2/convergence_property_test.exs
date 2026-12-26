@@ -19,7 +19,7 @@ defmodule Lattice2.ConvergencePropertyTest do
 
   @moduletag timeout: 300_000
 
-  alias Lattice.{Authority, Dag, Log, Sim}
+  alias Lattice.{Authority, AuthorityOracle, Dag, Log, Sim}
   alias Lattice.Demo.Thread
 
   @replica "replica:thread:prop"
@@ -143,6 +143,111 @@ defmodule Lattice2.ConvergencePropertyTest do
     if Sim.holder(sim, realm(i), :moderator) == Sim.identity(sim, realm(i)).pub,
       do: {elem(Sim.heartbeat(sim, realm(i), :moderator, t), 0), t + 1},
       else: {sim, t}
+  end
+
+  # --- independent oracle ----------------------------------------------------
+
+  # AuthorityOracle derives every verdict from the documents without calling engine
+  # code, so a rule the engine gets wrong on every realm alike is still caught.
+  defp assert_oracle(sim, realm) do
+    log = Sim.log(sim, realm)
+    analysis = Authority.analyze(Thread, log)
+
+    assert AuthorityOracle.compare(analysis, AuthorityOracle.judge(Log.ops(log))) == :ok,
+           "realm #{realm}"
+
+    analysis
+  end
+
+  # One fixed history per oracle rule, through the generated actions.
+  @rule_scripts [
+    premature_succession: [{:heartbeat, 0}, {:sync, 0, 1}, {:succeed, 0}],
+    invalid_capability: [{:heartbeat, 0}, {:sync, 0, 1}, {:succeed, 0}, {:lock, 1}],
+    stale_holder: [{:partition, 0, 1}, {:lock, 0}, {:succeed, 2}],
+    double_transfer: [{:partition, 0, 1}, {:transfer, 2}, {:succeed, 2}],
+    stale_beacon: [{:beacon, 2}, {:beacon, 1}],
+    not_attenuated: [{:lease, 0, 1}, {:lease, 1, 3}],
+    capability_not_visible: [{:partition, 0, 1}, {:lease, 1, 4}, {:post, 1, "x"}],
+    revoked_capability: [{:revoke, 2}, {:sync, 0, 2}, {:post, 2, "x"}],
+    revoked_capability: [{:revoke, 0}, {:post, 0, "x"}],
+    revoked_capability: [{:revoke, 0}, {:transfer, 1}],
+    lease_expired: [{:lease, 1, 1}, {:beacon, 2}, {:sync, 0, 1}, {:post, 1, "x"}],
+    no_capability: [{:lock, 1}],
+    not_holder: [{:succeed, 2}, {:sync, 0, 1}, {:lock, 0}]
+  ]
+
+  test "the oracle agrees with the engine on a history that reaches each rule" do
+    for {reason, actions} <- @rule_scripts do
+      sim = run(actions, "s")
+      reasons = sim |> assert_oracle("r0") |> Map.fetch!(:reasons) |> Map.values()
+
+      assert reason in reasons, "#{inspect(actions)} did not reach #{reason}"
+    end
+  end
+
+  # Hand-built histories (plain maps, made-up ids) pin the oracle to the ADR text
+  # without the engine. Root "A" creates the replica; "B" is the policy successor.
+  defp hand_delegation(id, who) do
+    %{
+      id: id,
+      issuer: who,
+      audience: who,
+      parent_id: nil,
+      ops: MapSet.new([:lock, :unlock]),
+      roles: MapSet.new([:moderator]),
+      live: false,
+      expires_epoch: nil
+    }
+  end
+
+  defp hand_op(id, author, deps, kind, body, cap \\ nil),
+    do: {id, %{id: id, author: author, deps: deps, kind: kind, body: body, cap: cap}}
+
+  defp hand_genesis do
+    policies = %{moderator: %{successor: "B", dormant_ticks: 2}}
+    hand_op("g", "A", [], :authority, {:genesis, hand_delegation("root", "A"), policies})
+  end
+
+  defp hand_claim(id, deps, tick) do
+    body = {:succeed, :moderator, hand_delegation("claim", "B"), tick}
+    hand_op(id, "B", deps, :authority, body)
+  end
+
+  test "oracle, ADR 0003: a returning holder's unseen command is stale" do
+    history =
+      Map.new([
+        hand_genesis(),
+        hand_claim("s", ["g"], 2),
+        hand_op("unseen", "A", ["g"], :command, {:lock, []}, "root"),
+        hand_op("later", "A", ["s", "unseen"], :command, {:unlock, []}, "root")
+      ])
+
+    assert AuthorityOracle.judge(history) == %{
+             faults: %{
+               "unseen" => MapSet.new([:stale_holder]),
+               "later" => MapSet.new([:not_holder])
+             },
+             holder: "B"
+           }
+  end
+
+  test "oracle, ADR 0004: a premature claim is refused and a later one honored" do
+    history =
+      Map.new([
+        hand_genesis(),
+        hand_claim("early", ["g"], 1),
+        hand_op("refused", "B", ["early"], :command, {:lock, []}, "claim"),
+        hand_claim("due", ["refused"], 2),
+        hand_op("held", "B", ["due"], :command, {:lock, []}, "claim")
+      ])
+
+    assert AuthorityOracle.judge(history) == %{
+             faults: %{
+               "early" => MapSet.new([:premature_succession]),
+               "refused" => MapSet.new([:invalid_capability, :not_holder])
+             },
+             holder: "B"
+           }
   end
 
   # --- properties ----------------------------------------------------------
