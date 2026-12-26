@@ -55,15 +55,6 @@
   },
   {
     "tool": "cargo",
-    "lockfile": "clients/lattice-mobile-core/native/Cargo.lock",
-    "id": "RUSTSEC-2026-0459",
-    "package": "libsqlite3-sys",
-    "added": "2026-12-24",
-    "review_by": "2027-03-24",
-    "reason": "no release compatible with the current requirement fixes it"
-  },
-  {
-    "tool": "cargo",
     "lockfile": "clients/township-tauri-shell/src-tauri/Cargo.lock",
     "id": "RUSTSEC-2026-0459",
     "package": "libsqlite3-sys",
