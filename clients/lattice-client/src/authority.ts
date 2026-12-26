@@ -14,7 +14,8 @@ import { carrierOpsToSemanticOps, decodeCarrierOpFrame } from "./carrier";
 import { decodeCatalogCarrierOpFrame } from "./treehouse_catalog_frame_reader";
 import { tickBigInt } from "./uint64";
 import type { CarrierOpFrame } from "./carrier";
-import { ancestors, canonicalOrder, index } from "./dag";
+import { canonicalOrder, index } from "./dag";
+import { pastView } from "./reach";
 import type {
   AuthorityDelegationEvidence,
   AuthorityEvidence,
@@ -397,7 +398,7 @@ export function analyzeAuthority(
         // last-active tick, and only when the author holds the role at its deps.
         const heartbeat = op.authority;
         const state = states.get(heartbeat.role) ?? emptyRoleState();
-        const anc = ancestors(op.id, byId as Map<string, Op>, ancCache);
+        const anc = pastView(op.id, byId as Map<string, Op>, ancCache);
         const holderAtDeps = [...state.acquires]
           .reverse()
           .find((acquire) => anc.has(acquire.opId))?.holder;
@@ -531,7 +532,10 @@ function continuationContext(replica: string | undefined, ordered: readonly Op[]
   return {family, pins, delegations, beacons};
 }
 
-function continuationPin(ctx: ContinuationContext, visible: ReadonlySet<string>): ContinuationPin | undefined {
+/** An op's causal past, asked only for membership. */
+type Past = Pick<Set<string>, "has">;
+
+function continuationPin(ctx: ContinuationContext, visible: Past): ContinuationPin | undefined {
   return [...ctx.pins].reverse().find((pin) => visible.has(pin.opId));
 }
 
@@ -539,7 +543,7 @@ type ContinuationClaimResult = {ok: true; claim: ContinuationClaim; profile: Con
   {ok: false; reason: string};
 
 function continuationExpectedClaim(op: Op, role: string, d: AuthorityDelegationEvidence,
-  acquires: readonly HonoredAcquire[], ctx: ContinuationContext, visible: ReadonlySet<string>,
+  acquires: readonly HonoredAcquire[], ctx: ContinuationContext, visible: Past,
   byId: ReadonlyMap<string, Op>): ContinuationClaimResult {
   const pin = continuationPin(ctx, visible);
   if (pin === undefined) return {ok: false, reason: "continuation_not_configured"};
@@ -587,7 +591,7 @@ function continuationRejectionReason(op: Op, evidence: Extract<AuthorityEvidence
   const expiry = evidence.delegation.expiresEpoch;
   if (cert === null || expiry !== undefined && (!Number.isSafeInteger(expiry) || expiry < 0)) return "malformed_term";
   const expected = continuationExpectedClaim(op, evidence.role, evidence.delegation, state.acquires,
-    ctx, ancestors(op.id, byId as Map<string, Op>, ancCache), byId);
+    ctx, pastView(op.id, byId as Map<string, Op>, ancCache), byId);
   if (!expected.ok) return expected.reason;
   if (cert.claim.epoch !== expected.claim.epoch || JSON.stringify(cert.claim.epochBasis) !== JSON.stringify(expected.claim.epochBasis)) return "invalid_continuation_epoch";
   const leaseReason = continuationLeaseReason(evidence.delegation, expected.claim.epoch, expected.profile.maxLeaseEpochs);
@@ -831,7 +835,7 @@ function authorityWriteHonored(
         delegation,
         delegations,
         honoredSuccessionIntroductions,
-        ancestors(op.id, byId as Map<string, Op>, revocationAncestors),
+        pastView(op.id, byId as Map<string, Op>, revocationAncestors),
         op.field,
         byId,
       )) ||
@@ -856,7 +860,7 @@ function authorityWriteHonored(
   }
 
   if (evidence.type === "transfer" && evidence.role === op.field) {
-    const visible = ancestors(op.id, byId as Map<string, Op>, revocationAncestors);
+    const visible = pastView(op.id, byId as Map<string, Op>, revocationAncestors);
     const predecessor = [...state.acquires]
       .reverse()
       .find((acquire) => visible.has(acquire.opId));
@@ -934,7 +938,7 @@ function authorityWriteRejectionReason(
         delegation,
         delegations,
         honoredSuccessionIntroductions,
-        ancestors(op.id, byId as Map<string, Op>, revocationAncestors),
+        pastView(op.id, byId as Map<string, Op>, revocationAncestors),
         op.field,
         byId,
       )) ||
@@ -948,7 +952,7 @@ function authorityWriteRejectionReason(
     return "revoked_capability";
   }
 
-  const visible = ancestors(op.id, byId as Map<string, Op>, revocationAncestors);
+  const visible = pastView(op.id, byId as Map<string, Op>, revocationAncestors);
   const holderAtDeps = [...state.acquires]
     .reverse()
     .find((acquire) => visible.has(acquire.opId))?.holder;
@@ -1000,7 +1004,7 @@ function successionRejectionReason(
     return "invalid_recovery_policy";
   }
 
-  const visible = ancestors(op.id, byId as Map<string, Op>, revocationAncestors);
+  const visible = pastView(op.id, byId as Map<string, Op>, revocationAncestors);
   if (evidence.proof.mode === "legacy") {
     if (policy.mode === "invalid" && policy.shape === "unarmed") return "invalid_succession";
     if (policy.mode === "invalid" && policy.shape === "malformed_recovery") {
@@ -1616,7 +1620,7 @@ function candidateDelegationActivated(
   delegation: AuthorityDelegationEvidence,
   delegations: ReadonlyMap<string, AuthorityDelegationRecord>,
   honoredSuccessionIntroductions: ReadonlyMap<string, readonly string[]>,
-  visible: ReadonlySet<string>,
+  visible: Past,
   role: string,
   byId: ReadonlyMap<string, Op>,
 ): boolean {
@@ -1807,7 +1811,7 @@ function collectBeacons(
     const evidence = op.authority;
     if (op.kind !== "authority" || evidence?.type !== "beacon") continue;
 
-    const anc = ancestors(op.id, byId, ancCache);
+    const anc = pastView(op.id, byId, ancCache);
     let priorMax = -1n;
     for (const beacon of validBeacons) {
       const epoch = BigInt(beacon.epoch);
