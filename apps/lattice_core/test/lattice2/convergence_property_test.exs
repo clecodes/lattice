@@ -55,7 +55,10 @@ defmodule Lattice2.ConvergencePropertyTest do
 
   # --- interpreter ---------------------------------------------------------
 
-  defp base_sim(seed) do
+  defp base_sim(seed), do: seed |> bootstrap() |> Sim.sync_all()
+
+  # The creator and its two grants, before any sync has carried them anywhere.
+  defp bootstrap(seed) do
     sim = Sim.new(Thread, @replica, @realms, seed: seed)
 
     {sim, _g} =
@@ -63,17 +66,19 @@ defmodule Lattice2.ConvergencePropertyTest do
 
     {sim, _} = Sim.grant(sim, "r0", "r1", ops: [:post, :set_title, :join, :leave])
     {sim, _} = Sim.grant(sim, "r0", "r2", ops: [:post, :set_title, :join, :leave])
-    Sim.sync_all(sim)
+    sim
   end
 
   defp run(actions, seed), do: actions |> run_authored(seed) |> elem(0)
 
   # Also every op any realm authored, recorded before sync can move (or lose) it.
   defp run_authored(actions, seed) do
-    sim = base_sim(seed)
+    boot = bootstrap(seed)
+    authored = all_ops(boot)
+    sim = Sim.sync_all(boot)
 
     {sim, _tick, authored} =
-      Enum.reduce(actions, {sim, 1, all_ops(sim)}, fn action, {sim, t, authored} ->
+      Enum.reduce(actions, {sim, 1, authored}, fn action, {sim, t, authored} ->
         {sim, t} = apply_action(action, {sim, t})
         {sim, t, if(authoring?(action), do: Map.merge(authored, all_ops(sim)), else: authored)}
       end)
