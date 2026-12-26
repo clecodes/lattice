@@ -10,18 +10,22 @@ defmodule Township.ExportVectorsTest do
     {"township_capability_role_not_granted", "role_not_granted"}
   ]
 
-  test "lattice.export_vectors pins capability and revocation decisions to the BEAM oracle" do
+  # One export for the whole file: every test below only reads the output.
+  setup_all do
     out_dir =
-      Path.join(
-        System.tmp_dir!(),
-        "lattice_capability_vectors_#{System.unique_integer([:positive])}"
-      )
+      Path.join(System.tmp_dir!(), "lattice_vectors_#{System.unique_integer([:positive])}")
 
     on_exit(fn -> File.rm_rf(out_dir) end)
 
     Mix.Task.clear()
     assert :ok = Mix.Task.run("lattice.export_vectors", ["--out", out_dir])
 
+    %{out_dir: out_dir}
+  end
+
+  test "lattice.export_vectors pins capability and revocation decisions to the BEAM oracle", %{
+    out_dir: out_dir
+  } do
     for {scenario, reason} <- @single_capability_cases do
       vector = read_vector!(out_dir, scenario)
 
@@ -160,15 +164,9 @@ defmodule Township.ExportVectorsTest do
     assert unauthorized_evidence["honoredPost"] in unauthorized_expected["state"]["posts"]
   end
 
-  test "lattice.export_vectors writes a Sim-generated Township conformance vector" do
-    out_dir =
-      Path.join(System.tmp_dir!(), "lattice_vectors_#{System.unique_integer([:positive])}")
-
-    on_exit(fn -> File.rm_rf(out_dir) end)
-
-    Mix.Task.clear()
-    assert :ok = Mix.Task.run("lattice.export_vectors", ["--out", out_dir])
-
+  test "lattice.export_vectors writes a Sim-generated Township conformance vector", %{
+    out_dir: out_dir
+  } do
     assert File.exists?(Path.join(out_dir, "township_join_w0.json"))
     assert File.exists?(Path.join(out_dir, "township_succession_w3.json"))
     assert File.exists?(Path.join(out_dir, "township_carrier_w1.json"))
@@ -222,18 +220,9 @@ defmodule Township.ExportVectorsTest do
              vector["perspectives"]
   end
 
-  test "lattice.export_vectors pins an unproven author-asserted succession tick" do
-    out_dir =
-      Path.join(
-        System.tmp_dir!(),
-        "lattice_unproven_tick_vectors_#{System.unique_integer([:positive])}"
-      )
-
-    on_exit(fn -> File.rm_rf(out_dir) end)
-
-    Mix.Task.clear()
-    assert :ok = Mix.Task.run("lattice.export_vectors", ["--out", out_dir])
-
+  test "lattice.export_vectors pins an unproven author-asserted succession tick", %{
+    out_dir: out_dir
+  } do
     vector_path = Path.join(out_dir, "township_succession_unproven_tick.json")
     assert File.exists?(vector_path)
 
@@ -258,18 +247,7 @@ defmodule Township.ExportVectorsTest do
            end)
   end
 
-  test "lattice.export_vectors pins witnessed recovery to the BEAM oracle" do
-    out_dir =
-      Path.join(
-        System.tmp_dir!(),
-        "lattice_witnessed_recovery_vectors_#{System.unique_integer([:positive])}"
-      )
-
-    on_exit(fn -> File.rm_rf(out_dir) end)
-
-    Mix.Task.clear()
-    assert :ok = Mix.Task.run("lattice.export_vectors", ["--out", out_dir])
-
+  test "lattice.export_vectors pins witnessed recovery to the BEAM oracle", %{out_dir: out_dir} do
     vector_path = Path.join(out_dir, "township_succession_witnessed_recovery.json")
     assert File.exists?(vector_path)
 
@@ -358,18 +336,8 @@ defmodule Township.ExportVectorsTest do
              ])
   end
 
-  test "lattice.export_vectors pins valid-genesis holder and policy projection to the BEAM oracle" do
-    out_dir =
-      Path.join(
-        System.tmp_dir!(),
-        "lattice_genesis_projection_vectors_#{System.unique_integer([:positive])}"
-      )
-
-    on_exit(fn -> File.rm_rf(out_dir) end)
-
-    Mix.Task.clear()
-    assert :ok = Mix.Task.run("lattice.export_vectors", ["--out", out_dir])
-
+  test "lattice.export_vectors pins valid-genesis holder and policy projection to the BEAM oracle",
+       %{out_dir: out_dir} do
     vector = read_vector!(out_dir, "township_genesis_projection_parity")
 
     assert vector["generatedBy"] == "Lattice.Sim"
@@ -429,18 +397,7 @@ defmodule Township.ExportVectorsTest do
     assert vector["expectAtFullFrontier"]["winners"]["clerk"] == second_genesis_id
   end
 
-  test "lattice.export_vectors isolates an impostor genesis that Sim rejects" do
-    out_dir =
-      Path.join(
-        System.tmp_dir!(),
-        "lattice_forged_root_vectors_#{System.unique_integer([:positive])}"
-      )
-
-    on_exit(fn -> File.rm_rf(out_dir) end)
-
-    Mix.Task.clear()
-    assert :ok = Mix.Task.run("lattice.export_vectors", ["--out", out_dir])
-
+  test "lattice.export_vectors isolates an impostor genesis that Sim rejects", %{out_dir: out_dir} do
     vector =
       out_dir
       |> Path.join("township_authority_forged_root.json")
@@ -480,18 +437,9 @@ defmodule Township.ExportVectorsTest do
     assert [impostor_genesis_id, "impostor_genesis"] in expected["authorityQuarantine"]
   end
 
-  test "lattice.export_vectors isolates an embedded-replica root bypass that Sim rejects" do
-    out_dir =
-      Path.join(
-        System.tmp_dir!(),
-        "lattice_embedded_replica_vectors_#{System.unique_integer([:positive])}"
-      )
-
-    on_exit(fn -> File.rm_rf(out_dir) end)
-
-    Mix.Task.clear()
-    assert :ok = Mix.Task.run("lattice.export_vectors", ["--out", out_dir])
-
+  test "lattice.export_vectors isolates an embedded-replica root bypass that Sim rejects", %{
+    out_dir: out_dir
+  } do
     vector =
       out_dir
       |> Path.join("township_authority_embedded_replica_bypass.json")
@@ -537,18 +485,9 @@ defmodule Township.ExportVectorsTest do
     assert [impostor_genesis_id, "wrong_replica"] in expected["authorityQuarantine"]
   end
 
-  test "lattice.export_vectors isolates a forged delegation id that Sim rejects" do
-    out_dir =
-      Path.join(
-        System.tmp_dir!(),
-        "lattice_forged_delegation_id_vectors_#{System.unique_integer([:positive])}"
-      )
-
-    on_exit(fn -> File.rm_rf(out_dir) end)
-
-    Mix.Task.clear()
-    assert :ok = Mix.Task.run("lattice.export_vectors", ["--out", out_dir])
-
+  test "lattice.export_vectors isolates a forged delegation id that Sim rejects", %{
+    out_dir: out_dir
+  } do
     vector =
       out_dir
       |> Path.join("township_authority_forged_delegation_id.json")
@@ -596,18 +535,9 @@ defmodule Township.ExportVectorsTest do
     assert [forged_genesis_id, "bad_delegation_sig"] in expected["authorityQuarantine"]
   end
 
-  test "lattice.export_vectors isolates a forged delegation signature that Sim rejects" do
-    out_dir =
-      Path.join(
-        System.tmp_dir!(),
-        "lattice_forged_delegation_sig_vectors_#{System.unique_integer([:positive])}"
-      )
-
-    on_exit(fn -> File.rm_rf(out_dir) end)
-
-    Mix.Task.clear()
-    assert :ok = Mix.Task.run("lattice.export_vectors", ["--out", out_dir])
-
+  test "lattice.export_vectors isolates a forged delegation signature that Sim rejects", %{
+    out_dir: out_dir
+  } do
     vector =
       out_dir
       |> Path.join("township_authority_forged_delegation_sig.json")
@@ -655,18 +585,8 @@ defmodule Township.ExportVectorsTest do
     assert [forged_genesis_id, "bad_delegation_sig"] in expected["authorityQuarantine"]
   end
 
-  test "lattice.export_vectors keeps an early same-id forgery from poisoning a valid delegation" do
-    out_dir =
-      Path.join(
-        System.tmp_dir!(),
-        "lattice_delegation_id_collision_vectors_#{System.unique_integer([:positive])}"
-      )
-
-    on_exit(fn -> File.rm_rf(out_dir) end)
-
-    Mix.Task.clear()
-    assert :ok = Mix.Task.run("lattice.export_vectors", ["--out", out_dir])
-
+  test "lattice.export_vectors keeps an early same-id forgery from poisoning a valid delegation",
+       %{out_dir: out_dir} do
     vector =
       out_dir
       |> Path.join("township_authority_delegation_id_collision.json")
@@ -722,18 +642,9 @@ defmodule Township.ExportVectorsTest do
     assert expected["winners"]["clerk"] == pristine_genesis_id
   end
 
-  test "lattice.export_vectors refuses a forged transfer at the delegation gate" do
-    out_dir =
-      Path.join(
-        System.tmp_dir!(),
-        "lattice_forged_transfer_vectors_#{System.unique_integer([:positive])}"
-      )
-
-    on_exit(fn -> File.rm_rf(out_dir) end)
-
-    Mix.Task.clear()
-    assert :ok = Mix.Task.run("lattice.export_vectors", ["--out", out_dir])
-
+  test "lattice.export_vectors refuses a forged transfer at the delegation gate", %{
+    out_dir: out_dir
+  } do
     vector =
       out_dir
       |> Path.join("township_authority_forged_transfer.json")
@@ -774,18 +685,9 @@ defmodule Township.ExportVectorsTest do
     assert expected["winners"]["clerk_locked"] == clerk_command["id"]
   end
 
-  test "lattice.export_vectors pins an equivocating double transfer to the Sim oracle" do
-    out_dir =
-      Path.join(
-        System.tmp_dir!(),
-        "lattice_double_transfer_vectors_#{System.unique_integer([:positive])}"
-      )
-
-    on_exit(fn -> File.rm_rf(out_dir) end)
-
-    Mix.Task.clear()
-    assert :ok = Mix.Task.run("lattice.export_vectors", ["--out", out_dir])
-
+  test "lattice.export_vectors pins an equivocating double transfer to the Sim oracle", %{
+    out_dir: out_dir
+  } do
     vector =
       out_dir
       |> Path.join("township_authority_double_transfer.json")
@@ -818,18 +720,9 @@ defmodule Township.ExportVectorsTest do
     assert expected["winners"]["clerk"] == first_transfer["id"]
   end
 
-  test "lattice.export_vectors pins an unattenuated transfer refusal to the Sim oracle" do
-    out_dir =
-      Path.join(
-        System.tmp_dir!(),
-        "lattice_unattenuated_transfer_vectors_#{System.unique_integer([:positive])}"
-      )
-
-    on_exit(fn -> File.rm_rf(out_dir) end)
-
-    Mix.Task.clear()
-    assert :ok = Mix.Task.run("lattice.export_vectors", ["--out", out_dir])
-
+  test "lattice.export_vectors pins an unattenuated transfer refusal to the Sim oracle", %{
+    out_dir: out_dir
+  } do
     vector =
       out_dir
       |> Path.join("township_authority_unattenuated_transfer.json")
@@ -853,18 +746,9 @@ defmodule Township.ExportVectorsTest do
     assert expected["winners"]["clerk"] == genesis["id"]
   end
 
-  test "lattice.export_vectors pins concurrent-append causal order to {height, op_id}" do
-    out_dir =
-      Path.join(
-        System.tmp_dir!(),
-        "lattice_causal_order_vectors_#{System.unique_integer([:positive])}"
-      )
-
-    on_exit(fn -> File.rm_rf(out_dir) end)
-
-    Mix.Task.clear()
-    assert :ok = Mix.Task.run("lattice.export_vectors", ["--out", out_dir])
-
+  test "lattice.export_vectors pins concurrent-append causal order to {height, op_id}", %{
+    out_dir: out_dir
+  } do
     vector =
       out_dir
       |> Path.join("township_causal_list_partition.json")
@@ -903,18 +787,9 @@ defmodule Township.ExportVectorsTest do
            ]
   end
 
-  test "lattice.export_vectors pins the dangling-dependency height base on a pruned log" do
-    out_dir =
-      Path.join(
-        System.tmp_dir!(),
-        "lattice_partial_log_vectors_#{System.unique_integer([:positive])}"
-      )
-
-    on_exit(fn -> File.rm_rf(out_dir) end)
-
-    Mix.Task.clear()
-    assert :ok = Mix.Task.run("lattice.export_vectors", ["--out", out_dir])
-
+  test "lattice.export_vectors pins the dangling-dependency height base on a pruned log", %{
+    out_dir: out_dir
+  } do
     vector =
       out_dir
       |> Path.join("township_partial_log_lww.json")
@@ -946,18 +821,9 @@ defmodule Township.ExportVectorsTest do
     assert expected["winners"]["summary"] == root_branch["id"]
   end
 
-  test "lattice.export_vectors writes a real-carrier Township W1 vector for the TS client" do
-    out_dir =
-      Path.join(
-        System.tmp_dir!(),
-        "lattice_carrier_vectors_#{System.unique_integer([:positive])}"
-      )
-
-    on_exit(fn -> File.rm_rf(out_dir) end)
-
-    Mix.Task.clear()
-    assert :ok = Mix.Task.run("lattice.export_vectors", ["--out", out_dir])
-
+  test "lattice.export_vectors writes a real-carrier Township W1 vector for the TS client", %{
+    out_dir: out_dir
+  } do
     vector_path = Path.join(out_dir, "township_carrier_w1.json")
     assert File.exists?(vector_path)
 
