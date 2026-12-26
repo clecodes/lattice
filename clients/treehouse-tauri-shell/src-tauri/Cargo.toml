@@ -21,7 +21,7 @@ sha2 = "0.10.9"
 tauri = { version = "2.11.5", features = [] }
 [target.'cfg(target_os = "android")'.dependencies]
 android-native-keyring-store = "=1.0.0"
-keyring-core = "=1.0.0"
+keyring-core = "=1.1.0"
 [build-dependencies]
 tauri-build = { version = "2.6.3", features = [] }
 [dev-dependencies]
