@@ -2,6 +2,7 @@ defmodule Lattice.Treehouse.ContractTest do
   use ExUnit.Case, async: true
 
   @moduletag :treehouse_contract
+  @moduletag :prose_pin
 
   @repo_root Path.expand("../../../..", __DIR__)
 

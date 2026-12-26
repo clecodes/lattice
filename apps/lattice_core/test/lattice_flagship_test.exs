@@ -6,6 +6,7 @@ defmodule LatticeCore.FlagshipTest do
     :ok
   end
 
+  @tag :prose_pin
   test "flagship story proves allowed purchase and denied overreach without delivery" do
     assert {:ok, snapshot} = Lattice.Flagship.connect()
     assert step_status(snapshot, :connect) == "done"
