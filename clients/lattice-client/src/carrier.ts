@@ -1609,8 +1609,17 @@ export function carrierOpToSemanticOp(
   let cap: string | null;
   let structuralError: "malformed_term" | undefined;
   let authorityInputReason: Op["authorityInputReason"];
+  // Row 213: a term outside the grammar refuses the frame, as on BEAM. The catch below keeps
+  // only what the judge holds against one op.
+  let body: DecodedTerm;
+  let capTerm: DecodedTerm;
   try {
-    const body = decodeCarrierTerm(op.body);
+    body = decodeCarrierTerm(op.body);
+    capTerm = decodeCarrierTerm(op.cap);
+  } catch {
+    throw new Error("malformed carrier op");
+  }
+  try {
     if (continuationOutsideSucceedShape(op.kind, op.body)) {
       const family = continuationFamily(op.replica);
       authorityInputReason = family === "legacy" ? "unauthorized_continuation" :
@@ -1619,7 +1628,7 @@ export function carrierOpToSemanticOp(
     } else {
       payload = payloadFromBody(op.kind, body, realmByPubkey, op.body, commandDecoders);
     }
-    cap = capabilityId(decodeCarrierTerm(op.cap));
+    cap = capabilityId(capTerm);
   } catch {
     payload = neutralPayload("malformed_term");
     cap = null;

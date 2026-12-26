@@ -474,6 +474,7 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       township_beacon_witnessed_high_integer_metadata(),
       township_wire_malformed_atom_refusal(),
       township_wire_delegation_shape_refusal(),
+      township_wire_malformed_term_refusal(),
       township_wire_noncanonical_integer_refusal(),
       township_wire_depth_refusal(),
       township_wire_high_ticks(),
@@ -4685,6 +4686,81 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       "case" => "wire_delegation_shape_refusal",
       "honoredOperationId" => post.id,
       "wireCases" => cases ++ controls
+    })
+  end
+
+  # Row 213: a term outside the grammar refuses the whole batch on the BEAM, on the strict
+  # reader and on direct ingest alike.
+  defp township_wire_malformed_term_refusal do
+    {sim, log, post, _, good} = wire_posted_sim("wire-malformed-term")
+
+    ["tuple", [_, ["delegation", d]]] =
+      log
+      |> Log.topo_ops()
+      |> Enum.find(&match?({:grant, _}, &1.body))
+      |> carrier_frame()
+      |> Map.fetch!("body")
+
+    positions = [
+      {"body argument", &Map.put(good, "body", ["tuple", [["atom", "post"], ["list", [&1]]]])},
+      {"cap", &Map.put(good, "cap", &1)}
+    ]
+
+    text = ["bin", Base.encode64("x")]
+
+    terms =
+      [
+        {"nil extra element", ["nil", 1]},
+        {"bool extra element", ["bool", true, 1]},
+        {"int extra element", ["int", 1, 1]},
+        {"bin extra element", text ++ [1]},
+        {"list extra element", ["list", [], 1]},
+        {"tuple extra element", ["tuple", [], 1]},
+        {"map extra element", ["map", [], 1]},
+        {"mapset extra element", ["mapset", [], 1]},
+        {"delegation extra element", ["delegation", d, 1]},
+        {"delegation ops missing", ["delegation", Map.delete(d, "ops")]},
+        {"delegation roles missing", ["delegation", Map.delete(d, "roles")]},
+        {"delegation live missing", ["delegation", Map.delete(d, "live")]},
+        {"delegation live text", ["delegation", Map.put(d, "live", "true")]},
+        {"delegation parent_id missing", ["delegation", Map.delete(d, "parent_id")]},
+        {"unknown tag", ["zzz", 1]},
+        {"empty term", []},
+        {"bin not base64", ["bin", "%%%"]},
+        {"int negative", ["int", -1]},
+        {"int leading zero", ["int", "09007199254740992"]}
+      ]
+
+    refusals =
+      for {position, frame} <- positions, {label, term} <- terms do
+        wire_case("#{position} #{label}", position, "malformed_op", "refuse", [
+          frame.(term),
+          good
+        ])
+      end
+
+    ordering =
+      wire_case("unknown tag after good op", "cap", "malformed_op", "refuse", [
+        good,
+        Map.put(good, "cap", ["zzz", 1])
+      ])
+
+    controls =
+      for {name, frame} <- [
+            {"good frame", good},
+            {"cap bare atom", Map.put(good, "cap", ["atom", "post"])},
+            {"argument bare atom",
+             Map.put(good, "body", ["tuple", [["atom", "post"], ["list", [["atom", "post"]]]]])},
+            {"delegation unknown key",
+             Map.put(good, "cap", ["delegation", Map.put(d, "extra", 1)])}
+          ] do
+        wire_case(name, "control", "admit", "admit", [frame, good])
+      end
+
+    capability_scenario_with_canonical_ops("township_wire_malformed_term_refusal", sim, log, %{
+      "case" => "wire_malformed_term_refusal",
+      "honoredOperationId" => post.id,
+      "wireCases" => refusals ++ [ordering] ++ controls
     })
   end
 
