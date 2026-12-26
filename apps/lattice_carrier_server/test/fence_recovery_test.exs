@@ -337,6 +337,29 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
   end
 
   @tag :tmp_dir
+  test "an unreadable disk fences without being reported as diverged", %{tmp_dir: dir} do
+    {holder, path, author} = holder(dir, gate!())
+    served = File.read!(path)
+    mine = op(author, "mine")
+    File.rm!(path)
+    File.mkdir!(path)
+
+    assert {:error, {:persistence_failed, :durability_unsupported}} =
+             Holder.relay(holder, "author", mine)
+
+    assert {:error, :persistence_ambiguous} = Holder.ready?(holder)
+
+    :ok =
+      LatticeCarrierServer.Durability.with_target_lock(path, fn ->
+        File.rmdir!(path)
+        File.write!(path, served)
+      end)
+
+    await_ready(holder)
+    assert {:ok, %{accepted: [_]}} = Holder.relay(holder, "author", mine)
+  end
+
+  @tag :tmp_dir
   test "a subscriber hears once of an operation adopted by recovery", %{tmp_dir: dir} do
     {holder, _path, author} = holder(dir, gate!())
     {:ok, _} = Holder.subscribe(holder, self())

@@ -1053,6 +1053,9 @@ defmodule LatticeCarrierServer.Holder do
        when reason in [:persistence_ambiguous, :disk_history_diverged],
        do: {:reply, {:error, {:persistence_failed, reason}}, fence(state)}
 
+  defp persistence_refusal({__MODULE__, :disk_unreadable}, :unchanged, _log, state),
+    do: {:reply, {:error, {:persistence_failed, :durability_unsupported}}, fence(state)}
+
   defp persistence_refusal(reason, :unchanged, _log, state),
     do: {:reply, {:error, {:persistence_failed, reason}}, state}
 
@@ -1081,10 +1084,13 @@ defmodule LatticeCarrierServer.Holder do
   # Compare exact deterministic dump bytes before replacement. This is linear
   # serialization/IO, not a cryptographic replay on every participant relay.
   # Read at most the expected dump length plus one byte, including corrupt files.
+  # An unreadable file is not a diverged one. The tag keeps it apart from an
+  # adapter error of the same name.
   defp disk_matches(path, log) do
     case compare_disk(path, log) do
       :ok -> :ok
-      {:error, _reason} -> {:error, :disk_history_diverged}
+      {:error, :mismatch} -> {:error, :disk_history_diverged}
+      {:error, {:unreadable, _reason}} -> {:error, {__MODULE__, :disk_unreadable}}
     end
   end
 
