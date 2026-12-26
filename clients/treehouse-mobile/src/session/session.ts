@@ -319,7 +319,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
           verifier,
         );
         if (at !== generation) throw new Error("session_closed");
-        // Frames are only ever added: a count that grew means the set just checked is not the one to be held.
+        // Frames are only ever added: a higher count means more were saved during the check, so check them too.
         if (heldFrames() !== checked) continue;
         if (!verdict.ok) throw new Error(verdict.reason);
         return store.mergeSync(replica, pulled, acked);

@@ -210,8 +210,9 @@ Newest first.
   whole history on open was one JS task. It now waits on a 0 ms timer once about 16 ms have passed. Verdicts are the
   same.
 - Other work can now run during a check, so a pull merge re-checks after it: a close (also with a reopen) writes
-  nothing, and frames added meanwhile (a post, another merge) are checked together with the pulled ones before the
-  write. A merge still commits when the app goes to the background, as before.
+  nothing, and frames saved meanwhile (a post, another merge) are checked together with the pulled ones before the
+  write. A post still being saved when the check ends is not part of it (the old code had a similar window). Each
+  save during a check repeats the check. A merge still commits when the app goes to the background, as before.
 - Node 22 user CPU, Hermes hash shape, cold check: longest block about 560 ms to 20 ms at 300 posts and about
   3.3 s to 80 ms at 2,000. Total CPU about the same. The warm check (pull) is mostly unchanged, and the judge after
   the frames is still one block. New `test/core/verify_yield.test.mts`. `tsc --noEmit` clean; `npm test` 620/620. Core only: not run on Hermes or a device,
