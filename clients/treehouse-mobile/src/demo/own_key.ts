@@ -39,7 +39,7 @@ export function routesOnOrigin(origin: string, routes: readonly { url: string }[
 
 /**
  * The host, or null when there is none or when the authority (from `://` to the first `/`, `?` or `#`) holds `@` or
- * `\\`: a parser that reads either as userinfo, or `\\` as a path start, would see another host.
+ * `\`: a parser that reads either as userinfo, or `\` as a path start, would see another host.
  */
 function hostOf(url: string): string | null {
   const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(url.trim())?.[1];

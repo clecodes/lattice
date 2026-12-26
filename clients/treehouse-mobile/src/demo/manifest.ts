@@ -1,6 +1,6 @@
 import type { CarrierRoute } from "@treetopdevs/lattice-shell-kit";
-import { boundedText, releaseBody } from "./admission";
-import type { FetchLike } from "./admission";
+import { boundedText, releaseBody, utf8Bytes } from "./admission";
+import type { FetchLike, FetchReply } from "./admission";
 import { routesOnOrigin } from "./own_key";
 import { sessionRouteValidators, SPACE_PREFIX, THREAD_PREFIX } from "../session/route_validators";
 
@@ -66,6 +66,92 @@ export const MAX_MANIFEST_BYTES = 262_144;
 /** A seed reply is a realm and 64 hex characters. */
 export const MAX_SEED_BYTES = 4_096;
 
+/** The part of XMLHttpRequest the capped reader uses (no DOM lib). `responseType` stays unset, so the reply is text. */
+interface XhrLike {
+  readonly readyState: number;
+  readonly status: number;
+  readonly responseText: string;
+  open(method: string, url: string): void;
+  setRequestHeader(name: string, value: string): void;
+  getResponseHeader(name: string): string | null;
+  send(): void;
+  abort(): void;
+  onreadystatechange: (() => void) | null;
+  onprogress: ((event: { loaded: number }) => void) | null;
+  onload: (() => void) | null;
+  onerror: (() => void) | null;
+  onabort: (() => void) | null;
+  ontimeout: (() => void) | null;
+}
+
+const HEADERS_RECEIVED = 2;
+
+/**
+ * A GET over XMLHttpRequest that stops a download while it arrives (row 732): React Native reports progress and
+ * aborts, where a fetch without a body stream only hands over the whole text. It rejects `too_large` at an announced
+ * length over `maxBytes`, or at the first progress event past it: the received text is counted in UTF-8 bytes too,
+ * because Android reports a `loaded` that does not grow. A non-2xx body is not read. Handlers are set before send():
+ * React Native asks for incremental data only then. Every outcome settles before abort(), which dispatches inline.
+ */
+function xhrFetch(maxBytes: number, Xhr: new () => XhrLike): FetchLike {
+  return (url, init) =>
+    new Promise<FetchReply>((resolve, reject) => {
+      const xhr = new Xhr();
+      let settled = false;
+      let counted = 0;
+      let bytes = 0;
+      const onSignal = () => stop("network");
+      const settle = (outcome: () => void) => {
+        if (settled) return;
+        settled = true;
+        init?.signal?.removeEventListener("abort", onSignal);
+        outcome();
+      };
+      const fail = (reason: "network" | "too_large") => settle(() => reject(new Error(reason)));
+      const stop = (reason: "network" | "too_large") => {
+        if (settled) return;
+        fail(reason);
+        xhr.abort();
+      };
+      const reply = (text: string): FetchReply => ({ status: xhr.status, headers: { get: (name) => xhr.getResponseHeader(name) }, text: async () => text, body: null });
+      xhr.onreadystatechange = () => {
+        if (settled || xhr.readyState !== HEADERS_RECEIVED) return;
+        if (xhr.status < 200 || xhr.status > 299) {
+          const refused = reply("");
+          settle(() => resolve(refused));
+          xhr.abort();
+          return;
+        }
+        const length = xhr.getResponseHeader("content-length")?.trim();
+        if (length !== undefined && /^\d+$/.test(length) && Number(length) > maxBytes) stop("too_large");
+      };
+      xhr.onprogress = (event) => {
+        if (settled) return;
+        const text = xhr.responseText;
+        bytes += utf8Bytes(text.slice(counted));
+        counted = text.length;
+        if (event.loaded > maxBytes || bytes > maxBytes) stop("too_large");
+      };
+      xhr.onload = () => {
+        if (settled) return;
+        const done = reply(xhr.responseText);
+        settle(() => resolve(done));
+      };
+      xhr.onerror = xhr.onabort = xhr.ontimeout = () => fail("network");
+      xhr.open("GET", url);
+      xhr.setRequestHeader("cache-control", "no-cache");
+      init?.signal?.addEventListener("abort", onSignal, { once: true });
+      xhr.send();
+    });
+}
+
+/** The injected fetch; else XMLHttpRequest where the runtime has it (the phone); else the global fetch (Node). */
+function cappedFetch(maxBytes: number, fetchImpl: FetchLike | undefined): FetchLike {
+  if (fetchImpl) return fetchImpl;
+  const Xhr = (globalThis as { XMLHttpRequest?: new () => XhrLike }).XMLHttpRequest;
+  return Xhr ? xhrFetch(maxBytes, Xhr) : (fetch as unknown as FetchLike);
+}
+
 /**
  * GET `url` and parse its JSON, with a timeout, a size bound and no cache. Resolves to `{ status }` for a
  * non-2xx reply; throws `Error(reason)` with reason `timeout`, `network`, `too_large` or `invalid_json`.
@@ -73,8 +159,9 @@ export const MAX_SEED_BYTES = 4_096;
 export async function fetchBoundedJson(
   url: string,
   maxBytes: number,
-  fetchImpl: FetchLike = fetch as unknown as FetchLike,
+  fetchImpl?: FetchLike,
 ): Promise<{ status: number } | { value: unknown }> {
+  const get = cappedFetch(maxBytes, fetchImpl);
   const abort = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -84,7 +171,7 @@ export async function fetchBoundedJson(
   // The race makes the timeout hold even for a fetch that ignores its abort signal.
   const expired = new Promise<never>((_, reject) => abort.signal.addEventListener("abort", () => reject(new Error("timeout")), { once: true }));
   const read = async (): Promise<{ status: number } | { value: unknown }> => {
-    const res = await fetchImpl(url, { cache: "no-store", signal: abort.signal });
+    const res = await get(url, { cache: "no-store", signal: abort.signal });
     if (res.status < 200 || res.status > 299) {
       // The body is not read: release a stream, without waiting on it (the abort in `finally` ends the request too).
       releaseBody(res);

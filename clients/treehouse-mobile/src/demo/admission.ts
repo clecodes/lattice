@@ -46,7 +46,7 @@ export interface FetchReply {
   status: number;
   headers: { get(name: string): string | null };
   text(): Promise<string>;
-  /** A body stream where the runtime has one (Node, browsers); React Native's fetch has none. */
+  /** A body stream where the runtime has one (Node, browsers, expo/fetch); React Native's own fetch has none. */
   body?: { getReader(): BodyReader } | null;
 }
 
@@ -69,14 +69,14 @@ export function utf8Bytes(text: string): number {
 
 /**
  * The reply text, read only up to `maxBytes` (MAX_REPLY_BYTES by default); null when it is larger, or when its size
- * cannot be bounded. With a body stream, reading stops past the bound. Without one (React Native), the text is read
- * only when a content-length within the bound announces it; no length is not read at all (fail closed: decided in
- * review round 2, so a relay or proxy that sends no length gives no demo access rather than an unbounded read),
- * unless `readUnannounced` is set. React Native's fetch (whatwg-fetch over XHR) resolves only after the whole body
- * has downloaded, so there this skips the copy into JS and the parse, not the download; the 10 s abort is the only
- * bound on the download itself. `readUnannounced` (the public-demo manifest and seed fetches, plan 693: a chunked
- * reply has no length) reads such a body and then bounds it. Text read without a stream is measured in UTF-8 bytes for
- * every reply (row 674).
+ * cannot be bounded. With a body stream, reading stops past the bound. Without one, the text is read only when a
+ * content-length within the bound announces it; no length is not read at all (fail closed: decided in review round 2,
+ * so a relay or proxy that sends no length gives no demo access rather than an unbounded read), unless
+ * `readUnannounced` is set. React Native's own fetch (whatwg-fetch over XHR) resolves only after the whole body has
+ * downloaded, so for an admit reply there this skips the copy and the parse, not the download; the 10 s abort is the
+ * only bound on that download. `readUnannounced` (the public-demo manifest and seed fetches, plan 693: a chunked reply
+ * has no length) reads such a body and then bounds it; on a phone those fetches also cap the download as it arrives
+ * (manifest.ts, row 732). Text read without a stream is measured in UTF-8 bytes for every reply (row 674).
  */
 export async function boundedText(res: FetchReply, maxBytes: number = MAX_REPLY_BYTES, readUnannounced = false): Promise<string | null> {
   const length = res.headers.get("content-length");
