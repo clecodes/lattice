@@ -36,6 +36,7 @@ jobs:
       mobile: ${{ steps.classify.outputs.mobile }}
       starter: ${{ steps.classify.outputs.starter }}
       native: ${{ steps.classify.outputs.native }}
+      prose_only: ${{ steps.classify.outputs.prose_only }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -49,7 +50,7 @@ jobs:
           HEAD: ${{ github.sha }}
         run: |
           set -euo pipefail
-          core=false; township=false; treehouse=false; legacy=false; mobile=false; starter=false; native=false; docs=false
+          core=false; township=false; treehouse=false; legacy=false; mobile=false; starter=false; native=false; docs=false; nested=false
           if [ "$EVENT" = "workflow_dispatch" ] || [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             core=true; township=true; treehouse=true; legacy=true; mobile=true; starter=true
           else
@@ -77,11 +78,15 @@ jobs:
                 apps/lattice_server/*|apps/lattice_demo/*|apps/lattice_stress/*|scripts/lattice_*|playwright.config.mjs|tests/*) legacy=true ;;
                 docs/android_pilot_*) township=true ;;
                 docs/township_*) township=true ;;
-                # Other prose: the tests that pin it run inside `unit`, which always runs, so no
-                # product or packaged job is needed. A document read by a product-gated step must
-                # be routed to that product above.
+                # Other prose: no product or packaged job is needed. A change that is only this runs
+                # just the prose pins in `unit` (prose_only below), so a document read by any other
+                # step must be routed to that product above.
                 # The HTML ledgers under plans/ are prose too.
-                docs/*|*.md|plans/*.html) docs=true ;;
+                docs/*|plans/*.md|plans/*.html) docs=true ;;
+                # Markdown in other folders starts no product job, but keeps the full `unit`: some
+                # checks read every file in a folder.
+                */*.md) docs=true; nested=true ;;
+                *.md) docs=true ;;
                 *) core=true ;;
               esac
             done < "$RUNNER_TEMP/changed-paths.txt"
@@ -90,8 +95,12 @@ jobs:
           if [ "$core" = true ]; then township=true; treehouse=true; legacy=true; mobile=true; starter=true; fi
           # The Treehouse native inputs, and through core every unrecognised path, run the matrix too.
           if [ "$treehouse" = true ]; then native=true; fi
-          for k in core township treehouse legacy mobile starter native; do echo "$k=${!k}" >> "$GITHUB_OUTPUT"; done
-          echo "core=$core township=$township treehouse=$treehouse legacy=$legacy mobile=$mobile starter=$starter native=$native docs=$docs"
+          # Every changed path was under docs/ or plans/, or was root markdown: an empty diff, a missing
+          # base or a dispatch leaves this false.
+          prose_only=false
+          if [ "$docs" = true ] && [ "$nested" = false ] && [[ "$core$township$treehouse$legacy$mobile$starter$native" != *true* ]]; then prose_only=true; fi
+          for k in core township treehouse legacy mobile starter native prose_only; do echo "$k=${!k}" >> "$GITHUB_OUTPUT"; done
+          echo "core=$core township=$township treehouse=$treehouse legacy=$legacy mobile=$mobile starter=$starter native=$native docs=$docs prose_only=$prose_only"
 
   verify:
     name: Verify flagship artifact
@@ -258,6 +267,7 @@ jobs:
             done
           done
       - name: Set up Node
+        if: needs.changes.outputs.prose_only != 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
@@ -269,6 +279,7 @@ jobs:
             clients/township-tauri-shell/package-lock.json
             clients/treehouse-tauri-shell/package-lock.json
       - name: Cache deps and _build
+        if: needs.changes.outputs.prose_only != 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
@@ -277,6 +288,7 @@ jobs:
           key: ${{ runner.os }}-mix-${{ hashFiles('mix.lock') }}
           restore-keys: ${{ runner.os }}-mix-
       - name: Cache Cargo dependencies and build
+        if: needs.changes.outputs.prose_only != 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
@@ -285,18 +297,44 @@ jobs:
             clients/township-tauri-shell/src-tauri/target
           key: ${{ runner.os }}-${{ runner.arch }}-township-tauri-${{ hashFiles('clients/lattice-mobile-core/native/Cargo.lock', 'clients/lattice-mobile-core/native/src/**/*.rs', 'clients/lattice-mobile-core/native/tests/**/*.rs', 'clients/township-tauri-shell/src-tauri/Cargo.lock', 'clients/township-tauri-shell/src-tauri/src/**/*.rs', 'clients/township-tauri-shell/src-tauri/tests/**/*.rs') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-township-tauri-
+      - name: Restore deps and _build (prose only)
+        # Restore without save: a prose run builds less than a full run and must not fill the cache key.
+        if: needs.changes.outputs.prose_only == 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            deps
+            _build
+          key: ${{ runner.os }}-mix-${{ hashFiles('mix.lock') }}
+          restore-keys: ${{ runner.os }}-mix-
       - name: Install dependencies
         run: mix deps.get
+      - name: Prose pins (prose only change)
+        # The only tests that read prose; flagship_routing.mjs fails when another reader appears.
+        # The tag selects just the prose tests, so no other app has to be compiled.
+        if: needs.changes.outputs.prose_only == 'true'
+        working-directory: apps/lattice_core
+        run: |
+          mix test --only prose_pin \
+            test/lattice_flagship_test.exs \
+            test/township/audit_bundle_test.exs \
+            test/township/read_model_test.exs \
+            test/treehouse/contract_test.exs \
+            test/treehouse/r13_lite_contract_test.exs
       - name: Check formatting
+        if: needs.changes.outputs.prose_only != 'true'
         run: mix format --check-formatted
       # Reciprocal Treehouse tests execute the real TS authoring/verification seam.
       - name: Install TS client dependencies
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-client
         run: npm ci
       - name: Build client before reciprocal preview test
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-client
         run: npm run build
       - name: Shared mobile signature and handoff contracts
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-mobile-core
         run: |
           npm ci
@@ -305,25 +343,33 @@ jobs:
       # Plan 186 / row 220: the shell kit has no build (exports point at .ts source) and its
       # lattice-client peer is not installed (legacy-peer-deps), so only typecheck and the boundary check run.
       - name: Install shell kit dependencies
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-shell-kit
         run: npm ci
       - name: Shell kit typecheck and boundary check
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-shell-kit
         run: npm run typecheck && npm run check
       - name: Install offline Treehouse preview dependencies
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/treehouse-tauri-shell
         run: npm ci
       - name: Offline Treehouse workflow, storage and product contracts
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/treehouse-tauri-shell
         run: npm test
       - name: Build offline Treehouse UI
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/treehouse-tauri-shell
         run: npm run build
       - name: Run full test suite
+        if: needs.changes.outputs.prose_only != 'true'
         run: mix test
       - name: Replacement demo, BEAM equals TS (row 528)
+        if: needs.changes.outputs.prose_only != 'true'
         run: MIX=mix scripts/treehouse_replacement_demo.sh
       - name: Regenerate TS oracle vectors
+        if: needs.changes.outputs.prose_only != 'true'
         # Run in :test env, not the default :dev env. A cache-restored _build/dev can
         # carry .beam mtimes newer than the freshly checked-out .ex sources, so Mix's
         # staleness check skips recompiling and this task silently runs stale code —
@@ -335,10 +381,12 @@ jobs:
           MIX_ENV=test mix run -e 'Lattice.ContinuationVectors.write("clients/lattice-client/test/vectors")'
           MIX_ENV=test mix run -e 'Treehouse.EnrollmentVectors.write("clients/lattice-client/test/vectors")'
       - name: Regenerate and verify TS-authored continuation operations
+        if: needs.changes.outputs.prose_only != 'true'
         run: |
           npm --prefix clients/lattice-client run continuation:vectors
           MIX_ENV=test mix test apps/lattice_core/test/treehouse/bounded_continuation_reciprocal_test.exs
       - name: Regenerate TS-authored vector writers
+        if: needs.changes.outputs.prose_only != 'true'
         # Five writers have committed outputs at their default paths, so the diff below covers them.
         # The cutoff and catalog writers have none, so they smoke-run into a scratch directory where
         # they cannot leave untracked files. Every writer asserts the wire vocabulary before writing.
@@ -354,6 +402,7 @@ jobs:
           npx tsx test/support/export_treehouse_catalog_cutoff.ts --with-member-continuity --out "$scratch/cutoff-mc.json"
           npx tsx test/support/export_member_continuity_catalog.ts --out "$scratch/catalog.json"
       - name: Committed oracle vectors and wire vocabulary match regeneration
+        if: needs.changes.outputs.prose_only != 'true'
         # wire_vocabulary.ts is generated by lattice.export_vectors from Lattice.Carrier.WireVocabulary,
         # so a vocabulary edit committed without the regenerated TypeScript list fails here.
         run: |
@@ -365,14 +414,19 @@ jobs:
             exit 1
           fi
       - name: Required aggregate result matrix
+        if: needs.changes.outputs.prose_only != 'true'
         run: node --test scripts/tests/required_job_results.mjs
       - name: TS client distribution guard regression
+        if: needs.changes.outputs.prose_only != 'true'
         run: node --test scripts/tests/client_dist_guard.mjs
       - name: Workflow secret boundary
+        if: needs.changes.outputs.prose_only != 'true'
         run: node --test scripts/tests/workflow_secret_boundary.mjs
       - name: CI routing contract
+        if: needs.changes.outputs.prose_only != 'true'
         run: node --test scripts/tests/flagship_routing.mjs
       - name: CI download retry contract
+        if: needs.changes.outputs.prose_only != 'true'
         run: node --test scripts/tests/ci_download_retries.mjs
       - name: Dependency audit contract
         run: node --test scripts/tests/dependency_audit.mjs
@@ -381,6 +435,7 @@ jobs:
         # edit committed without its rebuilt dist leaves them running the old code (c9a8748ec). The step
         # builds for itself rather than trusting an earlier build to have run, and from an empty dist,
         # because tsc never deletes outputs: a tracked file whose source is gone shows as a deletion.
+        if: needs.changes.outputs.prose_only != 'true'
         run: |
           rm -rf clients/lattice-client/dist
           npm --prefix clients/lattice-client run build
@@ -395,12 +450,15 @@ jobs:
             exit 1
           fi
       - name: Typecheck TS client
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-client
         run: npm run typecheck
       - name: TS client conformance
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-client
         run: npm run conformance
       - name: TS Treehouse catalog and profile observations
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-client
         run: |
           npm run catalog:bootstrap
@@ -411,38 +469,50 @@ jobs:
           npm run member:continuity
           npm run continuation:profile
       - name: Reciprocal continuity claim-shape refusals
+        if: needs.changes.outputs.prose_only != 'true'
         run: MIX_ENV=test mix run --no-compile --no-start clients/lattice-client/test/support/verify_member_continuity_claim_shape.exs clients/lattice-client/test/vectors/member_continuity_claim_shape/beam.json
       - name: TS Treehouse domain and authority review
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-client
         run: npm run treehouse
       - name: TS V-01 authority fail-closed guard
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-client
         run: npm run v01:guard
       - name: TS canonical op parity
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-client
         run: npm run canonical
       - name: TS Township authoring
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-client
         run: npm run township:authoring
       - name: TS Tauri bridge
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-client
         run: npm run tauri:bridge
       - name: TS carrier availability feed contract
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-client
         run: npm run carrier:feed
       - name: TS witnessed succession review
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-client
         run: npm run succession:review
       - name: TS witnessed succession artifact
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-client
         run: npm run succession:artifact
       - name: Build TS client for shell feed gate
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-client
         run: npm run build
       - name: Install TS mobile core dependencies
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-mobile-core
         run: npm ci
       - name: Build TS mobile core and check committed dist
+        if: needs.changes.outputs.prose_only != 'true'
         # The TS client's dist guard, for the shells' file: dependency on lattice-mobile-core, whose dist
         # is also tracked and resolves to dist/src/index.js.
         run: |
@@ -563,9 +633,11 @@ jobs:
         working-directory: clients/township-tauri-shell
         run: npm run revocation:fixture:contract
       - name: Runner image key
+        if: needs.changes.outputs.prose_only != 'true'
         id: image
         run: echo "key=${ImageOS:-ubuntu}-${ImageVersion:-unversioned}" >> "$GITHUB_OUTPUT"
       - name: Restore apt package cache
+        if: needs.changes.outputs.prose_only != 'true'
         # The Azure apt mirror behind ubuntu-latest sometimes serves .deb files at ~70 KB/s; run
         # 37759518040 spent 23 minutes in apt and timed this job out. The cache holds apt's downloaded
         # archives. apt reuses an archive by file name and size alone, so the next step re-verifies
@@ -582,9 +654,11 @@ jobs:
             ${{ runner.os }}-apt-tauri-${{ steps.image.outputs.key }}-
             ${{ runner.os }}-apt-tauri-
       - name: Point apt at the cache and verify its contents against the index
+        if: needs.changes.outputs.prose_only != 'true'
         timeout-minutes: 10
         run: .github/scripts/apt_archive_cache.sh
       - name: Install Tauri Linux prerequisites
+        if: needs.changes.outputs.prose_only != 'true'
         timeout-minutes: 15
         run: .github/scripts/tauri_apt_install.sh
       - name: Hand the apt archive directory to the runner user
@@ -617,28 +691,36 @@ jobs:
         working-directory: clients/township-tauri-shell/src-tauri
         run: cargo test --features township-dev-trace --test dev_trace_commands
       - name: TS carrier Township check
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-client
         run: npm run carrier:township
       - name: TS one-op carrier relay check
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-client
         run: npm run carrier:relay
       - name: TS relay-aware carrier sync check
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-client
         run: npm run carrier:relay-sync
       - name: TS live carrier Township check
+        if: needs.changes.outputs.prose_only != 'true'
         working-directory: clients/lattice-client
         run: npm run carrier:township:live
       - name: Treehouse enrollment sync gate against Lattice.Sim
+        if: needs.changes.outputs.prose_only != 'true'
         # Plan 181 slice 4. Real sockets, a manifest-booted pilot_node.exs relay, kill -9 and restart.
         # Linux is the supported durability platform, so this is the only durability evidence of the plan.
         # It needs the :test build that the full suite above produced.
         working-directory: clients/treehouse-tauri-shell
         run: npm run gate:enrollment
       - name: Credo (strict)
+        if: needs.changes.outputs.prose_only != 'true'
         run: mix credo --strict
       - name: Sobelow (lattice_server)
+        if: needs.changes.outputs.prose_only != 'true'
         run: cd apps/lattice_server && mix sobelow --exit
       - name: Sobelow (township_web)
+        if: needs.changes.outputs.prose_only != 'true'
         run: cd apps/township_web && mix sobelow --exit
 
   treehouse_native_variants:
