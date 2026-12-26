@@ -75,8 +75,8 @@ export function utf8Bytes(text: string): number {
  * unless `readUnannounced` is set. React Native's fetch (whatwg-fetch over XHR) resolves only after the whole body
  * has downloaded, so there this skips the copy into JS and the parse, not the download; the 10 s abort is the only
  * bound on the download itself. `readUnannounced` (the public-demo manifest and seed fetches, plan 693: a chunked
- * reply has no length) reads such a body and then bounds it; text those fetches read without a stream is measured in
- * UTF-8 bytes, while the admit reply keeps measuring it in UTF-16 code units, as before plan 693.
+ * reply has no length) reads such a body and then bounds it. Text read without a stream is measured in UTF-8 bytes for
+ * every reply (row 674).
  */
 export async function boundedText(res: FetchReply, maxBytes: number = MAX_REPLY_BYTES, readUnannounced = false): Promise<string | null> {
   const length = res.headers.get("content-length");
@@ -112,8 +112,7 @@ export async function boundedText(res: FetchReply, maxBytes: number = MAX_REPLY_
   }
   if (announced === null && !readUnannounced) return null;
   const text = await res.text();
-  // The admit reply keeps its UTF-16 code-unit measure; the public-demo fetches (readUnannounced) count UTF-8 bytes.
-  return (readUnannounced ? utf8Bytes(text) : text.length) > maxBytes ? null : text;
+  return utf8Bytes(text) > maxBytes ? null : text;
 }
 
 /** Cancel a reply's body stream without waiting for it to settle (a body never read is released, not drained). */
@@ -257,7 +256,8 @@ export function createDemoAdmission(opts: CreateDemoAdmissionOptions): DemoAdmis
   let state: DemoAdmissionState = { status: "idle", realm: null, budgetLeftBytes: null, expiresAtMs: null, posts: 0, noKey: false };
   let inflight: Promise<DemoAdmitResult> | null = null;
   let lastPostAt: number | null = null;
-  let holdMs = 0;
+  /** A 429 holds until this local time, counted from when its reply arrived. */
+  let holdUntil = 0;
   let lastFailure: DemoAdmitResult | null = null;
   let closed = false;
 
@@ -273,8 +273,8 @@ export function createDemoAdmission(opts: CreateDemoAdmissionOptions): DemoAdmis
   };
   const terminal = (): DemoAdmitResult | null =>
     lastFailure && !lastFailure.ok && TERMINAL_ADMIT_FAILURES.includes(lastFailure.reason) ? lastFailure : null;
-  /** Ms left in the window since the last POST, else 0. */
-  const windowLeft = (): number => (lastPostAt === null ? 0 : Math.max(0, Math.max(minIntervalMs, holdMs) - (now() - lastPostAt)));
+  /** Ms until both the minute after the last POST and a 429 hold are over, else 0. */
+  const windowLeft = (): number => Math.max(0, lastPostAt === null ? 0 : lastPostAt + minIntervalMs - now(), holdUntil - now());
 
   const post = (during: "admitting" | "readmitting"): Promise<DemoAdmitResult> => {
     if (inflight) return inflight;
@@ -287,14 +287,14 @@ export function createDemoAdmission(opts: CreateDemoAdmissionOptions): DemoAdmis
       }
       set({ status: during, noKey: false, posts: state.posts + 1 });
       lastPostAt = now();
-      holdMs = 0;
+      holdUntil = 0;
       const result = await requestDemoAdmission(opts.origin, key, opts.fetch, abort.signal);
       if (closed) return result;
       lastFailure = result.ok ? null : result;
       if (result.ok) {
         set({ status: "admitted", realm: result.realm, budgetLeftBytes: result.budgetLeftBytes, expiresAtMs: now() + result.expiresInS * 1_000 });
       } else {
-        if (result.reason === "rate_limited") holdMs = (result.retryAfterS ?? 60) * 1_000;
+        if (result.reason === "rate_limited") holdUntil = now() + (result.retryAfterS ?? 60) * 1_000;
         set({ status: failedStatus(result.reason), realm: null, budgetLeftBytes: null, expiresAtMs: null });
       }
       return result;
@@ -304,41 +304,50 @@ export function createDemoAdmission(opts: CreateDemoAdmissionOptions): DemoAdmis
     return inflight;
   };
 
+  const ensureNow = (): Promise<DemoAdmitResult> => {
+    if (state.status === "admitted" && state.expiresAtMs !== null && state.expiresAtMs - now() > LIVE_MARGIN_MS && state.realm !== null)
+      return Promise.resolve({
+        ok: true,
+        realm: state.realm,
+        budgetLeftBytes: state.budgetLeftBytes ?? 0,
+        expiresInS: Math.floor((state.expiresAtMs - now()) / 1_000),
+      });
+    const kept = terminal() ?? (lastFailure && windowLeft() > 0 ? lastFailure : null);
+    if (kept) return Promise.resolve(kept);
+    // A short-lived admission is reused for its post window too: one POST a minute, success or not.
+    if (windowLeft() > 0 && state.status === "admitted" && state.realm !== null && state.expiresAtMs !== null)
+      return Promise.resolve({
+        ok: true,
+        realm: state.realm,
+        budgetLeftBytes: state.budgetLeftBytes ?? 0,
+        expiresInS: Math.max(0, Math.floor((state.expiresAtMs - now()) / 1_000)),
+      });
+    return post("admitting");
+  };
+
+  const readmitNow = (): Promise<DemoReadmitResult> => {
+    const kept = terminal();
+    if (kept) return Promise.resolve(kept);
+    const left = windowLeft();
+    if (left > 0) return Promise.resolve({ ok: false, reason: "throttled", retryInMs: left });
+    return post("readmitting");
+  };
+
+  /**
+   * Join the request in flight. One that found no key sent nothing, and the key may exist by now (create asks right
+   * after making it), so a caller that joined it looks once more.
+   */
+  const joinOr = <T extends DemoReadmitResult>(body: () => Promise<T>): Promise<T | DemoAdmitResult> =>
+    inflight ? inflight.then<T | DemoAdmitResult>((result) => (!result.ok && result.reason === "no_key" && !closed ? (inflight ?? body()) : result)) : body();
+
   return {
     state: () => state,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    ensure() {
-      if (inflight) return inflight;
-      if (state.status === "admitted" && state.expiresAtMs !== null && state.expiresAtMs - now() > LIVE_MARGIN_MS && state.realm !== null)
-        return Promise.resolve({
-          ok: true,
-          realm: state.realm,
-          budgetLeftBytes: state.budgetLeftBytes ?? 0,
-          expiresInS: Math.floor((state.expiresAtMs - now()) / 1_000),
-        });
-      const kept = terminal() ?? (lastFailure && windowLeft() > 0 ? lastFailure : null);
-      if (kept) return Promise.resolve(kept);
-      // A short-lived admission is reused for its post window too: one POST a minute, success or not.
-      if (windowLeft() > 0 && state.status === "admitted" && state.realm !== null && state.expiresAtMs !== null)
-        return Promise.resolve({
-          ok: true,
-          realm: state.realm,
-          budgetLeftBytes: state.budgetLeftBytes ?? 0,
-          expiresInS: Math.max(0, Math.floor((state.expiresAtMs - now()) / 1_000)),
-        });
-      return post("admitting");
-    },
-    readmit() {
-      if (inflight) return inflight;
-      const kept = terminal();
-      if (kept) return Promise.resolve(kept);
-      const left = windowLeft();
-      if (left > 0) return Promise.resolve({ ok: false, reason: "throttled", retryInMs: left });
-      return post("readmitting");
-    },
+    ensure: () => joinOr(ensureNow),
+    readmit: () => joinOr(readmitNow),
     close() {
       closed = true;
       abort.abort();

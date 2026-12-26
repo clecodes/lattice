@@ -362,6 +362,64 @@ test("ensure keeps the last failure for its retry window, then asks again", asyn
   assert.equal(counter.calls.length, 3);
 });
 
+test("a 429 holds from the reply, not from the POST, and never less than the minute after the POST", async () => {
+  const { createDemoAdmission } = await import("../../src/demo/admission");
+  const key = keyOf(0x1a);
+  let clock = 1_000_000;
+  let posts = 0;
+  let slowMs = 30_000;
+  let retryAfter = "120";
+  const fetchImpl = async () => {
+    posts++;
+    clock += slowMs;
+    return { status: 429, headers: { get: (n: string) => (n.toLowerCase() === "retry-after" ? retryAfter : null) }, text: async () => "" };
+  };
+  const admission = createDemoAdmission({ origin: "http://127.0.0.1:1", publicKey: async () => key, fetch: fetchImpl, now: () => clock });
+  await admission.readmit();
+  clock += 119_000;
+  assert.deepEqual(await admission.readmit(), { ok: false, reason: "throttled", retryInMs: 1_000 });
+  assert.equal(posts, 1);
+  clock += 1_000;
+  slowMs = 0;
+  retryAfter = "1";
+  await admission.readmit();
+  assert.equal(posts, 2);
+  clock += 59_000;
+  assert.deepEqual(await admission.readmit(), { ok: false, reason: "throttled", retryInMs: 1_000 });
+  clock += 1_000;
+  await admission.readmit();
+  assert.equal(posts, 3);
+});
+
+test("a caller that joins a lookup which found no key gets one new lookup", async () => {
+  const { createDemoAdmission, demoTransportRealm } = await import("../../src/demo/admission");
+  const key = keyOf(0x1b);
+  const ok = { status: 200, body: { realm: demoTransportRealm(key), expires_in_s: 86_400, budget_left_bytes: 1, scaffolding: "demo" } };
+  for (const joiner of ["ensure", "readmit"] as const) {
+    for (const second of [key, null]) {
+      const counter = countingFetch([ok]);
+      const lookups: ((value: string | null) => void)[] = [];
+      const admission = createDemoAdmission({
+        origin: "http://127.0.0.1:1",
+        publicKey: () => new Promise<string | null>((resolve) => void lookups.push(resolve)),
+        fetch: counter.fetchImpl,
+      });
+      const first = admission.ensure();
+      const joined = admission[joiner]();
+      assert.equal(lookups.length, 1, "single flight while the lookup is pending");
+      lookups[0]!(null);
+      assert.deepEqual(await first, { ok: false, reason: "no_key" });
+      await new Promise((r) => setImmediate(r));
+      assert.equal(lookups.length, 2, `${joiner}: one new lookup`);
+      lookups[1]!(second);
+      const result = await joined;
+      assert.equal(result.ok, second !== null, joiner);
+      assert.equal(counter.calls.length, second === null ? 0 : 1);
+      assert.equal(lookups.length, 2, "no further lookup");
+    }
+  }
+});
+
 test("a short-lived admission is reused within the post window, so ensure then readmit sends one POST", async () => {
   const { createDemoAdmission, demoTransportRealm } = await import("../../src/demo/admission");
   const key = keyOf(0x0e);

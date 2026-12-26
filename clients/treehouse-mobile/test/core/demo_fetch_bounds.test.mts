@@ -274,15 +274,16 @@ test("a streamed seed reply with no length one byte over the seed bound rejects 
   await assert.rejects(fetchDemoSeed("https://demo.example", "steward", fetchImpl), /demo_seed_fetch_failed:steward:too_large/);
 });
 
-test("the admit reply keeps its UTF-16 code-unit bound: a compressed reply within it is still admitted", async () => {
-  const { requestDemoAdmission, demoTransportRealm } = await import("../../src/demo/admission");
+// Row 674: every demo reply is bounded in UTF-8 bytes (this reverses plan 693, which kept UTF-16 for the admit reply).
+test("an admit or claim reply over 16,384 UTF-8 bytes is not parsed, however few code units it has", async () => {
+  const { boundedText, requestDemoAdmission, demoTransportRealm } = await import("../../src/demo/admission");
   const MAX_REPLY_BYTES = 16_384; // admission.ts's admit reply bound
   const key = Buffer.alloc(32, 0x21).toString("base64");
   const text = JSON.stringify({ scaffolding: "demo", realm: demoTransportRealm(key), note: "\u00e9".repeat(10_000) });
   assert.ok(text.length <= MAX_REPLY_BYTES && Buffer.byteLength(text) > MAX_REPLY_BYTES);
-  const fetchImpl: FetchLike = async () => ({ status: 200, headers: { get: (n) => (n.toLowerCase() === "content-length" ? "900" : null) }, text: async () => text, body: null });
-  const admitted = await requestDemoAdmission("https://demo.example", key, fetchImpl);
-  assert.equal(admitted.ok, true, JSON.stringify(admitted));
+  const res: FetchReply = { status: 200, headers: { get: (n) => (n.toLowerCase() === "content-length" ? "900" : null) }, text: async () => text, body: null };
+  assert.equal(await boundedText(res), null);
+  assert.deepEqual(await requestDemoAdmission("https://demo.example", key, async () => res), { ok: false, reason: "no_demo_access", status: 200 });
 });
 
 /** Whether `p` settles within a number of event-loop turns (no timer runs: the tests that use it mock setTimeout). */

@@ -204,6 +204,11 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-25 · fix(treehouse-mobile): tighten demo admission limits (row 674)
+
+- Admit and claim replies are bounded in UTF-8 bytes. A 429 hold now counts from the reply. A caller that joins a
+  lookup which found no key looks once more. Ran: `demo_admission.test.mts`, `demo_fetch_bounds.test.mts`, `tsc --noEmit`. Tier: Core. Not run: Simulator, device.
+
 ### 2026-12-23 · fix(treehouse-mobile): never turn a paused sync on to leave a Group (rows 666, 635, 733)
 
 - Second review round. A discard no longer pulls while sync is paused: pausing it again afterwards could fail, or be cut
