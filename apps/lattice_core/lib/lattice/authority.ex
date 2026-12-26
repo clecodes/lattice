@@ -549,11 +549,14 @@ defmodule Lattice.Authority do
 
     case Map.fetch(delegations, delegation_id) do
       {:ok, %{deleg: %Delegation{} = d}} ->
-        chain = delegation_chain_ids(d, delegations)
+        chain = MapSet.new(delegation_chain_ids(d, delegations))
 
-        ordered
-        |> collect_revokes(delegations, root)
-        |> Enum.any?(&(&1.deleg_id in chain))
+        Enum.any?(ordered, fn op ->
+          op.kind == :authority and
+            match?({:revoke, _}, op.body) and
+            MapSet.member?(chain, elem(op.body, 1)) and
+            revoke_authorized?(op, elem(op.body, 1), delegations, root)
+        end)
 
       _ ->
         false

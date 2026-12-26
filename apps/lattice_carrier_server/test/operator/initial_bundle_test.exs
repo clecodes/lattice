@@ -118,6 +118,16 @@ defmodule LatticeCarrierServer.Operator.InitialBundleTest do
     {changed, _} = Sim.revoke(f.fixture[:child], "creator", parent.id)
     child = Sim.log(changed, "creator")
 
+    # The grants issued under it read as revoked, whatever else refuses the log.
+    issued =
+      for %{body: {:grant, %{parent_id: id} = grant}} <- Map.values(child.ops),
+          id == parent.id,
+          do: grant.id
+
+    assert issued != []
+    refute Enum.any?(issued, &Lattice.Authority.revoked?(f.child, &1))
+    assert Enum.all?(issued, &Lattice.Authority.revoked?(child, &1))
+
     bytes =
       InitialBundle.encode(verified.space, child, verified.bootstrap.id, verified.reference.id)
 

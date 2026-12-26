@@ -254,6 +254,16 @@ defmodule Lattice2.AuthorityTest do
     assert revoked?.(child_only, c.id)
     refute revoked?.(child_only, a.id)
 
+    # A link its own issuer, not the root, revoked takes its descendants with it.
+    {delegated, x} = Sim.grant(sim, "c", "x", ops: [:post])
+    delegated = Sim.sync_all(delegated)
+    assert x.parent_id == c.id
+    refute revoked?.(delegated, x.id)
+    {delegated, _} = Sim.revoke(delegated, "a", c.id)
+    delegated = Sim.sync_all(delegated)
+    assert revoked?.(delegated, x.id)
+    refute revoked?.(delegated, a.id)
+
     {sim, _} = Sim.revoke(sim, "root", a.id)
     sim = Sim.sync_all(sim)
     assert revoked?.(sim, a.id)
