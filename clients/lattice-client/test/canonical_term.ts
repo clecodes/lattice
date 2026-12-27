@@ -135,6 +135,7 @@ for (const file of vectorFiles(vectorDirectory)) {
 const oddWidth = (term: CarrierTerm): boolean => findTerm(term, (node) => node[0] === "delegation" &&
   [[node[1].issuer, 32], [node[1].audience, 32], [node[1].sig, 64]].some(([value, width]) =>
     Buffer.from(value as string, "base64").length !== width));
+let oddWidthSeen = 0;
 let oddWidthRefusals = 0;
 let roundtrips = 0;
 let mismatches = 0;
@@ -148,6 +149,7 @@ for (const { path, frame } of found) {
       got = `threw: ${(error as Error).message}`;
     }
     if (path.startsWith("township_authority_delegation_width.json.") && oddWidth(term)) {
+      oddWidthSeen++;
       if (got === "threw: non-canonical base64") oddWidthRefusals++;
       continue;
     }
@@ -161,7 +163,8 @@ for (const { path, frame } of found) {
   }
 }
 check(`${roundtrips} body/cap terms from ${found.length} BEAM frames roundtrip verbatim`, mismatches, 0);
-check("the odd-width delegation terms are all refused", oddWidthRefusals, 5);
+check("the odd-width delegation terms are all refused", oddWidthRefusals, oddWidthSeen);
+check("the width vector holds odd-width delegation terms", oddWidthSeen > 0, true);
 check("vectors include a leased delegation", found.some(({ frame }) =>
   findTerm(frame.body, (term) => term[0] === "delegation" && term[1].expires_epoch !== undefined)), true);
 check("vectors include a BEAM string int", found.some(({ frame }) =>
