@@ -842,12 +842,12 @@ test("a close asked for while the close is starting is the same close, and its f
 
 test("a closed app session is not left running by opening its session again", async (t) => {
   const { a, release } = await gatedClose(t);
+  // Held before the close, as a caller that kept the method would have it.
+  const reopen = a.session.open;
   release();
-  const first = a.close();
-  await first;
-  await a.session.open().catch(() => undefined);
-  // Without a shared close this one runs again, and may reject on the handle already closed.
-  await a.close().catch(() => undefined);
+  await a.close();
+  await assert.rejects(reopen(), /session_closed/);
+  await assert.rejects(a.session.open(), /session_closed/);
   assert.equal((await a.session.markRead("replica:x", [])).ok, false);
 });
 
@@ -889,6 +889,39 @@ test("a close is recorded against the LocalStore its session was opened with", a
   release();
   await closing;
   await later[0];
+});
+
+test("an open whose database opener threw does not call it again while the file is closing", async (t) => {
+  const { app, a, config, release, later, deps: d } = await gatedClose(t);
+  const open = d.openReplicaDb;
+  let calls = 0;
+  // Not async, so it throws before there is a promise to keep.
+  d.openReplicaDb = (name) => {
+    if (calls++ === 0) throw new Error("open_failed");
+    return open(name);
+  };
+  later.push(app.openAppSession(d, config));
+  const closing = a.close();
+  await turns();
+  assert.equal(calls, 1);
+  release();
+  await closing;
+  await later[0];
+});
+
+test("an open reads one LocalStore, the one it started with", async (t) => {
+  const { app, a, config, release, later, deps: d } = await gatedClose(t);
+  release();
+  await a.close();
+  const local = d.local;
+  const used: string[] = [];
+  const other = new Proxy(local, { get: (target, key) => (used.push(String(key)), Reflect.get(target, key)) });
+  const opening = app.openAppSession(d, config);
+  later.push(opening);
+  d.local = other;
+  await opening;
+  d.local = local;
+  assert.deepEqual(used, []);
 });
 
 test("a re-sync superseded before its pointer is saved saves nothing and closes the fresh store (CodeRabbit)", async (t) => {

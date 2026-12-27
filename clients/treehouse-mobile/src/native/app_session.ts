@@ -229,8 +229,9 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     await pending;
   }
   // One handle per store: the session's open() opens the store again and must reuse it.
+  // A throw is kept as a rejection, so the opener is not called again after the check above.
   let db: Promise<ReplicaDb> | null = null;
-  const store = new SqliteReplicaStore(() => (db ??= deps.openReplicaDb(storeName)), deps.clock);
+  const store = new SqliteReplicaStore(() => (db ??= (async () => deps.openReplicaDb(storeName))()), deps.clock);
 
   let carryOver: CarryOverReport = null;
   const adoptFailed: { replica: string; reason: string }[] = [];
@@ -271,8 +272,8 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     custody: identityCustody(identity),
     store,
     clock: deps.clock,
-    // Drafts and read markers are this key's own; settings (the store pointer, sync) stay on deps.local.
-    local: identityLocalStore(deps.local, identity.publicKeyBase64),
+    // Drafts and read markers are this key's own; settings (the store pointer, sync) stay on the device.
+    local: identityLocalStore(local, identity.publicKeyBase64),
     link: (host) => (link = createFeedRelayLink(host, deps.link)),
     blockedHistory: blocked,
   });
@@ -321,7 +322,7 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     await link!.configure(routeConfig);
     // History that failed its check never goes online (04); nor does a key that does not match it, nor a phone
     // whose person turned sync off (the saved setting, read before goOnline would set it).
-    if (session.read().history.ok && session.read().status.phase !== "identity_mismatch" && deps.local.setting("syncEnabled"))
+    if (session.read().history.ok && session.read().status.phase !== "identity_mismatch" && local.setting("syncEnabled"))
       await session.goOnline();
   } catch (error) {
     // The caller never receives this session, so it is closed here (a rejected route set, for one): a retry
@@ -332,6 +333,9 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
 
   let resyncing: Promise<AppSession> | null = null;
   let closed = false;
+  // Wrapped before any caller can hold it: once close() is called the session cannot be opened again.
+  const reopen = session.open;
+  session.open = () => (closed ? Promise.reject(new Error("session_closed")) : reopen());
 
   // The held Space as heldPhase() last judged it. Frames are only ever added, so the count says whether it changed.
   let judged: { replica: string; count: number; view: ReturnType<typeof viewReplica> } | null = null;
@@ -410,8 +414,6 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     },
     close() {
       closed = true;
-      // Final: a session opened again would not be stopped by the shared close, and its store handle is closed.
-      session.open = () => Promise.reject(new Error("session_closed"));
       return closeOnce();
     },
   };

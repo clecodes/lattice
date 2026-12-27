@@ -205,6 +205,16 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-27 · fix(mobile): shared-close keep every held open closed, and open the replica file once
+
+- After `AppSession.close()` a held `session.open` also rejects with `session_closed`. An app session calls its
+  database opener once. Its session and its sync setting use the `LocalStore` the open started with.
+- `app_session.test.mts`: one test rewritten and two added. Before the change 35 pass, 3 fail; then 38 pass.
+- `npm run typecheck` clean. `npm run test:core` 710 of 710. An earlier run of this change was 709 of 710: a relay
+  restart test in `demo_own_key.test.mts` failed, and that file alone then passed 4 of 4.
+  `MIX_ENV=test mix compile --warnings-as-errors` exit 0. `npm run export:fence` not run.
+- Tier: Core (Node). Simulator and device not run.
+
 ### 2026-12-27 · fix(mobile): shared-close hold the file before the drain starts, and keep a closed session closed
 
 - The shared close is recorded before its drain starts, against the `LocalStore` the session was opened with.
