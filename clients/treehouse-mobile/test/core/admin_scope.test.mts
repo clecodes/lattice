@@ -397,20 +397,38 @@ test("an unused invitation its recipient was removed after is not offered, and f
   const created = await t.admin.createInvitation(t.recipient);
   assert.ok(created.ok);
   delete t.s.world().facts[t.recipient];
-  Object.assign(t.s.session, { invitationProblem: () => "member_removed" });
+  // The relay is unreachable, and the ceremony is freed all the same.
+  Object.assign(t.s.session, { invitationProblem: () => "member_removed", syncNow: async () => refuse("relay_unreachable" as never) });
   assert.deepEqual(await t.admin.waitOnRelay(t.recipient), removed);
   assert.equal(t.admin.state()[0]!.step, "request_scanned");
   const replaced = await t.admin.createInvitation(t.recipient);
   assert.ok(replaced.ok && !replaced.value.reused && replaced.value.invitationId !== created.value.invitationId, JSON.stringify(replaced));
-  // Shown already, and at Admit.
+  // Shown already: whether or not a thread was added as well.
+  for (const reason of ["member_removed", "stale_scope"]) {
+    const v = await setup();
+    await v.toOffer(v.recipient);
+    Object.assign(v.s.session, { invitationProblem: () => reason });
+    assert.deepEqual(await v.admin.offer(v.recipient), { ok: false, reason });
+    assert.equal(v.admin.state()[0]!.step, "request_scanned", "Create is offered again");
+  }
+  // At Admit.
   const u = await setup();
   const invitationId = await u.toOffer(u.recipient);
-  Object.assign(u.s.session, { invitationProblem: () => "member_removed", admitAndGrant: async () => refuse("member_removed") });
-  assert.deepEqual(await u.admin.offer(u.recipient), removed);
+  Object.assign(u.s.session, { admitAndGrant: async () => refuse("member_removed") });
   assert.ok((await u.admin.scanAcceptance(u.acceptance(u.recipient, invitationId), u.recipient)).ok);
   assert.deepEqual(await u.admin.admit(u.recipient), removed);
   assert.equal(u.admin.state()[0]!.step, "request_scanned");
   assert.equal(u.admin.state()[0]!.invitationId, null);
+  // Spent on another admin phone meanwhile: the record stays.
+  for (const reason of ["member_removed", "stale_scope"] as const) {
+    const w = await setup();
+    const spent = await w.toOffer(w.recipient);
+    assert.ok((await w.admin.scanAcceptance(w.acceptance(w.recipient, spent), w.recipient)).ok);
+    Object.assign(w.s.session, { admitAndGrant: async () => refuse(reason) });
+    w.s.set({ admitted: [spent] });
+    assert.deepEqual(await w.admin.admit(w.recipient), { ok: false, reason });
+    assert.equal(w.admin.state()[0]!.invitationId, spent);
+  }
 });
 
 test("the Invite screen asks the saga for nothing once this key can no longer invite", async () => {

@@ -205,6 +205,14 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-27 · fix(mobile): free a dead saved invitation when it is offered, not only at Admit (readmit)
+
+- Reopening an offer whose unused invitation can admit no one (its recipient was removed, a thread was added, or it was
+  revoked while the step saved) frees the ceremony, so Create is offered again. Waiting for the relay does so before
+  the sync. A spent invitation keeps its record.
+- `admin_scope.test.mts` covers each. `test:core` 713 of 713, typecheck clean. An offer already on screen stays there
+  until the screen is reopened, as before. Not run: a device, a Simulator or the live relay. Tier: Core.
+
 ### 2026-12-27 · fix(mobile): free a saved invitation its recipient was removed after (readmit)
 
 - A saved ceremony no longer offers an unused invitation older than its recipient's removal (`member_removed`). Waiting for
