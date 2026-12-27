@@ -31,7 +31,7 @@ import type {
   WitnessedSuccessionClaimEvidence,
   WitnessedSuccessionSignatureEvidence,
 } from "./op";
-import { authorityViews, declaresRole } from "./schema";
+import { authorityRole, authorityViews, declaresRole } from "./schema";
 import type { ReplicaSchema } from "./schema";
 import { frontier } from "./sync";
 import {
@@ -291,12 +291,18 @@ export function analyzeAuthority(
     }
     return true;
   });
-  const writesPerRole = new Map<string, number>();
+  // Per role, the holder field each write with no evidence names; null for any other write.
+  const writesPerRole = new Map<string, (string | null)[]>();
 
-  const roleViews = (op: Op): Op[] => op.kind === "authority" ? authorityViews(schema, op) : [op];
+  const roleViews = (op: Op): (Op & { savedField?: string })[] =>
+    op.kind === "authority" ? authorityViews(schema, op) : [op];
+  const holderFieldOf = (view: Op & { savedField?: string }): string | null => {
+    const named = view.savedField ?? view.field;
+    return view.authority === undefined && authorityRole(schema, named) !== null ? named : null;
+  };
   for (const op of admitted.flatMap(roleViews)) {
     if (!authorityRoleWrite(schema, op)) continue;
-    writesPerRole.set(op.field, (writesPerRole.get(op.field) ?? 0) + 1);
+    writesPerRole.set(op.field, [...(writesPerRole.get(op.field) ?? []), holderFieldOf(op)]);
   }
 
   const collectedDelegations = collectDelegations(admitted);
@@ -320,13 +326,6 @@ export function analyzeAuthority(
     ancCache,
   );
   const continuation = continuationContext(replica, admitted, delegations, root, validBeacons);
-  // BEAM matches an audience by key, so one that is no key is no author's. It is judged under a name
-  // that no op of this log bears, whatever name it was read or saved under.
-  const authors = new Set([...byId.values()].map((op) => op.author));
-  let noAuthor = "\u0000";
-  while (authors.has(noAuthor)) noAuthor += "\u0000";
-  const holderName = (delegation: AuthorityDelegationEvidence): string =>
-    canonicalBase64Bytes(delegation.audience, 32) === null ? noAuthor : delegation.audienceRealm;
   const states = new Map<string, RoleState>();
   const honoredWrites = new Set<string>();
   const honoredSuccessionIntroductions = new Map<string, string[]>();
@@ -427,14 +426,21 @@ export function analyzeAuthority(
         continue;
       }
 
-      const writeCount = writesPerRole.get(op.field) ?? 0;
       if (op.authority === undefined) {
-        if (writeCount > 1) throw Object.assign(new Error(`missing authority evidence for ${op.id}`),
-          { role: op.field, writes: writeCount });
-        const state = states.get(op.field) ?? emptyRoleState();
-        if (typeof op.value === "string") {
+        // Writes to sibling holder fields are apart; a second write to one field, or one beside
+        // any other write of its role, cannot be ordered without evidence.
+        const writes = writesPerRole.get(op.field) ?? [];
+        const named = holderFieldOf(op);
+        if (writes.length > 1 && (named === null || writes.includes(null) ||
+          writes.indexOf(named) !== writes.lastIndexOf(named))) {
+          throw Object.assign(new Error(`missing authority evidence for ${op.id}`),
+            { role: op.field, writes: writes.length });
+        }
+        // It seats the role that bears the name of the field it names, if any.
+        if (named !== null && typeof op.value === "string") {
+          const state = states.get(named) ?? emptyRoleState();
           state.acquires.push({ opId: op.id, holder: op.value, atTick: 0n });
-          states.set(op.field, state);
+          states.set(named, state);
         }
         honoredWrites.add(op.id);
         continue;
@@ -451,7 +457,7 @@ export function analyzeAuthority(
       const { honored, reason } = roleDecision(op, evidence, state);
 
       if (honored) {
-        state.acquires.push(honoredAcquire(op, evidence, holderName(evidence.delegation)));
+        state.acquires.push(honoredAcquire(op, evidence, evidence.delegation.audienceRealm));
         states.set(op.field, state);
         honoredWrites.add(op.id);
         if (evidence.type === "succeed") {
@@ -485,8 +491,7 @@ export function analyzeAuthority(
     recoveryPoliciesByRole,
     policiesByRole: policies,
     security: {
-      delegations: new Map([...delegations].map(([id, record]) => [id, record.delegation === null ? record
-        : { ...record, delegation: { ...record.delegation, audienceRealm: holderName(record.delegation) } }])),
+      delegations,
       root,
       effectiveRevokes: continuation.family === "unsupported" ? [] : effectiveRevokes,
       honoredSuccessionIntroductions,
@@ -1066,13 +1071,11 @@ function successionRejectionReason(
   const holderAcquire = [...state.acquires]
     .reverse()
     .find((acquire) => visible.has(acquire.opId));
-  const holder = canonicalBase64Bytes(holderAcquire?.holderPubkey, 32);
   const successor = canonicalBase64Bytes(delegation.audience, 32);
   const policySuccessor = canonicalBase64Bytes(policy.successor, 32);
   if (
     holderAcquire?.holderPubkey === undefined ||
     state.acquires.at(-1)?.holderPubkey !== holderAcquire.holderPubkey ||
-    holder === null ||
     successor === null ||
     policySuccessor === null ||
     !equalBytes(policySuccessor, successor)

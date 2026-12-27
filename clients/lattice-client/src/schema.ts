@@ -51,14 +51,14 @@ function holderFields(schema: ReplicaSchema, role: string): string[] {
 
 /**
  * The views of an authority op, each under the role it writes. A write with no evidence comes from a
- * log an earlier reader saved, which may name the holder field instead.
+ * log an earlier reader saved, which may name the holder field instead; `savedField` keeps that name.
  */
-export function authorityViews(schema: ReplicaSchema, op: Op): Op[] {
+export function authorityViews(schema: ReplicaSchema, op: Op): (Op & { savedField?: string })[] {
   return effectViews(op).map((view) => {
     if (view.authority !== undefined) return view;
     // A holder field is read first: its name may also be the name of a role.
     const role = authorityRole(schema, view.field);
-    return role === null ? view : { ...view, field: role };
+    return role === null ? view : { ...view, field: role, savedField: view.field };
   });
 }
 
@@ -71,8 +71,8 @@ export function fieldEffects(schema: ReplicaSchema, op: Op): Op[] {
   if (op.kind === "command") return effectViews(op).filter((view) => authorityRole(schema, view.field) === null);
   if (op.kind !== "authority") return [];
   return effectViews(op).filter((view) => view.mutation === "write").flatMap((view) => {
-    // A saved write with no evidence that names a holder field changes that field alone.
-    if (view.authority === undefined && authorityRole(schema, view.field) !== null) return [view];
+    // A saved write with no evidence changes the holder field it names, and nothing else.
+    if (view.authority === undefined) return authorityRole(schema, view.field) === null ? [] : [view];
     return holderFields(schema, view.field).map((field) => ({ ...view, field }));
   });
 }

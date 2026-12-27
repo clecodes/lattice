@@ -26,8 +26,8 @@ export function consentQuarantine(op, schema, byId, ancCache = new Map()) {
     if (!pastOf(op.id, byId, ancCache)(evidence.requestOpId)) {
         return { quarantined: true, reason: "invalid_consent" };
     }
-    const payload = custodyConsentPayload(op.replica, evidence.requestOpId, base64ToBytes(op.authorPubkey ?? evidence.authorPub), base64ToBytes(evidence.toPub));
     try {
+        const payload = custodyConsentPayload(op.replica, evidence.requestOpId, base64ToBytes(op.authorPubkey ?? evidence.authorPub), base64ToBytes(evidence.toPub));
         if (!verifyEd25519(base64ToBytes(evidence.sig), payload, base64ToBytes(evidence.toPub))) {
             return { quarantined: true, reason: "invalid_consent" };
         }

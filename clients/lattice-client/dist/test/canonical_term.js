@@ -117,7 +117,8 @@ for (const file of vectorFiles(vectorDirectory)) {
     collectFrames(JSON.parse(readFileSync(file, "utf8")), relative(vectorDirectory, file), found);
 }
 // Row 801: core reads delegation keys and signatures of any length and this codec does not, so the
-// width vector holds terms with no canonical JSON form here. Each must be refused, and they are counted.
+// width and short-holder vectors hold terms with no canonical JSON form here. Each must be refused, and
+// they are counted.
 const oddWidth = (term) => findTerm(term, (node) => node[0] === "delegation" &&
     [[node[1].issuer, 32], [node[1].audience, 32], [node[1].sig, 64]].some(([value, width]) => Buffer.from(value, "base64").length !== width));
 let oddWidthSeen = 0;
@@ -134,7 +135,7 @@ for (const { path, frame } of found) {
         catch (error) {
             got = `threw: ${error.message}`;
         }
-        if (path.startsWith("township_authority_delegation_width.json.") && oddWidth(term)) {
+        if (/^township_authority_(delegation_width|succession_short_holder)\.json\./.test(path) && oddWidth(term)) {
             oddWidthSeen++;
             if (got === "threw: non-canonical base64")
                 oddWidthRefusals++;

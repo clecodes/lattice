@@ -29,9 +29,11 @@ export declare function authorityRole(schema: ReplicaSchema, field: string): str
 export declare function declaresRole(schema: ReplicaSchema, role: string): boolean;
 /**
  * The views of an authority op, each under the role it writes. A write with no evidence comes from a
- * log an earlier reader saved, which may name the holder field instead.
+ * log an earlier reader saved, which may name the holder field instead; `savedField` keeps that name.
  */
-export declare function authorityViews(schema: ReplicaSchema, op: Op): Op[];
+export declare function authorityViews(schema: ReplicaSchema, op: Op): (Op & {
+    savedField?: string;
+})[];
 /**
  * The effects of `op` that may reach a field of `schema`, as in Elixir. Only a command writes state.
  * An authority op writes a role holder and nothing else: one view for each field that tracks its

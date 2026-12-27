@@ -1322,7 +1322,8 @@ function decodeCarrierTerm(term, depth = maxTermDepth) {
             base64ToBytes(term[1].issuer);
             base64ToBytes(term[1].audience);
             base64ToBytes(term[1].sig);
-            return { ...term[1], type: "delegation" };
+            // The name lists are read later, so the caller keeps no hold on them.
+            return { ...term[1], ops: [...term[1].ops], roles: [...term[1].roles], type: "delegation" };
         }
     }
     throw new Error("malformed carrier term");

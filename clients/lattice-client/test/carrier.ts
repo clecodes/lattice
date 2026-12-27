@@ -8,6 +8,7 @@ import {
   canonicalBytesForCarrierTerm,
   carrierChallenge,
   carrierDelegationsFromFrames,
+  carrierOpToSemanticOp,
   carrierOpsToSemanticOps,
   carrierTranscriptHex,
   decodeCarrierOpFrame,
@@ -473,6 +474,9 @@ const delegationIn = (term: CarrierTerm) => term[0] === "tuple"
   ? term[1].find((value) => value[0] === "delegation")?.[1] : undefined;
 Reflect.set(delegationIn(unreadFrame.body)!, "unread", unread);
 check("a deep property nothing reads does not refuse the frame", directIngestRefusal(unreadFrame), "");
+check("a deep property nothing reads does not change the op",
+  ...([unreadFrame, authorityFrameFixture].map((frame) => JSON.stringify(carrierOpToSemanticOp(frame, vector.realmByPubkey),
+    (_key, value: unknown) => typeof value === "bigint" ? `${value}n` : value)) as [string, string]));
 
 function injectBinaryWhitespace(term: CarrierTerm): boolean {
   switch (term[0]) {

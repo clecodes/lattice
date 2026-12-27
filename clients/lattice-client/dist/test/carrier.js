@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { createPrivateKey, createPublicKey, createHash, sign as edSign } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { authorCarrierOp, canonicalBytesForCarrierOp, canonicalBytesForCarrierTerm, carrierChallenge, carrierDelegationsFromFrames, carrierOpsToSemanticOps, carrierTranscriptHex, decodeCarrierOpFrame, integrate, materialize, signCarrierChallenge, syncCarrierOnce, townshipCarrierCommandNames, toRequest, toSend, verifyCarrierOp, verifyCarrierOpHash, } from "../src/index";
+import { authorCarrierOp, canonicalBytesForCarrierOp, canonicalBytesForCarrierTerm, carrierChallenge, carrierDelegationsFromFrames, carrierOpToSemanticOp, carrierOpsToSemanticOps, carrierTranscriptHex, decodeCarrierOpFrame, integrate, materialize, signCarrierChallenge, syncCarrierOnce, townshipCarrierCommandNames, toRequest, toSend, verifyCarrierOp, verifyCarrierOpHash, } from "../src/index";
 import { WIRE_REPORT_REASONS, WIRE_VOCABULARY, isWireVocabularyName } from "../src/wire_vocabulary";
 import { authorCarrierOpUnchecked } from "./support/unchecked_author";
 const here = dirname(fileURLToPath(import.meta.url));
@@ -264,6 +264,7 @@ const delegationIn = (term) => term[0] === "tuple"
     ? term[1].find((value) => value[0] === "delegation")?.[1] : undefined;
 Reflect.set(delegationIn(unreadFrame.body), "unread", unread);
 check("a deep property nothing reads does not refuse the frame", directIngestRefusal(unreadFrame), "");
+check("a deep property nothing reads does not change the op", ...[unreadFrame, authorityFrameFixture].map((frame) => JSON.stringify(carrierOpToSemanticOp(frame, vector.realmByPubkey), (_key, value) => typeof value === "bigint" ? `${value}n` : value)));
 function injectBinaryWhitespace(term) {
     switch (term[0]) {
         case "bin":

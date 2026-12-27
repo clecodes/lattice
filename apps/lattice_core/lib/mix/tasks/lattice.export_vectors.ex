@@ -501,6 +501,7 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       township_authority_non_map_policy(),
       township_authority_non_atom_policy_key(),
       township_authority_delegation_width(),
+      township_authority_succession_short_holder(),
       township_authority_beacon_policy_non_atom_key(),
       township_authority_succession_shared_name(),
       township_authority_shared_name_keys(),
@@ -2838,6 +2839,64 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     unless Authority.holder(Matter, scenario.log, :clerk) == short do
       raise "expected the transfer to move clerk authority to the short audience"
     end
+
+    realms = Map.put(scenario.realms, short, "short")
+    %{scenario | realms: realms, realmByPubkey: carrier_realm_by_pubkey(realms)}
+  end
+
+  # Row 801: a seated holder of any length reaches the certificate checks, which name the refusal.
+  defp township_authority_succession_short_holder do
+    {sim, root} = authority_shape_sim_unstarted("authority-succession-short-holder")
+    clerk = Sim.identity(sim, "clerk")
+    resident = Sim.identity(sim, "resident")
+    witness = Sim.identity(sim, "mallory")
+    short = :binary.part(resident.pub, 0, 31)
+    recovery = %{mode: :witnessed, version: 1, witnesses: [witness.pub], threshold: 1}
+
+    {sim, genesis} =
+      Sim.append(
+        sim,
+        "clerk",
+        :authority,
+        {:genesis, root, %{clerk: %{successor: resident.pub, recovery: recovery}}}
+      )
+
+    handover =
+      Delegation.new(clerk, sim.replica, short,
+        ops: [:close_matter],
+        roles: [:clerk],
+        parent_id: root.id
+      )
+
+    {sim, [transfer]} =
+      append_all(sim, "clerk", :authority, [{:transfer, :clerk, handover, 1}])
+
+    sim = Sim.sync_all(sim)
+    {sim, empty} = Sim.succeed(sim, "resident", :clerk, certificate: %{})
+    sim = Sim.sync_all(sim)
+
+    {:ok, claim} =
+      SuccessionCertificate.claim(
+        Sim.replica(sim),
+        :clerk,
+        clerk.pub,
+        genesis.id,
+        resident.pub,
+        recovery
+      )
+
+    {sim, stale} =
+      Sim.succeed(sim, "resident", :clerk,
+        certificate: SuccessionCertificate.new(claim, [witness])
+      )
+
+    scenario =
+      authority_shape_scenario("township_authority_succession_short_holder", sim, [
+        {genesis, nil},
+        {transfer, nil},
+        {empty, :malformed_recovery_certificate},
+        {stale, :recovery_claim_mismatch}
+      ])
 
     realms = Map.put(scenario.realms, short, "short")
     %{scenario | realms: realms, realmByPubkey: carrier_realm_by_pubkey(realms)}
