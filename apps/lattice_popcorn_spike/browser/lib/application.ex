@@ -4,7 +4,7 @@ defmodule LatticeBrowser.Application do
 
   @impl true
   def start(_type, _args) do
-    Supervisor.start_link([LatticeBrowser.Realm, Popcorn.Proxy],
+    Supervisor.start_link([LatticeBrowser.Realm],
       strategy: :one_for_all,
       max_restarts: 0,
       name: LatticeBrowser.Supervisor

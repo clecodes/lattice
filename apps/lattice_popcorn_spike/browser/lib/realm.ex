@@ -91,7 +91,7 @@ defmodule LatticeBrowser.Realm do
     end
   end
 
-  # Plan 185: a Popcorn 0.4.0-next.0 JS-to-VM message is capped near the Wasm stack size, so
+  # Plan 185: before Popcorn 1.0.1 a JS-to-VM message was capped near the Wasm stack size, so
   # a multi-megabyte vector arrives as base64 chunks of its frames JSON and is judged once whole.
   defp command(%{"command" => "vector_chunk", "data" => data} = cmd, state)
        when map_size(cmd) == 2 and is_binary(data) and byte_size(data) <= @max_chunk do

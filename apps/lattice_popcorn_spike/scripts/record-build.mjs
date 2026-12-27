@@ -20,7 +20,7 @@ async function inventory(dir) {
 await inventory(root);
 const json = async path => JSON.parse(await readFile(new URL(path, import.meta.url)));
 await writeFile(new URL("build.json", root), JSON.stringify({
-  package: "0.4.0-next.0",
+  package: (await json("../node_modules/@swmansion/popcorn/package.json")).version,
   shared: await json("../browser/_build/source-hashes.json"),
   runtimeManifest: await json("../node_modules/@swmansion/popcorn/dist/runtimes/crypto/manifest.json"),
   assets
