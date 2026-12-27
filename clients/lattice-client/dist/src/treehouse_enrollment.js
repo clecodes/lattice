@@ -309,7 +309,8 @@ export function reviewTreehouseInvitation(input) {
     // invitation. Re-enrolling a removed member needs a fresh invitation.
     if (admitted && !treehouseMembers(ops).has(recipient))
         return refuse("member_removed");
-    return { ok: true, invitationId: invitation.id, recipient, threads: [...signed], admitted };
+    return { ok: true, invitationId: invitation.id, recipient, threads: [...signed], admitted,
+        ...(readmits(ops, honored, invitation, recipient) ? { readmissionEpoch: readmissionEpoch(invitation.id) } : {}) };
 }
 /** Joiner side: review, then sign the recipient-bound acceptance. Nothing is persisted or sent. */
 export async function signTreehouseAcceptance(input) {
@@ -369,9 +370,8 @@ async function authorScopedInvitation(input, available, unavailable) {
  * Whether `invitation` admits `recipient` again: at least one honored `remove_member` names them, and every one is in
  * the invitation's causal past, so it was issued by someone who had seen each removal.
  */
-function readmits(ops, invitation, recipient) {
-    const reasons = verdicts("Treehouse.Space", ops);
-    const removals = honoredOps(ops, reasons).filter((op) => op.kind === "command" && op.command === "remove_member" && op.commandArgs?.[0] === recipient);
+function readmits(ops, honored, invitation, recipient) {
+    const removals = honored.filter((op) => op.kind === "command" && op.command === "remove_member" && op.commandArgs?.[0] === recipient);
     if (removals.length === 0)
         return false;
     const byId = new Map(ops.map((op) => [op.id, op]));
@@ -396,7 +396,7 @@ const readmissionEpoch = (invitationId) => Number.MAX_SAFE_INTEGER - sha256(new 
  * each parented on the founder's own Thread delegation. Everything is authored or nothing is: all reviews and
  * lookups run before the first signature. Parts already present in the frames are skipped, so a retry after a
  * partial landing authors only what is missing (`admit` is null when the admission is already honored).
- * A readmission (see `readmits`) counts only a member grant with its own `readmissionEpoch`; older ones are ignored.
+ * A readmission (the review carries `readmissionEpoch`) counts only a member grant with that epoch; older ones are ignored.
  * A Thread `isEnded` names gets no grant and needs none; it is asked again just before each grant is signed.
  */
 export async function authorTreehouseAdmitAndGrant(input) {
@@ -418,7 +418,7 @@ export async function authorTreehouseAdmitAndGrant(input) {
     }
     if (!signed)
         throw new Error("invalid_acceptance");
-    const epoch = readmits(ops, invitation, acceptance.recipient) ? readmissionEpoch(invitation.id) : undefined;
+    const epoch = review.readmissionEpoch;
     const plans = review.threads.map((replica) => {
         if (input.isEnded?.(replica) === true)
             return null;

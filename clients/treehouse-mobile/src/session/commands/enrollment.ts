@@ -14,6 +14,7 @@ import {
   signTreehouseAcceptance,
   TREEHOUSE_LITE_THREAD_CAP,
   treehouseCommandDecoders,
+  treehouseDelegationStates,
   treehouseSpaceSchema,
   treehouseThreadSchema,
 } from "@treetopdevs/lattice-client";
@@ -77,6 +78,16 @@ function threadFrames(ctx: CommandContext): Record<string, CarrierOpFrame[]> {
   );
 }
 
+/**
+ * The live full member grants `audience` holds in a Thread. For a readmission (`epoch`, from the invitation's
+ * review) only the ones carrying it belong to that invitation: a grant held from before the removal never counts.
+ */
+function memberGrants(frames: readonly CarrierOpFrame[], replica: string, audience: string, epoch?: number) {
+  return liveTreehouseDelegations("Treehouse.Thread", frames, replica).filter(
+    (d) => d.audience === audience && MEMBER_OPS.every((op) => d.ops.includes(op)) && (epoch === undefined || d.expires_epoch === epoch),
+  );
+}
+
 /** Row 805: a held Thread its root has ended takes no grant. */
 function threadEnded(replica: string, frames: readonly CarrierOpFrame[]): boolean {
   return endedRefusal(replica, "Treehouse.Thread", frames) !== null;
@@ -128,6 +139,35 @@ function onRelay(ctx: CommandContext, replica: string, id: string): boolean {
 }
 
 const schemaOf = (product: TreehouseProduct) => (product === SPACE ? treehouseSpaceSchema : treehouseThreadSchema);
+
+/**
+ * A readmission's step 3, on the frames held now: a grant's own frame stays honored under a later revoke or a
+ * beacon past its epoch, so `judgeNow` does not see either. Refuses when the recipient was removed again, or a
+ * grant of this readmission (held or about to be saved) is revoked or lapsed.
+ */
+function readmissionNow(
+  ctx: CommandContext,
+  review: UsableInvitation,
+  grants: readonly { replica: string; frame: CarrierOpFrame }[],
+): CeremonyRefusal | null {
+  const { invitationId, recipient, readmissionEpoch } = review;
+  if (readmissionEpoch === undefined) return null;
+  const space = spaceOf(ctx)!;
+  const now = reviewTreehouseInvitation({ replica: space.replica, frames: space.frames, invitationId, recipient });
+  if (!now.ok) return ceremonyRefusal(now.reason);
+  // A removal the invitation had not seen: it no longer readmits them.
+  if (now.readmissionEpoch !== readmissionEpoch) return "member_removed";
+  for (const replica of review.threads) {
+    const held = ctx.store.profile(replica)?.frames ?? [];
+    if (threadEnded(replica, held)) continue;
+    const frames = [...held, ...grants.filter((g) => g.replica === replica).map((g) => g.frame)];
+    const refusal = treehouseDelegationStates("Treehouse.Thread", frames, replica).find(
+      (s) => s.refusal !== null && s.delegation.audience === recipient && s.delegation.expires_epoch === readmissionEpoch,
+    )?.refusal;
+    if (refusal) return refusal === "lease_expired" ? "grant_expired" : "grant_revoked";
+  }
+  return null;
+}
 
 /**
  * The pipeline's step 3 for enrollment frames: judge each candidate against the frames held now, not the ones
@@ -259,11 +299,9 @@ export async function admitAndGrant(
   for (const replica of review.threads.filter((r) => r.includes("#authority:") && !isEnded(r))) {
     const held = threads[replica] ?? [];
     if (held.length === 0) return refuse("thread_not_available");
-    const live = liveTreehouseDelegations("Treehouse.Thread", held, replica);
-    const covering = (audience: string) => live.filter((d) => d.audience === audience && MEMBER_OPS.every((op) => d.ops.includes(op)));
-    if (covering(acceptance.recipient).length > 0) continue;
+    if (memberGrants(held, replica, acceptance.recipient, review.readmissionEpoch).length > 0) continue;
     // A leased grant cannot be the parent of the unleased member grant (lattice-client skips it too, row 757).
-    if (covering(me).some((d) => d.expires_epoch === undefined)) continue;
+    if (memberGrants(held, replica, me).some((d) => d.expires_epoch === undefined)) continue;
     return refuse("thread_key_unavailable");
   }
   let authored: Awaited<ReturnType<typeof authorTreehouseAdmitAndGrant>>;
@@ -280,7 +318,7 @@ export async function admitAndGrant(
   const judged = judgeNow(ctx, [
     ...(authored.admit ? [{ product: SPACE as TreehouseProduct, frame: authored.admit }] : []),
     ...grants.map((g) => ({ product: "Treehouse.Thread" as TreehouseProduct, frame: g.frame })),
-  ]);
+  ]) ?? readmissionNow(ctx, review, grants);
   if (judged) return refuse(judged);
   const failed = await save(ctx, frames);
   if (failed) return refuse(failed);
@@ -311,7 +349,11 @@ export function reviewInvitation(
     review.threads.every((replica) => {
       const frames = ctx.store.profile(replica)?.frames ?? [];
       // Row 805: an ended Thread takes no post from anyone, so joining does not wait for one there.
-      return threadEnded(replica, frames) || memberCapability(frames, key, replica, { product: "Treehouse.Thread", command: "post" }) !== null;
+      if (threadEnded(replica, frames)) return true;
+      // A readmitted key may still hold an older post grant: it waits for this invitation's own.
+      return review.readmissionEpoch !== undefined
+        ? memberGrants(frames, replica, key, review.readmissionEpoch).length > 0
+        : memberCapability(frames, key, replica, { product: "Treehouse.Thread", command: "post" }) !== null;
     });
   return ok({ invitationId: review.invitationId, threads: review.threads, admitted: review.admitted, canPostEverywhere });
 }
@@ -373,9 +415,7 @@ export function admissionFacts(ctx: CommandContext, recipient: string, invitatio
   const scoped = chosen.threads.filter((replica) => !threadEnded(replica, ctx.store.profile(replica)?.frames ?? []));
   for (const replica of scoped) {
     const frames = ctx.store.profile(replica)?.frames ?? [];
-    const grant = liveTreehouseDelegations("Treehouse.Thread", frames, replica).find(
-      (d) => d.audience === recipient && MEMBER_OPS.every((op) => d.ops.includes(op)),
-    );
+    const grant = memberGrants(frames, replica, recipient, chosen.readmissionEpoch)[0];
     const frame = grant ? frames.find((f) => carrierDelegationsFromFrames([f]).some((d) => d.id === grant.id)) : undefined;
     if (frame) grants.push({ replica, id: frame.id });
   }

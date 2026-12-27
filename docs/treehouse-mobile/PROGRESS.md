@@ -152,7 +152,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Joining session lifecycle is Core only | closed in code in review rounds 1 and 2: background and foreground reach the ceremony's session before Open, and one opened while backgrounded (on Confirm, or by resume during connect) is stopped. The `SessionProvider` call site is typechecked only; the helpers are Core-tested; not seen on a device | M3 |
 | Admitted invitation gone stale needs re-enrollment proof | round 2 of the PR review made an admitted ceremony whose recipient was removed, or whose invitation no longer reviews (a thread added, a grant gone), stop polling, offer Cancel and restart on a fresh scan of their join request. For the removed case the re-enrollment path is Core-proven (`ceremony_refusals`); for a member whose invitation went stale, whether a second invitation and admit for a key already in `members` is honored end to end was not tested, so Done says only that their phone cannot finish with this invitation | row 624 PR review round 2, follow-up |
 | Removed after `ready` has no replacement path | a member removed after Open (saved step `ready`) launches into the Group with the removed phase; the replacement offer paste exists only on the join screen (`acceptance_shown`, `admitted`) | row 624 review round 2, follow-up |
-| A readmitted key holds a leased Thread grant | since readmit, an invitation issued after the removal admits the same key again (Core). The new grant carries a far-future `expires_epoch`, so it cannot parent an unleased member grant (a readmitted person who becomes admin needs another one to admit others), a beacon past that epoch lapses it, and an unused invitation issued before the removal is still reused and refuses `grant_revoked` (Revoke it in People, then scan again). The removed phone's own screens are unchanged and no device, Simulator or live relay ran this. The Remove confirmation (`confirmRemoveMember`, and 04) still says this app can't admit their key again, which is no longer true: copy change outstanding | row 636, readmit follow-ups |
+| A readmitted key holds a leased Thread grant | since readmit, an invitation issued after the removal admits the same key again (Core). The new grant carries a far-future `expires_epoch`, so it cannot parent an unleased member grant (a readmitted person who becomes admin needs another one to admit others), a beacon past that epoch lapses it, and an unused invitation issued before the removal is still reused and refuses `grant_revoked` (Revoke it in People, then scan again). The removed phone's own screens are unchanged and no device, Simulator or live relay ran this. | row 636, readmit follow-ups |
 | Row 638: relay admission is unchanged by a removal | the relay still lets a removed key connect, pull and relay frames; the judge does not count them. The confirmation says the relay may still let their key connect | 05 G-1(c) |
 | Row 638: a removal uncounts posts not yet received | the revocation is retroactive: every post of the removed key that the admin's phone had not pulled, including ones already on the relay, stops counting for everyone, so other members can see counted messages turn Not counted; posts already on the admin's phone keep counting. The confirmation says both (review round 2); `people_two_phones.test.mts` pins the offline case | lattice-client |
 | Row 638: after Transfer admin, no one can remove members admitted earlier | the judge honors a revocation only from the grant's issuer or the replica root, so the new admin's `removeMember` refuses `grant_not_revocable` and the root, no longer admin holder, refuses `not_holder` (both before signing, Core-pinned). Since review round 1 the Person screen hides Remove there (the Roster's `removeRefusal` is `grant_not_revocable`); removing such a member still needs an upstream change | lattice-client, row 638 follow-up |
@@ -204,6 +204,15 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 ## Log
 
 Newest first.
+
+### 2026-12-27 · fix(treehouse): count only a readmission's own grant (readmit)
+
+- A readmission review now carries `readmissionEpoch` (lattice-client, dist rebuilt). The app reports delivery, runs the
+  bounded-Thread parent precheck and lets the joiner in only from a live grant with it; a first admission is unchanged.
+- Right before saving, a readmission is judged again on the held frames and saves nothing if the key was removed again
+  or one of its grants is revoked or lapsed (`readmission_grants.test.mts`). The Remove confirmation and 04 now say an
+  admin has to send a new invitation.
+- Not done: the desktop shell does not read the field. Not run: a device, a Simulator or the live relay. Tier: Core.
 
 ### 2026-12-27 · docs(treehouse): say which refusal an earlier admitted invitation gets (readmit)
 

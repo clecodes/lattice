@@ -263,7 +263,9 @@ Decisions recorded for M2.5 (row 638):
   still refuses `grant_revoked` (one already admitted refuses `member_removed` while they are removed), and so does
   replaying a readmission after its grant was revoked. A readmission needs an
   unleased parent in every scoped, unended Thread (`no_capability`), and refuses `grant_expired` where a beacon is
-  already past that epoch.
+  already past that epoch. The app counts only that grant for it: the admin's delivery, the bounded-Thread parent
+  precheck and the joiner's "admitted" ignore a grant held from before the removal. Before saving, the app judges the
+  held frames again and saves nothing if the key was removed again or a grant of the readmission is revoked or lapsed.
 - `changeModerator` and `transferAdmin` refuse `self`, `not_a_member`, `already_holds_role` and `no_space`
   (`changeModerator` also `thread_not_available` while a referenced Thread is not held with frames), and
   `not_holder` where this key does not hold the role (or carries no delegation with it) in a replica it would

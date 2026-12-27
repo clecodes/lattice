@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { authorCarrierOp, authorTownshipDelegation, authorTownshipGenesis, authorTownshipRevocation, authorTreehouseAdmitAndGrant, authorTreehouseCommand, authorTreehouseIssueInvitation, carrierDelegationsFromFrames, carrierOpsToSemanticOps, observeTreehouse, signTreehouseAcceptance, treehouseCommandDecoders, treehouseDelegationStates, } from "../src/index";
+import { authorCarrierOp, authorTownshipDelegation, authorTownshipGenesis, authorTownshipRevocation, authorTreehouseAdmitAndGrant, reviewTreehouseInvitation, authorTreehouseCommand, authorTreehouseIssueInvitation, carrierDelegationsFromFrames, carrierOpsToSemanticOps, observeTreehouse, signTreehouseAcceptance, treehouseCommandDecoders, treehouseDelegationStates, } from "../src/index";
 import { frontier } from "../src/sync";
 // Row readmit: an admin admits a removed member again with a grant of a new id.
 const signerFromSeed = (text) => {
@@ -145,6 +145,11 @@ async function postReason(world, replica, delegation) {
     await spaceCommand(world, { command: "remove_member", recipient: memberPub });
     const second = await invite(world);
     const before = fork(world);
+    const reviewOf = (id) => reviewTreehouseInvitation({ replica: before.frames[0].replica, frames: before.frames, invitationId: id, recipient: memberPub });
+    const reviewed = reviewOf(second.id);
+    assert.ok(reviewed.ok && reviewed.readmissionEpoch === epochOf(second.id), "the review names the readmission epoch");
+    const firstReview = reviewTreehouseInvitation({ replica: early.frames[0].replica, frames: early.frames, invitationId: first.id, recipient: memberPub });
+    assert.ok(firstReview.ok && !("readmissionEpoch" in firstReview), "a first admission's review has no epoch");
     const readmitted = await admit(world, second.acceptance);
     assert.deepEqual(readmitted.grants.map((grant) => grant.replica).sort(), [a, b, c].sort(), "every Thread, older grant or not");
     for (const grant of readmitted.grants) {
