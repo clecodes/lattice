@@ -1077,6 +1077,8 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
     // A log saved by an earlier reader has no evidence on a write, and names the holder field.
     const named: Op = { ...unproven, id: "named", hash: "named", deps: [], field: "chair" };
     check("a single write naming the holder field restores it", materialize(vec.schema, [named]).state.chair, "mallory");
+    const shared = { ...vec.schema, fields: { ...vec.schema.fields, title: { merge: "lww" as const, gatedBy: "chair" } } };
+    check("a holder field whose name is also a role takes a saved write", materialize(shared, [named]).state.chair, "mallory");
     let twice: unknown = "";
     try {
       materialize(vec.schema, [named, { ...named, id: "again", hash: "again", deps: ["named"] }]);

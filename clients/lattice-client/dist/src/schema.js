@@ -30,8 +30,9 @@ function holderFields(schema, role) {
  */
 export function authorityViews(schema, op) {
     return effectViews(op).map((view) => {
-        if (view.authority !== undefined || declaresRole(schema, view.field))
+        if (view.authority !== undefined)
             return view;
+        // A holder field is read first: its name may also be the name of a role.
         const role = authorityRole(schema, view.field);
         return role === null ? view : { ...view, field: role };
     });
