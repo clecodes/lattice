@@ -16,12 +16,12 @@
     "check": "node scripts/boundary.mjs"
   },
   "peerDependencies": {
-    "@noble/curves": "2.2.0",
+    "@noble/curves": "2.5.2",
     "@treetopdevs/lattice-client": "file:../lattice-client"
   },
   "devDependencies": {
-    "@noble/curves": "2.2.0",
-    "@types/node": "^26.1.0",
+    "@noble/curves": "2.5.2",
+    "@types/node": "^26.6.12",
     "typescript": "5.9.3"
   }
 }
