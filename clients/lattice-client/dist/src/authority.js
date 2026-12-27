@@ -147,7 +147,11 @@ export function analyzeAuthority(schema, ops, included, order, byId, expectedRep
     for (const op of admitted.flatMap(roleViews)) {
         if (!authorityRoleWrite(schema, op))
             continue;
-        writesPerRole.set(op.field, [...(writesPerRole.get(op.field) ?? []), savedName(op)]);
+        const writes = writesPerRole.get(op.field);
+        if (writes === undefined)
+            writesPerRole.set(op.field, [savedName(op)]);
+        else
+            writes.push(savedName(op));
     }
     const collectedDelegations = collectDelegations(admitted);
     const delegations = validateDelegations(admitted, collectedDelegations, replica);

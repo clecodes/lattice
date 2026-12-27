@@ -300,7 +300,9 @@ export function analyzeAuthority(
     view.authority === undefined ? view.savedField ?? view.field : null;
   for (const op of admitted.flatMap(roleViews)) {
     if (!authorityRoleWrite(schema, op)) continue;
-    writesPerRole.set(op.field, [...(writesPerRole.get(op.field) ?? []), savedName(op)]);
+    const writes = writesPerRole.get(op.field);
+    if (writes === undefined) writesPerRole.set(op.field, [savedName(op)]);
+    else writes.push(savedName(op));
   }
 
   const collectedDelegations = collectDelegations(admitted);
