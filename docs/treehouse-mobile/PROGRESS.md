@@ -205,6 +205,13 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-27 · test(mobile): shared-close let a rejected open reach its assertions
+
+- The test for a database opener that throws now watches the open it starts, so a rejected open fails on the opener
+  count instead of ending the test early. No source change.
+- `app_session.test.mts` 38 of 38, `npm run typecheck` clean, `npm run export:fence` ok.
+- Tier: Core (Node). Simulator and device not run.
+
 ### 2026-12-27 · fix(mobile): shared-close keep every held open closed, and open the replica file once
 
 - After `AppSession.close()` a held `session.open` also rejects with `session_closed`. An app session calls its

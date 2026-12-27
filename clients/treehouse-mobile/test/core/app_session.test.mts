@@ -900,7 +900,10 @@ test("an open whose database opener threw does not call it again while the file 
     if (calls++ === 0) throw new Error("open_failed");
     return open(name);
   };
-  later.push(app.openAppSession(d, config));
+  const opening = app.openAppSession(d, config);
+  // A rejected open must reach the assertions below, not end the test as an unhandled rejection.
+  track(opening);
+  later.push(opening);
   const closing = a.close();
   await turns();
   assert.equal(calls, 1);
