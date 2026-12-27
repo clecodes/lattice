@@ -19,6 +19,7 @@ import { commandConflicts } from "./policy";
  */
 export class V01UnvalidatedAuthorityError extends Error {
     role;
+    writes;
     cause;
     constructor(role, writes, cause) {
         super(`V-01 fail-closed: refusing to materialize a log that changes authority role "${role}" ` +
@@ -27,6 +28,7 @@ export class V01UnvalidatedAuthorityError extends Error {
             `honor a change it cannot prove — see plans/140.`);
         this.name = "V01UnvalidatedAuthorityError";
         this.role = role;
+        this.writes = writes;
         this.cause = cause;
     }
 }

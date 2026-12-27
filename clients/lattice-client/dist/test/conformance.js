@@ -160,16 +160,16 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
             check(`${label}: strict decode`, decoded === undefined ? "malformed_op" : "admit", wireCase.decode);
             if (decoded !== undefined)
                 check(`${label}: decoded frames equal input`, decoded, wireCase.frames);
-            if (wireCase.directIngest !== undefined) {
-                let count;
-                try {
-                    count = carrierOpsToSemanticOps(wireCase.frames, vec.realmByPubkey ?? {}).length;
-                }
-                catch {
-                    count = undefined;
-                }
-                check(`${label}: direct ingest`, count === undefined ? "refuse" : count, wireCase.directIngest === "refuse" ? "refuse" : wireCase.frames.length);
+            // Row 213: direct ingest answers as the strict reader does, whether or not the case says so.
+            let count;
+            try {
+                count = carrierOpsToSemanticOps(wireCase.frames, vec.realmByPubkey ?? {}).length;
             }
+            catch {
+                count = undefined;
+            }
+            const refused = wireCase.directIngest === "refuse" || wireCase.decode === "malformed_op";
+            check(`${label}: direct ingest`, count === undefined ? "refuse" : count, refused ? "refuse" : wireCase.frames.length);
         }
     }
     if (Array.isArray(vec.capabilityCase?.rawBeaconDeps)) {
@@ -557,10 +557,15 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
             materialize({ ...vec.schema, fields }, [...ops, unproven]);
         }
         catch (error) {
-            const { role, message } = error;
-            refusal = `${role}: ${/\((\d+) authority writes/.exec(message)?.[1]}`;
+            refusal = error instanceof V01UnvalidatedAuthorityError ? [error.role, error.writes] : String(error);
         }
-        check("an unproven write refuses under its gatedBy-only role", refusal, "clerk: 2");
+        check("an unproven write refuses under its gatedBy-only role", refusal, ["clerk", 2]);
+    }
+    // Row 801: a realm name that a key bears never names a delegation audience that is no key.
+    if (vec.scenario === "township_authority_delegation_width") {
+        const short = Object.entries(vec.realmByPubkey).find(([, realm]) => realm === "short")[0];
+        const aliased = carrierOpsToSemanticOps(vec.oracleCarrierOps, { ...vec.realmByPubkey, [short]: "resident" });
+        check("a key's name gives it nothing a non-key audience holds", sortedPairs([...materialize(vec.schema, aliased).quarantineReasons]), sortedPairs(exp.authorityQuarantine));
     }
     // Row 800: an op that carries no key is matched by its realm name, here one name to a key.
     if (vec.scenario === "township_authority_succession_shared_name") {

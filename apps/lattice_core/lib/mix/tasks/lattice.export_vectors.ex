@@ -2789,13 +2789,15 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     signed = delegate.(resident.pub, [:remove_member])
     short_sig = %{signed | sig: :binary.part(signed.sig, 0, 63)}
     handover = delegate.(short, [:close_matter, :reopen_matter])
+    own_grant = delegate.(resident.pub, [:close_matter])
 
     {sim, grants} =
       append_all(sim, "clerk", :authority, [
         {:grant, short_grant},
         {:grant, long_grant},
         {:grant, short_issuer},
-        {:grant, short_sig}
+        {:grant, short_sig},
+        {:grant, own_grant}
       ])
 
     {sim, inert} =
@@ -2811,14 +2813,25 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
 
     {sim, close} = Sim.command(sim, "clerk", :close_matter, [], cap: root.id)
 
-    [short_grant_op, long_grant_op, issuer_op, sig_op] = grants
+    # The resident's own key can use neither the short audience's grant nor its role.
+    sim = Sim.sync_all(sim)
+    {sim, borrowed} = Sim.command(sim, "resident", :post, ["borrowed"], cap: short_grant.id)
+    {sim, held} = Sim.command(sim, "resident", :close_matter, [], cap: own_grant.id)
+
+    [short_grant_op, long_grant_op, issuer_op, sig_op, own_grant_op] = grants
 
     scenario =
       authority_shape_scenario(
         "township_authority_delegation_width",
         sim,
-        Enum.map([short_grant_op, long_grant_op, transfer | inert], &{&1, nil}) ++
-          [{issuer_op, :bad_delegation_sig}, {sig_op, :bad_delegation_sig}, {close, :not_holder}]
+        Enum.map([short_grant_op, long_grant_op, own_grant_op, transfer | inert], &{&1, nil}) ++
+          [
+            {issuer_op, :bad_delegation_sig},
+            {sig_op, :bad_delegation_sig},
+            {close, :not_holder},
+            {borrowed, :capability_wrong_audience},
+            {held, :not_holder}
+          ]
       )
 
     unless Authority.holder(Matter, scenario.log, :clerk) == short do

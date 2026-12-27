@@ -23,6 +23,7 @@ import { commandConflicts } from "./policy";
  */
 export class V01UnvalidatedAuthorityError extends Error {
   readonly role: string;
+  readonly writes: number;
   override readonly cause: unknown;
   constructor(role: string, writes: number, cause?: unknown) {
     super(
@@ -33,6 +34,7 @@ export class V01UnvalidatedAuthorityError extends Error {
     );
     this.name = "V01UnvalidatedAuthorityError";
     this.role = role;
+    this.writes = writes;
     this.cause = cause;
   }
 }
