@@ -140,17 +140,14 @@ export function analyzeAuthority(schema, ops, included, order, byId, expectedRep
         }
         return true;
     });
-    // Per role, the holder field each write with no evidence names; null for any other write.
+    // Per role, the field each write with no evidence names; null for a write with evidence.
     const writesPerRole = new Map();
     const roleViews = (op) => op.kind === "authority" ? authorityViews(schema, op) : [op];
-    const holderFieldOf = (view) => {
-        const named = view.savedField ?? view.field;
-        return view.authority === undefined && authorityRole(schema, named) !== null ? named : null;
-    };
+    const savedName = (view) => view.authority === undefined ? view.savedField ?? view.field : null;
     for (const op of admitted.flatMap(roleViews)) {
         if (!authorityRoleWrite(schema, op))
             continue;
-        writesPerRole.set(op.field, [...(writesPerRole.get(op.field) ?? []), holderFieldOf(op)]);
+        writesPerRole.set(op.field, [...(writesPerRole.get(op.field) ?? []), savedName(op)]);
     }
     const collectedDelegations = collectDelegations(admitted);
     const delegations = validateDelegations(admitted, collectedDelegations, replica);
@@ -253,13 +250,15 @@ export function analyzeAuthority(schema, ops, included, order, byId, expectedRep
                 continue;
             }
             if (op.authority === undefined) {
-                // Writes to sibling holder fields are apart; a second write to one field, or one beside
-                // any other write of its role, cannot be ordered without evidence.
+                // Without evidence, a write cannot be ordered against a proven one of its role, nor a holder
+                // field written twice. One to a holder field also counts with the role it would seat.
                 const writes = writesPerRole.get(op.field) ?? [];
-                const named = holderFieldOf(op);
-                if (writes.length > 1 && (named === null || writes.includes(null) ||
-                    writes.indexOf(named) !== writes.lastIndexOf(named))) {
-                    throw Object.assign(new Error(`missing authority evidence for ${op.id}`), { role: op.field, writes: writes.length });
+                const name = savedName(op);
+                const named = authorityRole(schema, name) === null ? null : name;
+                const beside = named === null || named === op.field ? 0 : writesPerRole.get(named)?.length ?? 0;
+                if (writes.includes(null) || beside > 0 ||
+                    (named !== null && writes.indexOf(named) !== writes.lastIndexOf(named))) {
+                    throw Object.assign(new Error(`missing authority evidence for ${op.id}`), beside > 0 ? { role: named, writes: beside + 1 } : { role: op.field, writes: writes.length });
                 }
                 // It seats the role that bears the name of the field it names, if any.
                 if (named !== null && typeof op.value === "string") {

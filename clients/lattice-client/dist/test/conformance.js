@@ -587,6 +587,22 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
         };
         check("a saved write to a field of another name seats nobody", seated(vec.schema, named), []);
         check("a saved write to the field named as the role seats its value", seated({ ...vec.schema, fields: { clerk: { authority: "clerk" } } }, { ...named, field: "clerk" }), ["mallory"]);
+        const refused = (schema, writes) => {
+            try {
+                materialize(schema, writes);
+                return "admitted";
+            }
+            catch (error) {
+                return error instanceof V01UnvalidatedAuthorityError ? [error.role, error.writes] : String(error);
+            }
+        };
+        // A field named as one role may track another: its saved write counts with the role it would seat.
+        const crossed = { ...vec.schema, fields: { ...fields, clerk: { authority: "deputy" } } };
+        check("a saved write cannot seat a role beside its proven writes", refused(crossed, [...ops, { ...unproven, field: "clerk" }]), ["clerk", 2]);
+        // A write naming a role that is no holder field changes nothing, so saved ones refuse nothing.
+        const role = { ...named, id: "role", hash: "role", deps: ["named"], field: "clerk" };
+        check("saved writes naming the role refuse nothing", [refused(vec.schema, [named, role]),
+            refused(vec.schema, [{ ...role, deps: [] }, { ...role, id: "more", hash: "more", deps: ["role"] }])], ["admitted", "admitted"]);
         let twice = "";
         try {
             materialize(vec.schema, [named, { ...named, id: "again", hash: "again", deps: ["named"] }]);
