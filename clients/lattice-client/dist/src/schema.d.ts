@@ -26,7 +26,12 @@ export declare function gatedBy(schema: ReplicaSchema, field: string): string | 
 /** The role name a field tracks the holder of, if it is an authority field. */
 export declare function authorityRole(schema: ReplicaSchema, field: string): string | null;
 /** A role is one some field tracks the holder of, or is gated on; its name need not be a field. */
-export declare function declaresRole(schema: ReplicaSchema, op: Pick<Op, "field" | "authority">): boolean;
+export declare function declaresRole(schema: ReplicaSchema, role: string): boolean;
+/**
+ * The views of an authority op, each under the role it writes. A write with no evidence comes from a
+ * log an earlier reader saved, which may name the holder field instead.
+ */
+export declare function authorityViews(schema: ReplicaSchema, op: Op): Op[];
 /**
  * The effects of `op` that may reach a field of `schema`, as in Elixir. Only a command writes state.
  * An authority op writes a role holder and nothing else: one view for each field that tracks its

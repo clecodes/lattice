@@ -573,7 +573,34 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
         catch (error) {
             twice = error instanceof V01UnvalidatedAuthorityError ? [error.role, error.writes] : String(error);
         }
-        check("two unproven writes naming the holder field refuse", twice, ["chair", 2]);
+        check("two unproven writes naming the holder field refuse", twice, ["clerk", 2]);
+        let beside = "admitted";
+        try {
+            materialize(vec.schema, [...ops, { ...unproven, field: "chair" }]);
+        }
+        catch (error) {
+            beside = error instanceof V01UnvalidatedAuthorityError ? [error.role, error.writes] : String(error);
+        }
+        check("an unproven write naming the holder field counts with its role", beside, ["clerk", 2]);
+    }
+    // Row 213: the whole batch is read before a decoder of the caller runs, so it cannot mend a frame.
+    if (vec.scenario === "township_wire_malformed_term_refusal") {
+        const wireCase = vec.capabilityCase.wireCases.find((entry) => entry.name === "unknown tag after good op");
+        const frames = structuredClone(wireCase.frames);
+        let ran = false;
+        const decoders = new Map([["post", { arity: 1, decode: () => {
+                        ran = true;
+                        frames[1].cap = ["nil"];
+                        return { field: "posts", mutation: "add", value: "x", command: "post" };
+                    } }]]);
+        let outcome = "admit";
+        try {
+            carrierOpsToSemanticOps(frames, vec.realmByPubkey ?? {}, decoders);
+        }
+        catch {
+            outcome = "refuse";
+        }
+        check("a decoder cannot mend a later frame", [outcome, ran], ["refuse", false]);
     }
     // The refusal names the role the judge refused, also when a genesis writes several.
     if (vec.scenario === "township_authority_two_role_genesis") {

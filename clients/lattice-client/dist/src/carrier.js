@@ -1088,7 +1088,9 @@ function maybeCarrierFrameId(frame) {
     return null;
 }
 export function carrierOpsToSemanticOps(frames, realmByPubkey = {}, commandDecoders) {
-    return frames.map((frame) => carrierOpToSemanticOp(frame, realmByPubkey, commandDecoders));
+    // Row 213: one frame outside the grammar refuses the batch, so every frame is read before a
+    // decoder of the caller runs.
+    return frames.map(readCarrierFrame).map((read) => semanticOp(read, realmByPubkey, commandDecoders));
 }
 /**
  * Read one op frame, or throw. It admits what BEAM `Wire.decode_op/1` admits: an integer up to
@@ -1100,22 +1102,31 @@ export function decodeCarrierOpFrame(frame) {
 /** The same reader. It differed while the generic one refused a high command argument (rows 336, 769). */
 export const decodeCarrierCommandJudgeFrame = decodeCarrierOpFrame;
 export function carrierOpToSemanticOp(frame, realmByPubkey = {}, commandDecoders) {
+    return semanticOp(readCarrierFrame(frame), realmByPubkey, commandDecoders);
+}
+/**
+ * Row 213: a term outside the grammar refuses the frame, as on BEAM. What is read later is copied
+ * here, so a decoder that runs for one frame cannot change another. Only an authority body is read
+ * again in its wire form.
+ */
+function readCarrierFrame(frame) {
     const op = assertCarrierOpFrame(frame, false);
-    let payload;
-    let cap;
-    let structuralError;
-    let authorityInputReason;
-    // Row 213: a term outside the grammar refuses the frame, as on BEAM. The catch below keeps
-    // only what the judge holds against one op.
-    let body;
-    let capTerm;
     try {
-        body = decodeCarrierTerm(op.body);
-        capTerm = decodeCarrierTerm(op.cap);
+        const body = decodeCarrierTerm(op.body);
+        const capTerm = decodeCarrierTerm(op.cap);
+        const wire = op.kind === "authority" ? JSON.parse(JSON.stringify(op.body)) : op.body;
+        return { op: { ...op, deps: [...op.deps], body: wire }, body, capTerm };
     }
     catch {
         throw new Error("malformed carrier op");
     }
+}
+function semanticOp({ op, body, capTerm }, realmByPubkey, commandDecoders) {
+    let payload;
+    let cap;
+    let structuralError;
+    let authorityInputReason;
+    // This catch keeps only what the judge holds against one op.
     try {
         if (continuationOutsideSucceedShape(op.kind, op.body)) {
             const family = continuationFamily(op.replica);

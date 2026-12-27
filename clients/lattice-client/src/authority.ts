@@ -31,8 +31,7 @@ import type {
   WitnessedSuccessionClaimEvidence,
   WitnessedSuccessionSignatureEvidence,
 } from "./op";
-import { effectViews } from "./op";
-import { declaresRole } from "./schema";
+import { authorityViews, declaresRole } from "./schema";
 import type { ReplicaSchema } from "./schema";
 import { frontier } from "./sync";
 import {
@@ -294,7 +293,7 @@ export function analyzeAuthority(
   });
   const writesPerRole = new Map<string, number>();
 
-  const roleViews = (op: Op): Op[] => op.kind === "authority" ? effectViews(op) : [op];
+  const roleViews = (op: Op): Op[] => op.kind === "authority" ? authorityViews(schema, op) : [op];
   for (const op of admitted.flatMap(roleViews)) {
     if (!authorityRoleWrite(schema, op)) continue;
     writesPerRole.set(op.field, (writesPerRole.get(op.field) ?? 0) + 1);
@@ -821,7 +820,7 @@ function isAuthor(op: Op, pubkey: string | undefined, realm: string): boolean {
 }
 
 function authorityRoleWrite(schema: ReplicaSchema, op: Op): boolean {
-  return op.kind === "authority" && op.mutation === "write" && declaresRole(schema, op);
+  return op.kind === "authority" && op.mutation === "write" && declaresRole(schema, op.field);
 }
 
 function authorityWriteHonored(

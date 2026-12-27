@@ -7,8 +7,7 @@ import { decodeCatalogCarrierOpFrame } from "./treehouse_catalog_frame_reader";
 import { tickBigInt } from "./uint64";
 import { canonicalOrder, index } from "./dag";
 import { pastView } from "./reach";
-import { effectViews } from "./op";
-import { declaresRole } from "./schema";
+import { authorityViews, declaresRole } from "./schema";
 import { frontier } from "./sync";
 import { continuationProfileId, normalizeContinuationCertificate, normalizeContinuationProfile, verifyContinuationCertificate, } from "./continuation";
 /** Observe an actual root-authenticated pin; the caller owns complete store snapshots. */
@@ -142,7 +141,7 @@ export function analyzeAuthority(schema, ops, included, order, byId, expectedRep
         return true;
     });
     const writesPerRole = new Map();
-    const roleViews = (op) => op.kind === "authority" ? effectViews(op) : [op];
+    const roleViews = (op) => op.kind === "authority" ? authorityViews(schema, op) : [op];
     for (const op of admitted.flatMap(roleViews)) {
         if (!authorityRoleWrite(schema, op))
             continue;
@@ -583,7 +582,7 @@ function isAuthor(op, pubkey, realm) {
     return pubkey === undefined || op.authorPubkey === undefined ? realm === op.author : pubkey === op.authorPubkey;
 }
 function authorityRoleWrite(schema, op) {
-    return op.kind === "authority" && op.mutation === "write" && declaresRole(schema, op);
+    return op.kind === "authority" && op.mutation === "write" && declaresRole(schema, op.field);
 }
 function authorityWriteHonored(op, evidence, state, delegations, policies, honoredSuccessionIntroductions, byId, revocation, revocationAncestors) {
     if (evidence.type === "heartbeat" ||

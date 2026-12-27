@@ -1,6 +1,6 @@
-import { cmpHash, compareUtf8, effectViews } from "./op";
+import { cmpHash, compareUtf8 } from "./op";
 import type { Op } from "./op";
-import { declaresRole, fieldEffects, isAuthorityField } from "./schema";
+import { authorityViews, declaresRole, fieldEffects, isAuthorityField } from "./schema";
 import type { ReplicaSchema } from "./schema";
 import { index, depth, ancestors, canonicalOrder } from "./dag";
 import { isQuarantined } from "./quarantine";
@@ -320,8 +320,8 @@ function firstRoleWrite(
   included: ReadonlySet<string>,
 ): { role: string; writes: number } {
   const writes = ops.filter((op) => included.has(op.id) && op.kind === "authority")
-    .flatMap(effectViews)
-    .filter((view) => declaresRole(schema, view));
+    .flatMap((op) => authorityViews(schema, op))
+    .filter((view) => declaresRole(schema, view.field));
   const role = writes[0]?.field;
   return { role: role ?? "unknown", writes: writes.filter((view) => view.field === role).length };
 }

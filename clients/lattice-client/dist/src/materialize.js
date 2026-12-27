@@ -1,5 +1,5 @@
-import { cmpHash, compareUtf8, effectViews } from "./op";
-import { declaresRole, fieldEffects, isAuthorityField } from "./schema";
+import { cmpHash, compareUtf8 } from "./op";
+import { authorityViews, declaresRole, fieldEffects, isAuthorityField } from "./schema";
 import { index, depth, ancestors, canonicalOrder } from "./dag";
 import { isQuarantined } from "./quarantine";
 import { indexAncestors } from "./reach";
@@ -235,8 +235,8 @@ function sameIds(left, right) {
 /** For a refusal that names no role: the first role an authority op writes, and its write count. */
 function firstRoleWrite(schema, ops, included) {
     const writes = ops.filter((op) => included.has(op.id) && op.kind === "authority")
-        .flatMap(effectViews)
-        .filter((view) => declaresRole(schema, view));
+        .flatMap((op) => authorityViews(schema, op))
+        .filter((view) => declaresRole(schema, view.field));
     const role = writes[0]?.field;
     return { role: role ?? "unknown", writes: writes.filter((view) => view.field === role).length };
 }

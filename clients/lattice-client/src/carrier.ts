@@ -1585,7 +1585,9 @@ export function carrierOpsToSemanticOps(
   realmByPubkey: Record<string, string> = {},
   commandDecoders?: CommandDecoderMap,
 ): Op[] {
-  return frames.map((frame) => carrierOpToSemanticOp(frame, realmByPubkey, commandDecoders));
+  // Row 213: one frame outside the grammar refuses the batch, so every frame is read before a
+  // decoder of the caller runs.
+  return frames.map(readCarrierFrame).map((read) => semanticOp(read, realmByPubkey, commandDecoders));
 }
 
 /**
@@ -1604,21 +1606,42 @@ export function carrierOpToSemanticOp(
   realmByPubkey: Record<string, string> = {},
   commandDecoders?: CommandDecoderMap,
 ): Op {
+  return semanticOp(readCarrierFrame(frame), realmByPubkey, commandDecoders);
+}
+
+interface ReadCarrierFrame {
+  op: CarrierOpFrame;
+  body: DecodedTerm;
+  capTerm: DecodedTerm;
+}
+
+/**
+ * Row 213: a term outside the grammar refuses the frame, as on BEAM. What is read later is copied
+ * here, so a decoder that runs for one frame cannot change another. Only an authority body is read
+ * again in its wire form.
+ */
+function readCarrierFrame(frame: unknown): ReadCarrierFrame {
   const op = assertCarrierOpFrame(frame, false);
+  try {
+    const body = decodeCarrierTerm(op.body);
+    const capTerm = decodeCarrierTerm(op.cap);
+    const wire = op.kind === "authority" ? JSON.parse(JSON.stringify(op.body)) as CarrierTerm : op.body;
+    return { op: { ...op, deps: [...op.deps], body: wire }, body, capTerm };
+  } catch {
+    throw new Error("malformed carrier op");
+  }
+}
+
+function semanticOp(
+  { op, body, capTerm }: ReadCarrierFrame,
+  realmByPubkey: Record<string, string>,
+  commandDecoders?: CommandDecoderMap,
+): Op {
   let payload: Payload;
   let cap: string | null;
   let structuralError: "malformed_term" | undefined;
   let authorityInputReason: Op["authorityInputReason"];
-  // Row 213: a term outside the grammar refuses the frame, as on BEAM. The catch below keeps
-  // only what the judge holds against one op.
-  let body: DecodedTerm;
-  let capTerm: DecodedTerm;
-  try {
-    body = decodeCarrierTerm(op.body);
-    capTerm = decodeCarrierTerm(op.cap);
-  } catch {
-    throw new Error("malformed carrier op");
-  }
+  // This catch keeps only what the judge holds against one op.
   try {
     if (continuationOutsideSucceedShape(op.kind, op.body)) {
       const family = continuationFamily(op.replica);
