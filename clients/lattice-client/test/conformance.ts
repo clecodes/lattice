@@ -1079,6 +1079,15 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
     check("a single write naming the holder field restores it", materialize(vec.schema, [named]).state.chair, "mallory");
     const shared = { ...vec.schema, fields: { ...vec.schema.fields, title: { merge: "lww" as const, gatedBy: "chair" } } };
     check("a holder field whose name is also a role takes a saved write", materialize(shared, [named]).state.chair, "mallory");
+    // A saved write changes the field it names; one naming the role changes each field that tracks it.
+    const two = { ...vec.schema, fields: { ...vec.schema.fields, deputy: { authority: "clerk" } } };
+    const holders = (field: string) => {
+      const { chair, deputy } = materialize(two, [{ ...named, field }]).state;
+      return [chair, deputy];
+    };
+    check("a saved write to one holder field leaves the other", holders("chair"), ["mallory", null]);
+    check("a saved write to the other holder field leaves the first", holders("deputy"), [null, "mallory"]);
+    check("a saved write to the role reaches both holder fields", holders("clerk"), ["mallory", "mallory"]);
     let twice: unknown = "";
     try {
       materialize(vec.schema, [named, { ...named, id: "again", hash: "again", deps: ["named"] }]);
@@ -1176,8 +1185,36 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
     check("the holder is core's key", authority.acquiresByRole.get("clerk")?.at(-1)?.holderPubkey,
       expected.holderPubkey);
     const keyless = carrierOpsToSemanticOps(vec.oracleCarrierOps!, {}).map(({ authorPubkey: _key, ...op }) => op);
+    // A log saved under one realm map may be read on under another: a delegation is its signed bytes.
+    const renamed = Object.fromEntries(Object.entries(vec.realmByPubkey!).map(([key, name]) => [key, `${name} again`]));
+    const granted = expected.targets.find((target) => target.name === "the new holder grants")!.operationId;
+    const later = carrierOpsToSemanticOps(vec.oracleCarrierOps!, renamed);
+    const reread = materialize(vec.schema, later.map((op) => op.id === granted ? byId.get(op.id)! : op));
+    check("a delegation saved under another realm name is the same delegation",
+      sortedPairs([...reread.quarantineReasons]), sortedPairs(exp.authorityQuarantine!));
     check("keyless ops of distinct names are matched by name",
       sortedPairs([...materialize(vec.schema, keyless).quarantineReasons]), sortedPairs(exp.authorityQuarantine!));
+  }
+
+  // A certificate and a consent are judged by the key that signed the op, not by the copy of it that
+  // saved evidence holds.
+  if (vec.scenario === "township_beacon_witnessed_advance" || vec.scenario === "toolshed_custody_consent") {
+    const decoded = carrierOpsToSemanticOps(carrierFrames!, vec.realmByPubkey ?? {});
+    const other = Buffer.alloc(32, 7).toString("base64");
+    let copies = 0;
+    const stale = decoded.map((op) => {
+      if (op.authority?.type === "beacon" && op.authority.certificate !== undefined) {
+        copies++;
+        return { ...op, authority: { ...op.authority, authorPubkey: other } };
+      }
+      if (op.consent === undefined) return op;
+      copies++;
+      return { ...op, consent: { ...op.consent, authorPub: other } };
+    });
+    check("the vector holds evidence with its own copy of the author key", copies > 0, true);
+    check("evidence's copy of the author key does not change the verdicts",
+      sortedPairs([...materialize(vec.schema, stale).quarantineReasons]),
+      sortedPairs([...materialize(vec.schema, decoded).quarantineReasons]));
   }
 
   if (vec.scenario === "township_genesis_projection_parity") {

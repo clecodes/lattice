@@ -1,7 +1,7 @@
 {
   "capabilityCase": {
     "case": "shared_name_keys",
-    "holderPubkey": "JMHL+ssNtn/ZrIdpkxWyUcPTWt+/OKXrIyzaAp6MT68=",
+    "holderPubkey": "wsaVu0YzzeajaGMsTECcoNcI75brjJ2+NL1QHs3vzPk=",
     "targets": [
       {
         "name": "a command citing the member grant",
@@ -92,6 +92,16 @@
         "name": "the new holder commands",
         "operationId": "cligcJBJFyXqyU-PCYpQ8F2Xf3drrb1ftfUUX3jF4io",
         "reason": null
+      },
+      {
+        "name": "the new holder grants",
+        "operationId": "V5Zrmjbu5Q7XeP4PCImdHOiBAD6XuMhcTVuJB40BBa4",
+        "reason": null
+      },
+      {
+        "name": "a transfer under the delegation just granted",
+        "operationId": "zEkkKTWoAzXDUXqlNXMTtVUBQQQKvVQp6dkCgjHwulU",
+        "reason": null
       }
     ]
   },
@@ -177,7 +187,7 @@
       "v-gRrbNkz-kR-yg1QtsYgWhND6Tw79ppTnNhHQD9W4Y"
     ],
     "state": {
-      "clerk": "neighbor",
+      "clerk": "resident",
       "clerk_locked": true,
       "members": [],
       "posts": [
@@ -187,7 +197,7 @@
       "title": ""
     },
     "winners": {
-      "clerk": "5v0pN96OggTiSWL7UkBg9QtuKzsTnJQVY_yj0S7QDS8",
+      "clerk": "zEkkKTWoAzXDUXqlNXMTtVUBQQQKvVQp6dkCgjHwulU",
       "clerk_locked": "cligcJBJFyXqyU-PCYpQ8F2Xf3drrb1ftfUUX3jF4io",
       "summary": null,
       "title": null
@@ -509,6 +519,32 @@
       "kind": "command",
       "mutation": "write",
       "value": true
+    },
+    {
+      "author": "neighbor",
+      "command": "grant resident",
+      "deps": [
+        "cligcJBJFyXqyU-PCYpQ8F2Xf3drrb1ftfUUX3jF4io"
+      ],
+      "field": "__authority",
+      "hash": "V5Zrmjbu5Q7XeP4PCImdHOiBAD6XuMhcTVuJB40BBa4",
+      "id": "V5Zrmjbu5Q7XeP4PCImdHOiBAD6XuMhcTVuJB40BBa4",
+      "kind": "authority",
+      "mutation": "write",
+      "value": null
+    },
+    {
+      "author": "neighbor",
+      "command": "transfer clerk",
+      "deps": [
+        "V5Zrmjbu5Q7XeP4PCImdHOiBAD6XuMhcTVuJB40BBa4"
+      ],
+      "field": "clerk",
+      "hash": "zEkkKTWoAzXDUXqlNXMTtVUBQQQKvVQp6dkCgjHwulU",
+      "id": "zEkkKTWoAzXDUXqlNXMTtVUBQQQKvVQp6dkCgjHwulU",
+      "kind": "authority",
+      "mutation": "write",
+      "value": "resident"
     }
   ],
   "oracleCarrierOps": [
@@ -1914,6 +1950,96 @@
       "kind": "command",
       "replica": "replica:matter:authority-shared-name-keys#root:7CxXWsJRfxkt67dkwDiHuGx4yn2OrlpXfsrArlGXRYs",
       "sig": "XF4OdPhM5OVsNWxUO44mn896WlE87r9wmJsVoGsywOXUev/eiyIeF6npIlR4YMMI+22fqS0vjLM+YFi8CBOpBA==",
+      "v": 1
+    },
+    {
+      "author": "JMHL+ssNtn/ZrIdpkxWyUcPTWt+/OKXrIyzaAp6MT68=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "grant"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "wsaVu0YzzeajaGMsTECcoNcI75brjJ2+NL1QHs3vzPk=",
+              "id": "52W1tyECfs5AdhxeuMMFtYKclIGfWHr_LW_sZ1y29pg",
+              "issuer": "JMHL+ssNtn/ZrIdpkxWyUcPTWt+/OKXrIyzaAp6MT68=",
+              "live": false,
+              "ops": [
+                "close_matter"
+              ],
+              "parent_id": "MbBIZbSn5cYEI7i7xWqhOx-WKQ8EtbZNrss4payw93E",
+              "replica": "replica:matter:authority-shared-name-keys#root:7CxXWsJRfxkt67dkwDiHuGx4yn2OrlpXfsrArlGXRYs",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "RBVPeyV6XUTMK9tp1ZWVVET1CfBJ199M5CeGDxgMSGLa2TkO8ui3/m03+EEQtJKFOC4EAu5zBVDF8kIO+1TfCg=="
+            }
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "cligcJBJFyXqyU-PCYpQ8F2Xf3drrb1ftfUUX3jF4io"
+      ],
+      "id": "V5Zrmjbu5Q7XeP4PCImdHOiBAD6XuMhcTVuJB40BBa4",
+      "kind": "authority",
+      "replica": "replica:matter:authority-shared-name-keys#root:7CxXWsJRfxkt67dkwDiHuGx4yn2OrlpXfsrArlGXRYs",
+      "sig": "rjVOqzZpQFPyN3HIvdqI5noGOZsKTFESpLXsXHVaa1hYjk7zfjLLibZT1e64JaeTxYZDuF6s+nKbwTPFieasBw==",
+      "v": 1
+    },
+    {
+      "author": "JMHL+ssNtn/ZrIdpkxWyUcPTWt+/OKXrIyzaAp6MT68=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "transfer"
+          ],
+          [
+            "atom",
+            "clerk"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "wsaVu0YzzeajaGMsTECcoNcI75brjJ2+NL1QHs3vzPk=",
+              "id": "52W1tyECfs5AdhxeuMMFtYKclIGfWHr_LW_sZ1y29pg",
+              "issuer": "JMHL+ssNtn/ZrIdpkxWyUcPTWt+/OKXrIyzaAp6MT68=",
+              "live": false,
+              "ops": [
+                "close_matter"
+              ],
+              "parent_id": "MbBIZbSn5cYEI7i7xWqhOx-WKQ8EtbZNrss4payw93E",
+              "replica": "replica:matter:authority-shared-name-keys#root:7CxXWsJRfxkt67dkwDiHuGx4yn2OrlpXfsrArlGXRYs",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "RBVPeyV6XUTMK9tp1ZWVVET1CfBJ199M5CeGDxgMSGLa2TkO8ui3/m03+EEQtJKFOC4EAu5zBVDF8kIO+1TfCg=="
+            }
+          ],
+          [
+            "int",
+            0
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "V5Zrmjbu5Q7XeP4PCImdHOiBAD6XuMhcTVuJB40BBa4"
+      ],
+      "id": "zEkkKTWoAzXDUXqlNXMTtVUBQQQKvVQp6dkCgjHwulU",
+      "kind": "authority",
+      "replica": "replica:matter:authority-shared-name-keys#root:7CxXWsJRfxkt67dkwDiHuGx4yn2OrlpXfsrArlGXRYs",
+      "sig": "BbbHIYqd+8kC4eId4kckRQwlFpv9V9cdGr5qaJnZsOc+Hw8FGbQvohiws5CKbL0N+XMngw4Gv36eiM0wEoFqCg==",
       "v": 1
     }
   ],

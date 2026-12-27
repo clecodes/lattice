@@ -63,7 +63,7 @@ export function consentQuarantine(
   const payload = custodyConsentPayload(
     op.replica,
     evidence.requestOpId,
-    base64ToBytes(evidence.authorPub),
+    base64ToBytes(op.authorPubkey ?? evidence.authorPub),
     base64ToBytes(evidence.toPub),
   );
   try {

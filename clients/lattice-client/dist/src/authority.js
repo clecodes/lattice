@@ -1315,7 +1315,8 @@ function collectBeacons(visible, byId, root, delegations, ancCache = new Map()) 
                 if (candidate !== null)
                     policy = candidate;
             }
-            const author = evidence.authorPubkey;
+            // The claim names the key that signed the op; a saved op without one has the evidence's copy.
+            const author = op.authorPubkey ?? evidence.authorPubkey;
             const expected = {
                 version: 1,
                 replica: op.replica ?? "",
@@ -1480,7 +1481,8 @@ function browserBase64(value) {
     return btoaFn(String.fromCharCode(...value));
 }
 /**
- * Identity of a delegation's content. The signature is excluded: a content-addressed
+ * Identity of a delegation's signed content. Realm names are a reader's labels for its keys, so two
+ * saved copies may differ in them. The signature is excluded: a content-addressed
  * delegation can be introduced under a second valid signature, and Elixir keys downstream
  * checks by id and the first valid introduction. Identity alone is not enough to honor
  * evidence, so every match also requires `introducedWithValidSignature`.
@@ -1488,6 +1490,8 @@ function browserBase64(value) {
 function delegationKey(delegation) {
     return JSON.stringify({
         ...delegation,
+        issuerRealm: undefined,
+        audienceRealm: undefined,
         sig: undefined,
         ops: [...delegation.ops].sort(),
         roles: [...delegation.roles].sort(),

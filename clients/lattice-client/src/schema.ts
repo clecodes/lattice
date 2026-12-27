@@ -70,8 +70,11 @@ export function authorityViews(schema: ReplicaSchema, op: Op): Op[] {
 export function fieldEffects(schema: ReplicaSchema, op: Op): Op[] {
   if (op.kind === "command") return effectViews(op).filter((view) => authorityRole(schema, view.field) === null);
   if (op.kind !== "authority") return [];
-  return authorityViews(schema, op).filter((view) => view.mutation === "write").flatMap((view) =>
-    holderFields(schema, view.field).map((field) => ({ ...view, field })));
+  return effectViews(op).filter((view) => view.mutation === "write").flatMap((view) => {
+    // A saved write with no evidence that names a holder field changes that field alone.
+    if (view.authority === undefined && authorityRole(schema, view.field) !== null) return [view];
+    return holderFields(schema, view.field).map((field) => ({ ...view, field }));
+  });
 }
 
 /** Validate complete ordered effects before any capability or reduction work. */

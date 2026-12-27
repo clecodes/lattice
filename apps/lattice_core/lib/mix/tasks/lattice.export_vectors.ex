@@ -3088,6 +3088,11 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     {sim, kept} = Sim.command(sim, "resident", :post, ["kept"], cap: member.id)
     {sim, new_command} = Sim.command(sim, "twin", :close_matter, [], cap: handover.id)
 
+    # The new holder grants a delegation and then hands over under that same one.
+    {sim, regrant} = Sim.grant(sim, "twin", "resident", ops: [:close_matter], roles: [:clerk])
+    regrant_op = find_grant_op!(Map.values(Log.ops(Sim.log(sim, "twin"))), regrant.id)
+    {sim, reuse} = Sim.append(sim, "twin", :authority, {:transfer, :clerk, regrant, 0})
+
     cases = [
       {"a command citing the member grant", borrowed, :capability_wrong_audience},
       {"a holder-gated command", gated_command, :not_holder},
@@ -3108,7 +3113,9 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       {"the old holder transfers", old_transfer, :transfer_not_holder},
       {"the handover", handover_op, nil},
       {"the member commands", kept, nil},
-      {"the new holder commands", new_command, nil}
+      {"the new holder commands", new_command, nil},
+      {"the new holder grants", regrant_op, nil},
+      {"a transfer under the delegation just granted", reuse, nil}
     ]
 
     sim = Sim.sync_all(sim)
