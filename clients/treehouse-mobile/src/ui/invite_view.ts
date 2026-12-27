@@ -1,7 +1,7 @@
 import type { AdminCeremonyView } from "../session/ceremony/admin_saga";
 import { ADMIN_STEPS, atOrAfter } from "../session/ceremony/types";
 import type { CeremonyRefusal } from "../session/outcomes";
-import { ceremonyRefusalCopy, inviteFlow } from "./strings";
+import { ceremonyRefusalCopy, GROUP_ENDED, inviteFlow, refusalCopy } from "./strings";
 
 // The admin's Invite ceremony screen (04 Invite ceremony, M2.4), as a pure function of the saved step: which
 // panel shows, its copy and its actions. Text hand-offs only (Paste, Share, Copy); QR is M2.3. The screen holds
@@ -60,10 +60,31 @@ export interface InviteContext {
   /** A paste whose text did not reach a record (it did not decode, or names no open ceremony). */
   pasteRefusal?: CeremonyRefusal | null;
   /**
-   * This key can issue an invitation in the held Space now (default true). Without it the screen shows the
-   * no-capability line and asks the saga for nothing (row 624 review round 2).
+   * What this key can sign in the held Space now (each defaults to true). Each action needs its own (row 668):
+   * Paste join request and Create need canInvite, Admit needs canAdmit, Revoke needs canRevoke (Cancel ends the
+   * ceremony without it). With neither canInvite nor canAdmit nothing can be finished, and the saga is asked
+   * for nothing (row 624 review round 2).
    */
   canInvite?: boolean;
+  canAdmit?: boolean;
+  canRevoke?: boolean;
+}
+
+/** This key can still finish an open ceremony: it can issue or admit. */
+const canFinish = (ctx: Pick<InviteContext, "canInvite" | "canAdmit">): boolean => ctx.canInvite !== false || ctx.canAdmit !== false;
+
+/**
+ * The screen's capability line (GROUP_ENDED in an ended Group), and whether it replaces the screen. Only the start
+ * is replaced, since it needs issue_invitation: a saved ceremony always shows, with the line above its actions when
+ * this key can neither issue nor admit (rows 668, 669).
+ */
+export function inviteCapability(
+  view: AdminCeremonyView | null,
+  ctx: Pick<InviteContext, "canInvite" | "canAdmit">,
+  ended: boolean,
+): { blocked: boolean; line: string | null } {
+  const blocked = view === null && ctx.canInvite === false;
+  return { blocked, line: blocked || !canFinish(ctx) ? (ended ? GROUP_ENDED : refusalCopy.no_capability) : null };
 }
 
 const refusalLine = (reason: CeremonyRefusal | null | undefined): string | null => (reason ? ceremonyRefusalCopy[reason] : null);
@@ -74,7 +95,7 @@ export function inviteScreen(view: AdminCeremonyView | null, ctx: InviteContext)
 }
 
 function pollOf(view: AdminCeremonyView | null, ctx: InviteContext, panel: InvitePanel): InvitePoll {
-  if (view === null || panel === "revoked" || panel === "admitted" || ctx.canInvite === false) return null;
+  if (view === null || panel === "revoked" || panel === "admitted" || !canFinish(ctx)) return null;
   if (view.step === "invitation_saved") return "invitation";
   if ((view.step === "invitation_on_relay" || view.step === "offer_shown") && !ctx.offer) return "offer";
   // This phone's own admit: wait for the relay, unless the recipient was removed or the invitation went stale
@@ -87,7 +108,12 @@ function panelOf(view: AdminCeremonyView | null, ctx: InviteContext): Omit<Invit
   const busy = view?.busy ?? false;
   const refusal = refusalLine(ctx.pasteRefusal) ?? refusalLine(view?.refusal);
   const act = (id: InviteActionId, label: string, disabled = false): InviteAction => ({ id, label, disabled: busy || disabled });
+  const canInvite = ctx.canInvite !== false;
+  const progress = (...actions: InviteAction[]) => (canFinish(ctx) ? actions : []);
+  const revocable = ctx.canRevoke !== false && !view?.invitationAdmitted;
   const revoke = act("revoke", inviteFlow.revokeInvitation);
+  // Ends a ceremony before its admit step: Revoke while the invitation is unspent and this key can sign it.
+  const end = revocable ? revoke : act("cancel", inviteFlow.cancel);
   if (view === null)
     return {
       panel: "paste_request",
@@ -95,7 +121,7 @@ function panelOf(view: AdminCeremonyView | null, ctx: InviteContext): Omit<Invit
       body: inviteFlow.pasteRequestBody,
       refusal,
       nameField: false,
-      actions: [act("paste_request", inviteFlow.paste)],
+      actions: canInvite ? [act("paste_request", inviteFlow.paste)] : [],
     };
   if (view.invitationRevoked)
     return {
@@ -137,9 +163,9 @@ function panelOf(view: AdminCeremonyView | null, ctx: InviteContext): Omit<Invit
         title: inviteFlow.confirmTitle,
         body: inviteFlow.confirmBody(ctx.keyCheck ?? ""),
         refusal,
-        nameField: true,
+        nameField: canInvite,
         // Cancel signs nothing; an invitation already held for them stays outstanding, where People offers Revoke.
-        actions: [act("create", inviteFlow.createInvitation), act("cancel", inviteFlow.cancel)],
+        actions: [...(canInvite ? [act("create", inviteFlow.createInvitation)] : []), act("cancel", inviteFlow.cancel)],
       };
     case "invitation_saved":
       return {
@@ -148,7 +174,7 @@ function panelOf(view: AdminCeremonyView | null, ctx: InviteContext): Omit<Invit
         body: ctx.online ? inviteFlow.onRelayBody : `${inviteFlow.onRelayBody}\n${inviteFlow.offlineLine}`,
         refusal,
         nameField: false,
-        actions: [act("sync", inviteFlow.syncNow), revoke],
+        actions: [...progress(act("sync", inviteFlow.syncNow)), end],
       };
     case "invitation_on_relay":
     case "offer_shown":
@@ -159,7 +185,7 @@ function panelOf(view: AdminCeremonyView | null, ctx: InviteContext): Omit<Invit
           body: inviteFlow.pasteAcceptanceBody,
           refusal,
           nameField: false,
-          actions: [act("paste_acceptance", inviteFlow.paste), revoke],
+          actions: [...progress(act("paste_acceptance", inviteFlow.paste)), end],
         };
       return {
         panel: "offer",
@@ -167,7 +193,7 @@ function panelOf(view: AdminCeremonyView | null, ctx: InviteContext): Omit<Invit
         body: inviteFlow.offerBody,
         refusal,
         nameField: false,
-        actions: [act("share", inviteFlow.share, !ctx.offer), act("copy", inviteFlow.copy, !ctx.offer), act("next", inviteFlow.next, !ctx.offer), revoke],
+        actions: [...progress(act("share", inviteFlow.share, !ctx.offer), act("copy", inviteFlow.copy, !ctx.offer), act("next", inviteFlow.next, !ctx.offer)), end],
       };
     case "acceptance_scanned":
       // Admitted (a crash after the admit, or another admin phone) and then removed or gone stale: Admit would
@@ -179,13 +205,14 @@ function panelOf(view: AdminCeremonyView | null, ctx: InviteContext): Omit<Invit
         body: `${inviteFlow.admitBody(name)}\n${inviteFlow.levelMember}`,
         refusal,
         nameField: false,
-        // A corrected acceptance can always be pasted over the saved one, and the ceremony ended: Cancel signs
-        // nothing, and Revoke is added while the invitation is unspent (a stale scope refuses Admit for good). From
-        // the saved step, never from the refusal, which the saga holds only until a relaunch (row 669).
+        // A corrected acceptance can always be pasted over the saved one (pasting signs nothing), and the ceremony
+        // ended: Cancel signs nothing, and Revoke is added while the invitation is unspent and this key can sign it
+        // (a stale scope refuses Admit for good). From the saved step, never from the refusal, which the saga holds
+        // only until a relaunch (row 669).
         actions: [
-          act("admit", inviteFlow.admit),
+          ...(ctx.canAdmit !== false ? [act("admit", inviteFlow.admit)] : []),
           act("paste_acceptance", inviteFlow.paste),
-          ...(view.invitationAdmitted ? [] : [revoke]),
+          ...(revocable ? [revoke] : []),
           act("cancel", inviteFlow.cancel),
         ],
       };

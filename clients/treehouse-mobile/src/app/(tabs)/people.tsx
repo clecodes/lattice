@@ -12,8 +12,9 @@ import { usePalette } from "../../ui/theme";
 import { useReadModel } from "../../ui/useReadModel";
 
 // People tab (04 People tab, M2.4): the roster (name, Admin and Moderator pills, Started this group, Removing…),
-// Invite and Invitations in progress for a key that can issue an invitation, and the Space's invitations not yet
-// used that have no ceremony on this phone. Tapping a person opens the Person screen. Member actions are M2.5.
+// Invite for a key that can issue an invitation, Invitations in progress (one that can issue or admit; any key at
+// the saved admit step), and the Space's invitations not yet used that have no ceremony on this phone. Tapping a
+// person opens the Person screen. Member actions are M2.5.
 
 const NONE: AdminCeremonyView[] = [];
 

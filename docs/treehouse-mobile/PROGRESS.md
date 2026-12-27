@@ -205,6 +205,18 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-26 · fix(mobile): row 668 gate invite actions on their own abilities
+
+- Each Invite action now follows the ability it signs with: Paste join request and Create need
+  `issue_invitation`, Admit `admit_member`, Revoke `revoke_invitation` (Cancel without it). A saved ceremony is
+  never replaced by the capability line, and the saved admit step keeps Paste and Cancel on any key, also in
+  People. No saga, session or stored format changed.
+- Failing first: four tests (the poll test over the saga, the per-ability action table, `inviteCapability` and the
+  People listing). After the change the five files (invite screen, People tab, admin scope, ended log, ceremony
+  refusals) pass, 69 of 69, the typecheck is clean, the whole Core suite passes 708 of 708 and the export fence
+  is ok.
+- Not run: any Simulator or device run. The wiring in `invite.tsx` has no render harness (typecheck only). Tier: Core.
+
 ### 2026-12-26 · fix(mobile): row 669 keep the saved admit step's actions without a refusal
 
 - The Admit panel now takes its actions from the saved step: Admit, Paste acceptance, Revoke while the invitation

@@ -98,10 +98,65 @@ test("a ceremony saved at acceptance_scanned always offers Cancel (row 669)", as
     { recipientRemoved: true },
     { invitationStale: true },
   ];
-  for (const extra of states) {
-    const screen = inviteScreen(view("acceptance_scanned", { ...extra, refusal: null }), ctx);
-    assert.ok(screen.actions.some((a) => a.id === "cancel"), JSON.stringify(extra));
+  for (const abilities of [{}, { canInvite: false, canAdmit: false, canRevoke: false }]) {
+    for (const extra of states) {
+      const screen = inviteScreen(view("acceptance_scanned", { ...extra, refusal: null }), { ...ctx, ...abilities });
+      assert.ok(screen.actions.some((a) => a.id === "cancel"), JSON.stringify([extra, abilities]));
+    }
   }
+});
+
+// Row 668: each action needs its own ability, not issue_invitation.
+test("each invite action follows the ability it signs with", async () => {
+  const { inviteScreen } = await import("../../src/ui/invite_view");
+  const { ADMIN_STEPS } = await import("../../src/session/ceremony/types");
+  type Abilities = { canInvite?: boolean; canAdmit?: boolean; canRevoke?: boolean };
+  const ids = (v: AdminCeremonyView | null, abilities: Abilities, extra: { next?: boolean } = {}) =>
+    inviteScreen(v, { ...ctx, ...abilities, ...extra }).actions.map((a) => a.id);
+  // Issue lost: an open ceremony is finished or ended; nothing new is created, and no name is asked for.
+  const noIssue = { canInvite: false };
+  assert.deepEqual(ids(null, noIssue), []);
+  assert.deepEqual(ids(view("request_scanned"), noIssue), ["cancel"]);
+  assert.equal(inviteScreen(view("request_scanned"), { ...ctx, ...noIssue }).nameField, false);
+  assert.deepEqual(ids(view("invitation_saved"), noIssue), ["sync", "revoke"]);
+  assert.deepEqual(ids(view("offer_shown"), noIssue), ["share", "copy", "next", "revoke"]);
+  assert.deepEqual(ids(view("offer_shown"), noIssue, { next: true }), ["paste_acceptance", "revoke"]);
+  assert.deepEqual(ids(view("acceptance_scanned"), noIssue), ["admit", "paste_acceptance", "revoke", "cancel"]);
+  assert.equal(inviteScreen(view("invitation_saved"), { ...ctx, ...noIssue }).poll, "invitation");
+  // Admit lost: no Admit.
+  assert.deepEqual(ids(view("acceptance_scanned"), { canAdmit: false }), ["paste_acceptance", "revoke", "cancel"]);
+  assert.deepEqual(ids(view("request_scanned"), { canAdmit: false }), ["create", "cancel"]);
+  // Revoke lost: Cancel ends the ceremony at every step that offered Revoke.
+  const noRevoke = { canRevoke: false };
+  for (const step of ADMIN_STEPS.slice(1, 5)) {
+    const offered = ids(view(step), noRevoke);
+    assert.ok(offered.includes("cancel") && !offered.includes("revoke"), step);
+  }
+  assert.deepEqual(ids(view("offer_shown"), noRevoke, { next: true }), ["paste_acceptance", "cancel"]);
+  // Issue and admit lost: no progress action before the saved admit step, and the saga is asked for nothing.
+  const neither = { canInvite: false, canAdmit: false };
+  for (const step of ["invitation_saved", "invitation_on_relay", "offer_shown"] as const) assert.deepEqual(ids(view(step), neither), ["revoke"], step);
+  assert.deepEqual(ids(view("offer_shown"), neither, { next: true }), ["revoke"]);
+  for (const step of ADMIN_STEPS) assert.equal(inviteScreen(view(step), { ...ctx, offer: null, ...neither }).poll, null, step);
+  // At acceptance_scanned the correction and end actions still show: pasting signs nothing (row 669).
+  assert.deepEqual(ids(view("acceptance_scanned"), neither), ["paste_acceptance", "revoke", "cancel"]);
+  assert.deepEqual(ids(view("acceptance_scanned"), { ...neither, canRevoke: false }), ["paste_acceptance", "cancel"]);
+});
+
+test("a saved ceremony is never replaced by the capability line; only the start needs issue (row 668)", async () => {
+  const { inviteCapability } = await import("../../src/ui/invite_view");
+  const { GROUP_ENDED, refusalCopy } = await import("../../src/ui/strings");
+  const issue = { canInvite: true, canAdmit: false };
+  const admit = { canInvite: false, canAdmit: true };
+  const neither = { canInvite: false, canAdmit: false };
+  const saved = view("acceptance_scanned");
+  assert.deepEqual(inviteCapability(saved, issue, false), { blocked: false, line: null });
+  assert.deepEqual(inviteCapability(saved, admit, false), { blocked: false, line: null });
+  assert.deepEqual(inviteCapability(saved, neither, false), { blocked: false, line: refusalCopy.no_capability });
+  assert.deepEqual(inviteCapability(saved, neither, true), { blocked: false, line: GROUP_ENDED });
+  assert.deepEqual(inviteCapability(null, issue, false), { blocked: false, line: null });
+  assert.deepEqual(inviteCapability(null, admit, false), { blocked: true, line: refusalCopy.no_capability });
+  assert.deepEqual(inviteCapability(null, neither, true), { blocked: true, line: GROUP_ENDED });
 });
 
 test("done shows Saved on this phone until the relay acknowledges, then On relay", async () => {

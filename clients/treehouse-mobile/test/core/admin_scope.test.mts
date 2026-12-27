@@ -401,14 +401,15 @@ test("a stale scope refusing Admit before any admit frees the ceremony: Create i
   assert.deepEqual(t.s.calls.revoke, []);
 });
 
-test("the Invite screen asks the saga for nothing once this key can no longer invite", async () => {
+test("the Invite screen asks the saga for nothing once this key can neither invite nor admit", async () => {
   const { inviteScreen } = await import("../../src/ui/invite_view");
   const t = await setup();
   assert.ok((await t.admin.scanRequest(t.request(t.recipient))).ok);
   assert.ok((await t.admin.createInvitation(t.recipient)).ok);
   const view = t.admin.state()[0]!;
   assert.equal(inviteScreen(view, { keyCheck: "1", online: true, offer: null }).poll, "invitation");
-  assert.equal(inviteScreen(view, { keyCheck: "1", online: true, offer: null, canInvite: false }).poll, null);
+  assert.equal(inviteScreen(view, { keyCheck: "1", online: true, offer: null, canInvite: false }).poll, "invitation", "a key that can still admit goes on waiting");
+  assert.equal(inviteScreen(view, { keyCheck: "1", online: true, offer: null, canInvite: false, canAdmit: false }).poll, null);
 });
 
 test("a realm change refused after the invitation saves no petname either (agy confirming review)", async () => {

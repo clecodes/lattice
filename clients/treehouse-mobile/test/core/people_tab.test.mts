@@ -135,6 +135,43 @@ test("Revoke is hidden without revoke_invitation", async () => {
   assert.ok(screen.outstanding.length > 0 && screen.outstanding.every((o) => !o.revoke));
 });
 
+test("ceremonies show to a key that can issue or admit; Invite only to one that can issue (row 668)", async () => {
+  const { peopleScreen } = await import("../../src/ui/people_view");
+  const f = await fixture();
+  const models = f.models(f.group.admin.pubkey);
+  const space = models.abilities.replicas[f.group.space.replica]!;
+  const refused = { allowed: false as const, reason: "no_capability" as const };
+  const without = (...commands: string[]) => ({
+    ...models,
+    abilities: { replicas: { ...models.abilities.replicas, [f.group.space.replica]: { ...space, ...Object.fromEntries(commands.map((c) => [c, refused])) } } },
+  });
+  const admin = [ceremony(f.tracked.pubkey, f.trackedId)];
+  const show = (...commands: string[]) => peopleScreen(without(...commands), admin, name(f.group.admin.pubkey));
+
+  const admitOnly = show("issue_invitation");
+  assert.equal(admitOnly.inviteAction, null);
+  assert.deepEqual(admitOnly.inProgress.map((r) => [r.recipient, r.revoke]), [[f.tracked.pubkey, true]]);
+  assert.ok(!admitOnly.outstanding.some((o) => o.invitationId === f.trackedId), "a ceremony row is not listed twice");
+
+  const issueOnly = show("admit_member");
+  assert.ok(issueOnly.inviteAction);
+  assert.equal(issueOnly.inProgress.length, 1);
+
+  assert.equal(show("revoke_invitation").inProgress[0]?.revoke, false);
+
+  const revokeOnly = show("issue_invitation", "admit_member");
+  assert.deepEqual(revokeOnly.inProgress, []);
+  assert.ok(revokeOnly.outstanding.some((o) => o.invitationId === f.trackedId && o.revoke), "row 805: listed with Revoke");
+
+  // At acceptance_scanned the ceremony stays reachable for any key, to paste a corrected acceptance or end it.
+  const scanned = [ceremony(f.tracked.pubkey, f.trackedId, { step: "acceptance_scanned" })];
+  for (const lost of [["issue_invitation", "admit_member"], ["issue_invitation", "admit_member", "revoke_invitation"]]) {
+    const screen = peopleScreen(without(...lost), scanned, name(f.group.admin.pubkey));
+    assert.deepEqual(screen.inProgress.map((r) => r.recipient), [f.tracked.pubkey], lost.join());
+    assert.ok(!screen.outstanding.some((o) => o.invitationId === f.trackedId), "a ceremony row is not listed twice");
+  }
+});
+
 test("a key survives the route parameter round trip, with + / and = in it", async () => {
   const { keyFromParam, keyToParam } = await import("../../src/ui/route_param");
   const { testIdentity } = await import("../support/group_fixture");
