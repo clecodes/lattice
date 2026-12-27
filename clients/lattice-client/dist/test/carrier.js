@@ -255,6 +255,15 @@ const wrongTypedDelegationFrames = ["ops", "roles"].map((key) => {
 });
 check("raw terms outside the grammar refuse direct ingest", [...malformedTermFrames, ...wrongTypedDelegationFrames,
     { ...structuredClone(authorityFrameFixture), body: ["tuple", 5] }].map(directIngestRefusal), Array.from({ length: malformedTermFrames.length + wrongTypedDelegationFrames.length + 1 }, () => "malformed carrier op"));
+// What the judge does not read in a delegation is not walked, however deep it is.
+let unread = [];
+for (let depth = 0; depth < 200_000; depth++)
+    unread = [unread];
+const unreadFrame = structuredClone(authorityFrameFixture);
+const delegationIn = (term) => term[0] === "tuple"
+    ? term[1].find((value) => value[0] === "delegation")?.[1] : undefined;
+Reflect.set(delegationIn(unreadFrame.body), "unread", unread);
+check("a deep property nothing reads does not refuse the frame", directIngestRefusal(unreadFrame), "");
 function injectBinaryWhitespace(term) {
     switch (term[0]) {
         case "bin":

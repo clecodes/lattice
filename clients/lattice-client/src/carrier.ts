@@ -1625,10 +1625,27 @@ function readCarrierFrame(frame: unknown): ReadCarrierFrame {
   try {
     const body = decodeCarrierTerm(op.body);
     const capTerm = decodeCarrierTerm(op.cap);
-    const wire = op.kind === "authority" ? JSON.parse(JSON.stringify(op.body)) as CarrierTerm : op.body;
+    const wire = op.kind === "authority" ? copyTerm(op.body) : op.body;
     return { op: { ...op, deps: [...op.deps], body: wire }, body, capTerm };
   } catch {
     throw new Error("malformed carrier op");
+  }
+}
+
+/**
+ * A copy of the containers of a term that `decodeCarrierTerm` has read, so to its depth bound. A
+ * delegation is not read in this form, and what it holds besides is not walked.
+ */
+function copyTerm(term: CarrierTerm): CarrierTerm {
+  switch (term[0]) {
+    case "list":
+    case "tuple":
+    case "mapset":
+      return [term[0], term[1].map(copyTerm)];
+    case "map":
+      return ["map", term[1].map(([key, value]): [CarrierTerm, CarrierTerm] => [copyTerm(key), copyTerm(value)])];
+    default:
+      return [...term] as CarrierTerm;
   }
 }
 
