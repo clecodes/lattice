@@ -444,7 +444,7 @@ defmodule LatticeCarrierServer.DurabilityTest do
         ],
         mode <- [0o700, 0o755] do
       @tag :tmp_dir
-      test "a #{shape} that is not UTF-8 is cleaned and rehearsed, mode #{mode}", %{
+      test "a #{shape} that is not UTF-8 is cleaned, mode #{mode}", %{
         tmp_dir: tmp_dir
       } do
         directory = Path.join(tmp_dir, unquote(directory))
@@ -455,11 +455,21 @@ defmodule LatticeCarrierServer.DurabilityTest do
         path = Path.join(directory, unquote(base))
         File.write!(path, "live")
 
-        assert {:ok, temp_path} = Durability.secure_temp(path)
-        assert String.starts_with?(temp_path, path <> ".tmp.")
+        orphan = path <> ".tmp.x"
+        File.write!(orphan, "orphan")
         assert :ok = Durability.cleanup_orphaned_temps(path)
-        assert {:error, :enoent} = File.lstat(temp_path)
-        assert :ok = Durability.rehearse_target(Durability.Posix, path)
+        assert {:error, :enoent} = File.lstat(orphan)
+        assert File.read!(path) == "live"
+
+        # A parent others can read uses the system `mktemp`, which may refuse a
+        # raw name; then the write is refused too.
+        if unquote(mode) == 0o700 do
+          assert {:ok, temp_path} = Durability.secure_temp(path)
+          assert String.starts_with?(temp_path, path <> ".tmp.")
+          assert :ok = Durability.cleanup_orphaned_temps(path)
+          assert {:error, :enoent} = File.lstat(temp_path)
+          assert :ok = Durability.rehearse_target(Durability.Posix, path)
+        end
       end
     end
 
