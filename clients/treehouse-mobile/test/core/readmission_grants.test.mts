@@ -246,10 +246,22 @@ test("an unused invitation from before the removal is not reused and admits no o
   }
 });
 
-for (const merged of ["a removal", "a revoke of the grant"] as const) test(`${merged} merged while a first admission is finished saves nothing`, async () => {
+/** A second Thread of the Group, founded by the admin and announced in the Space. */
+async function secondThread(group: Group): Promise<{ replica: string; frames: CarrierOpFrame[] }> {
+  const { admin, space } = group;
+  const ops = [...treehouseCommandDecoders("Treehouse.Thread").keys()];
+  const genesis = await authorTownshipGenesis({ replica: "replica:treehouse:thread:second", signer: admin.signer, ops, roles: ["moderator"], policies: {} });
+  const title = await authorAs(admin, "Treehouse.Thread", [genesis], { command: "create_thread", title: "Second" }, rootCap([genesis]));
+  space.frames.push(await authorAs(admin, "Treehouse.Space", space.frames,
+    { command: "create_thread", title: "Second", threadReplica: genesis.replica }, rootCap(space.frames)));
+  return { replica: genesis.replica, frames: [genesis, title] };
+}
+
+for (const merged of ["a removal", "a revoke of the grant", "a revoke of a grant already held"] as const) test(`${merged} merged while a first admission is finished saves nothing`, async () => {
   const group = await buildGroup({ members: 1 });
   const bob = testIdentity("first-timer");
   const { space, thread } = group;
+  const second = merged === "a revoke of a grant already held" ? await secondThread(group) : null;
   let arm: (() => Promise<void>) | undefined;
   const phone = await openPhone({ group, onSign: async () => {
     const run = arm;
@@ -257,7 +269,11 @@ for (const merged of ["a removal", "a revoke of the grant"] as const) test(`${me
     await run?.();
   } });
   try {
-    const { invitationId, acceptance } = await reinvite(phone, bob, [thread.replica]);
+    if (second) {
+      await phone.store.adopt(second.replica, "Treehouse.Thread");
+      await phone.deliver(second.replica, second.frames);
+    }
+    const { invitationId, acceptance } = await reinvite(phone, bob, [thread.replica, ...(second ? [second.replica] : [])]);
     // The admit landed and the Thread grant did not: only the grant is signed below.
     const admit = await authorAs(group.admin, "Treehouse.Space", held(phone, space.replica),
       { command: "admit_member", invitationId, recipient: bob.pubkey, level: "member",
@@ -266,6 +282,14 @@ for (const merged of ["a removal", "a revoke of the grant"] as const) test(`${me
     let late: { replica: string; frames: CarrierOpFrame[] };
     if (merged === "a removal") {
       late = { replica: space.replica, frames: [await removalOf(group, bob, held(phone, space.replica))] };
+    } else if (second) {
+      // The first Thread's grant landed; only the second one's is signed below.
+      const grant = await authorTownshipDelegation({ replica: thread.replica, deps: heads(held(phone, thread.replica)),
+        audiencePubkey: bob.signer.publicKey, parentId: carrierDelegationsFromFrames(thread.frames).find((d) => d.parent_id === null)!.id,
+        ops: ["post", "author_edit", "author_tombstone"], roles: [], live: false, signer: group.admin.signer });
+      await phone.deliver(thread.replica, [grant]);
+      late = { replica: thread.replica, frames: [await authorTreehouseGrantRevocation({ replica: thread.replica, deps: [grant.id],
+        signer: group.admin.signer, delegationId: carrierDelegationsFromFrames([grant])[0]!.id })] };
     } else {
       const other = await openPhone({ group });
       try {
@@ -280,7 +304,7 @@ for (const merged of ["a removal", "a revoke of the grant"] as const) test(`${me
       }
     }
     let ids: string[][] = [];
-    const written = () => [space.replica, thread.replica].map((r) => [...phone.store.profile(r)!.outbox]);
+    const written = () => [space.replica, thread.replica, ...(second ? [second.replica] : [])].map((r) => [...phone.store.profile(r)!.outbox]);
     arm = async () => {
       await phone.deliver(late.replica, late.frames);
       ids = written();

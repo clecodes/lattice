@@ -143,7 +143,8 @@ const schemaOf = (product: TreehouseProduct) => (product === SPACE ? treehouseSp
 /**
  * An admission's step 3, on the frames held now: a grant's own frame stays honored under a later removal, revoke or
  * beacon, so `judgeNow` sees none of them. Refuses when the invitation no longer passes its review, the recipient was
- * removed since it, or a grant about to be saved is revoked or lapsed. For a readmission, a held one counts too.
+ * removed since it, or a grant about to be saved is revoked or lapsed. A held grant this admission relies on counts too:
+ * a dead one refuses a first admission unless another is live, and a readmission always, as authoring would.
  */
 function admissionNow(
   ctx: CommandContext,
@@ -161,11 +162,14 @@ function admissionNow(
     if (threadEnded(replica, held)) continue;
     const fresh = grants.filter((g) => g.replica === replica);
     const own = new Set(fresh.map((g) => g.delegation.id));
-    const refusal = treehouseDelegationStates("Treehouse.Thread", [...held, ...fresh.map((g) => g.frame)], replica).find(
-      ({ refusal, delegation: d }) =>
-        refusal !== null &&
-        (own.has(d.id) || (readmissionEpoch !== undefined && d.audience === recipient && d.expires_epoch === readmissionEpoch)),
-    )?.refusal;
+    const states = treehouseDelegationStates("Treehouse.Thread", [...held, ...fresh.map((g) => g.frame)], replica).filter(
+      ({ delegation: d }) =>
+        d.audience === recipient &&
+        MEMBER_OPS.every((op) => d.ops.includes(op)) &&
+        (readmissionEpoch === undefined || d.expires_epoch === readmissionEpoch),
+    );
+    const covered = readmissionEpoch === undefined && states.some((s) => s.refusal === null);
+    const refusal = states.find((s) => s.refusal !== null && (own.has(s.delegation.id) || !covered))?.refusal;
     if (refusal) return refusal === "lease_expired" ? "grant_expired" : "grant_revoked";
   }
   return null;

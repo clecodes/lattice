@@ -75,6 +75,7 @@ async function scripted(initial: Partial<World>) {
       const f = world.facts[recipient];
       return f && (invitationId === undefined || f.invitationId === invitationId) ? f : null;
     },
+    invitationProblem: () => null,
     async revokeInvitation(id: string) {
       calls.revoke.push(id);
       return ok({ id: `revoke-${id}` });
@@ -385,6 +386,31 @@ test("a stale scope refusing Admit before any admit frees the ceremony: Create i
   const replaced = await t.admin.createInvitation(t.recipient);
   assert.ok(replaced.ok && !replaced.value.reused && replaced.value.invitationId !== invitationId, JSON.stringify(replaced));
   assert.deepEqual(t.s.calls.revoke, []);
+});
+
+test("an unused invitation its recipient was removed after is not offered, and frees the ceremony", async () => {
+  const { refuse } = await import("../../src/session/outcomes");
+  const removed = { ok: false, reason: "member_removed" };
+  // Still waiting for the relay: the held review refuses it.
+  const t = await setup();
+  assert.ok((await t.admin.scanRequest(t.request(t.recipient))).ok);
+  const created = await t.admin.createInvitation(t.recipient);
+  assert.ok(created.ok);
+  delete t.s.world().facts[t.recipient];
+  Object.assign(t.s.session, { invitationProblem: () => "member_removed" });
+  assert.deepEqual(await t.admin.waitOnRelay(t.recipient), removed);
+  assert.equal(t.admin.state()[0]!.step, "request_scanned");
+  const replaced = await t.admin.createInvitation(t.recipient);
+  assert.ok(replaced.ok && !replaced.value.reused && replaced.value.invitationId !== created.value.invitationId, JSON.stringify(replaced));
+  // Shown already, and at Admit.
+  const u = await setup();
+  const invitationId = await u.toOffer(u.recipient);
+  Object.assign(u.s.session, { invitationProblem: () => "member_removed", admitAndGrant: async () => refuse("member_removed") });
+  assert.deepEqual(await u.admin.offer(u.recipient), removed);
+  assert.ok((await u.admin.scanAcceptance(u.acceptance(u.recipient, invitationId), u.recipient)).ok);
+  assert.deepEqual(await u.admin.admit(u.recipient), removed);
+  assert.equal(u.admin.state()[0]!.step, "request_scanned");
+  assert.equal(u.admin.state()[0]!.invitationId, null);
 });
 
 test("the Invite screen asks the saga for nothing once this key can no longer invite", async () => {

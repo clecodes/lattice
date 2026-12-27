@@ -326,6 +326,9 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
     return write(sc, recipient, { ...kept, step: "request_scanned" });
   }
   const DEAD_INVITATION: ReadonlySet<CeremonyRefusal> = new Set<CeremonyRefusal>(["stale_scope", "revoked"]);
+  /** Also dead: an unused invitation its recipient was removed after. A spent one keeps its record (`blocked`). */
+  const deadInvitation = (reason: CeremonyRefusal, rec: CeremonyRecord): boolean =>
+    DEAD_INVITATION.has(reason) || (reason === "member_removed" && !admittedHere(rec.invitationId));
 
   function offerText(sc: AdminScope, rec: CeremonyRecord, issued: IssuedInvitation): string {
     const config = ports.routes();
@@ -480,7 +483,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
           // The saved invitation is no longer usable: waiting would never end, so say why.
           const problem = rec.invitationId ? session.invitationProblem(recipient, rec.invitationId) : null;
           if (problem === null) return ok(false);
-          if (DEAD_INVITATION.has(problem)) {
+          if (deadInvitation(problem, rec)) {
             const failedRelease = await release(sc, recipient, rec);
             if (failedRelease) return refuse(failedRelease);
           }
@@ -501,8 +504,13 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         // A revoked invitation's offer stops working: it is never handed out again (row 624). An invitation spent
         // before this phone saved its own admit (another admin phone admitted them) is never handed out either; one
         // the held Space does not know is not offered at all.
-        const unusable = (): CeremonyRefusal | null =>
-          revokedHere(rec.invitationId) ? "revoked" : admittedHere(rec.invitationId) ? "not_open" : !knownHere(rec.invitationId) ? "invitation_not_found" : null;
+        // Nor is one its recipient was removed after: no one can be admitted with it.
+        const unusable = (): CeremonyRefusal | null => {
+          if (revokedHere(rec.invitationId)) return "revoked";
+          if (admittedHere(rec.invitationId)) return "not_open";
+          if (!knownHere(rec.invitationId)) return "invitation_not_found";
+          return session.invitationProblem(recipient, rec.invitationId!) === "member_removed" ? "member_removed" : null;
+        };
         const before = unusable();
         if (before) return refuse(before);
         if (rec.step === "invitation_on_relay") {
@@ -538,7 +546,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
           const authored = await session.admitAndGrant(rec.acceptance);
           if (!authored.ok) {
             // Stale or revoked since the offer went out: nothing was signed, and the ceremony is freed.
-            if (DEAD_INVITATION.has(authored.reason)) {
+            if (deadInvitation(authored.reason, rec)) {
               const failedRelease = await release(sc, recipient, rec);
               if (failedRelease) return refuse(failedRelease);
             }

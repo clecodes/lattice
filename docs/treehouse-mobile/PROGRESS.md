@@ -205,6 +205,14 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-27 · fix(mobile): free a saved invitation its recipient was removed after (readmit)
+
+- A saved ceremony no longer offers an unused invitation older than its recipient's removal (`member_removed`). Waiting for
+  the relay or Admit frees it, so Create issues a new one. A spent invitation keeps its record.
+- The check before saving also refuses when a grant the first admission already holds in another Thread was revoked.
+- Tests: one in `admin_scope.test.mts`, one case in `readmission_grants.test.mts`, both failing before the fix.
+  `test:core` 713 of 713, typecheck clean. Not run: a device, a Simulator or the live relay. Tier: Core.
+
 ### 2026-12-27 · fix(treehouse): check every admission again before saving, and refuse an invitation older than a removal (readmit)
 
 - An unused invitation that has not seen every counted removal of its recipient refuses `member_removed` in the review,
