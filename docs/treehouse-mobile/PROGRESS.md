@@ -205,6 +205,17 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-27 · fix(mobile): shared-close hold the file before the drain starts, and keep a closed session closed
+
+- The shared close is recorded before its drain starts, against the `LocalStore` the session was opened with.
+  After `AppSession.close()`, `session.open()` refuses with `session_closed`.
+- Four tests in `app_session.test.mts`. Before the fix three failed (33 pass, 3 fail); the fourth, which holds the
+  replica handle's close, failed when the store close was not awaited. Then 36 pass.
+- `npm run typecheck` clean. `npm run test:core` 707 of 708: the one failure was the local relay of another test
+  answering `unavailable` while starting; that file alone then passed 36 of 36.
+  `MIX_ENV=test mix compile --warnings-as-errors` exit 0. `npm run export:fence` not run.
+- Tier: Core (Node). Simulator and device not run.
+
 ### 2026-12-26 · fix(mobile): shared-close one close drain per app session, and the next open waits for it
 
 - Calls to `AppSession.close()` share one close (session, then replica store) until it fails; a failed one can be

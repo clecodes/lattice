@@ -110,7 +110,8 @@ export interface AppSession {
   heldPhase(): SessionPhase | null;
   /**
    * Closes the session, then the replica database handle once its queued writes have settled. Calls share one close
-   * until it fails, and an openAppSession of the same replica file waits for a close that has started.
+   * until it fails, an openAppSession of the same replica file waits for a close that has started, and the session
+   * cannot be opened again.
    */
   close(): Promise<void>;
 }
@@ -214,13 +215,15 @@ function trackClose(local: LocalStore, storeName: string, run: Promise<void>): P
 export async function openAppSession(deps: AppSessionDeps, config: AppSessionConfig, atEpoch?: number): Promise<AppSession> {
   const { identity } = config;
   checkRoutes(config.routes);
+  // Closes are looked up and recorded against this one, whatever `deps.local` names later.
+  const local = deps.local;
   // A re-sync opens its fresh store by epoch before the pointer names it (closing review, Codex).
   let epoch: number;
   let storeName: string;
   for (;;) {
-    epoch = atEpoch ?? epochFor(deps.local, identity.publicKeyBase64);
+    epoch = atEpoch ?? epochFor(local, identity.publicKeyBase64);
     storeName = replicaStoreName(identity.publicKeyBase64, epoch);
-    const pending = closesInProgress.get(deps.local)?.get(storeName);
+    const pending = closesInProgress.get(local)?.get(storeName);
     if (!pending) break;
     // The pointer may move while this waits, so it is read again.
     await pending;
@@ -296,10 +299,13 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
   let closing: Promise<void> | null = null;
   const closeOnce = (): Promise<void> => {
     if (closing) return closing;
-    const run = (closing = trackClose(deps.local, storeName, closeAll()));
+    // Recorded before the drain starts: what the drain calls on the way may ask for a close or an open.
+    let start!: (drain: Promise<void>) => void;
+    const run = (closing = trackClose(local, storeName, new Promise<void>((resolve) => (start = resolve))));
     run.catch(() => {
       closing = null;
     });
+    start(closeAll());
     return run;
   };
   try {
@@ -404,6 +410,8 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     },
     close() {
       closed = true;
+      // Final: a session opened again would not be stopped by the shared close, and its store handle is closed.
+      session.open = () => Promise.reject(new Error("session_closed"));
       return closeOnce();
     },
   };

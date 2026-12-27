@@ -735,11 +735,12 @@ function track(p: Promise<unknown>): { settled: boolean } {
  * An offline app session whose first session close runs and then waits on `release`, or fails with the error
  * passed to it. Later session closes run straight through. `later` collects what t.after must close.
  */
-async function gatedClose(t: { after(fn: () => unknown): void }) {
+async function gatedClose(t: { after(fn: () => unknown): void }, prepare?: (d: Awaited<ReturnType<typeof closingDeps>>["deps"]) => void) {
   const app = await load();
   const group = await buildGroup({ members: 1 });
   const harness = await closingDeps(dir(t), null);
   const config = { identity: mobile(group.admin), routes: offlineRoutes(group) };
+  prepare?.(harness.deps);
   const a = await app.openAppSession(harness.deps, config);
   let release!: (error?: Error) => void;
   const gate = new Promise<void>((resolve, reject) => {
@@ -808,6 +809,86 @@ test("a close that fails reaches its waiting callers and does not block the next
   await opening;
   assert.equal(opens.length, 2);
   await a.close();
+});
+
+test("a close asked for while the close is starting is the same close, and its file is already held", async (t) => {
+  let onUnsubscribe: (() => void) | null = null;
+  const { app, a, config, release, later, deps: d, opens } = await gatedClose(t, (deps) => {
+    const onChange = deps.local.onChange;
+    deps.local.onChange = (listener) => {
+      const off = onChange(listener);
+      return () => {
+        const hook = onUnsubscribe;
+        onUnsubscribe = null;
+        hook?.();
+        off();
+      };
+    };
+  });
+  let nested: Promise<void> | null = null;
+  onUnsubscribe = () => {
+    nested = a.close();
+    later.push(app.openAppSession(d, config));
+  };
+  const closing = a.close();
+  await turns();
+  assert.equal(nested, closing);
+  assert.equal(opens.length, 1);
+  release();
+  await closing;
+  await later[0];
+  assert.equal(opens.length, 2);
+});
+
+test("a closed app session is not left running by opening its session again", async (t) => {
+  const { a, release } = await gatedClose(t);
+  release();
+  const first = a.close();
+  await first;
+  await a.session.open().catch(() => undefined);
+  // Without a shared close this one runs again, and may reject on the handle already closed.
+  await a.close().catch(() => undefined);
+  assert.equal((await a.session.markRead("replica:x", [])).ok, false);
+});
+
+test("a close and a waiting open last as long as the replica handle's close", async (t) => {
+  let releaseHandle!: () => void;
+  const handle = new Promise<void>((resolve) => (releaseHandle = resolve));
+  // Registered first, so it runs before gatedClose's cleanup waits on a close.
+  t.after(() => releaseHandle());
+  const { app, a, config, release, later, deps: d, opens } = await gatedClose(t, (deps) => {
+    const open = deps.openReplicaDb;
+    deps.openReplicaDb = async (name) => {
+      const db = (await open(name)) as NodeSqliteDb & { closeAsync(): Promise<void> };
+      return { ...db, closeAsync: async () => (await handle, db.closeAsync()) };
+    };
+  });
+  release();
+  const closing = a.close();
+  const state = track(closing);
+  later.push(app.openAppSession(d, config));
+  await turns();
+  assert.equal(state.settled, false);
+  assert.equal(a.close(), closing);
+  assert.equal(opens.length, 1);
+  releaseHandle();
+  await closing;
+  await later[0];
+  assert.equal(opens.length, 2);
+});
+
+test("a close is recorded against the LocalStore its session was opened with", async (t) => {
+  const { app, a, config, release, later, deps: d, opens } = await gatedClose(t);
+  const local = d.local;
+  d.local = { ...local };
+  const closing = a.close();
+  d.local = local;
+  later.push(app.openAppSession(d, config));
+  await turns();
+  assert.equal(opens.length, 1);
+  release();
+  await closing;
+  await later[0];
 });
 
 test("a re-sync superseded before its pointer is saved saves nothing and closes the fresh store (CodeRabbit)", async (t) => {
