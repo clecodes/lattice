@@ -1162,6 +1162,24 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
       sortedPairs(exp.authorityQuarantine!));
   }
 
+  // Row 800: keys that share a realm name stay apart wherever an op and the evidence carry a key.
+  if (vec.scenario === "township_authority_shared_name_keys") {
+    const expected = vec.capabilityCase as unknown as {
+      holderPubkey: string; targets: { name: string; operationId: string; reason: string | null }[];
+    };
+    const decoded = carrierOpsToSemanticOps(vec.oracleCarrierOps!, vec.realmByPubkey!);
+    const judged = materialize(vec.schema, decoded);
+    for (const target of expected.targets)
+      check(target.name, judged.quarantineReasons.get(target.operationId) ?? null, target.reason);
+    const byId = index(decoded);
+    const authority = analyzeAuthority(vec.schema, decoded, new Set(byId.keys()), canonicalOrder(decoded, byId), byId);
+    check("the holder is core's key", authority.acquiresByRole.get("clerk")?.at(-1)?.holderPubkey,
+      expected.holderPubkey);
+    const keyless = carrierOpsToSemanticOps(vec.oracleCarrierOps!, {}).map(({ authorPubkey: _key, ...op }) => op);
+    check("keyless ops of distinct names are matched by name",
+      sortedPairs([...materialize(vec.schema, keyless).quarantineReasons]), sortedPairs(exp.authorityQuarantine!));
+  }
+
   if (vec.scenario === "township_genesis_projection_parity") {
     const projection = vec.genesisProjection;
     const byId = index(ops);

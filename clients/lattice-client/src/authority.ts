@@ -239,13 +239,13 @@ export type WitnessedSuccessionReviewResult =
   | { ok: false; reason: WitnessedSuccessionReviewRefusal };
 
 interface RoleState {
-  holder: string | null;
+  /** The last one names the current holder. */
   acquires: HonoredAcquire[];
   heartbeats: { opId: string; atTick: bigint }[];
 }
 
 function emptyRoleState(): RoleState {
-  return { holder: null, acquires: [], heartbeats: [] };
+  return { acquires: [], heartbeats: [] };
 }
 
 interface CollectedDelegation {
@@ -433,7 +433,6 @@ export function analyzeAuthority(
           { role: op.field, writes: writeCount });
         const state = states.get(op.field) ?? emptyRoleState();
         if (typeof op.value === "string") {
-          state.holder = op.value;
           state.acquires.push({ opId: op.id, holder: op.value, atTick: 0n });
           states.set(op.field, state);
         }
@@ -452,9 +451,7 @@ export function analyzeAuthority(
       const { honored, reason } = roleDecision(op, evidence, state);
 
       if (honored) {
-        const holder = holderName(evidence.delegation);
-        state.holder = holder;
-        state.acquires.push(honoredAcquire(op, evidence, holder));
+        state.acquires.push(honoredAcquire(op, evidence, holderName(evidence.delegation)));
         states.set(op.field, state);
         honoredWrites.add(op.id);
         if (evidence.type === "succeed") {
@@ -814,9 +811,14 @@ function honoredAcquire(
  * Whether a key is the one that signed `op`. Two keys may carry one realm name, so names are
  * compared only where an op or the evidence holds no key. Evidence whose bytes are no key is nobody's.
  */
-function isAuthor(op: Op, pubkey: string | undefined, realm: string): boolean {
+export function isAuthor(op: Op, pubkey: string | undefined, realm: string): boolean {
   if (pubkey !== undefined && canonicalBase64Bytes(pubkey, 32) === null) return false;
   return pubkey === undefined || op.authorPubkey === undefined ? realm === op.author : pubkey === op.authorPubkey;
+}
+
+/** Whether `op`'s author is the holder an acquire seated. */
+export function isHolder(op: Op, acquire: HonoredAcquire | undefined): boolean {
+  return acquire !== undefined && isAuthor(op, acquire.holderPubkey, acquire.holder);
 }
 
 function authorityRoleWrite(schema: ReplicaSchema, op: Op): boolean {
@@ -868,7 +870,7 @@ function authorityWriteHonored(
     return (
       delegation.parentId === null &&
       delegation.issuer === delegation.audience &&
-      delegation.issuerRealm === op.author &&
+      isAuthor(op, delegation.audience, delegation.audienceRealm) &&
       op.replica !== undefined &&
       replicaRootMatches(op.replica, delegation.audience)
     );
@@ -881,10 +883,10 @@ function authorityWriteHonored(
       .find((acquire) => visible.has(acquire.opId));
 
     return (
-      delegation.issuerRealm === op.author &&
+      isAuthor(op, delegation.issuer, delegation.issuerRealm) &&
       !revokedAsOf(op, delegation.id, byId as Map<string, Op>, revocation, revocationAncestors) &&
-      predecessor?.holder === op.author &&
-      state.holder === op.author &&
+      isHolder(op, predecessor) &&
+      isHolder(op, state.acquires.at(-1)) &&
       (continuationFamily(op.replica) === "legacy" || predecessor?.opId === state.acquires.at(-1)?.opId)
     );
   }
@@ -931,7 +933,7 @@ function authorityWriteRejectionReason(
       delegation.audienceRealm === op.value &&
       delegation.roles.includes(op.field) &&
       validDelegation(delegation, delegations) &&
-      delegation.issuerRealm !== op.author
+      !isAuthor(op, delegation.audience, delegation.audienceRealm)
     ) {
       return "unauthorized_genesis";
     }
@@ -957,7 +959,7 @@ function authorityWriteRejectionReason(
         op.field,
         byId,
       )) ||
-    delegation.issuerRealm !== op.author
+    !isAuthor(op, delegation.issuer, delegation.issuerRealm)
   ) {
     return "invalid_transfer";
   }
@@ -970,10 +972,10 @@ function authorityWriteRejectionReason(
   const visible = pastView(op.id, byId as Map<string, Op>, revocationAncestors);
   const holderAtDeps = [...state.acquires]
     .reverse()
-    .find((acquire) => visible.has(acquire.opId))?.holder;
+    .find((acquire) => visible.has(acquire.opId));
 
-  if (holderAtDeps !== op.author) return "transfer_not_holder";
-  if (state.holder !== op.author) return "double_transfer";
+  if (!isHolder(op, holderAtDeps)) return "transfer_not_holder";
+  if (!isHolder(op, state.acquires.at(-1))) return "double_transfer";
   if (continuationFamily(op.replica) !== "legacy" &&
     [...state.acquires].reverse().find((a) => visible.has(a.opId))?.opId !== state.acquires.at(-1)?.opId) return "double_transfer";
   return undefined;
@@ -1069,7 +1071,7 @@ function successionRejectionReason(
   const policySuccessor = canonicalBase64Bytes(policy.successor, 32);
   if (
     holderAcquire?.holderPubkey === undefined ||
-    state.holder !== holderAcquire.holder ||
+    state.acquires.at(-1)?.holderPubkey !== holderAcquire.holderPubkey ||
     holder === null ||
     successor === null ||
     policySuccessor === null ||
@@ -1396,7 +1398,7 @@ function collectPolicies(
       evidence.delegation.parentId !== null ||
       op.replica === undefined ||
       !replicaRootMatches(op.replica, evidence.delegation.audience) ||
-      evidence.delegation.issuerRealm !== op.author
+      !isAuthor(op, evidence.delegation.audience, evidence.delegation.audienceRealm)
     ) {
       continue;
     }
@@ -1698,7 +1700,8 @@ function collectRevokes(
     const authorized =
       delegation !== undefined &&
       delegation !== null &&
-      (op.author === delegation.issuerRealm || op.author === root?.realm);
+      (isAuthor(op, delegation.issuer, delegation.issuerRealm) ||
+        (root !== null && isAuthor(op, root.pubkey, root.realm)));
 
     if (authorized) {
       effectiveRevokes.push({
@@ -1846,7 +1849,7 @@ function collectBeacons(
           !delegations
             .get(genesis.delegation.id)
             ?.introductionOpIds.includes(source.id) ||
-          source.author !== genesis.delegation.audienceRealm ||
+          !isAuthor(source, genesis.delegation.audience, genesis.delegation.audienceRealm) ||
           genesis.delegation.audience !== root?.pubkey
         )
           continue;
@@ -1885,7 +1888,7 @@ function collectBeacons(
       } else {
         validBeacons.push({ opId: op.id, epoch: evidence.epoch });
       }
-    } else if (op.author !== root?.realm) {
+    } else if (root === null || !isAuthor(op, root.pubkey, root.realm)) {
       invalidBeacons.set(op.id, "unauthorized_beacon");
     } else if (
       evidence.epoch === null ||
