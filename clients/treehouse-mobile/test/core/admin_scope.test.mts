@@ -195,7 +195,7 @@ test("an invitation the held Space already admitted is never offered, revoked or
   );
   assert.equal(screen.inProgress[0]!.revoke, false);
   assert.notEqual(screen.inProgress[0]!.step, "Waiting for their acceptance");
-  const panel = inviteScreen(view, { keyCheck: "1234", online: true, offer: null });
+  const panel = inviteScreen(view, { keyCheck: "1234", online: true, offer: null, canInvite: true, canAdmit: true, canRevoke: true });
   assert.deepEqual(panel.actions.map((a) => a.id), ["cancel"], "only Cancel clears it");
   assert.deepEqual(await t.admin.cancel(t.recipient), { ok: true, value: { revokeOffered: false } });
 });
@@ -215,7 +215,7 @@ test("a crash between the admit and admission_saved: Revoke stays refused even w
   const removed = t.admin.state()[0]!;
   assert.equal(removed.invitationAdmitted, true);
   assert.equal(removed.recipientRemoved, true);
-  const stuck = inviteScreen(removed, { keyCheck: "1", online: true, offer: null });
+  const stuck = inviteScreen(removed, { keyCheck: "1", online: true, offer: null, canInvite: true, canAdmit: true, canRevoke: true });
   assert.equal(stuck.panel, "done");
   assert.ok(stuck.actions.some((a) => a.id === "cancel"));
   // Still a member (only the crash): this phone's own admit stays resumable, not "Already admitted".
@@ -223,7 +223,7 @@ test("a crash between the admit and admission_saved: Revoke stays refused even w
   t.s.set({ members: [t.recipient] });
   const view = t.admin.state()[0]!;
   assert.equal(view.recipientRemoved, false);
-  assert.equal(inviteScreen(view, { keyCheck: "1", online: true, offer: null }).panel, "admit");
+  assert.equal(inviteScreen(view, { keyCheck: "1", online: true, offer: null, canInvite: true, canAdmit: true, canRevoke: true }).panel, "admit");
 });
 
 test("a saved admit step offers Cancel, which signs nothing and leaves the invitation for Revoke (row 669)", async () => {
@@ -233,7 +233,7 @@ test("a saved admit step offers Cancel, which signs nothing and leaves the invit
   assert.ok((await t.admin.scanAcceptance(t.acceptance(t.recipient, invitationId), t.recipient)).ok);
   const view = t.admin.state()[0]!;
   assert.equal(view.refusal, null);
-  const screen = inviteScreen(view, { keyCheck: "1", online: true, offer: null });
+  const screen = inviteScreen(view, { keyCheck: "1", online: true, offer: null, canInvite: true, canAdmit: true, canRevoke: true });
   assert.ok(screen.actions.some((a) => a.id === "cancel"), "Cancel is offered with no refusal");
   assert.deepEqual(await t.admin.cancel(t.recipient), { ok: true, value: { revokeOffered: true } });
   assert.deepEqual(t.s.calls.revoke, []);
@@ -270,9 +270,9 @@ test("Done never says their phone can finish once the recipient is no longer a m
   const view = (step: string, removed: boolean) =>
     ({ recipient: t.recipient, step, petname: null, joinerRealm: "m-x", invitationId: "inv", refusal: null, busy: false, invitationRevoked: false, invitationAdmitted: true, recipientRemoved: removed, invitationStale: false }) as never;
   for (const step of ["admission_saved", "admission_on_relay"]) {
-    const live = inviteScreen(view(step, false), { keyCheck: "1", online: true, offer: null });
+    const live = inviteScreen(view(step, false), { keyCheck: "1", online: true, offer: null, canInvite: true, canAdmit: true, canRevoke: true });
     assert.notEqual(live.body, inviteFlow.doneRemoved);
-    const gone = inviteScreen(view(step, true), { keyCheck: "1", online: true, offer: null });
+    const gone = inviteScreen(view(step, true), { keyCheck: "1", online: true, offer: null, canInvite: true, canAdmit: true, canRevoke: true });
     assert.equal(gone.body, inviteFlow.doneRemoved, step);
   }
   // The saga derives it from the roster: admitted, then removed.
@@ -307,11 +307,11 @@ test("removed before admission_on_relay: polling stops, Cancel clears it, and th
   const { inviteFlow } = await import("../../src/ui/strings");
   const t = await setup();
   const first = await admitted(t, t.recipient);
-  assert.equal(inviteScreen(t.admin.state()[0]!, { keyCheck: "1", online: true, offer: null }).poll, "admission");
+  assert.equal(inviteScreen(t.admin.state()[0]!, { keyCheck: "1", online: true, offer: null, canInvite: true, canAdmit: true, canRevoke: true }).poll, "admission");
   t.s.set({ members: [] });
   const view = t.admin.state()[0]!;
   assert.equal(view.recipientRemoved, true);
-  const screen = inviteScreen(view, { keyCheck: "1", online: true, offer: null });
+  const screen = inviteScreen(view, { keyCheck: "1", online: true, offer: null, canInvite: true, canAdmit: true, canRevoke: true });
   assert.equal(screen.poll, null);
   assert.equal(screen.body, inviteFlow.doneRemoved);
   assert.deepEqual(screen.actions.map((a) => a.id), ["close", "cancel"]);
@@ -347,7 +347,7 @@ test("admitted elsewhere at acceptance_scanned, then removed: Cancel is offered 
   delete t.s.world().facts[t.recipient];
   t.s.set({ outstanding: [], admitted: [invitationId], members: [] });
   assert.deepEqual(await t.admin.admit(t.recipient), { ok: false, reason: "quarantined" });
-  const screen = inviteScreen(t.admin.state()[0]!, { keyCheck: "1", online: true, offer: null });
+  const screen = inviteScreen(t.admin.state()[0]!, { keyCheck: "1", online: true, offer: null, canInvite: true, canAdmit: true, canRevoke: true });
   assert.ok(screen.actions.some((a) => a.id === "cancel"), JSON.stringify(screen.actions));
   assert.ok((await t.admin.scanRequest(t.request(t.recipient))).ok);
   assert.equal(t.admin.state()[0]!.step, "request_scanned");
@@ -361,14 +361,14 @@ test("Done never promises joining once the admitted invitation is stale", async 
   await admitted(t, t.recipient);
   t.s.world().facts[t.recipient]!.admissionOnRelay = true;
   assert.deepEqual(await t.admin.waitAdmissionOnRelay(t.recipient), { ok: true, value: true });
-  assert.equal(inviteScreen(t.admin.state()[0]!, { keyCheck: "1", online: true, offer: null }).body, inviteFlow.doneOnRelay);
+  assert.equal(inviteScreen(t.admin.state()[0]!, { keyCheck: "1", online: true, offer: null, canInvite: true, canAdmit: true, canRevoke: true }).body, inviteFlow.doneOnRelay);
   // A thread is added: the held review of their invitation now refuses stale_scope (admissionFacts says nothing).
   delete t.s.world().facts[t.recipient];
   t.s.set({ threads: ["replica:treehouse:thread:added"] });
   const view = t.admin.state()[0]!;
   assert.equal(view.recipientRemoved, false);
   assert.equal(view.invitationStale, true);
-  const screen = inviteScreen(view, { keyCheck: "1", online: true, offer: null });
+  const screen = inviteScreen(view, { keyCheck: "1", online: true, offer: null, canInvite: true, canAdmit: true, canRevoke: true });
   assert.equal(screen.body, inviteFlow.doneStale);
   assert.notEqual(screen.body, inviteFlow.doneOnRelay);
   // At admission_saved a grant gone since this phone's admit counts too, and stops the admission poll.
@@ -376,7 +376,7 @@ test("Done never promises joining once the admitted invitation is stale", async 
   await admitted(u, u.recipient);
   Object.assign(u.s.world().facts[u.recipient]!, { threads: ["replica:t1"], grantIds: [] });
   u.s.set({ members: [u.recipient, u.other] });
-  const saved = inviteScreen(u.admin.state()[0]!, { keyCheck: "1", online: true, offer: null });
+  const saved = inviteScreen(u.admin.state()[0]!, { keyCheck: "1", online: true, offer: null, canInvite: true, canAdmit: true, canRevoke: true });
   assert.equal(saved.body, inviteFlow.doneStale);
   assert.equal(saved.poll, null);
 });
@@ -394,7 +394,7 @@ test("a stale scope refusing Admit before any admit frees the ceremony: Create i
   const view = t.admin.state()[0]!;
   assert.equal(view.step, "request_scanned");
   assert.equal(view.invitationId, null);
-  const screen = inviteScreen(view, { keyCheck: "1", online: true, offer: null });
+  const screen = inviteScreen(view, { keyCheck: "1", online: true, offer: null, canInvite: true, canAdmit: true, canRevoke: true });
   assert.deepEqual(screen.actions.map((a) => a.id), ["create", "cancel"]);
   const replaced = await t.admin.createInvitation(t.recipient);
   assert.ok(replaced.ok && !replaced.value.reused && replaced.value.invitationId !== invitationId, JSON.stringify(replaced));
@@ -407,9 +407,9 @@ test("the Invite screen asks the saga for nothing once this key can neither invi
   assert.ok((await t.admin.scanRequest(t.request(t.recipient))).ok);
   assert.ok((await t.admin.createInvitation(t.recipient)).ok);
   const view = t.admin.state()[0]!;
-  assert.equal(inviteScreen(view, { keyCheck: "1", online: true, offer: null }).poll, "invitation");
-  assert.equal(inviteScreen(view, { keyCheck: "1", online: true, offer: null, canInvite: false }).poll, "invitation", "a key that can still admit goes on waiting");
-  assert.equal(inviteScreen(view, { keyCheck: "1", online: true, offer: null, canInvite: false, canAdmit: false }).poll, null);
+  assert.equal(inviteScreen(view, { keyCheck: "1", online: true, offer: null, canInvite: true, canAdmit: true, canRevoke: true }).poll, "invitation");
+  assert.equal(inviteScreen(view, { keyCheck: "1", online: true, offer: null, canInvite: false, canAdmit: true, canRevoke: true }).poll, "invitation", "a key that can still admit goes on waiting");
+  assert.equal(inviteScreen(view, { keyCheck: "1", online: true, offer: null, canInvite: false, canAdmit: false, canRevoke: true }).poll, null);
 });
 
 test("a realm change refused after the invitation saves no petname either (agy confirming review)", async () => {

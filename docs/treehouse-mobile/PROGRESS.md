@@ -205,6 +205,18 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-26 · fix(mobile): row 668 take the offer text away with its actions
+
+- The offer text already on screen now goes when the key can neither issue nor admit (`inviteScreen(...).artifact`).
+  `InviteContext` requires all three abilities, so a caller cannot leave one out and be treated as allowed.
+- A new test loads `invite.tsx` over stubs for React and the native modules and reads the element tree, so the
+  route cannot go back to replacing a saved ceremony with the capability page unnoticed. This replaces the
+  "typecheck only" note below for that route; `people.tsx` still has no render test.
+- A saved ceremony here means one the saga lists: this Space, and this key while it is in the roster.
+- Failing first: two view tests. The route test fails with the earlier `issue_invitation` guard put back.
+- After the change: the whole Core suite passes 711 of 711, the typecheck is clean and the export fence is ok. Not
+  run: any Simulator or device run, or CI on its Node version. Tier: Core.
+
 ### 2026-12-26 · fix(mobile): row 668 gate invite actions on their own abilities
 
 - Each Invite action now follows the ability it signs with: Paste join request and Create need

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { test } from "node:test";
 import type { AdminCeremonyView } from "../../src/session/ceremony/admin_saga";
 import type { AdminStep } from "../../src/session/ceremony/types";
@@ -20,7 +21,7 @@ const view = (step: AdminStep, extra: Partial<AdminCeremonyView> = {}): AdminCer
   invitationStale: false,
   ...extra,
 });
-const ctx = { keyCheck: "cmVjaXBpZW", online: true, offer: "offer-text" };
+const ctx = { keyCheck: "cmVjaXBpZW", online: true, offer: "offer-text", canInvite: true, canAdmit: true, canRevoke: true };
 
 test("every AdminStep maps to its 04 panel and actions", async () => {
   const { inviteScreen } = await import("../../src/ui/invite_view");
@@ -157,6 +158,88 @@ test("a saved ceremony is never replaced by the capability line; only the start 
   assert.deepEqual(inviteCapability(null, issue, false), { blocked: false, line: null });
   assert.deepEqual(inviteCapability(null, admit, false), { blocked: true, line: refusalCopy.no_capability });
   assert.deepEqual(inviteCapability(null, neither, true), { blocked: true, line: GROUP_ENDED });
+});
+
+test("the offer text shows only on the offer panel while the key can still finish (row 668)", async () => {
+  const { inviteScreen } = await import("../../src/ui/invite_view");
+  const artifact = (v: AdminCeremonyView, extra: { canInvite?: boolean; canAdmit?: boolean; next?: boolean } = {}) =>
+    inviteScreen(v, { ...ctx, ...extra }).artifact;
+  assert.equal(artifact(view("offer_shown")), "offer-text");
+  assert.equal(artifact(view("offer_shown"), { canInvite: false }), "offer-text");
+  assert.equal(artifact(view("offer_shown"), { canAdmit: false }), "offer-text");
+  assert.equal(artifact(view("offer_shown"), { canInvite: false, canAdmit: false }), null, "an offer already fetched is taken away");
+  assert.equal(artifact(view("offer_shown"), { next: true }), null);
+  assert.equal(artifact(view("offer_shown", { invitationRevoked: true })), null);
+});
+
+test("an omitted ability is not permission", async () => {
+  const { inviteScreen } = await import("../../src/ui/invite_view");
+  // The type requires all three; a caller that gets round it is still offered nothing that needs one.
+  const bare = { keyCheck: "k", online: true, offer: null } as unknown as Parameters<typeof inviteScreen>[1];
+  assert.deepEqual(inviteScreen(view("acceptance_scanned"), bare).actions.map((a) => a.id), ["paste_acceptance", "cancel"]);
+  assert.deepEqual(inviteScreen(null, bare).actions, []);
+});
+
+// The route (src/app/invite.tsx) loaded over stubs: React and the native modules are replaced for that one file, so
+// calling it returns the element tree it would render.
+type Element = { type: unknown; props: { testID?: string; children?: unknown } };
+const ROUTE_STUBS: Record<string, string> = {
+  react: `export default {}; export const useState = (v) => [typeof v === "function" ? v() : v, () => {}];
+    export const useEffect = () => {}; export const useCallback = (f) => f; export const useSyncExternalStore = (_s, get) => get();`,
+  "react/jsx-runtime": `export const Fragment = "Fragment"; export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx;`,
+  "react-native": `export const Text = "Text", TextInput = "TextInput", Alert = {}, AppState = {}, AccessibilityInfo = {};
+    export const StyleSheet = { create: (s) => s };`,
+  "expo-router": `export const router = {}; export const useLocalSearchParams = () => globalThis.inviteRoute.params;`,
+  "../ui/handoff": `export const copyText = 0, pasteText = 0, shareText = 0;`,
+  "../ui/OnboardingParts": `export const ArtifactBox = "ArtifactBox", Body = "Body", Button = "Button", ErrorLine = "ErrorLine", Page = "Page";`,
+  "../ui/SessionProvider": `export const useSession = () => globalThis.inviteRoute.context;`,
+  "../ui/theme": `export const usePalette = () => ({});`,
+  "../ui/useReadModel": `export const useReadModel = (select) => select(globalThis.inviteRoute.models);`,
+};
+
+const elements = (node: unknown): Element[] => {
+  if (Array.isArray(node)) return node.flatMap(elements);
+  if (typeof node !== "object" || node === null) return [];
+  const element = node as Element;
+  return [element, ...elements(element.props.children)];
+};
+
+test("the Invite route keeps a saved ceremony and gives each action its own ability (rows 668, 669)", async () => {
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      const stub = context.parentURL?.endsWith("/src/app/invite.tsx") ? ROUTE_STUBS[specifier] : undefined;
+      return stub === undefined ? next(specifier, context) : { url: `data:text/javascript,${encodeURIComponent(stub)}`, shortCircuit: true };
+    },
+  });
+  const { default: Invite } = await import("../../src/app/invite");
+  hooks.deregister();
+  const { keyToParam } = await import("../../src/ui/route_param");
+  const { GROUP_ENDED, refusalCopy } = await import("../../src/ui/strings");
+  const saved = view("acceptance_scanned");
+  const render = (commands: string[], records: AdminCeremonyView[], ended = false) => {
+    Object.assign(globalThis, {
+      inviteRoute: {
+        params: { recipient: keyToParam(saved.recipient) },
+        context: { admin: { subscribe: () => () => {}, state: () => records }, session: null, displayName: () => "" },
+        models: {
+          linkStatus: { pill: "live" },
+          group: { replica: "space", ended },
+          abilities: { replicas: { space: Object.fromEntries(commands.map((c) => [c, { allowed: true }])) } },
+        },
+      },
+    });
+    const tree = elements((Invite as () => unknown)());
+    return {
+      ids: tree.flatMap((e) => (e.props.testID ? [e.props.testID] : [])),
+      text: tree.flatMap((e) => (e.type === "Body" ? [e.props.children] : [])),
+    };
+  };
+  const ended = render([], [saved], true);
+  assert.deepEqual(ended.ids, ["invite-admit", "invite-paste_acceptance", "invite-cancel"]);
+  assert.ok(ended.text.includes(GROUP_ENDED));
+  assert.deepEqual(render(["admit_member"], [saved]).ids, ["invite-admit", "invite-admit", "invite-paste_acceptance", "invite-cancel"]);
+  assert.deepEqual(render(["revoke_invitation"], [saved]).ids, ["invite-admit", "invite-paste_acceptance", "invite-revoke", "invite-cancel"]);
+  assert.deepEqual(render(["admit_member"], []).text, [refusalCopy.no_capability], "only the start needs issue_invitation");
 });
 
 test("done shows Saved on this phone until the relay acknowledges, then On relay", async () => {

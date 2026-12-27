@@ -340,7 +340,7 @@ test("a refused Admit leaves its ways forward after a relaunch, with no refusal 
     p.admin = await launchAdmin(env, adminDisks);
     const view = p.admin.ceremony.state().find((v) => v.recipient === recipient)!;
     assert.deepEqual([view.step, view.refusal], ["acceptance_scanned", null], "the refusal is gone with the process");
-    const screen = inviteScreen(view, { keyCheck: "k", online: true, offer: null });
+    const screen = inviteScreen(view, { keyCheck: "k", online: true, offer: null, canInvite: true, canAdmit: true, canRevoke: true });
     assert.deepEqual(screen.actions.map((a) => a.id), ["admit", "paste_acceptance", "revoke", "cancel"]);
   } finally {
     await close(p);

@@ -44,6 +44,8 @@ export interface InviteScreen {
    * elsewhere, a removed recipient, or a finished step).
    */
   poll: InvitePoll;
+  /** The offer text to show: on the offer panel, while this key can still finish the ceremony. */
+  artifact: string | null;
 }
 
 export type InvitePoll = "invitation" | "offer" | "admission" | null;
@@ -60,18 +62,18 @@ export interface InviteContext {
   /** A paste whose text did not reach a record (it did not decode, or names no open ceremony). */
   pasteRefusal?: CeremonyRefusal | null;
   /**
-   * What this key can sign in the held Space now (each defaults to true). Each action needs its own (row 668):
+   * What this key can sign in the held Space now. Each action needs its own (row 668):
    * Paste join request and Create need canInvite, Admit needs canAdmit, Revoke needs canRevoke (Cancel ends the
    * ceremony without it). With neither canInvite nor canAdmit nothing can be finished, and the saga is asked
    * for nothing (row 624 review round 2).
    */
-  canInvite?: boolean;
-  canAdmit?: boolean;
-  canRevoke?: boolean;
+  canInvite: boolean;
+  canAdmit: boolean;
+  canRevoke: boolean;
 }
 
 /** This key can still finish an open ceremony: it can issue or admit. */
-const canFinish = (ctx: Pick<InviteContext, "canInvite" | "canAdmit">): boolean => ctx.canInvite !== false || ctx.canAdmit !== false;
+const canFinish = (ctx: Pick<InviteContext, "canInvite" | "canAdmit">): boolean => ctx.canInvite || ctx.canAdmit;
 
 /**
  * The screen's capability line (GROUP_ENDED in an ended Group), and whether it replaces the screen. Only the start
@@ -83,7 +85,7 @@ export function inviteCapability(
   ctx: Pick<InviteContext, "canInvite" | "canAdmit">,
   ended: boolean,
 ): { blocked: boolean; line: string | null } {
-  const blocked = view === null && ctx.canInvite === false;
+  const blocked = view === null && !ctx.canInvite;
   return { blocked, line: blocked || !canFinish(ctx) ? (ended ? GROUP_ENDED : refusalCopy.no_capability) : null };
 }
 
@@ -91,7 +93,8 @@ const refusalLine = (reason: CeremonyRefusal | null | undefined): string | null 
 
 export function inviteScreen(view: AdminCeremonyView | null, ctx: InviteContext): InviteScreen {
   const screen = panelOf(view, ctx);
-  return { ...screen, poll: pollOf(view, ctx, screen.panel) };
+  const artifact = screen.panel === "offer" && canFinish(ctx) ? ctx.offer : null;
+  return { ...screen, artifact, poll: pollOf(view, ctx, screen.panel) };
 }
 
 function pollOf(view: AdminCeremonyView | null, ctx: InviteContext, panel: InvitePanel): InvitePoll {
@@ -104,13 +107,14 @@ function pollOf(view: AdminCeremonyView | null, ctx: InviteContext, panel: Invit
   return null;
 }
 
-function panelOf(view: AdminCeremonyView | null, ctx: InviteContext): Omit<InviteScreen, "poll"> {
+type InvitePanelView = Omit<InviteScreen, "poll" | "artifact">;
+
+function panelOf(view: AdminCeremonyView | null, ctx: InviteContext): InvitePanelView {
   const busy = view?.busy ?? false;
   const refusal = refusalLine(ctx.pasteRefusal) ?? refusalLine(view?.refusal);
   const act = (id: InviteActionId, label: string, disabled = false): InviteAction => ({ id, label, disabled: busy || disabled });
-  const canInvite = ctx.canInvite !== false;
   const progress = (...actions: InviteAction[]) => (canFinish(ctx) ? actions : []);
-  const revocable = ctx.canRevoke !== false && !view?.invitationAdmitted;
+  const revocable = ctx.canRevoke && !view?.invitationAdmitted;
   const revoke = act("revoke", inviteFlow.revokeInvitation);
   // Ends a ceremony before its admit step: Revoke while the invitation is unspent and this key can sign it.
   const end = revocable ? revoke : act("cancel", inviteFlow.cancel);
@@ -121,7 +125,7 @@ function panelOf(view: AdminCeremonyView | null, ctx: InviteContext): Omit<Invit
       body: inviteFlow.pasteRequestBody,
       refusal,
       nameField: false,
-      actions: canInvite ? [act("paste_request", inviteFlow.paste)] : [],
+      actions: ctx.canInvite ? [act("paste_request", inviteFlow.paste)] : [],
     };
   if (view.invitationRevoked)
     return {
@@ -147,7 +151,7 @@ function panelOf(view: AdminCeremonyView | null, ctx: InviteContext): Omit<Invit
   // joining. Such a ceremony cannot advance, so Cancel clears it (it signs nothing; the spent invitation stays).
   const stuck = view.recipientRemoved || view.invitationStale;
   const stuckBody = view.recipientRemoved ? inviteFlow.doneRemoved : inviteFlow.doneStale;
-  const done = (body: string): Omit<InviteScreen, "poll"> => ({
+  const done = (body: string): InvitePanelView => ({
     panel: "done",
     title: inviteFlow.doneTitle,
     body: stuck ? stuckBody : body,
@@ -163,9 +167,9 @@ function panelOf(view: AdminCeremonyView | null, ctx: InviteContext): Omit<Invit
         title: inviteFlow.confirmTitle,
         body: inviteFlow.confirmBody(ctx.keyCheck ?? ""),
         refusal,
-        nameField: canInvite,
+        nameField: ctx.canInvite,
         // Cancel signs nothing; an invitation already held for them stays outstanding, where People offers Revoke.
-        actions: [...(canInvite ? [act("create", inviteFlow.createInvitation)] : []), act("cancel", inviteFlow.cancel)],
+        actions: [...(ctx.canInvite ? [act("create", inviteFlow.createInvitation)] : []), act("cancel", inviteFlow.cancel)],
       };
     case "invitation_saved":
       return {
@@ -210,7 +214,7 @@ function panelOf(view: AdminCeremonyView | null, ctx: InviteContext): Omit<Invit
         // (a stale scope refuses Admit for good). From the saved step, never from the refusal, which the saga holds
         // only until a relaunch (row 669).
         actions: [
-          ...(ctx.canAdmit !== false ? [act("admit", inviteFlow.admit)] : []),
+          ...(ctx.canAdmit ? [act("admit", inviteFlow.admit)] : []),
           act("paste_acceptance", inviteFlow.paste),
           ...(revocable ? [revoke] : []),
           act("cancel", inviteFlow.cancel),

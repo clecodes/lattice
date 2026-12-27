@@ -196,7 +196,7 @@ export default function Invite(): React.JSX.Element {
           />
         </>
       ) : null}
-      {screen.panel === "offer" && offer ? <ArtifactBox testID="invite-artifact" text={offer} /> : null}
+      {screen.artifact ? <ArtifactBox testID="invite-artifact" text={screen.artifact} /> : null}
       <ErrorLine text={screen.refusal} />
       {notice ? <Body muted>{notice}</Body> : null}
       {capability.line ? <Body muted>{capability.line}</Body> : null}

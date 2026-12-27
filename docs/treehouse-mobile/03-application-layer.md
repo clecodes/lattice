@@ -437,8 +437,9 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   without `issue_invitation` in the held Space, so it saves nothing. Each Invite action follows its own ability
   (row 668): Paste join request and Create need `issue_invitation`, Admit `admit_member`, Revoke
   `revoke_invitation` (Cancel without it), and Sync, Share, Copy, Next and Paste acceptance before the Admit step
-  need issue or admit. Only the start (no saved ceremony) is replaced by the capability line
-  (`inviteCapability`); a saved ceremony always shows, and the screen resets its offer when the saga changes.
+  need issue or admit, as does the offer text itself. Only the start (no listed ceremony) is replaced by the
+  capability line (`inviteCapability`); a ceremony the saga lists for this Space and key in its roster always
+  shows, and the screen resets its offer when the saga changes.
   `inviteScreen(...).poll` names what the screen polls (the invitation, the offer or the admission on the relay),
   null once revoked, spent elsewhere, the recipient was removed or this key can neither issue nor admit.
 

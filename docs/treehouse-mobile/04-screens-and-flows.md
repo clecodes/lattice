@@ -105,7 +105,7 @@ otherwise the page shows the error with Retry. New thread is not offered anywher
 ## Invite ceremony (admin)
 
 Entry: People → Invite. Hidden unless `abilities.replicas[<Space replica>].issue_invitation.allowed`. A saved
-ceremony resumes with each action on its own ability (`issue_invitation`, `admit_member`, `revoke_invitation`).
+ceremony of this Space and key (still in the roster) resumes with each action on its own ability (`issue_invitation`, `admit_member`, `revoke_invitation`).
 
 | Step | Screen | Actions |
 |---|---|---|
