@@ -1215,6 +1215,14 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
     check("evidence's copy of the author key does not change the verdicts",
       sortedPairs([...materialize(vec.schema, stale).quarantineReasons]),
       sortedPairs([...materialize(vec.schema, decoded).quarantineReasons]));
+    // Nor does evidence that keeps the signer's key admit a beacon signed by another one.
+    const beacon = decoded.find((op) => op.authority?.type === "beacon" && op.authority.certificate !== undefined &&
+      !materialize(vec.schema, decoded).quarantineReasons.has(op.id));
+    if (vec.scenario === "township_beacon_witnessed_advance") {
+      const rekeyed = decoded.map((op) => op === beacon ? { ...op, authorPubkey: other } : op);
+      check("a certificate names the key that signed the beacon",
+        materialize(vec.schema, rekeyed).quarantineReasons.get(beacon!.id), "unauthorized_beacon");
+    }
   }
 
   if (vec.scenario === "township_genesis_projection_parity") {
