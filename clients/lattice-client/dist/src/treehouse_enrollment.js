@@ -427,12 +427,14 @@ export async function authorTreehouseAdmitAndGrant(input) {
         const full = (delegation) => MEMBER_OPS.every((name) => delegation.ops.includes(name));
         const member = delegations.filter(({ delegation }) => delegation.audience === acceptance.recipient && full(delegation) &&
             (epoch === undefined || delegation.expires_epoch === epoch));
-        if (member.some(({ refusal }) => refusal === null))
-            return null;
+        const usable = member.some(({ refusal }) => refusal === null);
         // Re-authoring the same grant yields the same delegation id, which the revoke or lapsed lease still
         // applies to, so an unusable member grant is refused rather than replaced by one dead on arrival.
-        if (member.some(({ refusal }) => refusal === "revoked_capability"))
+        // Two parents can give one readmission two grants; a revoke of either refuses it.
+        if ((!usable || epoch !== undefined) && member.some(({ refusal }) => refusal === "revoked_capability"))
             throw new Error("grant_revoked");
+        if (usable)
+            return null;
         if (member.length > 0)
             throw new Error("grant_expired");
         // A beacon already above the readmission epoch would lapse the new grant at once.

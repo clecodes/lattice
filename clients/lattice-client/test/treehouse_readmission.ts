@@ -218,6 +218,23 @@ async function postReason(world: World, replica: string, delegation: CarrierDele
     threadSigners: { [b]: leaseholder } }, "no_capability", "no unleased parent");
   console.log("PASS a readmission without an unleased parent refuses no_capability");
 
+  // Two parents give two grants under one invitation. Revoking either one refuses the replay, so the live one cannot
+  // carry it into a Thread that still needs a grant.
+  const second_parent = counted(signerFromSeed("treehouse-ts-readmission:second-parent"));
+  const parentFrame = await authorTownshipDelegation({ replica: b, deps: head("Treehouse.Thread", before.threads[b]!),
+    audiencePubkey: second_parent.publicKey, parentId: rootOf(before.threads[b]!).id, ops: FULL, roles: [], live: false, signer: founder });
+  const twin = (await authorTreehouseAdmitAndGrant({ ...inputFor({ ...before, threads: { ...before.threads, [b]: [...before.threads[b]!, parentFrame] } },
+    second.acceptance), threadSigners: { [b]: second_parent } })).grants.find((grant) => grant.replica === b)!;
+  const own = readmitted.grants.find((grant) => grant.replica === b)!;
+  assert.notEqual(twin.delegation.id, own.delegation.id);
+  assert.equal(twin.delegation.expires_epoch, own.delegation.expires_epoch);
+  for (const dead of [own, twin]) {
+    const both: World = { ...before, threads: { ...before.threads, [b]: [...before.threads[b]!, parentFrame, own.frame, twin.frame] } };
+    await revoke(both, b, dead.delegation.id);
+    await refusesUnsigned(inputFor(both, second.acceptance), "grant_revoked", "one of two readmission grants revoked");
+  }
+  console.log("PASS a revoked readmission grant refuses the replay even beside a live one");
+
   // A beacon above the readmission epoch would lapse the grant at once, so nothing is signed.
   const beacon = await authorCarrierOp({ replica: b, deps: head("Treehouse.Thread", before.threads[b]!), kind: "authority",
     body: ["tuple", [["atom", "beacon"], ["int", Number.MAX_SAFE_INTEGER - 1]]], cap: ["nil"], signer: founder });
@@ -266,6 +283,19 @@ async function postReason(world: World, replica: string, delegation: CarrierDele
   await remove(world);
   await refusesUnsigned(inputFor(world, between.acceptance), "grant_revoked", "invitation issued between two removals");
   console.log("PASS an invitation issued between two removals refuses grant_revoked");
+}
+
+{
+  // The older grant was never revoked: only the readmission grant is, and the older one must not stand in for it.
+  const world = await newWorld(["a"]);
+  const [a] = Object.keys(world.threads) as [string];
+  await admit(world, (await invite(world)).acceptance);
+  await spaceCommand(world, { command: "remove_member", recipient: memberPub });
+  const second = await invite(world);
+  const readmitted = await admit(world, second.acceptance);
+  await revoke(world, a, readmitted.byThread.get(a)!.id);
+  await refusesUnsigned(inputFor(world, second.acceptance), "grant_revoked", "replay beside a live older grant");
+  console.log("PASS a live older grant does not stand in for a revoked readmission grant");
 }
 
 console.log("PASS treehouse readmission");

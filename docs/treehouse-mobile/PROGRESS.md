@@ -205,6 +205,11 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-27 · fix(treehouse): refuse a readmission when any of its grants is revoked (readmit)
+
+- A readmission now refuses `grant_revoked` when any grant carrying its epoch is revoked, including where another one
+  under the same invitation is still usable (`treehouse_readmission.ts` covers it). Tier: Core.
+
 ### 2026-12-26 · feat(treehouse): admit a removed member again with a new grant (readmit)
 
 - `authorTreehouseAdmitAndGrant` (lattice-client, dist rebuilt): when every honored `remove_member` of the recipient is
