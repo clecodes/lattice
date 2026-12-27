@@ -8,6 +8,7 @@ import {
   authorTreehouseGrantRevocation,
   bindTownshipReplica,
   carrierDelegationsFromFrames,
+  decodeTreehouseAcceptance,
   encodeTreehouseAcceptance,
   signTreehouseAcceptance,
   treehouseCommandDecoders,
@@ -197,6 +198,27 @@ for (const merged of WHILE_SIGNING) test(`${merged.name} merged while a readmiss
     };
     assert.deepEqual(await phone.session.admitAndGrant(acceptance), { ok: false, reason: merged.reason });
     assert.deepEqual(written(), ids, "nothing saved");
+  } finally {
+    await phone.close();
+  }
+});
+
+// An older build could finish a readmission on the earlier grant: the admit is held and no grant of its own is.
+test("a readmission finished without its own grant recovers by removing again and inviting again", async () => {
+  const { group, alice, phone, invitationId, acceptance } = await removedWithOldGrant();
+  try {
+    const admit = await authorAs(group.admin, "Treehouse.Space", held(phone, group.space.replica),
+      { command: "admit_member", invitationId, recipient: alice.pubkey, level: "member",
+        acceptance: decodeTreehouseAcceptance(acceptance).acceptance }, rootCap(group.space.frames));
+    await phone.deliver(group.space.replica, [admit]);
+    assert.deepEqual(phone.session.admissionFacts(alice.pubkey, invitationId)!.grantIds, []);
+    const removed = await phone.session.removeMember(alice.pubkey);
+    assert.ok(removed.ok, JSON.stringify(removed));
+    const again = await reinvite(phone, alice, [group.thread.replica]);
+    assert.notEqual(again.invitationId, invitationId);
+    const admitted = await phone.session.admitAndGrant(again.acceptance);
+    assert.ok(admitted.ok, JSON.stringify(admitted));
+    assert.equal(phone.session.admissionFacts(alice.pubkey, again.invitationId)!.grantIds.length, 1);
   } finally {
     await phone.close();
   }
