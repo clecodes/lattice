@@ -30,7 +30,7 @@ test("every AdminStep maps to its 04 panel and actions", async () => {
     invitation_saved: ["on_relay_wait", ["sync", "revoke"]],
     invitation_on_relay: ["offer", ["share", "copy", "next", "revoke"]],
     offer_shown: ["offer", ["share", "copy", "next", "revoke"]],
-    acceptance_scanned: ["admit", ["admit"]],
+    acceptance_scanned: ["admit", ["admit", "paste_acceptance", "revoke", "cancel"]],
     admission_saved: ["done", ["close"]],
     admission_on_relay: ["done", ["close"]],
   };
@@ -81,6 +81,29 @@ test("the on-relay wait says so when the link is not live", async () => {
   assert.ok(inviteScreen(view("invitation_saved"), { ...ctx, online: false }).body.includes(inviteFlow.offlineLine));
 });
 
+// Row 669: the admin saga keeps a refusal in memory only, so the ways forward come from the saved step.
+test("the admit step keeps a corrected paste, Revoke and Cancel with no refusal to show", async () => {
+  const { inviteScreen } = await import("../../src/ui/invite_view");
+  const ids = (extra: Partial<AdminCeremonyView>) => inviteScreen(view("acceptance_scanned", extra), ctx).actions.map((a) => a.id);
+  assert.deepEqual(ids({}), ["admit", "paste_acceptance", "revoke", "cancel"]);
+  assert.deepEqual(ids({ invitationAdmitted: true }), ["admit", "paste_acceptance", "cancel"], "a spent invitation is never revoked");
+});
+
+test("a ceremony saved at acceptance_scanned always offers Cancel (row 669)", async () => {
+  const { inviteScreen } = await import("../../src/ui/invite_view");
+  const states: Partial<AdminCeremonyView>[] = [
+    {},
+    { invitationAdmitted: true },
+    { invitationRevoked: true },
+    { recipientRemoved: true },
+    { invitationStale: true },
+  ];
+  for (const extra of states) {
+    const screen = inviteScreen(view("acceptance_scanned", { ...extra, refusal: null }), ctx);
+    assert.ok(screen.actions.some((a) => a.id === "cancel"), JSON.stringify(extra));
+  }
+});
+
 test("done shows Saved on this phone until the relay acknowledges, then On relay", async () => {
   const { inviteScreen } = await import("../../src/ui/invite_view");
   const { inviteFlow, deliveryLabel } = await import("../../src/ui/strings");
@@ -101,7 +124,7 @@ test("paste refusals reach the screen", async () => {
   assert.equal(inviteScreen(view("offer_shown", { refusal: "invalid_acceptance" }), { ...ctx, next: true }).refusal, ceremonyRefusalCopy.invalid_acceptance);
   // A damaged acceptance refused at Admit: a corrected one can be pasted over it, or the unspent invitation revoked.
   const damaged = inviteScreen(view("acceptance_scanned", { refusal: "invalid_acceptance" }), ctx);
-  assert.deepEqual(damaged.actions.map((a) => a.id), ["admit", "paste_acceptance", "revoke"]);
+  assert.deepEqual(damaged.actions.map((a) => a.id), ["admit", "paste_acceptance", "revoke", "cancel"]);
   // 04: more than three threads is refused on Is this them?, with the reason.
   const scope = inviteScreen(view("request_scanned", { refusal: "thread_scope_exceeds_routes" }), ctx);
   assert.equal(scope.panel, "confirm");

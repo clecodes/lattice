@@ -179,14 +179,14 @@ function panelOf(view: AdminCeremonyView | null, ctx: InviteContext): Omit<Invit
         body: `${inviteFlow.admitBody(name)}\n${inviteFlow.levelMember}`,
         refusal,
         nameField: false,
-        // After a refusal (a damaged acceptance), a corrected acceptance can be pasted over the saved one, and the
-        // ceremony can be ended: Revoke while the invitation is unspent (a stale scope refuses Admit for good),
-        // Cancel once the Space counts an admit (row 624 review round 2).
+        // A corrected acceptance can always be pasted over the saved one, and the ceremony ended: Cancel signs
+        // nothing, and Revoke is added while the invitation is unspent (a stale scope refuses Admit for good). From
+        // the saved step, never from the refusal, which the saga holds only until a relaunch (row 669).
         actions: [
           act("admit", inviteFlow.admit),
-          ...(view.refusal
-            ? [act("paste_acceptance", inviteFlow.paste), view.invitationAdmitted ? act("cancel", inviteFlow.cancel) : act("revoke", inviteFlow.revokeInvitation)]
-            : []),
+          act("paste_acceptance", inviteFlow.paste),
+          ...(view.invitationAdmitted ? [] : [revoke]),
+          act("cancel", inviteFlow.cancel),
         ],
       };
     case "admission_saved":

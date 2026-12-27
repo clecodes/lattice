@@ -14,6 +14,7 @@ import {
 } from "@treetopdevs/lattice-client";
 import type { CarrierOpFrame, TreehouseCommand } from "@treetopdevs/lattice-client";
 import { JOINER_CEREMONY_ID } from "../../src/session/ceremony/types";
+import { inviteScreen } from "../../src/ui/invite_view";
 import { joinScreen } from "../../src/ui/join_view";
 import { connectAs } from "../support/local_relay";
 import {
@@ -316,6 +317,33 @@ test("a removal after the saved admitted step refuses checkAdmitted and Open", {
     assert.notEqual(joinScreen(relaunched.ceremony.state()).panel, "ready");
   } finally {
     await relaunched.close();
+  }
+});
+
+test("a refused Admit leaves its ways forward after a relaunch, with no refusal kept (row 669)", { timeout: 120_000 }, async () => {
+  const slot = env.takeSlot();
+  const p = await phones(slot);
+  const adminDisks = new PhoneDisks();
+  await p.admin.close();
+  p.admin = await launchAdmin(env, adminDisks);
+  try {
+    const { recipient, offer } = await offerFor(p, await joinerRequest(p.joiner), poolRealm(slot));
+    assert.ok((await confirmAndVerify(p.joiner, offer)).ok);
+    const acceptance = await p.joiner.ceremony.acceptance();
+    assert.ok(acceptance.ok);
+    const decoded = decodeTreehouseAcceptance(acceptance.value);
+    const signature = Buffer.from(decoded.acceptance, "base64");
+    signature[0] = signature[0]! ^ 0x01;
+    assert.ok((await p.admin.ceremony.scanAcceptance(encodeTreehouseAcceptance({ ...decoded, acceptance: signature.toString("base64") }))).ok);
+    assert.deepEqual(await p.admin.ceremony.admit(recipient), { ok: false, reason: "invalid_acceptance" });
+    await p.admin.close();
+    p.admin = await launchAdmin(env, adminDisks);
+    const view = p.admin.ceremony.state().find((v) => v.recipient === recipient)!;
+    assert.deepEqual([view.step, view.refusal], ["acceptance_scanned", null], "the refusal is gone with the process");
+    const screen = inviteScreen(view, { keyCheck: "k", online: true, offer: null });
+    assert.deepEqual(screen.actions.map((a) => a.id), ["admit", "paste_acceptance", "revoke", "cancel"]);
+  } finally {
+    await close(p);
   }
 });
 

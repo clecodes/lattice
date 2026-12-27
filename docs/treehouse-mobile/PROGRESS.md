@@ -205,6 +205,16 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-26 · fix(mobile): row 669 keep the saved admit step's actions without a refusal
+
+- The Admit panel now takes its actions from the saved step: Admit, Paste acceptance, Revoke while the invitation
+  is unspent, and Cancel. Before, Paste and Revoke or Cancel showed only while a refusal was in memory, so a
+  relaunch left Admit alone. No saga, session or stored format changed.
+- Failing first: six tests (the step map, the paste refusals, two new view tests, the Cancel test over the saga and
+  the relaunch test over the local BEAM relay). After the change the five files run (invite screen, People tab,
+  admin scope, ended log, ceremony refusals) pass, 66 of 66, and the typecheck is clean.
+- Not run for this commit: the whole Core suite, the export fence, any Simulator or device run. Tier: Core.
+
 ### 2026-12-25 · perf(shell-kit): an idle route sync reads the relay id list once
 
 - `syncRoute` read the relay's whole id list three times and pulled once even with nothing new. It now reuses the

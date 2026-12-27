@@ -226,6 +226,20 @@ test("a crash between the admit and admission_saved: Revoke stays refused even w
   assert.equal(inviteScreen(view, { keyCheck: "1", online: true, offer: null }).panel, "admit");
 });
 
+test("a saved admit step offers Cancel, which signs nothing and leaves the invitation for Revoke (row 669)", async () => {
+  const { inviteScreen } = await import("../../src/ui/invite_view");
+  const t = await setup();
+  const invitationId = await t.toOffer(t.recipient);
+  assert.ok((await t.admin.scanAcceptance(t.acceptance(t.recipient, invitationId), t.recipient)).ok);
+  const view = t.admin.state()[0]!;
+  assert.equal(view.refusal, null);
+  const screen = inviteScreen(view, { keyCheck: "1", online: true, offer: null });
+  assert.ok(screen.actions.some((a) => a.id === "cancel"), "Cancel is offered with no refusal");
+  assert.deepEqual(await t.admin.cancel(t.recipient), { ok: true, value: { revokeOffered: true } });
+  assert.deepEqual(t.s.calls.revoke, []);
+  assert.deepEqual(t.admin.state(), []);
+});
+
 test("Cancel on Is this them? signs nothing: an invitation already held is left for Revoke", async () => {
   const t = await setup();
   assert.ok((await t.admin.scanRequest(t.request(t.recipient))).ok);
