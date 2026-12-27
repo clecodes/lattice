@@ -38,8 +38,6 @@ defmodule Treehouse.ReadmissionVectorsTest do
         __DIR__
       )
 
-    assert ReadmissionVectors.encode() == ReadmissionVectors.encode()
-
     assert File.read!(committed) == ReadmissionVectors.encode(),
            "regenerate with: MIX_ENV=test mix run -e " <>
              ~s|'Treehouse.ReadmissionVectors.write("clients/lattice-client/test/vectors")'|

@@ -202,4 +202,25 @@ async function postReason(world, replica, delegation) {
     await refusesUnsigned(inputFor(early, stale.acceptance), "grant_revoked", "invitation issued before the removal");
     console.log("PASS an invitation issued before the removal refuses grant_revoked");
 }
+{
+    // Every honored removal, not one of them, and only honored ones.
+    const world = await newWorld(["a"]);
+    await admit(world, (await invite(world)).acceptance);
+    await remove(world);
+    const between = await invite(world);
+    const later = await invite(world);
+    // A removal the judge refuses, unseen by `later`, does not count.
+    const forged = await authorTreehouseCommand({ product: "Treehouse.Space", replica: world.replica,
+        deps: head("Treehouse.Space", world.frames), signer: member, capId: rootOf(world.frames).id,
+        command: { command: "remove_member", recipient: memberPub } });
+    world.frames.push(forged);
+    assert.notEqual(reasonsOf("Treehouse.Space", world.frames)[forged.id], undefined, "the member cannot remove");
+    const readmitted = await admit(world, later.acceptance);
+    assert.deepEqual(readmitted.grants.map((grant) => grant.delegation.expires_epoch), [epochOf(later.id)]);
+    console.log("PASS a refused removal does not stop a readmission");
+    // `between` saw the first removal and not the second.
+    await remove(world);
+    await refusesUnsigned(inputFor(world, between.acceptance), "grant_revoked", "invitation issued between two removals");
+    console.log("PASS an invitation issued between two removals refuses grant_revoked");
+}
 console.log("PASS treehouse readmission");
