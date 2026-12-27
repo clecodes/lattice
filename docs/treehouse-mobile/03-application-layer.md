@@ -261,11 +261,13 @@ Decisions recorded for M2.5 (row 638):
   an invitation issued after every removal of that key (each in its causal past) admits them again, with a grant per
   Thread whose `expires_epoch` is derived from the invitation id, so its id is new. An unused invitation issued earlier
   still refuses `grant_revoked` (one already admitted refuses `member_removed` while they are removed), and so does
-  replaying a readmission after its grant was revoked. A readmission needs an
+  replaying a readmission after its grant was revoked. Only a removal of an admitted key counts. A readmission that
+  has not seen a later removal still counts only its own grant, and authors nothing (`grant_revoked`). A readmission needs an
   unleased parent in every scoped, unended Thread (`no_capability`), and refuses `grant_expired` where a beacon is
   already past that epoch. The app counts only that grant for it: the admin's delivery, the bounded-Thread parent
   precheck and the joiner's "admitted" ignore a grant held from before the removal. Before saving, the app judges the
   held frames again and saves nothing if the key was removed again or a grant of the readmission is revoked or lapsed.
+  A store write already queued behind that check can still land first; such a grant is saved but never counted.
 - `changeModerator` and `transferAdmin` refuse `self`, `not_a_member`, `already_holds_role` and `no_space`
   (`changeModerator` also `thread_not_available` while a referenced Thread is not held with frames), and
   `not_holder` where this key does not hold the role (or carries no delegation with it) in a replica it would

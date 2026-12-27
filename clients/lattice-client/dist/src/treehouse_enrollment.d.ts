@@ -68,8 +68,10 @@ export type TreehouseInvitationReview = {
     recipient: string;
     threads: string[];
     admitted: boolean;
-    /** Set only for a readmission (see `readmits`): only a Thread grant with this `expires_epoch` belongs to it. */
+    /** Set only for a readmission (see `readmission`): only a Thread grant with this `expires_epoch` belongs to it. */
     readmissionEpoch?: number;
+    /** A readmission that has not seen every removal: it may no longer author. */
+    removalUnseen?: true;
 } | {
     ok: false;
     reason: string;

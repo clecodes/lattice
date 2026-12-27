@@ -316,8 +316,10 @@ function honoredDelegations(
 
 export type TreehouseInvitationReview =
   | { ok: true; invitationId: string; recipient: string; threads: string[]; admitted: boolean;
-      /** Set only for a readmission (see `readmits`): only a Thread grant with this `expires_epoch` belongs to it. */
-      readmissionEpoch?: number }
+      /** Set only for a readmission (see `readmission`): only a Thread grant with this `expires_epoch` belongs to it. */
+      readmissionEpoch?: number;
+      /** A readmission that has not seen every removal: it may no longer author. */
+      removalUnseen?: true }
   | { ok: false; reason: string };
 
 /**
@@ -346,7 +348,7 @@ export function reviewTreehouseInvitation(input: {
   // invitation. Re-enrolling a removed member needs a fresh invitation.
   if (admitted && !treehouseMembers(ops).has(recipient)) return refuse("member_removed");
   return { ok: true, invitationId: invitation.id, recipient, threads: [...signed], admitted,
-    ...(readmits(ops, honored, invitation, recipient) ? { readmissionEpoch: readmissionEpoch(invitation.id) } : {}) };
+    ...readmission(ops, honored, invitation, recipient) };
 }
 
 /** Joiner side: review, then sign the recipient-bound acceptance. Nothing is persisted or sent. */
@@ -415,21 +417,32 @@ async function authorScopedInvitation(input: {
 }
 
 /**
- * Whether `invitation` admits `recipient` again: at least one honored `remove_member` names them, and every one is in
- * the invitation's causal past, so it was issued by someone who had seen each removal.
+ * How `invitation` stands to the removals of `recipient`. A removal counts only when it had an admission to remove
+ * (one in its causal past). An invitation that saw one is a readmission, whatever arrives later.
  */
-function readmits(ops: Op[], honored: Op[], invitation: Op, recipient: string): boolean {
-  const removals = honored.filter((op) => op.kind === "command" && op.command === "remove_member" && op.commandArgs?.[0] === recipient);
-  if (removals.length === 0) return false;
+function readmission(ops: Op[], honored: Op[], invitation: Op, recipient: string): { readmissionEpoch?: number; removalUnseen?: true } {
   const byId = new Map(ops.map((op) => [op.id, op]));
-  const past = new Set<string>(), pending = [...invitation.deps];
-  while (pending.length > 0) {
-    const id = pending.pop()!;
-    if (past.has(id)) continue;
-    past.add(id);
-    pending.push(...(byId.get(id)?.deps ?? []));
-  }
-  return removals.every((removal) => past.has(removal.id));
+  const pastOf = (op: Op) => {
+    const past = new Set<string>(), pending = [...op.deps];
+    while (pending.length > 0) {
+      const id = pending.pop()!;
+      if (past.has(id)) continue;
+      past.add(id);
+      pending.push(...(byId.get(id)?.deps ?? []));
+    }
+    return past;
+  };
+  const naming = (command: string, at: number) =>
+    honored.filter((op) => op.kind === "command" && op.command === command && op.commandArgs?.[at] === recipient);
+  const admits = naming("admit_member", 1);
+  const removals = naming("remove_member", 0).filter((removal) => {
+    const past = pastOf(removal);
+    return admits.some((admit) => past.has(admit.id));
+  });
+  const past = pastOf(invitation);
+  const seen = removals.filter((removal) => past.has(removal.id)).length;
+  if (seen === 0) return {};
+  return { readmissionEpoch: readmissionEpoch(invitation.id), ...(seen < removals.length ? { removalUnseen: true as const } : {}) };
 }
 
 /**
@@ -468,6 +481,8 @@ export async function authorTreehouseAdmitAndGrant(input: {
   let signed = false;
   try { signed = signature !== null && key !== null && verifyEd25519(signature, treehouseInvitationAcceptanceBytes(input.replica, invitation), key); } catch { signed = false; }
   if (!signed) throw new Error("invalid_acceptance");
+  // Granting now would undo a removal the invitation never saw.
+  if (review.removalUnseen) throw new Error("grant_revoked");
 
   const epoch = review.readmissionEpoch;
   const plans = review.threads.map((replica) => {

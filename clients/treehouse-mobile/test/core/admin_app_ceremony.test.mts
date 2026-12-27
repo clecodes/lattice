@@ -158,5 +158,10 @@ test(
     assert.ok(readmitted.ok, JSON.stringify(readmitted));
     assert.equal(readmitted.value.grantIds.length, 1);
     fresh("admission_saved");
+    await poll("readmission on relay", async () => {
+      const w = await admin.waitAdmissionOnRelay(joinerKey);
+      return w.ok && w.value ? true : null;
+    });
+    fresh("admission_on_relay");
   },
 );

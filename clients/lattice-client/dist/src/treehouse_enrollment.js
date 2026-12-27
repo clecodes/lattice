@@ -310,7 +310,7 @@ export function reviewTreehouseInvitation(input) {
     if (admitted && !treehouseMembers(ops).has(recipient))
         return refuse("member_removed");
     return { ok: true, invitationId: invitation.id, recipient, threads: [...signed], admitted,
-        ...(readmits(ops, honored, invitation, recipient) ? { readmissionEpoch: readmissionEpoch(invitation.id) } : {}) };
+        ...readmission(ops, honored, invitation, recipient) };
 }
 /** Joiner side: review, then sign the recipient-bound acceptance. Nothing is persisted or sent. */
 export async function signTreehouseAcceptance(input) {
@@ -367,23 +367,33 @@ async function authorScopedInvitation(input, available, unavailable) {
     return { frame, threads };
 }
 /**
- * Whether `invitation` admits `recipient` again: at least one honored `remove_member` names them, and every one is in
- * the invitation's causal past, so it was issued by someone who had seen each removal.
+ * How `invitation` stands to the removals of `recipient`. A removal counts only when it had an admission to remove
+ * (one in its causal past). An invitation that saw one is a readmission, whatever arrives later.
  */
-function readmits(ops, honored, invitation, recipient) {
-    const removals = honored.filter((op) => op.kind === "command" && op.command === "remove_member" && op.commandArgs?.[0] === recipient);
-    if (removals.length === 0)
-        return false;
+function readmission(ops, honored, invitation, recipient) {
     const byId = new Map(ops.map((op) => [op.id, op]));
-    const past = new Set(), pending = [...invitation.deps];
-    while (pending.length > 0) {
-        const id = pending.pop();
-        if (past.has(id))
-            continue;
-        past.add(id);
-        pending.push(...(byId.get(id)?.deps ?? []));
-    }
-    return removals.every((removal) => past.has(removal.id));
+    const pastOf = (op) => {
+        const past = new Set(), pending = [...op.deps];
+        while (pending.length > 0) {
+            const id = pending.pop();
+            if (past.has(id))
+                continue;
+            past.add(id);
+            pending.push(...(byId.get(id)?.deps ?? []));
+        }
+        return past;
+    };
+    const naming = (command, at) => honored.filter((op) => op.kind === "command" && op.command === command && op.commandArgs?.[at] === recipient);
+    const admits = naming("admit_member", 1);
+    const removals = naming("remove_member", 0).filter((removal) => {
+        const past = pastOf(removal);
+        return admits.some((admit) => past.has(admit.id));
+    });
+    const past = pastOf(invitation);
+    const seen = removals.filter((removal) => past.has(removal.id)).length;
+    if (seen === 0)
+        return {};
+    return { readmissionEpoch: readmissionEpoch(invitation.id), ...(seen < removals.length ? { removalUnseen: true } : {}) };
 }
 /**
  * The `expires_epoch` of every grant of a readmission: far past any beacon a product authors, and derived from the
@@ -418,6 +428,9 @@ export async function authorTreehouseAdmitAndGrant(input) {
     }
     if (!signed)
         throw new Error("invalid_acceptance");
+    // Granting now would undo a removal the invitation never saw.
+    if (review.removalUnseen)
+        throw new Error("grant_revoked");
     const epoch = review.readmissionEpoch;
     const plans = review.threads.map((replica) => {
         if (input.isEnded?.(replica) === true)

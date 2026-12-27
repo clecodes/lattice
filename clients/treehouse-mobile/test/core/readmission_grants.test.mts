@@ -44,7 +44,9 @@ async function removedWithOldGrant(onSign?: () => Promise<void>) {
   const [alice] = group.members as [TestIdentity];
   const phone = await openPhone({ group, onSign });
   await phone.deliver(group.space.replica, [await removalOf(group, alice, group.space.frames)]);
-  return { group, alice, phone, ...(await reinvite(phone, alice, [group.thread.replica])) };
+  /** The Space as the new invitation will see it: what a removal it has not seen is authored on. */
+  const before = [...held(phone, group.space.replica)];
+  return { group, alice, phone, before, ...(await reinvite(phone, alice, [group.thread.replica])) };
 }
 
 /** The admin's revoke of the one grant in `frames` that carries an expiry: the readmission's. */
@@ -79,6 +81,30 @@ test("only the readmission's own grant reports delivery and lets the joiner in",
     assert.equal(facts.admissionOnRelay, false);
     const after = await joiner.session.reviewInvitation(invitationId);
     assert.ok(after.ok && !after.value.canPostEverywhere, JSON.stringify(after));
+  } finally {
+    await joiner.close();
+    await phone.close();
+  }
+});
+
+test("a removal concurrent with the readmission keeps the earlier grant out", async () => {
+  const { group, alice, phone, before, invitationId, acceptance } = await removedWithOldGrant();
+  const joiner = await openPhone({ group, as: () => alice });
+  const { space, thread } = group;
+  try {
+    const concurrent = await removalOf(group, alice, before);
+    const admitted = await phone.session.admitAndGrant(acceptance);
+    assert.ok(admitted.ok, JSON.stringify(admitted));
+
+    // The joiner has the admit and the removal, and only the earlier Thread grant.
+    await joiner.deliver(space.replica, [...held(phone, space.replica), concurrent]);
+    await joiner.deliver(thread.replica, thread.frames);
+    const review = await joiner.session.reviewInvitation(invitationId);
+    assert.ok(review.ok && review.value.admitted, JSON.stringify(review));
+    assert.equal(review.value.canPostEverywhere, false, "an earlier grant does not let them in");
+
+    await phone.deliver(space.replica, [concurrent]);
+    assert.deepEqual(phone.session.admissionFacts(alice.pubkey, invitationId)!.grantIds, admitted.value.grants);
   } finally {
     await joiner.close();
     await phone.close();

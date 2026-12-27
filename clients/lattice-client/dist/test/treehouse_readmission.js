@@ -255,4 +255,24 @@ async function postReason(world, replica, delegation) {
     await refusesUnsigned(inputFor(world, second.acceptance), "grant_revoked", "replay beside a live older grant");
     console.log("PASS a live older grant does not stand in for a revoked readmission grant");
 }
+{
+    // A removal of a key that was never admitted removed nothing: its first admission is the ordinary one.
+    const world = await newWorld(["a"]);
+    await spaceCommand(world, { command: "remove_member", recipient: memberPub });
+    const first = await invite(world);
+    const reviewed = reviewTreehouseInvitation({ replica: world.replica, frames: world.frames, invitationId: first.id, recipient: memberPub });
+    assert.ok(reviewed.ok && !("readmissionEpoch" in reviewed), "no epoch without an admission to remove");
+    const admitted = await admit(world, first.acceptance);
+    assert.deepEqual(admitted.grants.map((grant) => grant.delegation.expires_epoch), [undefined]);
+    console.log("PASS removing a never-member leaves a first admission unchanged");
+    // A removal the invitation had not seen leaves it a readmission, so the older grant (never revoked here) still does
+    // not count, and nothing is authored.
+    await spaceCommand(world, { command: "remove_member", recipient: memberPub });
+    const between = await invite(world);
+    await spaceCommand(world, { command: "remove_member", recipient: memberPub });
+    const late = reviewTreehouseInvitation({ replica: world.replica, frames: world.frames, invitationId: between.id, recipient: memberPub });
+    assert.ok(late.ok && late.readmissionEpoch === epochOf(between.id) && late.removalUnseen === true, JSON.stringify(late));
+    await refusesUnsigned(inputFor(world, between.acceptance), "grant_revoked", "a removal unseen beside a live older grant");
+    console.log("PASS a later removal does not let an older grant stand in");
+}
 console.log("PASS treehouse readmission");

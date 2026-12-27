@@ -156,7 +156,7 @@ function readmissionNow(
   const now = reviewTreehouseInvitation({ replica: space.replica, frames: space.frames, invitationId, recipient });
   if (!now.ok) return ceremonyRefusal(now.reason);
   // A removal the invitation had not seen: it no longer readmits them.
-  if (now.readmissionEpoch !== readmissionEpoch) return "member_removed";
+  if (now.removalUnseen) return "member_removed";
   for (const replica of review.threads) {
     const held = ctx.store.profile(replica)?.frames ?? [];
     if (threadEnded(replica, held)) continue;
