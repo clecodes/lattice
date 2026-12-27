@@ -22,12 +22,12 @@ function fixture({ failCall = false, failBoot = false } = {}) {
   }
   const socket = new Socket();
   const vm = {
-    boot: async () => ({ ok: !failBoot }), deinit: () => stopped++,
-    genserver: { call: async (...args) => {
+    boot: async () => { if (failBoot) throw new Error("vm_boot_failed"); }, deinit: () => stopped++,
+    tryCall: async (...args) => {
       calls.push(args);
-      if (failCall) return { ok: false, error: { t: "timeout:call" } };
+      if (failCall) return { ok: false, error: { t: "timeout", data: { operation: "call" } } };
       return { ok: true, data: { ok: true, envelope: { type: args[1].command } } };
-    } }
+    }
   };
   const session = createSession({
     createVM: opts => { options = opts; return vm; },
@@ -50,7 +50,7 @@ test("all calls use one fixed ingress and the public facade has no generic VM ac
 
 test("timeout fails closed without retrying potentially executed work", async () => {
   const f = fixture({ failCall: true });
-  await assert.rejects(f.session.connect(), /timeout:call/);
+  await assert.rejects(f.session.connect(), /^Error: timeout$/);
   assert.equal(f.calls.length, 1);
   assert.equal(f.frames.length, 0);
   assert.equal(f.socket.readyState, 3);

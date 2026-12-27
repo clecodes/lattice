@@ -18,8 +18,8 @@
     "e2e": "npm run browser:e2e && npm run browser:worker:e2e && npm run browser:resume:e2e && npm run flagship:e2e"
   },
   "devDependencies": {
-    "@dagrejs/dagre": "3.0.0",
-    "@playwright/test": "^1.53.0",
-    "vue": "3.5.43"
+    "@dagrejs/dagre": "3.1.5",
+    "@playwright/test": "^1.66.1",
+    "vue": "3.5.48"
   }
 }

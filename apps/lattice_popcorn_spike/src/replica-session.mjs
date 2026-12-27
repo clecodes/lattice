@@ -25,7 +25,7 @@ export function createReplicaSession({ createVM, openSocket, store, onChange = (
   const call = async command => {
     if (bytes(JSON.stringify(command)) > 65536) throw new Error("frame_too_large");
     let result;
-    try { result = await vm.genserver.call(INGRESS, command, { timeoutMs: 10000 }); }
+    try { result = await vm.tryCall(INGRESS, command, { timeoutMs: 10000 }); }
     catch (error) { close(); throw error; }
     if (!result.ok) { close(); throw new Error("vm_call_failed"); }
     if (!result.data?.ok) throw new Error(result.data?.error || "invalid_command");
@@ -70,8 +70,8 @@ export function createReplicaSession({ createVM, openSocket, store, onChange = (
       try {
         const capsule = await store.load();
         vm = createVM({ onError: close });
-        const boot = await vm.boot();
-        if (!boot.ok || closed) throw new Error("vm_boot_failed");
+        await vm.boot();
+        if (closed) throw new Error("vm_boot_failed");
         const restored = await persist(await call({ command: "replica_restore", capsule }));
         heartbeat = setInterval(() => {
           if (healthPending || closed || pending >= 16) return;
