@@ -205,6 +205,11 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-27 · docs(treehouse): say which refusal an earlier admitted invitation gets (readmit)
+
+- 03 now says an unused earlier invitation refuses `grant_revoked`, and one already admitted refuses `member_removed`
+  while its recipient is removed. Docs only.
+
 ### 2026-12-27 · fix(treehouse): refuse a readmission when any of its grants is revoked (readmit)
 
 - A readmission now refuses `grant_revoked` when any grant carrying its epoch is revoked, including where another one
