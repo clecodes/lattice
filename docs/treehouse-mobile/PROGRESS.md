@@ -205,6 +205,17 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-26 · fix(mobile): shared-close one close drain per app session, and the next open waits for it
+
+- Calls to `AppSession.close()` share one close (session, then replica store) until it fails; a failed one can be
+  run again. `openAppSession` of a replica file whose close has started opens it only once that close has settled.
+  Only `app_session.ts` changed in the source.
+- Three tests in `app_session.test.mts`, all three failing before the fix (29 pass, 3 fail), then 32 pass.
+  `npm run typecheck` clean, `npm run test:core` 704 of 704, `npm run export:fence` ok,
+  `MIX_ENV=test mix compile --warnings-as-errors` exit 0. Covered: closing one app session, and an open that
+  follows a started close.
+- Tier: Core (Node). Simulator and device not run.
+
 ### 2026-12-25 · perf(shell-kit): an idle route sync reads the relay id list once
 
 - `syncRoute` read the relay's whole id list three times and pulled once even with nothing new. It now reuses the

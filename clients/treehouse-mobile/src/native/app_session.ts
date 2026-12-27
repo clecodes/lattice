@@ -108,7 +108,10 @@ export interface AppSession {
    * again. Null when the held Space cannot be judged.
    */
   heldPhase(): SessionPhase | null;
-  /** Closes the session, then the replica database handle once its queued writes have settled. */
+  /**
+   * Closes the session, then the replica database handle once its queued writes have settled. Calls share one close
+   * until it fails, and an openAppSession of the same replica file waits for a close that has started.
+   */
   close(): Promise<void>;
 }
 
@@ -192,12 +195,36 @@ export async function freshStoreEpoch(deps: AppSessionDeps, publicKeyBase64: str
   throw new Error("no_fresh_store");
 }
 
+/** Replica files being closed, per LocalStore and store name. An entry never rejects. */
+const closesInProgress = new WeakMap<LocalStore, Map<string, Promise<unknown>>>();
+
+/** Records `run` as a close of `storeName` until it and every earlier close of that file have settled. */
+function trackClose(local: LocalStore, storeName: string, run: Promise<void>): Promise<void> {
+  const names = closesInProgress.get(local) ?? new Map<string, Promise<unknown>>();
+  closesInProgress.set(local, names);
+  const entry = Promise.allSettled([names.get(storeName), run]);
+  names.set(storeName, entry);
+  // Registered before any waiter, so the entry is gone when one resumes.
+  void entry.then(() => {
+    if (names.get(storeName) === entry) names.delete(storeName);
+  });
+  return run;
+}
+
 export async function openAppSession(deps: AppSessionDeps, config: AppSessionConfig, atEpoch?: number): Promise<AppSession> {
   const { identity } = config;
   checkRoutes(config.routes);
   // A re-sync opens its fresh store by epoch before the pointer names it (closing review, Codex).
-  const epoch = atEpoch ?? epochFor(deps.local, identity.publicKeyBase64);
-  const storeName = replicaStoreName(identity.publicKeyBase64, epoch);
+  let epoch: number;
+  let storeName: string;
+  for (;;) {
+    epoch = atEpoch ?? epochFor(deps.local, identity.publicKeyBase64);
+    storeName = replicaStoreName(identity.publicKeyBase64, epoch);
+    const pending = closesInProgress.get(deps.local)?.get(storeName);
+    if (!pending) break;
+    // The pointer may move while this waits, so it is read again.
+    await pending;
+  }
   // One handle per store: the session's open() opens the store again and must reuse it.
   let db: Promise<ReplicaDb> | null = null;
   const store = new SqliteReplicaStore(() => (db ??= deps.openReplicaDb(storeName)), deps.clock);
@@ -265,6 +292,16 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
       await store.close();
     }
   };
+  // One close at a time, shared by every caller. A failed one is forgotten, so a later call runs again.
+  let closing: Promise<void> | null = null;
+  const closeOnce = (): Promise<void> => {
+    if (closing) return closing;
+    const run = (closing = trackClose(deps.local, storeName, closeAll()));
+    run.catch(() => {
+      closing = null;
+    });
+    return run;
+  };
   try {
     await session.open();
     // The first open failed and the session's own open then succeeded: the M0 carry-over and the route adoption
@@ -283,7 +320,7 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
   } catch (error) {
     // The caller never receives this session, so it is closed here (a rejected route set, for one): a retry
     // must not leave a second handle open on the same file.
-    await closeAll().catch(() => undefined);
+    await closeOnce().catch(() => undefined);
     throw error;
   }
 
@@ -365,9 +402,9 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
         return null;
       }
     },
-    async close() {
+    close() {
       closed = true;
-      await closeAll();
+      return closeOnce();
     },
   };
   return opened;
