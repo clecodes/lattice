@@ -130,8 +130,8 @@ reached the remover's device when it signed also stop counting, for everyone.
   [M3].
 - It has no effect for a reader who has not received the revoke.
 - It covers the grants the remover's app holds when it signs. A grant that reaches the app later can still count [M1].
-- It cannot be undone in the app: the same key can be invited again, but admitting it is refused, because its old thread
-  grant was revoked [M7].
+- It is not a key ban: an admin can invite the same key again after the removal and admit it with a new thread grant.
+  What the removal stopped counting stays uncounted [M7].
 
 **Invitations follow a different rule.** The recipient signs for this Space, this invitation, their own key and the exact
 list of threads. The membership level is not part of what they sign, and the same acceptance can be admitted more than once
@@ -279,7 +279,7 @@ Paths are from the repository root. `CS/` is `apps/lattice_carrier_server/`, `LC
 | M4 | C | `MOB/src/native/custody.ts` `ExpoSecureStoreKeyStore`, `createIdentityFromSeedHex`; `MOB/src/native/keychain_custody.ts` `keychainCustody` |
 | M5 | C | `MOB/src/native/sqlite_replica_store.ts`; `MOB/src/local/sqlite_local_store.ts`; `MOB/src/session/commands/export_space.ts`; `MOB/src/native/export_file.ts` |
 | M6 | C | `MOB/src/demo/manifest.ts` `fetchDemoEndpoints` |
-| M7 | C | `MOB/test/core/people_commands.test.mts`: "a removed key re-invited and admitted is refused grant_revoked" (read, not run) |
+| M7 | C | `MOB/test/core/people_commands.test.mts`: "a removed key re-invited and admitted posts again, and can be removed again" |
 | M8 | C | `MOB/src/composition.tsx`; `MOB/src/demo/identities.ts` `loadDemoIdentity` |
 | B1 | C | `clients/lattice-browser-starter/src/App.vue` `connectAsRole`; `clients/lattice-browser-starter/src/lib/custody.ts` `PersistedDemoSnapshot` |
 | F1 | C | `fly.toml` (repository root) `force_https`; `deploy/fly-demo/Caddyfile`. Settings: `DEMO_ADMISSION`, with no slots setting |

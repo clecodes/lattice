@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import type { CarrierOpFrame } from "@treetopdevs/lattice-client";
 
 // Row 624, the Core twin of the M2 exit run: the admin ceremony built exactly as the app builds it
 // (createAdminCeremony over an AppSession and its routeConfig) as the loopback demo's steward, against the
@@ -35,6 +36,7 @@ test(
     const { createAdminCeremony } = await import("../../src/session/ceremony/admin_saga");
     const { defaultJoinerRealm } = await import("../../src/session/ceremony/offer_routes");
     const { identityFromSeed } = await import("../support/group_fixture");
+    const { encodeTreehouseAcceptance, signTreehouseAcceptance } = await import("@treetopdevs/lattice-client");
     const { launchJoiner, PhoneDisks, postOnRelay } = await import("../support/ceremony_harness");
     const { nodeSqliteDb } = await import("../support/node_sqlite");
 
@@ -126,5 +128,35 @@ test(
     assert.equal(local.petname(joinerKey), "Sim joiner");
     await app.session.syncNow();
     assert.ok(app.session.read().roster.members.some((m) => m.pubkey === joinerKey));
+
+    // Row readmit: the same key, removed and then invited again, is admitted, and its finished ceremony is not
+    // reported stale or revoked. The joiner saga is done, so its second acceptance is signed here, by its key.
+    const firstId = admin.state().find((x) => x.recipient === joinerKey)!.invitationId;
+    const removed = await app.session.removeMember(joinerKey);
+    assert.ok(removed.ok, JSON.stringify(removed));
+    await app.session.syncNow();
+    assert.ok((await admin.scanRequest(request.value)).ok);
+    const second = await admin.createInvitation(joinerKey);
+    assert.ok(second.ok, JSON.stringify(second));
+    assert.notEqual(second.value.invitationId, firstId);
+    await poll("second invitation on relay", async () => {
+      await app.session.syncNow();
+      const w = await admin.waitOnRelay(joinerKey);
+      return w.ok && w.value ? true : null;
+    });
+    assert.ok((await admin.offer(joinerKey)).ok);
+    const held = await app.session.exportSpaceFrames();
+    assert.ok(held.ok, JSON.stringify(held));
+    const signed = await signTreehouseAcceptance({
+      replica: space,
+      frames: (JSON.parse(held.value.text) as { frames: CarrierOpFrame[] }).frames,
+      invitationId: second.value.invitationId,
+      signer: identityFromSeed("unused", seed).signer,
+    });
+    assert.ok((await admin.scanAcceptance(encodeTreehouseAcceptance(signed))).ok);
+    const readmitted = await admin.admit(joinerKey);
+    assert.ok(readmitted.ok, JSON.stringify(readmitted));
+    assert.equal(readmitted.value.grantIds.length, 1);
+    fresh("admission_saved");
   },
 );

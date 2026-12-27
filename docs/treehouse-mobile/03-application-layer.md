@@ -257,9 +257,12 @@ Decisions recorded for M2.5 (row 638):
   admin holder can be told a target reason (`grant_not_revocable`, say) before `not_holder`; nothing is signed
   either way.
 - A revocation is retroactive: every op citing the revoked chain that is not in the revocation's causal past is
-  not counted, including posts of theirs already on the relay that this phone had not pulled. An honest removal
-  blocks re-admission of the same key through this app (admit re-authors the same grant id, which is revoked:
-  `grant_revoked`). It is not a key ban: a grant with different bounds has a new id and would count.
+  not counted, including posts of theirs already on the relay that this phone had not pulled. It is not a key ban:
+  an invitation issued after every removal of that key (each in its causal past) admits them again, with a grant per
+  Thread whose `expires_epoch` is derived from the invitation id, so its id is new. An invitation issued earlier still
+  refuses `grant_revoked`, and so does replaying a readmission after its grant was revoked. A readmission needs an
+  unleased parent in every scoped, unended Thread (`no_capability`), and refuses `grant_expired` where a beacon is
+  already past that epoch.
 - `changeModerator` and `transferAdmin` refuse `self`, `not_a_member`, `already_holds_role` and `no_space`
   (`changeModerator` also `thread_not_available` while a referenced Thread is not held with frames), and
   `not_holder` where this key does not hold the role (or carries no delegation with it) in a replica it would
