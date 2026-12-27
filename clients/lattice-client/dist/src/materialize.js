@@ -1,4 +1,4 @@
-import { cmpHash, compareUtf8 } from "./op";
+import { cmpHash, compareUtf8, effectViews } from "./op";
 import { declaresRole, fieldEffects, isAuthorityField } from "./schema";
 import { index, depth, ancestors, canonicalOrder } from "./dag";
 import { isQuarantined } from "./quarantine";
@@ -105,8 +105,11 @@ export function materialize(schema, ops, included, carrierAuthorityReport = null
         authority = analyzeAuthority(schema, ops, authorityIncluded, authorityOrder, byId, expectedReplica, ancCache);
     }
     catch (error) {
-        const role = authorityFailureRole(schema, ops, authorityIncluded);
-        throw new V01UnvalidatedAuthorityError(role, authorityWriteCount(schema, ops, authorityIncluded), error);
+        const named = error;
+        const { role, writes } = named.role === undefined || named.writes === undefined
+            ? firstRoleWrite(schema, ops, authorityIncluded)
+            : { role: named.role, writes: named.writes };
+        throw new V01UnvalidatedAuthorityError(role, writes, error);
     }
     const quarantineReasons = new Map(authority.quarantineReasons);
     // A Thread or Space judges from a context of only the ops its policy needs, over the index of
@@ -229,17 +232,11 @@ function sameIds(left, right) {
     return (sortedLeft.length === sortedRight.length &&
         sortedLeft.every((id, index) => id === sortedRight[index]));
 }
-function authorityWriteCount(schema, ops, included) {
-    return ops.filter((op) => {
-        if (!included.has(op.id) || op.kind !== "authority")
-            return false;
-        return declaresRole(schema, op.field);
-    }).length;
-}
-function authorityFailureRole(schema, ops, included) {
-    return (ops.find((op) => {
-        if (!included.has(op.id) || op.kind !== "authority")
-            return false;
-        return declaresRole(schema, op.field);
-    })?.field ?? "unknown");
+/** For a refusal that names no role: the first role an authority op writes, and its write count. */
+function firstRoleWrite(schema, ops, included) {
+    const writes = ops.filter((op) => included.has(op.id) && op.kind === "authority")
+        .flatMap(effectViews)
+        .filter((view) => declaresRole(schema, view));
+    const role = writes[0]?.field;
+    return { role: role ?? "unknown", writes: writes.filter((view) => view.field === role).length };
 }

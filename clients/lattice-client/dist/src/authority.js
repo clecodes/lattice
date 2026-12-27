@@ -155,6 +155,13 @@ export function analyzeAuthority(schema, ops, included, order, byId, expectedRep
     const { effectiveRevokes, unauthorizedRevokes } = collectRevokes(admitted, delegations, root);
     const { validBeacons, invalidBeacons } = collectBeacons(admitted, byId, root, delegations, ancCache);
     const continuation = continuationContext(replica, admitted, delegations, root, validBeacons);
+    // BEAM matches an audience by key, so one that is no key is no author's. It is judged under a name
+    // that no op of this log bears, whatever name it was read or saved under.
+    const authors = new Set([...byId.values()].map((op) => op.author));
+    let noAuthor = "\u0000";
+    while (authors.has(noAuthor))
+        noAuthor += "\u0000";
+    const holderName = (delegation) => canonicalBase64Bytes(delegation.audience, 32) === null ? noAuthor : delegation.audienceRealm;
     const states = new Map();
     const honoredWrites = new Set();
     const honoredSuccessionIntroductions = new Map();
@@ -251,7 +258,7 @@ export function analyzeAuthority(schema, ops, included, order, byId, expectedRep
             const writeCount = writesPerRole.get(op.field) ?? 0;
             if (op.authority === undefined) {
                 if (writeCount > 1)
-                    throw new Error(`missing authority evidence for ${op.id}`);
+                    throw Object.assign(new Error(`missing authority evidence for ${op.id}`), { role: op.field, writes: writeCount });
                 const state = states.get(op.field) ?? emptyRoleState();
                 if (typeof op.value === "string") {
                     state.holder = op.value;
@@ -271,7 +278,7 @@ export function analyzeAuthority(schema, ops, included, order, byId, expectedRep
             const state = states.get(op.field) ?? emptyRoleState();
             const { honored, reason } = roleDecision(op, evidence, state);
             if (honored) {
-                const holder = evidence.delegation.audienceRealm;
+                const holder = holderName(evidence.delegation);
                 state.holder = holder;
                 state.acquires.push(honoredAcquire(op, evidence, holder));
                 states.set(op.field, state);
@@ -307,7 +314,8 @@ export function analyzeAuthority(schema, ops, included, order, byId, expectedRep
         recoveryPoliciesByRole,
         policiesByRole: policies,
         security: {
-            delegations,
+            delegations: new Map([...delegations].map(([id, record]) => [id, record.delegation === null ? record
+                    : { ...record, delegation: { ...record.delegation, audienceRealm: holderName(record.delegation) } }])),
             root,
             effectiveRevokes: continuation.family === "unsupported" ? [] : effectiveRevokes,
             honoredSuccessionIntroductions,
@@ -567,13 +575,15 @@ function honoredAcquire(op, evidence, holder) {
 }
 /**
  * Whether a key is the one that signed `op`. Two keys may carry one realm name, so names are
- * compared only where an op or the evidence holds no key.
+ * compared only where an op or the evidence holds no key. Evidence whose bytes are no key is nobody's.
  */
 function isAuthor(op, pubkey, realm) {
+    if (pubkey !== undefined && canonicalBase64Bytes(pubkey, 32) === null)
+        return false;
     return pubkey === undefined || op.authorPubkey === undefined ? realm === op.author : pubkey === op.authorPubkey;
 }
 function authorityRoleWrite(schema, op) {
-    return op.kind === "authority" && op.mutation === "write" && declaresRole(schema, op.field);
+    return op.kind === "authority" && op.mutation === "write" && declaresRole(schema, op);
 }
 function authorityWriteHonored(op, evidence, state, delegations, policies, honoredSuccessionIntroductions, byId, revocation, revocationAncestors) {
     if (evidence.type === "heartbeat" ||

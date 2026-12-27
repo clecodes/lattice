@@ -342,8 +342,11 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
       // Row 213: direct ingest answers as the strict reader does, whether or not the case says so.
       let count: number | undefined;
       try { count = carrierOpsToSemanticOps(wireCase.frames, vec.realmByPubkey ?? {}).length; } catch { count = undefined; }
-      const refused = wireCase.directIngest === "refuse" || wireCase.decode === "malformed_op";
-      check(`${label}: direct ingest`, count === undefined ? "refuse" : count, refused ? "refuse" : wireCase.frames.length);
+      const admits = wireCase.decode === "admit";
+      check(`${label}: direct ingest`, count === undefined ? "refuse" : count, admits ? wireCase.frames.length : "refuse");
+      if (wireCase.directIngest !== undefined) {
+        check(`${label}: the two readers are pinned alike`, wireCase.directIngest, admits ? "admit" : "refuse");
+      }
     }
   }
 
@@ -1070,6 +1073,39 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
       refusal = error instanceof V01UnvalidatedAuthorityError ? [error.role, error.writes] : String(error);
     }
     check("an unproven write refuses under its gatedBy-only role", refusal, ["clerk", 2]);
+
+    // A log saved by an earlier reader has no evidence on a write, and names the holder field.
+    const named: Op = { ...unproven, id: "named", hash: "named", deps: [], field: "chair" };
+    check("a single write naming the holder field restores it", materialize(vec.schema, [named]).state.chair, "mallory");
+    let twice: unknown = "";
+    try {
+      materialize(vec.schema, [named, { ...named, id: "again", hash: "again", deps: ["named"] }]);
+    } catch (error) {
+      twice = error instanceof V01UnvalidatedAuthorityError ? [error.role, error.writes] : String(error);
+    }
+    check("two unproven writes naming the holder field refuse", twice, ["chair", 2]);
+  }
+
+  // The refusal names the role the judge refused, also when a genesis writes several.
+  if (vec.scenario === "township_authority_two_role_genesis") {
+    const decoded = carrierOpsToSemanticOps(vec.oracleCarrierOps!, vec.realmByPubkey ?? {});
+    const genesis = decoded.find((op) => op.authority?.type === "genesis")!;
+    const unproven: Op = {
+      id: "unproven", hash: "unproven", deps: [genesis.id], kind: "authority", author: "mallory",
+      field: "mayor", mutation: "write", value: "mallory", replica: genesis.replica!,
+    };
+    const refusal = (schema: ReplicaSchema): unknown => {
+      try {
+        materialize(schema, [genesis, unproven]);
+        return "admitted";
+      } catch (error) {
+        return error instanceof V01UnvalidatedAuthorityError ? [error.role, error.writes] : String(error);
+      }
+    };
+    check("an unproven write to the second role is reported under it", refusal(vec.schema), ["mayor", 2]);
+    const { clerk: _clerk, clerk_locked: _locked, ...fields } = vec.schema.fields;
+    check("a genesis write to an undeclared role counts for the others",
+      refusal({ ...vec.schema, fields }), ["mayor", 2]);
   }
 
   // Row 801: a realm name that a key bears never names a delegation audience that is no key.
@@ -1078,6 +1114,20 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
     const aliased = carrierOpsToSemanticOps(vec.oracleCarrierOps!, { ...vec.realmByPubkey, [short]: "resident" });
     check("a key's name gives it nothing a non-key audience holds",
       sortedPairs([...materialize(vec.schema, aliased).quarantineReasons]), sortedPairs(exp.authorityQuarantine!));
+
+    // A resident whose name is the short audience bytes, then a saved log that named those bytes for one.
+    const { [short]: _short, ...others } = vec.realmByPubkey!;
+    const resident = Object.keys(others).find((key) => others[key] === "resident")!;
+    const borrowedName = carrierOpsToSemanticOps(vec.oracleCarrierOps!, { ...others, [resident]: short });
+    check("a key named as the audience bytes holds nothing of theirs",
+      sortedPairs([...materialize(vec.schema, borrowedName).quarantineReasons]), sortedPairs(exp.authorityQuarantine!));
+    const rename = (value: unknown): unknown => value === "short" ? "resident"
+      : Array.isArray(value) ? value.map(rename)
+      : value !== null && typeof value === "object"
+        ? Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, rename(entry)])) : value;
+    const saved = rename(carrierOpsToSemanticOps(vec.oracleCarrierOps!, vec.realmByPubkey!)) as Op[];
+    check("a saved alias for a non-key audience gives a key nothing",
+      sortedPairs([...materialize(vec.schema, saved).quarantineReasons]), sortedPairs(exp.authorityQuarantine!));
   }
 
   // Row 800: an op that carries no key is matched by its realm name, here one name to a key.

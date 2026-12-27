@@ -1,6 +1,6 @@
 import { canonicalUint64Text, canonicalHighUint64Text } from "./uint64";
 import { cmpHash } from "./op";
-import { assertWireVocabularyTerm, canonicalBase64Bytes, maxTermDepth, verifyCarrierOp } from "./codec";
+import { assertWireVocabularyTerm, maxTermDepth, verifyCarrierOp } from "./codec";
 import { WIRE_REPORT_REASONS, isWireVocabularyName } from "./wire_vocabulary";
 import { continuationFamily } from "./authority";
 import { parseCarrierMessage } from "./wire_json";
@@ -1441,7 +1441,7 @@ function payloadFromBody(kind, body, realmByPubkey, rawBody, commandDecoders) {
                 const role = authorityRole(body.values[1]);
                 const delegation = delegationTerm(body.values[2]);
                 return {
-                    ...holderPayload("transfer", role, audienceRealm(delegation.audience, realmByPubkey)),
+                    ...holderPayload("transfer", role, realmForPubkey(delegation.audience, realmByPubkey)),
                     authority: {
                         type: "transfer",
                         role,
@@ -1456,7 +1456,7 @@ function payloadFromBody(kind, body, realmByPubkey, rawBody, commandDecoders) {
                 const delegation = delegationTerm(body.values[2]);
                 const proof = successionProof(body.values[3], rawProof);
                 return {
-                    ...holderPayload("succeed", role, audienceRealm(delegation.audience, realmByPubkey)),
+                    ...holderPayload("succeed", role, realmForPubkey(delegation.audience, realmByPubkey)),
                     authority: {
                         type: "succeed",
                         role,
@@ -1683,7 +1683,7 @@ function delegationEvidence(delegation, realmByPubkey) {
         issuer: delegation.issuer,
         audience: delegation.audience,
         issuerRealm: realmForPubkey(delegation.issuer, realmByPubkey),
-        audienceRealm: audienceRealm(delegation.audience, realmByPubkey),
+        audienceRealm: realmForPubkey(delegation.audience, realmByPubkey),
         parentId: delegation.parent_id,
         ops: [...delegation.ops],
         roles: [...delegation.roles],
@@ -1693,18 +1693,6 @@ function delegationEvidence(delegation, realmByPubkey) {
             ? {}
             : { expiresEpoch: delegation.expires_epoch }),
     };
-}
-/**
- * A delegation audience may have any length, and the judge matches it by realm name. One that is no
- * key keeps its own bytes as its name wherever a key bears the name the map gives it.
- */
-function audienceRealm(audience, realmByPubkey) {
-    const realm = realmForPubkey(audience, realmByPubkey);
-    if (canonicalBase64Bytes(audience, 32) !== null)
-        return realm;
-    const borneByKey = canonicalBase64Bytes(realm, 32) !== null ||
-        Object.entries(realmByPubkey).some(([key, name]) => name === realm && canonicalBase64Bytes(key, 32) !== null);
-    return borneByKey ? audience : realm;
 }
 function witnessedBeaconPolicy(term) {
     const policy = exactAtomMap(term, [

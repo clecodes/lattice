@@ -40,13 +40,16 @@ export function authorityRole(schema: ReplicaSchema, field: string): string | nu
 }
 
 /** A role is one some field tracks the holder of, or is gated on; its name need not be a field. */
-export function declaresRole(schema: ReplicaSchema, role: string): boolean {
-  return Object.values(schema.fields).some((spec) =>
-    (isAuthorityField(spec) ? spec.authority : spec.gatedBy) === role);
+export function declaresRole(schema: ReplicaSchema, op: Pick<Op, "field" | "authority">): boolean {
+  return holderFields(schema, op).length > 0 ||
+    Object.values(schema.fields).some((spec) => !isAuthorityField(spec) && spec.gatedBy === op.field);
 }
 
-function holderFields(schema: ReplicaSchema, role: string): string[] {
-  return Object.keys(schema.fields).filter((field) => authorityRole(schema, field) === role);
+/** A write with no evidence comes from a log an earlier reader saved, which may name the field itself. */
+function holderFields(schema: ReplicaSchema, op: Pick<Op, "field" | "authority">): string[] {
+  const tracked = Object.keys(schema.fields).filter((field) => authorityRole(schema, field) === op.field);
+  if (tracked.length > 0 || op.authority !== undefined) return tracked;
+  return authorityRole(schema, op.field) === null ? [] : [op.field];
 }
 
 /**
@@ -59,7 +62,7 @@ export function fieldEffects(schema: ReplicaSchema, op: Op): Op[] {
   if (op.kind === "command") return views.filter((view) => authorityRole(schema, view.field) === null);
   if (op.kind !== "authority") return [];
   return views.filter((view) => view.mutation === "write").flatMap((view) =>
-    holderFields(schema, view.field).map((field) => ({ ...view, field })));
+    holderFields(schema, view).map((field) => ({ ...view, field })));
 }
 
 /** Validate complete ordered effects before any capability or reduction work. */

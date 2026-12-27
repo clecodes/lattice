@@ -1,4 +1,4 @@
-import { cmpHash, compareUtf8 } from "./op";
+import { cmpHash, compareUtf8, effectViews } from "./op";
 import type { Op } from "./op";
 import { declaresRole, fieldEffects, isAuthorityField } from "./schema";
 import type { ReplicaSchema } from "./schema";
@@ -164,12 +164,11 @@ export function materialize(
       ancCache,
     );
   } catch (error) {
-    const role = authorityFailureRole(schema, ops, authorityIncluded);
-    throw new V01UnvalidatedAuthorityError(
-      role,
-      authorityWriteCount(schema, ops, authorityIncluded),
-      error,
-    );
+    const named = error as { role?: string; writes?: number };
+    const { role, writes } = named.role === undefined || named.writes === undefined
+      ? firstRoleWrite(schema, ops, authorityIncluded)
+      : { role: named.role, writes: named.writes };
+    throw new V01UnvalidatedAuthorityError(role, writes, error);
   }
 
   const quarantineReasons = new Map(authority.quarantineReasons);
@@ -314,26 +313,15 @@ function sameIds(left: readonly string[], right: readonly string[]): boolean {
   );
 }
 
-function authorityWriteCount(
+/** For a refusal that names no role: the first role an authority op writes, and its write count. */
+function firstRoleWrite(
   schema: ReplicaSchema,
   ops: Op[],
   included: ReadonlySet<string>,
-): number {
-  return ops.filter((op) => {
-    if (!included.has(op.id) || op.kind !== "authority") return false;
-    return declaresRole(schema, op.field);
-  }).length;
-}
-
-function authorityFailureRole(
-  schema: ReplicaSchema,
-  ops: Op[],
-  included: ReadonlySet<string>,
-): string {
-  return (
-    ops.find((op) => {
-      if (!included.has(op.id) || op.kind !== "authority") return false;
-      return declaresRole(schema, op.field);
-    })?.field ?? "unknown"
-  );
+): { role: string; writes: number } {
+  const writes = ops.filter((op) => included.has(op.id) && op.kind === "authority")
+    .flatMap(effectViews)
+    .filter((view) => declaresRole(schema, view));
+  const role = writes[0]?.field;
+  return { role: role ?? "unknown", writes: writes.filter((view) => view.field === role).length };
 }

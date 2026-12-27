@@ -18,11 +18,16 @@ export function authorityRole(schema, field) {
     return spec && isAuthorityField(spec) ? spec.authority : null;
 }
 /** A role is one some field tracks the holder of, or is gated on; its name need not be a field. */
-export function declaresRole(schema, role) {
-    return Object.values(schema.fields).some((spec) => (isAuthorityField(spec) ? spec.authority : spec.gatedBy) === role);
+export function declaresRole(schema, op) {
+    return holderFields(schema, op).length > 0 ||
+        Object.values(schema.fields).some((spec) => !isAuthorityField(spec) && spec.gatedBy === op.field);
 }
-function holderFields(schema, role) {
-    return Object.keys(schema.fields).filter((field) => authorityRole(schema, field) === role);
+/** A write with no evidence comes from a log an earlier reader saved, which may name the field itself. */
+function holderFields(schema, op) {
+    const tracked = Object.keys(schema.fields).filter((field) => authorityRole(schema, field) === op.field);
+    if (tracked.length > 0 || op.authority !== undefined)
+        return tracked;
+    return authorityRole(schema, op.field) === null ? [] : [op.field];
 }
 /**
  * The effects of `op` that may reach a field of `schema`, as in Elixir. Only a command writes state.
@@ -35,7 +40,7 @@ export function fieldEffects(schema, op) {
         return views.filter((view) => authorityRole(schema, view.field) === null);
     if (op.kind !== "authority")
         return [];
-    return views.filter((view) => view.mutation === "write").flatMap((view) => holderFields(schema, view.field).map((field) => ({ ...view, field })));
+    return views.filter((view) => view.mutation === "write").flatMap((view) => holderFields(schema, view).map((field) => ({ ...view, field })));
 }
 /** Validate complete ordered effects before any capability or reduction work. */
 export function validCommandEffects(schema, op) {
