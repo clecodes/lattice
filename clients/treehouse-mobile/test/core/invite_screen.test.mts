@@ -184,7 +184,8 @@ test("an omitted ability is not permission", async () => {
 // calling it returns the element tree it would render.
 type Element = { type: unknown; props: { testID?: string; children?: unknown } };
 const ROUTE_STUBS: Record<string, string> = {
-  react: `export default {}; export const useState = (v) => [typeof v === "function" ? v() : v, () => {}];
+  // The route starts `recipient` and `held` from a function and a bare null: `seed` can stand in for the latter.
+  react: `export default {}; export const useState = (v) => [v === null ? (globalThis.inviteRoute.seed?.shift() ?? null) : typeof v === "function" ? v() : v, () => {}];
     export const useEffect = () => {}; export const useCallback = (f) => f; export const useSyncExternalStore = (_s, get) => get();`,
   "react/jsx-runtime": `export const Fragment = "Fragment"; export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx;`,
   "react-native": `export const Text = "Text", TextInput = "TextInput", Alert = {}, AppState = {}, AccessibilityInfo = {};
@@ -216,11 +217,14 @@ test("the Invite route keeps a saved ceremony and gives each action its own abil
   const { keyToParam } = await import("../../src/ui/route_param");
   const { GROUP_ENDED, refusalCopy } = await import("../../src/ui/strings");
   const saved = view("acceptance_scanned");
-  const render = (commands: string[], records: AdminCeremonyView[], ended = false) => {
+  const render = (commands: string[], records: AdminCeremonyView[], ended = false, offer?: string) => {
+    const admin = { subscribe: () => () => {}, state: () => records };
     Object.assign(globalThis, {
       inviteRoute: {
         params: { recipient: keyToParam(saved.recipient) },
-        context: { admin: { subscribe: () => () => {}, state: () => records }, session: null, displayName: () => "" },
+        context: { admin, session: null, displayName: () => "" },
+        // The first state started from null is the offer the saga handed out.
+        seed: offer === undefined ? [] : [{ admin, invitationId: records[0]?.invitationId, text: offer }],
         models: {
           linkStatus: { pill: "live" },
           group: { replica: "space", ended },
@@ -240,6 +244,10 @@ test("the Invite route keeps a saved ceremony and gives each action its own abil
   assert.deepEqual(render(["admit_member"], [saved]).ids, ["invite-admit", "invite-admit", "invite-paste_acceptance", "invite-cancel"]);
   assert.deepEqual(render(["revoke_invitation"], [saved]).ids, ["invite-admit", "invite-paste_acceptance", "invite-revoke", "invite-cancel"]);
   assert.deepEqual(render(["admit_member"], []).text, [refusalCopy.no_capability], "only the start needs issue_invitation");
+  // An offer the screen already holds is rendered only while the key can finish.
+  const offered = view("offer_shown");
+  assert.ok(render(["admit_member"], [offered], false, "offer-text").ids.includes("invite-artifact"));
+  assert.ok(!render([], [offered], false, "offer-text").ids.includes("invite-artifact"));
 });
 
 test("done shows Saved on this phone until the relay acknowledges, then On relay", async () => {

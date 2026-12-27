@@ -213,7 +213,8 @@ Newest first.
   route cannot go back to replacing a saved ceremony with the capability page unnoticed. This replaces the
   "typecheck only" note below for that route; `people.tsx` still has no render test.
 - A saved ceremony here means one the saga lists: this Space, and this key while it is in the roster.
-- Failing first: two view tests. The route test fails with the earlier `issue_invitation` guard put back.
+- Failing first: two view tests. The route test fails with the earlier `issue_invitation` guard, or the earlier
+  offer-text condition, put back.
 - After the change: the whole Core suite passes 711 of 711, the typecheck is clean and the export fence is ok. Not
   run: any Simulator or device run, or CI on its Node version. Tier: Core.
 
