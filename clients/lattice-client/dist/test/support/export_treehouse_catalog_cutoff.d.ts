@@ -2,8 +2,8 @@ import type { CarrierOpFrame, CarrierTerm } from "../../src/carrier";
 export declare function cutoffFixture(): Promise<{
     replica: string;
     signer: {
-        publicKey: Uint8Array<ArrayBufferLike> & Uint8Array<ArrayBuffer>;
-        sign: (bytes: Uint8Array) => Uint8Array<ArrayBufferLike> & Uint8Array<ArrayBuffer>;
+        publicKey: Uint8Array<ArrayBuffer>;
+        sign: (bytes: Uint8Array) => Uint8Array<ArrayBuffer>;
     };
     genesis: CarrierOpFrame;
     name: CarrierOpFrame;
