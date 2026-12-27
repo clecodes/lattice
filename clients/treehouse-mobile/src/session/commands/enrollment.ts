@@ -141,28 +141,30 @@ function onRelay(ctx: CommandContext, replica: string, id: string): boolean {
 const schemaOf = (product: TreehouseProduct) => (product === SPACE ? treehouseSpaceSchema : treehouseThreadSchema);
 
 /**
- * A readmission's step 3, on the frames held now: a grant's own frame stays honored under a later revoke or a
- * beacon past its epoch, so `judgeNow` does not see either. Refuses when the recipient was removed again, or a
- * grant of this readmission (held or about to be saved) is revoked or lapsed.
+ * An admission's step 3, on the frames held now: a grant's own frame stays honored under a later removal, revoke or
+ * beacon, so `judgeNow` sees none of them. Refuses when the invitation no longer passes its review, the recipient was
+ * removed since it, or a grant about to be saved is revoked or lapsed. For a readmission, a held one counts too.
  */
-function readmissionNow(
+function admissionNow(
   ctx: CommandContext,
   review: UsableInvitation,
-  grants: readonly { replica: string; frame: CarrierOpFrame }[],
+  grants: readonly { replica: string; frame: CarrierOpFrame; delegation: { id: string } }[],
 ): CeremonyRefusal | null {
   const { invitationId, recipient, readmissionEpoch } = review;
-  if (readmissionEpoch === undefined) return null;
   const space = spaceOf(ctx)!;
   const now = reviewTreehouseInvitation({ replica: space.replica, frames: space.frames, invitationId, recipient });
   if (!now.ok) return ceremonyRefusal(now.reason);
-  // A removal the invitation had not seen: it no longer readmits them.
+  // A removal the invitation had not seen: it no longer admits them.
   if (now.removalUnseen) return "member_removed";
   for (const replica of review.threads) {
     const held = ctx.store.profile(replica)?.frames ?? [];
     if (threadEnded(replica, held)) continue;
-    const frames = [...held, ...grants.filter((g) => g.replica === replica).map((g) => g.frame)];
-    const refusal = treehouseDelegationStates("Treehouse.Thread", frames, replica).find(
-      (s) => s.refusal !== null && s.delegation.audience === recipient && s.delegation.expires_epoch === readmissionEpoch,
+    const fresh = grants.filter((g) => g.replica === replica);
+    const own = new Set(fresh.map((g) => g.delegation.id));
+    const refusal = treehouseDelegationStates("Treehouse.Thread", [...held, ...fresh.map((g) => g.frame)], replica).find(
+      ({ refusal, delegation: d }) =>
+        refusal !== null &&
+        (own.has(d.id) || (readmissionEpoch !== undefined && d.audience === recipient && d.expires_epoch === readmissionEpoch)),
     )?.refusal;
     if (refusal) return refusal === "lease_expired" ? "grant_expired" : "grant_revoked";
   }
@@ -318,7 +320,7 @@ export async function admitAndGrant(
   const judged = judgeNow(ctx, [
     ...(authored.admit ? [{ product: SPACE as TreehouseProduct, frame: authored.admit }] : []),
     ...grants.map((g) => ({ product: "Treehouse.Thread" as TreehouseProduct, frame: g.frame })),
-  ]) ?? readmissionNow(ctx, review, grants);
+  ]) ?? admissionNow(ctx, review, grants);
   if (judged) return refuse(judged);
   const failed = await save(ctx, frames);
   if (failed) return refuse(failed);

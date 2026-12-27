@@ -223,3 +223,72 @@ test("a readmission finished without its own grant recovers by removing again an
     await phone.close();
   }
 });
+
+test("an unused invitation from before the removal is not reused and admits no one", async () => {
+  const group = await buildGroup({ members: 1 });
+  const [alice] = group.members as [TestIdentity];
+  const { space, thread } = group;
+  const spare = await authorAs(group.admin, "Treehouse.Space", space.frames,
+    { command: "issue_invitation", recipient: alice.pubkey, threads: [thread.replica] }, rootCap(space.frames));
+  const frames = [...space.frames, spare];
+  const accepted = await signTreehouseAcceptance({ replica: space.replica, frames, invitationId: spare.id, signer: alice.signer });
+  const phone = await openPhone({ group });
+  try {
+    await phone.deliver(space.replica, [spare, await removalOf(group, alice, frames)]);
+    const signs = phone.signs.count;
+    // Her earlier Thread grant is still live here.
+    assert.deepEqual(await phone.session.admitAndGrant(encodeTreehouseAcceptance(accepted)), { ok: false, reason: "member_removed" });
+    assert.equal(phone.signs.count, signs, "nothing signed");
+    const issued = await phone.session.issueInvitation(alice.pubkey, [space.replica, thread.replica]);
+    assert.ok(issued.ok && !issued.value.reused && issued.value.invitationId !== spare.id, JSON.stringify(issued));
+  } finally {
+    await phone.close();
+  }
+});
+
+for (const merged of ["a removal", "a revoke of the grant"] as const) test(`${merged} merged while a first admission is finished saves nothing`, async () => {
+  const group = await buildGroup({ members: 1 });
+  const bob = testIdentity("first-timer");
+  const { space, thread } = group;
+  let arm: (() => Promise<void>) | undefined;
+  const phone = await openPhone({ group, onSign: async () => {
+    const run = arm;
+    arm = undefined;
+    await run?.();
+  } });
+  try {
+    const { invitationId, acceptance } = await reinvite(phone, bob, [thread.replica]);
+    // The admit landed and the Thread grant did not: only the grant is signed below.
+    const admit = await authorAs(group.admin, "Treehouse.Space", held(phone, space.replica),
+      { command: "admit_member", invitationId, recipient: bob.pubkey, level: "member",
+        acceptance: decodeTreehouseAcceptance(acceptance).acceptance }, rootCap(space.frames));
+    await phone.deliver(space.replica, [admit]);
+    let late: { replica: string; frames: CarrierOpFrame[] };
+    if (merged === "a removal") {
+      late = { replica: space.replica, frames: [await removalOf(group, bob, held(phone, space.replica))] };
+    } else {
+      const other = await openPhone({ group });
+      try {
+        for (const r of [space.replica, thread.replica]) await other.deliver(r, held(phone, r));
+        assert.ok((await other.session.admitAndGrant(acceptance)).ok);
+        const granted = held(other, thread.replica);
+        const grant = treehouseDelegationStates("Treehouse.Thread", granted, thread.replica).find((s) => s.delegation.audience === bob.pubkey)!;
+        late = { replica: thread.replica, frames: [...granted, await authorTreehouseGrantRevocation({ replica: thread.replica,
+          deps: heads(granted), signer: group.admin.signer, delegationId: grant.delegation.id })] };
+      } finally {
+        await other.close();
+      }
+    }
+    let ids: string[][] = [];
+    const written = () => [space.replica, thread.replica].map((r) => [...phone.store.profile(r)!.outbox]);
+    arm = async () => {
+      await phone.deliver(late.replica, late.frames);
+      ids = written();
+    };
+    assert.deepEqual(await phone.session.admitAndGrant(acceptance),
+      { ok: false, reason: merged === "a removal" ? "member_removed" : "grant_revoked" });
+    assert.deepEqual(written(), ids, "nothing saved");
+  } finally {
+    await phone.close();
+  }
+});

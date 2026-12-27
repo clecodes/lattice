@@ -259,9 +259,9 @@ Decisions recorded for M2.5 (row 638):
 - A revocation is retroactive: every op citing the revoked chain that is not in the revocation's causal past is
   not counted, including posts of theirs already on the relay that this phone had not pulled. It is not a key ban:
   an invitation issued after every removal of that key (each in its causal past) admits them again, with a grant per
-  Thread whose `expires_epoch` is derived from the invitation id, so its id is new. An unused invitation issued earlier
-  refuses `grant_revoked` once the earlier grant is revoked (one already admitted refuses `member_removed` while they are removed), and so does
-  replaying a readmission after its grant was revoked. Only a removal of an admitted key counts. A readmission that
+  Thread whose `expires_epoch` is derived from the invitation id, so its id is new. An unused invitation that
+  has not seen every removal refuses `member_removed` whatever grants they still hold, and is not reused by Invite; so does one
+  already admitted while they are removed. Replaying a readmission after its grant was revoked refuses `grant_revoked`. Only a removal of an admitted key counts. A readmission that
   has not seen a later removal still counts only its own grant, and authors nothing (`grant_revoked`). A readmission needs an
   unleased parent in every scoped, unended Thread (`no_capability`), and refuses `grant_expired` where a beacon is
   already past that epoch. The app counts only that grant for it: the admin's delivery, the bounded-Thread parent

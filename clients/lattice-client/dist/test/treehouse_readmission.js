@@ -219,8 +219,8 @@ async function postReason(world, replica, delegation) {
     // An invitation issued before the removal is not a readmission.
     const stale = await invite(early);
     await remove(early);
-    await refusesUnsigned(inputFor(early, stale.acceptance), "grant_revoked", "invitation issued before the removal");
-    console.log("PASS an invitation issued before the removal refuses grant_revoked");
+    await refusesUnsigned(inputFor(early, stale.acceptance), "member_removed", "invitation issued before the removal");
+    console.log("PASS an invitation issued before the removal refuses member_removed");
 }
 {
     // Every honored removal, not one of them, and only honored ones.
@@ -240,8 +240,8 @@ async function postReason(world, replica, delegation) {
     console.log("PASS a refused removal does not stop a readmission");
     // `between` saw the first removal and not the second.
     await remove(world);
-    await refusesUnsigned(inputFor(world, between.acceptance), "grant_revoked", "invitation issued between two removals");
-    console.log("PASS an invitation issued between two removals refuses grant_revoked");
+    await refusesUnsigned(inputFor(world, between.acceptance), "member_removed", "invitation issued between two removals");
+    console.log("PASS an invitation issued between two removals refuses member_removed");
 }
 {
     // The older grant was never revoked: only the readmission grant is, and the older one must not stand in for it.
@@ -265,14 +265,23 @@ async function postReason(world, replica, delegation) {
     const admitted = await admit(world, first.acceptance);
     assert.deepEqual(admitted.grants.map((grant) => grant.delegation.expires_epoch), [undefined]);
     console.log("PASS removing a never-member leaves a first admission unchanged");
-    // A removal the invitation had not seen leaves it a readmission, so the older grant (never revoked here) still does
-    // not count, and nothing is authored.
+    // An unused invitation that has not seen the latest removal admits no one, though the older grant was never revoked.
     await spaceCommand(world, { command: "remove_member", recipient: memberPub });
     const between = await invite(world);
     await spaceCommand(world, { command: "remove_member", recipient: memberPub });
     const late = reviewTreehouseInvitation({ replica: world.replica, frames: world.frames, invitationId: between.id, recipient: memberPub });
-    assert.ok(late.ok && late.readmissionEpoch === epochOf(between.id) && late.removalUnseen === true, JSON.stringify(late));
-    await refusesUnsigned(inputFor(world, between.acceptance), "grant_revoked", "a removal unseen beside a live older grant");
+    assert.deepEqual(late, { ok: false, reason: "member_removed" });
+    await refusesUnsigned(inputFor(world, between.acceptance), "member_removed", "a removal unseen beside a live older grant");
     console.log("PASS a later removal does not let an older grant stand in");
+}
+{
+    // Two invitations before the first removal: the unused one saw no removal at all, and the older grant is still live.
+    const world = await newWorld(["a"]);
+    const used = await invite(world);
+    const spare = await invite(world);
+    await admit(world, used.acceptance);
+    await spaceCommand(world, { command: "remove_member", recipient: memberPub });
+    await refusesUnsigned(inputFor(world, spare.acceptance), "member_removed", "a spare invitation from before the removal");
+    console.log("PASS a spare invitation from before the removal admits no one, even beside a live older grant");
 }
 console.log("PASS treehouse readmission");

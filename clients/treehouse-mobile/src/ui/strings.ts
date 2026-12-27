@@ -615,7 +615,7 @@ export const ceremonyRefusalCopy: Record<CeremonyRefusal, string> = {
   offer_scope_mismatch: "The offer's threads do not match the invitation. Ask the admin for a new offer.",
   invitation_not_found: "The invitation is not on the relay yet. Ask the admin to sync, then try again.",
   invitation_not_honored: "The group's rules do not count this invitation.",
-  member_removed: "This phone was removed from the group. A new invitation is needed.",
+  member_removed: "Removed from the group after this invitation was made. A new invitation is needed.",
   already_admitted: "The group already admitted them with an invitation, so there is none to give again.",
   grant_revoked: "Posting in a thread this invitation covers was taken back, so this invitation can't give it again.",
   grant_expired: "Posting for this phone in a thread did not renew in time.",

@@ -309,8 +309,12 @@ export function reviewTreehouseInvitation(input) {
     // invitation. Re-enrolling a removed member needs a fresh invitation.
     if (admitted && !treehouseMembers(ops).has(recipient))
         return refuse("member_removed");
-    return { ok: true, invitationId: invitation.id, recipient, threads: [...signed], admitted,
-        ...readmission(ops, honored, invitation, recipient) };
+    // Nor by an unused one that has not seen it, whatever grants the recipient still holds: only one issued after
+    // every removal admits them again.
+    const standing = readmission(ops, honored, invitation, recipient);
+    if (!admitted && standing.removalUnseen)
+        return refuse("member_removed");
+    return { ok: true, invitationId: invitation.id, recipient, threads: [...signed], admitted, ...standing };
 }
 /** Joiner side: review, then sign the recipient-bound acceptance. Nothing is persisted or sent. */
 export async function signTreehouseAcceptance(input) {
@@ -391,9 +395,8 @@ function readmission(ops, honored, invitation, recipient) {
     });
     const past = pastOf(invitation);
     const seen = removals.filter((removal) => past.has(removal.id)).length;
-    if (seen === 0)
-        return {};
-    return { readmissionEpoch: readmissionEpoch(invitation.id), ...(seen < removals.length ? { removalUnseen: true } : {}) };
+    return { ...(seen > 0 ? { readmissionEpoch: readmissionEpoch(invitation.id) } : {}),
+        ...(seen < removals.length ? { removalUnseen: true } : {}) };
 }
 /**
  * The `expires_epoch` of every grant of a readmission: far past any beacon a product authors, and derived from the

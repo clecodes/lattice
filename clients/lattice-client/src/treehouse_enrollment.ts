@@ -318,7 +318,7 @@ export type TreehouseInvitationReview =
   | { ok: true; invitationId: string; recipient: string; threads: string[]; admitted: boolean;
       /** Set only for a readmission (see `readmission`): only a Thread grant with this `expires_epoch` belongs to it. */
       readmissionEpoch?: number;
-      /** A readmission that has not seen every removal: it may no longer author. */
+      /** Admitted, but it has not seen every removal of the recipient: it may no longer author. */
       removalUnseen?: true }
   | { ok: false; reason: string };
 
@@ -347,8 +347,11 @@ export function reviewTreehouseInvitation(input: {
   // Admission is read from current membership: a later honored removal is not undone by replaying this
   // invitation. Re-enrolling a removed member needs a fresh invitation.
   if (admitted && !treehouseMembers(ops).has(recipient)) return refuse("member_removed");
-  return { ok: true, invitationId: invitation.id, recipient, threads: [...signed], admitted,
-    ...readmission(ops, honored, invitation, recipient) };
+  // Nor by an unused one that has not seen it, whatever grants the recipient still holds: only one issued after
+  // every removal admits them again.
+  const standing = readmission(ops, honored, invitation, recipient);
+  if (!admitted && standing.removalUnseen) return refuse("member_removed");
+  return { ok: true, invitationId: invitation.id, recipient, threads: [...signed], admitted, ...standing };
 }
 
 /** Joiner side: review, then sign the recipient-bound acceptance. Nothing is persisted or sent. */
@@ -441,8 +444,8 @@ function readmission(ops: Op[], honored: Op[], invitation: Op, recipient: string
   });
   const past = pastOf(invitation);
   const seen = removals.filter((removal) => past.has(removal.id)).length;
-  if (seen === 0) return {};
-  return { readmissionEpoch: readmissionEpoch(invitation.id), ...(seen < removals.length ? { removalUnseen: true as const } : {}) };
+  return { ...(seen > 0 ? { readmissionEpoch: readmissionEpoch(invitation.id) } : {}),
+    ...(seen < removals.length ? { removalUnseen: true as const } : {}) };
 }
 
 /**

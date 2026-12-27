@@ -70,7 +70,7 @@ export type TreehouseInvitationReview = {
     admitted: boolean;
     /** Set only for a readmission (see `readmission`): only a Thread grant with this `expires_epoch` belongs to it. */
     readmissionEpoch?: number;
-    /** A readmission that has not seen every removal: it may no longer author. */
+    /** Admitted, but it has not seen every removal of the recipient: it may no longer author. */
     removalUnseen?: true;
 } | {
     ok: false;
