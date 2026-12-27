@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
+import { register } from "node:module";
 import { test } from "node:test";
 import type { AdminCeremonyView } from "../../src/session/ceremony/admin_saga";
 import type { AdminStep } from "../../src/session/ceremony/types";
@@ -206,14 +206,14 @@ const elements = (node: unknown): Element[] => {
 };
 
 test("the Invite route keeps a saved ceremony and gives each action its own ability (rows 668, 669)", async () => {
-  const hooks = registerHooks({
-    resolve(specifier, context, next) {
-      const stub = context.parentURL?.endsWith("/src/app/invite.tsx") ? ROUTE_STUBS[specifier] : undefined;
-      return stub === undefined ? next(specifier, context) : { url: `data:text/javascript,${encodeURIComponent(stub)}`, shortCircuit: true };
-    },
-  });
+  // `register`, not `registerHooks`: the latter needs Node 22.15, and the Core tests run from 22.13.
+  const loader = `const stubs = ${JSON.stringify(ROUTE_STUBS)};
+    export const resolve = (specifier, context, next) => {
+      const stub = context.parentURL?.endsWith("/src/app/invite.tsx") ? stubs[specifier] : undefined;
+      return stub === undefined ? next(specifier, context) : { url: "data:text/javascript," + encodeURIComponent(stub), shortCircuit: true };
+    };`;
+  register(`data:text/javascript,${encodeURIComponent(loader)}`);
   const { default: Invite } = await import("../../src/app/invite");
-  hooks.deregister();
   const { keyToParam } = await import("../../src/ui/route_param");
   const { GROUP_ENDED, refusalCopy } = await import("../../src/ui/strings");
   const saved = view("acceptance_scanned");
@@ -238,16 +238,35 @@ test("the Invite route keeps a saved ceremony and gives each action its own abil
       text: tree.flatMap((e) => (e.type === "Body" ? [e.props.children] : [])),
     };
   };
+  // Every ability combination on each kind of screen: the route renders what inviteScreen gives for those same
+  // abilities, so an ability read from the wrong command, or dropped, shows.
+  const { inviteScreen, inviteCapability } = await import("../../src/ui/invite_view");
+  const views = [null, view("request_scanned"), view("offer_shown"), saved];
+  for (const bits of [0, 1, 2, 3, 4, 5, 6, 7]) {
+    const abilities = { canInvite: (bits & 1) !== 0, canAdmit: (bits & 2) !== 0, canRevoke: (bits & 4) !== 0 };
+    const commands = [
+      ...(abilities.canInvite ? ["issue_invitation"] : []),
+      ...(abilities.canAdmit ? ["admit_member"] : []),
+      ...(abilities.canRevoke ? ["revoke_invitation"] : []),
+    ];
+    for (const v of views) {
+      const offer = v?.step === "offer_shown" ? "offer-text" : null;
+      const screen = inviteScreen(v, { ...ctx, offer, ...abilities });
+      const expected = inviteCapability(v, abilities, false).blocked
+        ? []
+        : [
+            `invite-${screen.panel}`,
+            ...(screen.nameField ? ["invite-name"] : []),
+            ...(screen.artifact ? ["invite-artifact"] : []),
+            ...screen.actions.map((a) => `invite-${a.id}`),
+          ];
+      assert.deepEqual(render(commands, v ? [v] : [], false, offer ?? undefined).ids, expected, `${v?.step ?? "start"} with ${commands.join()}`);
+    }
+  }
   const ended = render([], [saved], true);
   assert.deepEqual(ended.ids, ["invite-admit", "invite-paste_acceptance", "invite-cancel"]);
   assert.ok(ended.text.includes(GROUP_ENDED));
-  assert.deepEqual(render(["admit_member"], [saved]).ids, ["invite-admit", "invite-admit", "invite-paste_acceptance", "invite-cancel"]);
-  assert.deepEqual(render(["revoke_invitation"], [saved]).ids, ["invite-admit", "invite-paste_acceptance", "invite-revoke", "invite-cancel"]);
   assert.deepEqual(render(["admit_member"], []).text, [refusalCopy.no_capability], "only the start needs issue_invitation");
-  // An offer the screen already holds is rendered only while the key can finish.
-  const offered = view("offer_shown");
-  assert.ok(render(["admit_member"], [offered], false, "offer-text").ids.includes("invite-artifact"));
-  assert.ok(!render([], [offered], false, "offer-text").ids.includes("invite-artifact"));
 });
 
 test("done shows Saved on this phone until the relay acknowledges, then On relay", async () => {

@@ -205,6 +205,15 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-27 · test(mobile): row 668 check the invite route under every ability combination
+
+- The route test now renders the start, the name step, the offer and the saved admit step under all eight
+  combinations of the three abilities and compares the ids with `inviteScreen` for the same abilities.
+- The test loads its stubs with `module.register`, so the file no longer needs `registerHooks` (Node 22.15).
+- Failing first: with each of the three ability reads in `invite.tsx` broken in turn, the route test fails. The
+  file failed to load on Node 22.12.0 before; it passes 14 of 14 on 22.12.0, 22.15.1 and 22.23.1.
+- No production change. Not run: any Simulator or device run. Tier: Core.
+
 ### 2026-12-26 · fix(mobile): row 668 take the offer text away with its actions
 
 - The offer text already on screen now goes when the key can neither issue nor admit (`inviteScreen(...).artifact`).
