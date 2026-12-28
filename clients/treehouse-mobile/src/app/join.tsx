@@ -30,15 +30,19 @@ const IDLE: JoinerView = { step: "no_key", publicKey: null, review: null, accept
 const WAIT_MS = 5_000;
 
 export default function Join(): React.JSX.Element {
-  const { joiner, finishJoin, stage, retry, error, loading } = useSession();
+  const { lease, joiner, finishJoin, stage, retry, error, loading } = useSession();
   const view = useSyncExternalStore(
     (cb) => joiner?.subscribe(() => cb()) ?? (() => undefined),
     () => joiner?.state() ?? IDLE,
   );
-  const [request, setRequest] = useState<string | null>(null);
+  // Kept with the lease it was made for, so a reconnect under another key never shows the previous key's request.
+  const [made, setMade] = useState<{ lease: number; text: string } | null>(null);
+  const request = made?.lease === lease ? made.text : null;
   const [notice, setNotice] = useState<string | null>(null);
   // The confirmation before leaving an unjoined invitation (rows 666, 635).
-  const [leaving, setLeaving] = useState(false);
+  const [leavingLease, setLeavingLease] = useState<number | null>(null);
+  const leaving = leavingLease === lease;
+  const setLeaving = useCallback((open: boolean) => setLeavingLease(open ? lease : null), [lease]);
   const colors = usePalette();
   const bottom = useSafeAreaInsets().bottom;
   // The discard of a saved record this build does not know (join_view's DiscardPhase). The ref is read and written
@@ -71,8 +75,8 @@ export default function Join(): React.JSX.Element {
   // Show your join request: its text is the public key; asking for it saves request_shown.
   useEffect(() => {
     if (!joiner || discarded || (view.step !== "key_ready" && view.step !== "request_shown") || request || view.refusal === "identity_mismatch") return;
-    void joiner.joinRequest().then((r) => r.ok && setRequest(r.value));
-  }, [joiner, discarded, view.step, view.refusal, request]);
+    void joiner.joinRequest().then((r) => r.ok && setMade({ lease, text: r.value }));
+  }, [joiner, lease, discarded, view.step, view.refusal, request]);
 
   // Checking: verify on entering the step (resume runs it too); after a verified invitation, sign the acceptance.
   useEffect(() => {
@@ -118,13 +122,13 @@ export default function Join(): React.JSX.Element {
         if (await finishJoin()) router.replace("/threads");
       }
     },
-    [joiner, artifact, finishJoin, retry, advance],
+    [joiner, artifact, finishJoin, retry, advance, setLeaving],
   );
 
   // An admission that arrives while the confirmation is open closes it, and it does not come back by itself.
   useEffect(() => {
     if (!view.canDiscard) setLeaving(false);
-  }, [view.canDiscard]);
+  }, [view.canDiscard, setLeaving]);
 
   useEffect(() => {
     if (notice) AccessibilityInfo.announceForAccessibility(notice);

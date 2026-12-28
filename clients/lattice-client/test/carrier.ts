@@ -8,6 +8,7 @@ import {
   canonicalBytesForCarrierTerm,
   carrierChallenge,
   carrierDelegationsFromFrames,
+  carrierOpToSemanticOp,
   carrierOpsToSemanticOps,
   carrierTranscriptHex,
   decodeCarrierOpFrame,
@@ -440,30 +441,42 @@ Reflect.set(
 );
 Reflect.set(malformedCapFrame, "cap", ["zzz", 1]);
 malformedTermFrames.push(malformedCapFrame);
-let malformedTermOps: Op[] = [];
-let malformedTermFailure = "";
-try {
-  malformedTermOps = carrierOpsToSemanticOps(
-    malformedTermFrames,
-    vector.realmByPubkey,
-  );
-} catch (error) {
-  malformedTermFailure =
-    error instanceof Error ? error.message : String(error);
-}
+const directIngestRefusal = (frame: unknown): string => {
+  try {
+    carrierOpsToSemanticOps([frame], vector.realmByPubkey);
+    return "";
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
+// Vectors may omit a delegation name list but not mistype it (the vocabulary scans read them).
+const wrongTypedDelegationFrames: unknown[] = ["ops", "roles"].map((key) => {
+  const frame: object = structuredClone(commandFrameFixture);
+  const delegation = { id: "d", replica: commandFrameFixture.replica, issuer: "", audience: "",
+    parent_id: null, ops: [], roles: [], live: true, sig: "", [key]: "post" };
+  Reflect.set(frame, "cap", ["delegation", delegation]);
+  return frame;
+});
 check(
-  "malformed raw command terms cannot wedge direct ingest",
-  {
-    failure: malformedTermFailure,
-    reasons: malformedTermOps.map(decodeError),
-  },
-  {
-    failure: "",
-    reasons: Array.from({ length: malformedTermFrames.length }, () =>
-      "malformed_term"
-    ),
-  },
+  "raw terms outside the grammar refuse direct ingest",
+  [...malformedTermFrames, ...wrongTypedDelegationFrames,
+    { ...structuredClone(authorityFrameFixture), body: ["tuple", 5] }].map(directIngestRefusal),
+  Array.from({ length: malformedTermFrames.length + wrongTypedDelegationFrames.length + 1 }, () =>
+    "malformed carrier op"
+  ),
 );
+
+// What the judge does not read in a delegation is not walked, however deep it is.
+let unread: unknown = [];
+for (let depth = 0; depth < 200_000; depth++) unread = [unread];
+const unreadFrame = structuredClone(authorityFrameFixture);
+const delegationIn = (term: CarrierTerm) => term[0] === "tuple"
+  ? term[1].find((value) => value[0] === "delegation")?.[1] : undefined;
+Reflect.set(delegationIn(unreadFrame.body)!, "unread", unread);
+check("a deep property nothing reads does not refuse the frame", directIngestRefusal(unreadFrame), "");
+check("a deep property nothing reads does not change the op",
+  ...([unreadFrame, authorityFrameFixture].map((frame) => JSON.stringify(carrierOpToSemanticOp(frame, vector.realmByPubkey),
+    (_key, value: unknown) => typeof value === "bigint" ? `${value}n` : value)) as [string, string]));
 
 function injectBinaryWhitespace(term: CarrierTerm): boolean {
   switch (term[0]) {
@@ -797,7 +810,10 @@ Reflect.set(
   "id",
   `${authorityFrameFixture.id}-malformed-authority`,
 );
-Reflect.set(malformedAuthorityFrame, "body", ["tuple", 5]);
+// Inside the term grammar, so only its own op is judged: a heartbeat whose tick is no integer.
+Reflect.set(malformedAuthorityFrame, "body", ["tuple", [
+  ["atom", "heartbeat"], ["atom", "clerk"], ["atom", "clerk"],
+]]);
 let malformedAuthorityOps: Op[] = [];
 let malformedAuthorityFailure = "";
 try {

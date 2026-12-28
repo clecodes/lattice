@@ -130,6 +130,14 @@ for (const file of vectorFiles(vectorDirectory)) {
   collectFrames(JSON.parse(readFileSync(file, "utf8")) as unknown, relative(vectorDirectory, file), found);
 }
 
+// Row 801: core reads delegation keys and signatures of any length and this codec does not, so the
+// width and short-holder vectors hold terms with no canonical JSON form here. Each must be refused, and
+// they are counted.
+const oddWidth = (term: CarrierTerm): boolean => findTerm(term, (node) => node[0] === "delegation" &&
+  [[node[1].issuer, 32], [node[1].audience, 32], [node[1].sig, 64]].some(([value, width]) =>
+    Buffer.from(value as string, "base64").length !== width));
+let oddWidthSeen = 0;
+let oddWidthRefusals = 0;
 let roundtrips = 0;
 let mismatches = 0;
 for (const { path, frame } of found) {
@@ -141,6 +149,11 @@ for (const { path, frame } of found) {
     } catch (error) {
       got = `threw: ${(error as Error).message}`;
     }
+    if (/^township_authority_(delegation_width|succession_short_holder)\.json\./.test(path) && oddWidth(term)) {
+      oddWidthSeen++;
+      if (got === "threw: non-canonical base64") oddWidthRefusals++;
+      continue;
+    }
     roundtrips++;
     if (!isDeepStrictEqual(got, term)) {
       mismatches++;
@@ -151,6 +164,8 @@ for (const { path, frame } of found) {
   }
 }
 check(`${roundtrips} body/cap terms from ${found.length} BEAM frames roundtrip verbatim`, mismatches, 0);
+check("the odd-width delegation terms are all refused", oddWidthRefusals, oddWidthSeen);
+check("the width vector holds odd-width delegation terms", oddWidthSeen > 0, true);
 check("vectors include a leased delegation", found.some(({ frame }) =>
   findTerm(frame.body, (term) => term[0] === "delegation" && term[1].expires_epoch !== undefined)), true);
 check("vectors include a BEAM string int", found.some(({ frame }) =>

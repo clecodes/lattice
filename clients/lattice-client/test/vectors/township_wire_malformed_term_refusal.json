@@ -1,0 +1,3638 @@
+{
+  "canonicalOps": [
+    {
+      "bytesHex": "874d6c6174746963652d6f702d763258537265706c6963613a6d61747465723a776972652d6d616c666f726d65642d7465726d23726f6f743a362d33356f79752d362d774f65756f59594e61514e436233425a56654f334241546b774d5335592d6a54595820a69d84dd4fe91cc0c3276b98995f3e8a45b76d2cfa45d88c74f497fa0a8e177d80d9ea6049617574686f72697479d9ea6183d9ea604767656e65736973d9ea6389582b72474e5a6332686b725a6f37726c346e733054326c356e6f4f2d68494e56365f447a7a504e614e7832733858537265706c6963613a6d61747465723a776972652d6d616c666f726d65642d7465726d23726f6f743a362d33356f79752d362d774f65756f59594e61514e436233425a56654f334241546b774d5335592d6a54595820a69d84dd4fe91cc0c3276b98995f3e8a45b76d2cfa45d88c74f497fa0a8e177d5820a69d84dd4fe91cc0c3276b98995f3e8a45b76d2cfa45d88c74f497fa0a8e177df688d9ea604561646d6974d9ea604c636c6f73655f6d6174746572d9ea604d6c696e6b5f656c656374696f6ed9ea6044706f7374d9ea604d72656d6f76655f6d656d626572d9ea604d72656f70656e5f6d6174746572d9ea604b7365745f73756d6d617279d9ea60497365745f7469746c6581d9ea6045636c65726bf55840044f71b25b6f92e11bc34820c16f66f2df24ce4688ce07358dce50f48b5fdb5430a486b2238282e87c0fc542e1738e6c2a5c04ec7ff5b62f4e2ea8ea9f830302a0f6",
+      "hash": "MJH5SXIRnzRaU4ydaNlj7rYvHqCBAOdHDTCCQ2jzyzE",
+      "id": "MJH5SXIRnzRaU4ydaNlj7rYvHqCBAOdHDTCCQ2jzyzE",
+      "suite": "lattice-cbor-v1"
+    },
+    {
+      "bytesHex": "874d6c6174746963652d6f702d763258537265706c6963613a6d61747465723a776972652d6d616c666f726d65642d7465726d23726f6f743a362d33356f79752d362d774f65756f59594e61514e436233425a56654f334241546b774d5335592d6a54595820a69d84dd4fe91cc0c3276b98995f3e8a45b76d2cfa45d88c74f497fa0a8e177d81582b4d4a4835535849526e7a526155347964614e6c6a3772597648714342414f64484454434351326a7a797a45d9ea6049617574686f72697479d9ea6182d9ea60456772616e74d9ea6389582b3167584a4f6232344d6b6f754e535672696d686b72336a454d7a764b4e4943696238764736714c5f5f314558537265706c6963613a6d61747465723a776972652d6d616c666f726d65642d7465726d23726f6f743a362d33356f79752d362d774f65756f59594e61514e436233425a56654f334241546b774d5335592d6a54595820a69d84dd4fe91cc0c3276b98995f3e8a45b76d2cfa45d88c74f497fa0a8e177d582086c1c5cf323ae87c252143eb213e816c08e108b2b70361fcc19a1e069b8996e6582b72474e5a6332686b725a6f37726c346e733054326c356e6f4f2d68494e56365f447a7a504e614e7832733881d9ea6044706f737480f45840d9238f5b434824958f1b9becf1d34c8c9989f69587a0bb85a4125f633d70410db6bd2ab81dcdf02be0b14fda29ac223973426eaca466f97ac81465d085e1f70ef6",
+      "hash": "BgTol760veJImVM19Xr--N2FmRTxHkFIa9HEBse6RY8",
+      "id": "BgTol760veJImVM19Xr--N2FmRTxHkFIa9HEBse6RY8",
+      "suite": "lattice-cbor-v1"
+    },
+    {
+      "bytesHex": "874d6c6174746963652d6f702d763258537265706c6963613a6d61747465723a776972652d6d616c666f726d65642d7465726d23726f6f743a362d33356f79752d362d774f65756f59594e61514e436233425a56654f334241546b774d5335592d6a5459582086c1c5cf323ae87c252143eb213e816c08e108b2b70361fcc19a1e069b8996e681582b4267546f6c37363076654a496d564d313958722d2d4e32466d525478486b46496139484542736536525938d9ea6047636f6d6d616e64d9ea6182d9ea6044706f737481456669727374582b3167584a4f6232344d6b6f754e535672696d686b72336a454d7a764b4e4943696238764736714c5f5f3145",
+      "hash": "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4",
+      "id": "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4",
+      "suite": "lattice-cbor-v1"
+    },
+    {
+      "bytesHex": "874d6c6174746963652d6f702d763258537265706c6963613a6d61747465723a776972652d6d616c666f726d65642d7465726d23726f6f743a362d33356f79752d362d774f65756f59594e61514e436233425a56654f334241546b774d5335592d6a5459582086c1c5cf323ae87c252143eb213e816c08e108b2b70361fcc19a1e069b8996e681582b4e7135485976645a76467562706c704a72597671443851717a493547776172687a392d516d4b7137456334d9ea6047636f6d6d616e64d9ea6182d9ea6044706f737481467365636f6e64582b3167584a4f6232344d6b6f754e535672696d686b72336a454d7a764b4e4943696238764736714c5f5f3145",
+      "hash": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+      "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+      "suite": "lattice-cbor-v1"
+    }
+  ],
+  "capabilityCase": {
+    "case": "wire_malformed_term_refusal",
+    "honoredOperationId": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+    "wireCases": [
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "nil",
+                      1
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument nil extra element",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bool",
+                      true,
+                      1
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument bool extra element",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "int",
+                      1,
+                      1
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument int extra element",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "eA==",
+                      1
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument bin extra element",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "list",
+                      [],
+                      1
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument list extra element",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "tuple",
+                      [],
+                      1
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument tuple extra element",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "map",
+                      [],
+                      1
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument map extra element",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "mapset",
+                      [],
+                      1
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument mapset extra element",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "delegation",
+                      {
+                        "audience": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+                        "id": "1gXJOb24MkouNSVrimhkr3jEMzvKNICib8vG6qL__1E",
+                        "issuer": "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=",
+                        "live": false,
+                        "ops": [
+                          "post"
+                        ],
+                        "parent_id": "rGNZc2hkrZo7rl4ns0T2l5noO-hINV6_DzzPNaNx2s8",
+                        "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+                        "roles": [],
+                        "sig": "2SOPW0NIJJWPG5vs8dNMjJmJ9pWHoLuFpBJfYz1wQQ22vSq4Hc3wK+CxT9oprCI5c0JurKRm+XrIFGXQheH3Dg=="
+                      },
+                      1
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument delegation extra element",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "delegation",
+                      {
+                        "audience": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+                        "id": "1gXJOb24MkouNSVrimhkr3jEMzvKNICib8vG6qL__1E",
+                        "issuer": "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=",
+                        "live": false,
+                        "parent_id": "rGNZc2hkrZo7rl4ns0T2l5noO-hINV6_DzzPNaNx2s8",
+                        "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+                        "roles": [],
+                        "sig": "2SOPW0NIJJWPG5vs8dNMjJmJ9pWHoLuFpBJfYz1wQQ22vSq4Hc3wK+CxT9oprCI5c0JurKRm+XrIFGXQheH3Dg=="
+                      }
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument delegation ops missing",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "delegation",
+                      {
+                        "audience": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+                        "id": "1gXJOb24MkouNSVrimhkr3jEMzvKNICib8vG6qL__1E",
+                        "issuer": "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=",
+                        "live": false,
+                        "ops": [
+                          "post"
+                        ],
+                        "parent_id": "rGNZc2hkrZo7rl4ns0T2l5noO-hINV6_DzzPNaNx2s8",
+                        "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+                        "sig": "2SOPW0NIJJWPG5vs8dNMjJmJ9pWHoLuFpBJfYz1wQQ22vSq4Hc3wK+CxT9oprCI5c0JurKRm+XrIFGXQheH3Dg=="
+                      }
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument delegation roles missing",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "delegation",
+                      {
+                        "audience": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+                        "id": "1gXJOb24MkouNSVrimhkr3jEMzvKNICib8vG6qL__1E",
+                        "issuer": "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=",
+                        "ops": [
+                          "post"
+                        ],
+                        "parent_id": "rGNZc2hkrZo7rl4ns0T2l5noO-hINV6_DzzPNaNx2s8",
+                        "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+                        "roles": [],
+                        "sig": "2SOPW0NIJJWPG5vs8dNMjJmJ9pWHoLuFpBJfYz1wQQ22vSq4Hc3wK+CxT9oprCI5c0JurKRm+XrIFGXQheH3Dg=="
+                      }
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument delegation live missing",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "delegation",
+                      {
+                        "audience": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+                        "id": "1gXJOb24MkouNSVrimhkr3jEMzvKNICib8vG6qL__1E",
+                        "issuer": "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=",
+                        "live": "true",
+                        "ops": [
+                          "post"
+                        ],
+                        "parent_id": "rGNZc2hkrZo7rl4ns0T2l5noO-hINV6_DzzPNaNx2s8",
+                        "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+                        "roles": [],
+                        "sig": "2SOPW0NIJJWPG5vs8dNMjJmJ9pWHoLuFpBJfYz1wQQ22vSq4Hc3wK+CxT9oprCI5c0JurKRm+XrIFGXQheH3Dg=="
+                      }
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument delegation live text",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "delegation",
+                      {
+                        "audience": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+                        "id": "1gXJOb24MkouNSVrimhkr3jEMzvKNICib8vG6qL__1E",
+                        "issuer": "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=",
+                        "live": false,
+                        "ops": [
+                          "post"
+                        ],
+                        "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+                        "roles": [],
+                        "sig": "2SOPW0NIJJWPG5vs8dNMjJmJ9pWHoLuFpBJfYz1wQQ22vSq4Hc3wK+CxT9oprCI5c0JurKRm+XrIFGXQheH3Dg=="
+                      }
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument delegation parent_id missing",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "zzz",
+                      1
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument unknown tag",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    []
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument empty term",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "%%%"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument bin not base64",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "int",
+                      -1
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument int negative",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "int",
+                      "09007199254740992"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "body argument int leading zero",
+        "position": "body argument"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "nil",
+              1
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap nil extra element",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bool",
+              true,
+              1
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap bool extra element",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "int",
+              1,
+              1
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap int extra element",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "eA==",
+              1
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap bin extra element",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "list",
+              [],
+              1
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap list extra element",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "tuple",
+              [],
+              1
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap tuple extra element",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "map",
+              [],
+              1
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap map extra element",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "mapset",
+              [],
+              1
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap mapset extra element",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "delegation",
+              {
+                "audience": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+                "id": "1gXJOb24MkouNSVrimhkr3jEMzvKNICib8vG6qL__1E",
+                "issuer": "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=",
+                "live": false,
+                "ops": [
+                  "post"
+                ],
+                "parent_id": "rGNZc2hkrZo7rl4ns0T2l5noO-hINV6_DzzPNaNx2s8",
+                "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+                "roles": [],
+                "sig": "2SOPW0NIJJWPG5vs8dNMjJmJ9pWHoLuFpBJfYz1wQQ22vSq4Hc3wK+CxT9oprCI5c0JurKRm+XrIFGXQheH3Dg=="
+              },
+              1
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap delegation extra element",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "delegation",
+              {
+                "audience": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+                "id": "1gXJOb24MkouNSVrimhkr3jEMzvKNICib8vG6qL__1E",
+                "issuer": "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=",
+                "live": false,
+                "parent_id": "rGNZc2hkrZo7rl4ns0T2l5noO-hINV6_DzzPNaNx2s8",
+                "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+                "roles": [],
+                "sig": "2SOPW0NIJJWPG5vs8dNMjJmJ9pWHoLuFpBJfYz1wQQ22vSq4Hc3wK+CxT9oprCI5c0JurKRm+XrIFGXQheH3Dg=="
+              }
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap delegation ops missing",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "delegation",
+              {
+                "audience": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+                "id": "1gXJOb24MkouNSVrimhkr3jEMzvKNICib8vG6qL__1E",
+                "issuer": "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=",
+                "live": false,
+                "ops": [
+                  "post"
+                ],
+                "parent_id": "rGNZc2hkrZo7rl4ns0T2l5noO-hINV6_DzzPNaNx2s8",
+                "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+                "sig": "2SOPW0NIJJWPG5vs8dNMjJmJ9pWHoLuFpBJfYz1wQQ22vSq4Hc3wK+CxT9oprCI5c0JurKRm+XrIFGXQheH3Dg=="
+              }
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap delegation roles missing",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "delegation",
+              {
+                "audience": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+                "id": "1gXJOb24MkouNSVrimhkr3jEMzvKNICib8vG6qL__1E",
+                "issuer": "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=",
+                "ops": [
+                  "post"
+                ],
+                "parent_id": "rGNZc2hkrZo7rl4ns0T2l5noO-hINV6_DzzPNaNx2s8",
+                "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+                "roles": [],
+                "sig": "2SOPW0NIJJWPG5vs8dNMjJmJ9pWHoLuFpBJfYz1wQQ22vSq4Hc3wK+CxT9oprCI5c0JurKRm+XrIFGXQheH3Dg=="
+              }
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap delegation live missing",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "delegation",
+              {
+                "audience": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+                "id": "1gXJOb24MkouNSVrimhkr3jEMzvKNICib8vG6qL__1E",
+                "issuer": "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=",
+                "live": "true",
+                "ops": [
+                  "post"
+                ],
+                "parent_id": "rGNZc2hkrZo7rl4ns0T2l5noO-hINV6_DzzPNaNx2s8",
+                "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+                "roles": [],
+                "sig": "2SOPW0NIJJWPG5vs8dNMjJmJ9pWHoLuFpBJfYz1wQQ22vSq4Hc3wK+CxT9oprCI5c0JurKRm+XrIFGXQheH3Dg=="
+              }
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap delegation live text",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "delegation",
+              {
+                "audience": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+                "id": "1gXJOb24MkouNSVrimhkr3jEMzvKNICib8vG6qL__1E",
+                "issuer": "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=",
+                "live": false,
+                "ops": [
+                  "post"
+                ],
+                "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+                "roles": [],
+                "sig": "2SOPW0NIJJWPG5vs8dNMjJmJ9pWHoLuFpBJfYz1wQQ22vSq4Hc3wK+CxT9oprCI5c0JurKRm+XrIFGXQheH3Dg=="
+              }
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap delegation parent_id missing",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "zzz",
+              1
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap unknown tag",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap empty term",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "%%%"
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap bin not base64",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "int",
+              -1
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap int negative",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "int",
+              "09007199254740992"
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap int leading zero",
+        "position": "cap"
+      },
+      {
+        "decode": "malformed_op",
+        "directIngest": "refuse",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "zzz",
+              1
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "unknown tag after good op",
+        "position": "cap"
+      },
+      {
+        "decode": "admit",
+        "directIngest": "admit",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "good frame",
+        "position": "control"
+      },
+      {
+        "decode": "admit",
+        "directIngest": "admit",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "atom",
+              "post"
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "cap bare atom",
+        "position": "control"
+      },
+      {
+        "decode": "admit",
+        "directIngest": "admit",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "atom",
+                      "post"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "argument bare atom",
+        "position": "control"
+      },
+      {
+        "decode": "admit",
+        "directIngest": "admit",
+        "frames": [
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "delegation",
+              {
+                "audience": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+                "extra": 1,
+                "id": "1gXJOb24MkouNSVrimhkr3jEMzvKNICib8vG6qL__1E",
+                "issuer": "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=",
+                "live": false,
+                "ops": [
+                  "post"
+                ],
+                "parent_id": "rGNZc2hkrZo7rl4ns0T2l5noO-hINV6_DzzPNaNx2s8",
+                "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+                "roles": [],
+                "sig": "2SOPW0NIJJWPG5vs8dNMjJmJ9pWHoLuFpBJfYz1wQQ22vSq4Hc3wK+CxT9oprCI5c0JurKRm+XrIFGXQheH3Dg=="
+              }
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          },
+          {
+            "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+            "body": [
+              "tuple",
+              [
+                [
+                  "atom",
+                  "post"
+                ],
+                [
+                  "list",
+                  [
+                    [
+                      "bin",
+                      "c2Vjb25k"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            "cap": [
+              "bin",
+              "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+            ],
+            "deps": [
+              "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+            ],
+            "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+            "kind": "command",
+            "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+            "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+            "v": 1
+          }
+        ],
+        "name": "delegation unknown key",
+        "position": "control"
+      }
+    ]
+  },
+  "expectAtFrontier": [],
+  "expectAtFullFrontier": {
+    "authorityQuarantine": [],
+    "quarantine": [],
+    "state": {
+      "clerk": "clerk",
+      "clerk_locked": false,
+      "members": [],
+      "posts": [
+        "first",
+        "second"
+      ],
+      "summary": "",
+      "title": ""
+    },
+    "winners": {
+      "clerk": "MJH5SXIRnzRaU4ydaNlj7rYvHqCBAOdHDTCCQ2jzyzE",
+      "clerk_locked": null,
+      "summary": null,
+      "title": null
+    }
+  },
+  "generatedBy": "Lattice.Sim",
+  "ops": [
+    {
+      "author": "clerk",
+      "command": "genesis clerk",
+      "deps": [],
+      "field": "clerk",
+      "hash": "MJH5SXIRnzRaU4ydaNlj7rYvHqCBAOdHDTCCQ2jzyzE",
+      "id": "MJH5SXIRnzRaU4ydaNlj7rYvHqCBAOdHDTCCQ2jzyzE",
+      "kind": "authority",
+      "mutation": "write",
+      "value": "clerk"
+    },
+    {
+      "author": "clerk",
+      "command": "grant resident",
+      "deps": [
+        "MJH5SXIRnzRaU4ydaNlj7rYvHqCBAOdHDTCCQ2jzyzE"
+      ],
+      "field": "__authority",
+      "hash": "BgTol760veJImVM19Xr--N2FmRTxHkFIa9HEBse6RY8",
+      "id": "BgTol760veJImVM19Xr--N2FmRTxHkFIa9HEBse6RY8",
+      "kind": "authority",
+      "mutation": "write",
+      "value": null
+    },
+    {
+      "author": "resident",
+      "command": "post",
+      "deps": [
+        "BgTol760veJImVM19Xr--N2FmRTxHkFIa9HEBse6RY8"
+      ],
+      "field": "posts",
+      "hash": "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4",
+      "id": "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4",
+      "kind": "command",
+      "mutation": "append",
+      "value": "first"
+    },
+    {
+      "author": "resident",
+      "command": "post",
+      "deps": [
+        "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+      ],
+      "field": "posts",
+      "hash": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+      "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+      "kind": "command",
+      "mutation": "append",
+      "value": "second"
+    }
+  ],
+  "oracleCarrierOps": [
+    {
+      "author": "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "genesis"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=",
+              "id": "rGNZc2hkrZo7rl4ns0T2l5noO-hINV6_DzzPNaNx2s8",
+              "issuer": "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=",
+              "live": true,
+              "ops": [
+                "admit",
+                "close_matter",
+                "link_election",
+                "post",
+                "remove_member",
+                "reopen_matter",
+                "set_summary",
+                "set_title"
+              ],
+              "parent_id": null,
+              "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+              "roles": [
+                "clerk"
+              ],
+              "sig": "BE9xsltvkuEbw0ggwW9m8t8kzkaIzgc1jc5Q9Itf21QwpIayI4KC6HwPxULhc45sKlwE7H/1ti9OLqjqn4MDAg=="
+            }
+          ],
+          [
+            "map",
+            []
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [],
+      "id": "MJH5SXIRnzRaU4ydaNlj7rYvHqCBAOdHDTCCQ2jzyzE",
+      "kind": "authority",
+      "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+      "sig": "GJ9bgeyUPKqQMX0xcWQUaHwX7W06fbp40/eG57H91aqg6NQcPFMMCMiOWVMwocKORcwOiyMTypUHvbIxJL3WAQ==",
+      "v": 1
+    },
+    {
+      "author": "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "grant"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+              "id": "1gXJOb24MkouNSVrimhkr3jEMzvKNICib8vG6qL__1E",
+              "issuer": "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=",
+              "live": false,
+              "ops": [
+                "post"
+              ],
+              "parent_id": "rGNZc2hkrZo7rl4ns0T2l5noO-hINV6_DzzPNaNx2s8",
+              "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+              "roles": [],
+              "sig": "2SOPW0NIJJWPG5vs8dNMjJmJ9pWHoLuFpBJfYz1wQQ22vSq4Hc3wK+CxT9oprCI5c0JurKRm+XrIFGXQheH3Dg=="
+            }
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [
+        "MJH5SXIRnzRaU4ydaNlj7rYvHqCBAOdHDTCCQ2jzyzE"
+      ],
+      "id": "BgTol760veJImVM19Xr--N2FmRTxHkFIa9HEBse6RY8",
+      "kind": "authority",
+      "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+      "sig": "JHe0EzVWD7rpG8o6xJ5WUIK+uA3YbOs5tzOeutcpOUsWSGI20CY4sbmJn2VuwS5gy7BKv5KoBwXFWe7B/F+EBg==",
+      "v": 1
+    },
+    {
+      "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "post"
+          ],
+          [
+            "list",
+            [
+              [
+                "bin",
+                "Zmlyc3Q="
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "bin",
+        "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+      ],
+      "deps": [
+        "BgTol760veJImVM19Xr--N2FmRTxHkFIa9HEBse6RY8"
+      ],
+      "id": "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4",
+      "kind": "command",
+      "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+      "sig": "V78FRCuc9B02tpCVBf8GlNVa8VuyHQAi3e3XhP2wUB70K1wjEaP8WaxAI1EIiHA73kUo+IUakn6rIVA/P2KmCQ==",
+      "v": 1
+    },
+    {
+      "author": "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "post"
+          ],
+          [
+            "list",
+            [
+              [
+                "bin",
+                "c2Vjb25k"
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cap": [
+        "bin",
+        "MWdYSk9iMjRNa291TlNWcmltaGtyM2pFTXp2S05JQ2liOHZHNnFMX18xRQ=="
+      ],
+      "deps": [
+        "Nq5HYvdZvFubplpJrYvqD8QqzI5Gwarhz9-QmKq7Ec4"
+      ],
+      "id": "lkpTScqV8i3a79TZWzTVPLAEWbp8tZfHhNdyBRUemys",
+      "kind": "command",
+      "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+      "sig": "TnPswhGJToEgkR1furT8USZED9YYnh4hKr9nWrhE87uP+umHGb6FwORiGOPZlD/vAlM8LhG9KDf56CtsB4PWAA==",
+      "v": 1
+    }
+  ],
+  "perspectives": [],
+  "realmByPubkey": {
+    "hsHFzzI66HwlIUPrIT6BbAjhCLK3A2H8wZoeBpuJluY=": "resident",
+    "pp2E3U/pHMDDJ2uYmV8+ikW3bSz6RdiMdPSX+gqOF30=": "clerk"
+  },
+  "replica": "replica:matter:wire-malformed-term#root:6-35oyu-6-wOeuoYYNaQNCb3BZVeO3BATkwMS5Y-jTY",
+  "scenario": "township_wire_malformed_term_refusal",
+  "scenarioKind": "adversarial",
+  "schema": {
+    "fields": {
+      "clerk": {
+        "authority": "clerk"
+      },
+      "clerk_locked": {
+        "default": false,
+        "gatedBy": "clerk",
+        "merge": "lww"
+      },
+      "members": {
+        "merge": "or_set"
+      },
+      "posts": {
+        "merge": "causal_list"
+      },
+      "summary": {
+        "default": "",
+        "merge": "lww"
+      },
+      "title": {
+        "default": "",
+        "merge": "lww"
+      }
+    },
+    "name": "Township.Matter"
+  }
+}

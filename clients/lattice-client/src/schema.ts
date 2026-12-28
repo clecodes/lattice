@@ -39,16 +39,42 @@ export function authorityRole(schema: ReplicaSchema, field: string): string | nu
   return spec && isAuthorityField(spec) ? spec.authority : null;
 }
 
+/** A role is one some field tracks the holder of, or is gated on; its name need not be a field. */
+export function declaresRole(schema: ReplicaSchema, role: string): boolean {
+  return Object.values(schema.fields).some((spec) =>
+    (isAuthorityField(spec) ? spec.authority : spec.gatedBy) === role);
+}
+
+function holderFields(schema: ReplicaSchema, role: string): string[] {
+  return Object.keys(schema.fields).filter((field) => authorityRole(schema, field) === role);
+}
+
+/**
+ * The views of an authority op, each under the role it writes. A write with no evidence comes from a
+ * log an earlier reader saved, which may name the holder field instead; `savedField` keeps that name.
+ */
+export function authorityViews(schema: ReplicaSchema, op: Op): (Op & { savedField?: string })[] {
+  return effectViews(op).map((view) => {
+    if (view.authority !== undefined) return view;
+    // A holder field is read first: its name may also be the name of a role.
+    const role = authorityRole(schema, view.field);
+    return role === null ? view : { ...view, field: role, savedField: view.field };
+  });
+}
+
 /**
  * The effects of `op` that may reach a field of `schema`, as in Elixir. Only a command writes state.
- * An authority op writes a role holder and nothing else, so one whose role is not declared has no
- * effect. Inbox and tombstone ops have none.
+ * An authority op writes a role holder and nothing else: one view for each field that tracks its
+ * role, and none for a role no field tracks. Inbox and tombstone ops have none.
  */
 export function fieldEffects(schema: ReplicaSchema, op: Op): Op[] {
-  const views = effectViews(op);
-  if (op.kind === "command") return views.filter((view) => authorityRole(schema, view.field) === null);
+  if (op.kind === "command") return effectViews(op).filter((view) => authorityRole(schema, view.field) === null);
   if (op.kind !== "authority") return [];
-  return views.filter((view) => view.mutation === "write" && authorityRole(schema, view.field) !== null);
+  return effectViews(op).filter((view) => view.mutation === "write").flatMap((view) => {
+    // A saved write with no evidence changes the holder field it names, and nothing else.
+    if (view.authority === undefined) return authorityRole(schema, view.field) === null ? [] : [view];
+    return holderFields(schema, view.field).map((field) => ({ ...view, field }));
+  });
 }
 
 /** Validate complete ordered effects before any capability or reduction work. */

@@ -214,6 +214,69 @@ Newest first.
 - Ran: `npm ci` (exit 0), `npm ls node-forge` (1.5.0 at both paths), `npm audit` (no `node-forge`; the three
   moderate `minimatch` findings remain, already accepted). Tier: Core (lockfile only); no simulator or device run.
 
+### 2026-12-28 · fix(mobile): a replaced re-sync, a stalled key read and a background resume (session step 3 review)
+
+- A re-sync that finishes in the same turn as a reconnect installs nothing. Closing the demo's own key settles an open still
+  waiting on the key store or the admission, so a reconnect never waits on either. The app going to the background or coming
+  back reaches a session only once its connect has finished, and never one behind a problem screen, as before the owner. A
+  replaced session is let go once closed, and one behind a problem screen is closed. The error line of a failed connect
+  goes when the app comes back and connects again.
+- Tests: one case each for the first three, all failing before the fixes; the error line has none. Two tests that matched the
+  provider's source text now check the owner instead. Known, as before: a finished demo Start leaves its replica handle open;
+  a provider that is mounted anew while the old one is still opening does not wait for it. The core suite result is in
+  the pull request. Not run: a Simulator or a device. Evidence tier: Core.
+
+### 2026-12-28 · refactor(mobile): one owner opens and closes every session (session step 3)
+
+- New `src/native/session_owner.ts`: each connect gets a lease that holds what it creates and is the only thing that
+  closes it (03, One owner, one lease). `SessionProvider` renders its snapshot; `composition.tsx` registers what it makes.
+- Fixed by it: a superseded Reconnect could close the newer join ceremony; Open could install a session after a reconnect;
+  an unmount during Join left its session open; a connect could open a replica file that an earlier connect was still
+  opening; the join screen could show the request made under the previous key.
+- `closeJoiner`, `openSessionTarget` and `watchCeremonySession` are gone; their cases moved to `session_owner.test.mts`
+  (10 tests). The provider, the composition and the join screen have no render test.
+- Ran: typecheck clean; `session_owner` and `lifecycle` 17 of 17. The core suite result is in the pull request. Not run: a
+  Simulator or a device. Evidence tier: Core.
+
+### 2026-12-27 · test(mobile): shared-close let a rejected open reach its assertions
+
+- The test for a database opener that throws now watches the open it starts, so a rejected open fails on the opener
+  count instead of ending the test early. No source change.
+- `app_session.test.mts` 38 of 38, `npm run typecheck` clean, `npm run export:fence` ok.
+- Tier: Core (Node). Simulator and device not run.
+
+### 2026-12-27 · fix(mobile): shared-close keep every held open closed, and open the replica file once
+
+- After `AppSession.close()` a held `session.open` also rejects with `session_closed`. An app session calls its
+  database opener once. Its session and its sync setting use the `LocalStore` the open started with.
+- `app_session.test.mts`: one test rewritten and two added. Before the change 35 pass, 3 fail; then 38 pass.
+- `npm run typecheck` clean. `npm run test:core` 710 of 710. An earlier run of this change was 709 of 710: a relay
+  restart test in `demo_own_key.test.mts` failed, and that file alone then passed 4 of 4.
+  `MIX_ENV=test mix compile --warnings-as-errors` exit 0. `npm run export:fence` not run.
+- Tier: Core (Node). Simulator and device not run.
+
+### 2026-12-27 · fix(mobile): shared-close hold the file before the drain starts, and keep a closed session closed
+
+- The shared close is recorded before its drain starts, against the `LocalStore` the session was opened with.
+  After `AppSession.close()`, `session.open()` refuses with `session_closed`.
+- Four tests in `app_session.test.mts`. Before the fix three failed (33 pass, 3 fail); the fourth, which holds the
+  replica handle's close, failed when the store close was not awaited. Then 36 pass.
+- `npm run typecheck` clean. `npm run test:core` 707 of 708: the one failure was the local relay of another test
+  answering `unavailable` while starting; that file alone then passed 36 of 36.
+  `MIX_ENV=test mix compile --warnings-as-errors` exit 0. `npm run export:fence` not run.
+- Tier: Core (Node). Simulator and device not run.
+
+### 2026-12-26 · fix(mobile): shared-close one close drain per app session, and the next open waits for it
+
+- Calls to `AppSession.close()` share one close (session, then replica store) until it fails; a failed one can be
+  run again. `openAppSession` of a replica file whose close has started opens it only once that close has settled.
+  Only `app_session.ts` changed in the source.
+- Three tests in `app_session.test.mts`, all three failing before the fix (29 pass, 3 fail), then 32 pass.
+  `npm run typecheck` clean, `npm run test:core` 704 of 704, `npm run export:fence` ok,
+  `MIX_ENV=test mix compile --warnings-as-errors` exit 0. Covered: closing one app session, and an open that
+  follows a started close.
+- Tier: Core (Node). Simulator and device not run.
+
 ### 2026-12-28 · fix(mobile): row 669 judge a repeated Admit by the grants it added
 
 - Whether a repeated Admit got further is judged by grant ids, not their number, and the line naming Admit goes when

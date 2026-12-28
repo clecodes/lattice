@@ -136,6 +136,15 @@
   },
   {
     "tool": "cargo",
+    "lockfile": "clients/township-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2026-0724",
+    "package": "zbus",
+    "added": "2026-12-28",
+    "review_by": "2027-03-28",
+    "reason": "Township is frozen (rule 10), so its lock takes no update; zbus 5.19.1 fixes it, and the Treehouse shell carries that version"
+  },
+  {
+    "tool": "cargo",
     "lockfile": "clients/treehouse-tauri-shell/src-tauri/Cargo.lock",
     "id": "RUSTSEC-2026-0543",
     "package": "chrono",
