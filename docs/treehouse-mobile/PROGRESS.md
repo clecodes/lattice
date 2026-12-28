@@ -205,6 +205,15 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-28 · fix(mobile): row 669 keep a partly saved admission until Admit finishes it
+
+- Cancel at the saved Admit step now refuses `admission_incomplete` while the admit is held and a thread grant is
+  missing: it would have deleted the acceptance Admit needs. The line says to tap Admit again. Cancel still works when
+  this key may no longer admit, when the last Admit refused for good (a grant was taken back), and when every grant
+  is held. The last Admit refusal is kept in memory, so after a relaunch Admit has to be tried once more first.
+- Ran: `admin_scope.test.mts` 23 of 23 (the new test failed before the fix), `npm run typecheck` clean. The core
+  suite result is in the pull request. Not run: a Simulator or a device. Evidence tier: Core.
+
 ### 2026-12-27 · test(mobile): row 668 check the invite route under every ability combination
 
 - The route test now renders the start, the name step, the offer and the saved admit step under all eight

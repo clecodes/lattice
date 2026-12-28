@@ -106,7 +106,8 @@ export interface AdminCeremony {
   waitAdmissionOnRelay(recipient: string): Promise<Outcome<boolean, CeremonyRefusal>>;
   /**
    * Ends the ceremony on this phone and signs nothing. A signed invitation stays; `revokeOffered` says one is still
-   * usable, so Revoke (with its confirmation) should be offered.
+   * usable, so Revoke (with its confirmation) should be offered. Refused `admission_incomplete` while the admit is
+   * held without every Thread grant and Admit can still finish it (row 669).
    */
   cancel(recipient: string): Promise<Outcome<{ revokeOffered: boolean }, CeremonyRefusal>>;
   /**
@@ -125,6 +126,8 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
   const { session, local } = ports;
   const listeners = new Set<(views: AdminCeremonyView[]) => void>();
   const refusals = new Map<string, CeremonyRefusal>();
+  /** Why the last Admit of a record refused, kept apart from `refusals`, which any step (a bad paste) replaces. */
+  const admitRefusals = new Map<string, CeremonyRefusal>();
   let running = 0;
   // Queued behind the previous saga's drain, so its last write lands before this saga's first read.
   let chain: Promise<unknown> = ports.after ?? Promise.resolve();
@@ -325,6 +328,21 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
     const { invitationId: _id, threads: _threads, offer: _offer, acceptance: _acceptance, admitId: _admit, grantIds: _grants, ...kept } = rec;
     return write(sc, recipient, { ...kept, step: "request_scanned" });
   }
+  /** Admit refusals that another try can get past: they never make Cancel the only way out. */
+  const ADMIT_AGAIN: ReadonlySet<CeremonyRefusal> = new Set<CeremonyRefusal>(["storage_failed", "identity_unavailable", "thread_not_available", "not_open"]);
+  /**
+   * The admit is held, a scoped Thread's grant is not, and Admit can still finish it (row 669). Cancelling now
+   * would delete the acceptance Admit needs and leave a member who cannot post everywhere. A key that may no
+   * longer admit, or an Admit refused for good, is never held here.
+   */
+  const partlyAdmitted = (sc: AdminScope, rec: CeremonyRecord): boolean => {
+    if (rec.step !== "acceptance_scanned" || !admittedHere(rec.invitationId) || blocked(rec) !== null) return false;
+    if (session.read().abilities.replicas[sc.space]?.admit_member?.allowed !== true) return false;
+    const last = admitRefusals.get(`${scopeKey(sc)}|${rec.recipient}`);
+    if (last !== undefined && !ADMIT_AGAIN.has(last)) return false;
+    const facts = session.admissionFacts(rec.recipient, rec.invitationId);
+    return facts !== null && facts.grantIds.length < facts.threads.length;
+  };
   const DEAD_INVITATION: ReadonlySet<CeremonyRefusal> = new Set<CeremonyRefusal>(["stale_scope", "revoked"]);
 
   function offerText(sc: AdminScope, rec: CeremonyRecord, issued: IssuedInvitation): string {
@@ -535,7 +553,10 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         if (!rec || !atOrAfter(ADMIN_STEPS, rec.step as AdminStep, "acceptance_scanned") || !rec.acceptance) return refuse("not_open");
         if (rec.step === "acceptance_scanned") {
           // Retry-safe: parts already held are skipped, so a resumed admit authors only what is missing.
+          const key = `${scopeKey(sc)}|${recipient}`;
+          admitRefusals.delete(key);
           const authored = await session.admitAndGrant(rec.acceptance);
+          if (!authored.ok) admitRefusals.set(key, authored.reason);
           if (!authored.ok) {
             // Stale or revoked since the offer went out: nothing was signed, and the ceremony is freed.
             if (DEAD_INVITATION.has(authored.reason)) {
@@ -569,6 +590,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
       run(recipient, async (sc) => {
         const rec = record(sc, recipient);
         if (!rec) return ok({ revokeOffered: false });
+        if (partlyAdmitted(sc, rec)) return refuse("admission_incomplete");
         // Cancel never signs (row 624 review): at request_scanned an invitation may already be held for this
         // person (a crash after it was appended, or one issued on another admin phone, whose offer may be live).
         // It is left outstanding; People lists it with Revoke, which asks first.

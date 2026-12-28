@@ -19,6 +19,8 @@ interface World {
   facts: Record<string, AdmissionFacts>;
   /** Keys that hold issue_invitation in the held Space (the founders by default). */
   inviters: string[];
+  /** Keys that hold admit_member in the held Space (the founders by default). */
+  admitters: string[];
   /** The Thread's grants as the audit read model shows them (id and state). */
   grants: { id: string; state: string }[];
   /** The judged Space's Thread refs, as the group summary lists them. */
@@ -29,7 +31,7 @@ interface World {
 
 async function scripted(initial: Partial<World>) {
   const { ok } = await import("../../src/session/outcomes");
-  let world: World = { space: SPACE_A, me: null, members: [], outstanding: [], admitted: [], facts: {}, inviters: [], grants: [], threads: [], held: [], ...initial };
+  let world: World = { space: SPACE_A, me: null, members: [], outstanding: [], admitted: [], facts: {}, inviters: [], admitters: [], grants: [], threads: [], held: [], ...initial };
   const calls = { issue: [] as string[], revoke: [] as string[] };
   // The desk keeps its identity while its inputs do, as the real read model does, so a subscription on it fires
   // only when the invitations change.
@@ -50,7 +52,7 @@ async function scripted(initial: Partial<World>) {
     audit: { replicas: [{ replica: "replica:treehouse:thread:t1", product: "Treehouse.Thread", grants: world.grants }] },
     link: { configured: true, routes: world.space ? [{ replica: world.space, connection: "live" }] : [] },
     abilities: {
-      replicas: world.space ? { [world.space]: { issue_invitation: { allowed: world.me !== null && world.inviters.includes(world.me) } } } : {},
+      replicas: world.space ? { [world.space]: { issue_invitation: { allowed: world.me !== null && world.inviters.includes(world.me) }, admit_member: { allowed: world.me !== null && world.admitters.includes(world.me) } } } : {},
     },
   });
   let models = build();
@@ -114,7 +116,7 @@ async function setup(initial: Partial<World> = {}) {
   const other = testIdentity("other").pubkey;
   const disk = new MemoryLocalDisk();
   const local = createCachedLocalStore(JSON.parse(JSON.stringify(disk.snapshot)), memoryLocalBackend(disk));
-  const s = await scripted({ me: founderA, inviters: [founderA, founderB], ...initial });
+  const s = await scripted({ me: founderA, inviters: [founderA, founderB], admitters: [founderA, founderB], ...initial });
   const admin = createAdminCeremony({ session: s.session, local, routes: s.routes });
   const request = (key: string) => encodeTreehouseJoinRequest({ publicKey: key });
   const acceptance = (key: string, invitationId: string) =>
@@ -238,6 +240,58 @@ test("a saved admit step offers Cancel, which signs nothing and leaves the invit
   assert.deepEqual(await t.admin.cancel(t.recipient), { ok: true, value: { revokeOffered: true } });
   assert.deepEqual(t.s.calls.revoke, []);
   assert.deepEqual(t.admin.state(), []);
+});
+
+test("Cancel waits while an admission is partly saved, unless Admit can no longer finish it (row 669)", async () => {
+  const { ok, refuse } = await import("../../src/session/outcomes");
+  /** At acceptance_scanned with the admit held and one of two Thread grants missing. */
+  const partly = async () => {
+    const t = await setup();
+    const invitationId = await t.toOffer(t.recipient);
+    assert.ok((await t.admin.scanAcceptance(t.acceptance(t.recipient, invitationId), t.recipient)).ok);
+    t.s.world().facts[t.recipient] = { invitationId, threads: ["t1", "t2"], invitationOnRelay: true, admitId: "admit-1", grantIds: ["g1"], admissionOnRelay: false };
+    t.s.set({ outstanding: [], admitted: [invitationId], members: [t.recipient] });
+    return t;
+  };
+  const admitWith = (t: Awaited<ReturnType<typeof partly>>, answer: () => unknown) => {
+    (t.s.session as unknown as { admitAndGrant: () => Promise<unknown> }).admitAndGrant = async () => answer();
+  };
+
+  // Refused with its own reason, and the saved step and acceptance stay, so Admit can finish it.
+  const t = await partly();
+  assert.deepEqual(await t.admin.cancel(t.recipient), { ok: false, reason: "admission_incomplete" });
+  assert.equal(t.admin.state()[0]!.refusal, "admission_incomplete");
+  assert.ok(t.local.ceremonies()[0]!.acceptance);
+  // An Admit that could not save or reach the key can be tried again: still refused.
+  for (const reason of ["storage_failed", "identity_unavailable", "thread_not_available"] as const) {
+    admitWith(t, () => refuse(reason));
+    assert.deepEqual(await t.admin.admit(t.recipient), { ok: false, reason });
+    assert.deepEqual(await t.admin.cancel(t.recipient), { ok: false, reason: "admission_incomplete" }, reason);
+  }
+  // Admit authors the missing grant and the ceremony goes on.
+  admitWith(t, () => {
+    t.s.world().facts[t.recipient]!.grantIds = ["g1", "g2"];
+    return ok({ admit: null, grants: ["g2"] });
+  });
+  assert.ok((await t.admin.admit(t.recipient)).ok);
+  assert.equal(t.admin.state()[0]!.step, "admission_saved");
+
+  // Admit refused for good (posting there was taken back): Cancel is the only way out, so it clears the step.
+  const revoked = await partly();
+  admitWith(revoked, () => refuse("grant_revoked"));
+  assert.deepEqual(await revoked.admin.admit(revoked.recipient), { ok: false, reason: "grant_revoked" });
+  assert.deepEqual(await revoked.admin.cancel(revoked.recipient), { ok: true, value: { revokeOffered: false } });
+  assert.deepEqual(revoked.admin.state(), []);
+
+  // A key that may no longer admit is shown no Admit button, so Cancel is not held back.
+  const demoted = await partly();
+  demoted.s.set({ admitters: [] });
+  assert.deepEqual(await demoted.admin.cancel(demoted.recipient), { ok: true, value: { revokeOffered: false } });
+
+  // Every grant is held and only the step was not saved: nothing is missing, so Cancel works.
+  const whole = await partly();
+  whole.s.world().facts[whole.recipient]!.grantIds = ["g1", "g2"];
+  assert.deepEqual(await whole.admin.cancel(whole.recipient), { ok: true, value: { revokeOffered: false } });
 });
 
 test("Cancel on Is this them? signs nothing: an invitation already held is left for Revoke", async () => {

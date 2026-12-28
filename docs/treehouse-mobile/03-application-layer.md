@@ -414,7 +414,9 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   invitations not yet used with Revoke and its confirmation. `name()` saves
   the petname before the record, and both `name()` and `scanRequest` normalize it as the LocalStore does
   (trimmed, at most 40 code points). The Admit panel offers Paste and Cancel from the saved step (row 669),
-  with Revoke while the invitation is unspent, so a damaged acceptance can be replaced also after a relaunch. Keys travel in routes as base64url (`src/ui/route_param.ts`), since a standard base64 key's `+`,
+  with Revoke while the invitation is unspent, so a damaged acceptance can be replaced also after a relaunch.
+  `cancel()` refuses `admission_incomplete` while the admit is held without every open Thread grant, unless this key may no
+  longer admit or the last Admit refused for good (`ADMIT_AGAIN` lists the refusals worth another try). Keys travel in routes as base64url (`src/ui/route_param.ts`), since a standard base64 key's `+`,
   `/` and `=` are not safe in a path segment or query.
 - **Composition.** `AppSession.routeConfig` is the realm and routes passed to `RelayLink.configure`; the offer's
   routes are taken from it. `Connected.openAdmin(app)` builds the saga over the app session's LocalStore and
