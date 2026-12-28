@@ -205,6 +205,15 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-28 · fix(deps): update node-forge to 1.5.0 in treehouse-mobile (GHSA-4f24-j528-49r3)
+
+- The dependency audit began reporting GHSA-4f24-j528-49r3 (low: a certificate's encoding can be changed without
+  invalidating its signature) for `node-forge` 1.4.4, which `expo`'s CLI pulls in through
+  `@expo/code-signing-certificates`. Only the `node-forge` entry in `package-lock.json` moves, to 1.5.0. No app
+  code, native module or `package.json` changes.
+- Ran: `npm ci` (exit 0), `npm ls node-forge` (1.5.0 at both paths), `npm audit` (no `node-forge`; the three
+  moderate `minimatch` findings remain, already accepted). Tier: Core (lockfile only); no simulator or device run.
+
 ### 2026-12-28 · fix(mobile): a replaced re-sync, a stalled key read and a background resume (session step 3 review)
 
 - A re-sync that finishes in the same turn as a reconnect installs nothing. Closing the demo's own key settles an open still
