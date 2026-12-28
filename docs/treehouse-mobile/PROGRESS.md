@@ -212,10 +212,11 @@ Newest first.
   Group), and opens, replacements and closes in one lease take turns. Design: 03, One owner, one lease.
 - Review round 1: a ceremony whose lease ended writes nothing more, so leaving an unjoined Group cannot finish on a session
   that is gone. A replica file whose close failed keeps its handle, so the next close tries it again instead of reporting
-  success.
+  success. Round 2: leaving a Group closes its session first; one that cannot close leaves the discard to be pressed again. A
+  close or replacement still waiting its turn when its lease ends does nothing.
 - Tests: the lease closes before it opens, keeps a session that cannot close, and opens nothing when it ended meanwhile; the
   ceremony follows a re-synced session and closes neither. The phone harnesses now own their sessions, as the app does.
-- Run: `npm run typecheck` clean; the Core suite, 719 of 719 passed. Not run: Simulator. Tier: Core.
+- Run: `npm run typecheck` clean; the Core suite, 721 of 721 passed. Not run: Simulator. Tier: Core.
 
 ### 2026-12-28 · fix(mobile): a replaced re-sync, a stalled key read and a background resume (session step 3 review)
 

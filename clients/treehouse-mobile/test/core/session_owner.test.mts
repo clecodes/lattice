@@ -346,6 +346,19 @@ test("a lease closes its session before it opens another, and what borrows it se
   await assert.rejects(replacing, v.LeaseEnded);
   await next;
   assert.equal(v.owner.snapshot().app?.storeName, "e");
+
+  // A close still waiting its turn when the lease ends starts nothing beside the drain.
+  const x = await setup();
+  const held1 = gate();
+  await x.owner.connect(async (held) => ((lease = held), x.opens(x.fakeApp("a", { close: async () => (await held1.wait, Promise.reject(new Error("close_failed"))) }))(held)));
+  const queued = [lease.replace(async () => assert.fail("opened on an ended lease")), lease.closeSession()];
+  await settle();
+  const ended = x.owner.end();
+  held1.open();
+  await assert.rejects(ended, /close_failed/);
+  await assert.rejects(queued[0]!, /close_failed/);
+  await assert.rejects(queued[1]!, x.LeaseEnded);
+  assert.deepEqual(x.log, ["a:closing"]);
 });
 
 test("the lifecycle reaches the session opened last, before Open installs it too, and stops one opened in the background", async () => {

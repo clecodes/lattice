@@ -192,11 +192,13 @@ export async function launchJoiner(disks: PhoneDisks, seed: Uint8Array, fault = 
     custody,
     local,
     now: () => Date.now(),
-    async openGroup(group: SavedGroup) {
-      await closeGroup();
-      const open = openSession({ custody, local, replicas, localRealm: group.localRealm, routes: group.routes });
+    openGroup(group: SavedGroup) {
+      const open = (async () => {
+        await closeGroup();
+        return (held = (await openSession({ custody, local, replicas, localRealm: group.localRealm, routes: group.routes })).session);
+      })();
       opening = open.catch(() => undefined);
-      return (held = (await open).session);
+      return open;
     },
     groupSession: () => held,
     closeGroup,

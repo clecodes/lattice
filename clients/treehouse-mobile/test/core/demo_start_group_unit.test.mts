@@ -705,6 +705,10 @@ test("keeping a started group closes the replica file it opened, also when the f
     await holdInReplicaStore(deps)(key, []);
     assert.deepEqual(log, ["open", "busy", "close"], "a busy file is closed on the second try");
     log.length = 0;
+    busy = 2;
+    await holdInReplicaStore(deps)(key, []);
+    assert.deepEqual(log, ["open", "busy", "busy"], "one that stays busy does not undo a kept Group");
+    log.length = 0;
     failRead = true;
     await assert.rejects(holdInReplicaStore(deps)(key, []), /schema_failed|store/);
     assert.deepEqual(log, ["open", "close"], "also when the store never opened");

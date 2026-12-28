@@ -81,7 +81,7 @@ const Down = class extends WebSocket {
   }
 } as unknown as typeof globalThis.WebSocket;
 
-async function launch(phone: Phone, fault = new FaultPlan(), opts: { relayDown?: boolean; failOpen?: boolean; beforeFresh?: () => Promise<void> } = {}): Promise<Launched> {
+async function launch(phone: Phone, fault = new FaultPlan(), opts: { relayDown?: boolean; failOpen?: boolean; failClose?: string; beforeFresh?: () => Promise<void> } = {}): Promise<Launched> {
   const custody = keychainCustody(faultyKeys(phone.disks.keys, fault), { random: () => Uint8Array.from(phone.seed) });
   const local = faultyLocal(phone.disks.local, fault);
   const files = new Set<string>();
@@ -98,6 +98,10 @@ async function launch(phone: Phone, fault = new FaultPlan(), opts: { relayDown?:
           return db.runAsync(sql, ...params);
         },
         closeAsync: async () => {
+          if (opts.failClose === name) {
+            opts.failClose = "";
+            throw new Error("database is locked");
+          }
           db.close();
           files.delete(name);
         },
@@ -131,9 +135,8 @@ async function launch(phone: Phone, fault = new FaultPlan(), opts: { relayDown?:
     },
     groupSession: () => app?.session ?? null,
     async closeGroup() {
-      const left = app;
+      await app?.close();
       app = null;
-      await left?.close();
     },
     async freshStoreEpoch(publicKey) {
       await opts.beforeFresh?.();
@@ -264,6 +267,24 @@ test("a joiner of the wrong Group leaves it and joins another with the same key;
     assert.deepEqual(await held(w.phone, w.key, 0), oldRows, "the old store still holds the first Space");
     assert.equal(await dump(w.phone, w.key, 0), left, "no row of the old store changed");
     assert.ok(!(await held(w.phone, w.key, 1)).includes(a.group.space.replica));
+  } finally {
+    await joiner.close();
+  }
+});
+
+test("leaving a Group whose file cannot close stays unfinished, and the next press closes it", { timeout: 120_000 }, async () => {
+  const w = await wrongGroup();
+  await w.joiner.close();
+  const opts = { failClose: "" };
+  const joiner = await launch(w.phone, undefined, opts);
+  try {
+    opts.failClose = replicaStoreName(w.key, 0);
+    assert.deepEqual(await joiner.ceremony.discardGroup(), { ok: false, reason: "storage_failed" });
+    assert.notEqual(joiner.local.group(), null, "nothing of the Group is dropped yet");
+    assert.equal(joiner.ceremony.state().canDiscard, true);
+    assert.deepEqual(await joiner.ceremony.discardGroup(), { ok: true, value: null });
+    assert.deepEqual([...joiner.files], []);
+    assert.equal(joiner.local.group(), null);
   } finally {
     await joiner.close();
   }

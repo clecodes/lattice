@@ -348,24 +348,34 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   }
 
   /**
-   * The writes after a discard's first (the record naming the new epoch): the store pointer, the saved Group, then
+   * What follows a discard's first write (the record naming the new epoch): the close, the store pointer, the saved Group, then
    * the record, which is never deleted (a Group with no record launches as a finished Group). Each is safe to
    * repeat, so a relaunch or a second press finishes what a crash or a failed write left.
    */
   async function finishDiscard(): Promise<Outcome<null, CeremonyRefusal>> {
     const saved = record();
     if (publicKey === null || saved?.discardTo === undefined) return refuse("not_open");
+    watch(null);
+    openedFor = null;
+    const epochs = local.setting("replicaStoreEpochs");
+    const recipient = publicKey;
+    const discardTo = saved.discardTo;
+    // The session first: one that cannot close leaves the discard unfinished, so the next press tries it again.
+    const writes = [
+      () => ports.closeGroup(),
+      () => local.setSetting("replicaStoreEpochs", { ...epochs, [recipient]: discardTo }),
+      () => local.saveGroup(null),
+      () => local.saveCeremony(JOINER_CEREMONY_ID, { side: "joiner", step: "request_shown", recipient }),
+    ];
     try {
-      const epochs = local.setting("replicaStoreEpochs");
-      await local.setSetting("replicaStoreEpochs", { ...epochs, [publicKey]: saved.discardTo });
-      await local.saveGroup(null);
-      await local.saveCeremony(JOINER_CEREMONY_ID, { side: "joiner", step: "request_shown", recipient: publicKey });
+      for (const write of writes) {
+        // A closed ceremony leaves the rest to the one that replaced it, which finishes an unfinished discard.
+        if (closed) return refuse("not_open");
+        await write();
+      }
     } catch {
       return refuse("storage_failed");
     }
-    watch(null);
-    openedFor = null;
-    await ports.closeGroup().catch(() => undefined);
     return ok(null);
   }
 
@@ -558,7 +568,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     discardUnrecognized: () =>
       step(async () => {
         const saved = record();
-        if (!saved || JOINER_STEPS.includes(saved.step as JoinerStep)) return refuse("not_open");
+        if (closed || !saved || JOINER_STEPS.includes(saved.step as JoinerStep)) return refuse("not_open");
         try {
           await local.saveCeremony(JOINER_CEREMONY_ID, null);
         } catch {

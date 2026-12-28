@@ -160,7 +160,11 @@ class OwnedLease implements Lease {
   /** Opens, replacements and closes run one after another, so no two of them hold one replica file. */
   private turn: Promise<unknown> = Promise.resolve();
   private inTurn<T>(run: () => Promise<T>): Promise<T> {
-    const result = this.turn.then(run);
+    const result = this.turn.then(() => {
+      // One still waiting when the lease ends does nothing: the drain closes what is open.
+      if (!this.live) throw new LeaseEnded();
+      return run();
+    });
     this.turn = result.catch(() => undefined);
     return result;
   }
