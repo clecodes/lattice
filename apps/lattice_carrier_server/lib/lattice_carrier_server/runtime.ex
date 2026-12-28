@@ -11,6 +11,9 @@ defmodule LatticeCarrierServer.Runtime do
   This runtime performs transport and durable custody of signed bytes only.
   It makes no high-availability, multiplexed-protocol, E2EE, server-push, or
   semantic-authority claim.
+
+  Preflight is all or nothing: one refused instance, such as a relay log that
+  would not re-serialize to its own bytes, stops every route and the boot.
   """
 
   alias Lattice.Log
@@ -329,22 +332,16 @@ defmodule LatticeCarrierServer.Runtime do
       {:ok, %Log{}} when instance.relay_realms == [] ->
         :ok
 
-      {:ok, %Log{}} ->
-        case Durability.with_target_lock(
-               instance.log_file,
-               fn ->
-                 Durability.rehearse_target(Durability.Posix, instance.log_file)
-               end,
-               retries: 3
-             ) do
+      {:ok, %Log{} = log} ->
+        case Holder.rehearse_path(instance.log_file, log, Durability.Posix) do
           :ok ->
             :ok
 
-          {:error, {Durability, :target_lock_aborted}} ->
-            {:error, {:target_lock_unavailable, instance.ref}}
-
-          {:error, _reason} ->
+          {:error, {:durability_unsupported, _}} ->
             {:error, {:durability_unsupported, instance.ref}}
+
+          {:error, reason} ->
+            {:error, {reason, instance.ref}}
         end
 
       {:error, :target_lock_unavailable} ->
