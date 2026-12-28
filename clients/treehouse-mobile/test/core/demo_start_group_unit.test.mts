@@ -665,22 +665,26 @@ test("review round 3: a 200 whose route fails its checks keeps the Space claim b
   assert.equal(startScreen({ ...view, busy: true }, START_GROUP_COPY).back.disabled, true);
 });
 
-test("keeping a started group closes the replica file it opened, also when the frames are refused", async () => {
+test("keeping a started group closes the replica file it opened, also when the frames are refused", async (t) => {
+  const reported = t.mock.method(console, "error", () => undefined);
+  const handles: NodeSqliteDb[] = [];
   const dir = mkdtempSync(join(tmpdir(), "treehouse-start-close-"));
   try {
     const local = await openMemoryLocalStore();
     const log: string[] = [];
     let busy = 0;
     let failRead = false;
+    const schemaFailed = new Error("schema_failed");
     const deps = {
       local,
       clock: systemClock,
       openReplicaDb: async (name: string) => {
         const db = nodeSqliteDb(join(dir, name));
+        handles.push(db);
         log.push("open");
         return {
           ...db,
-          execAsync: async (sql: string) => (failRead ? Promise.reject(new Error("schema_failed")) : db.execAsync(sql)),
+          execAsync: async (sql: string) => (failRead ? Promise.reject(schemaFailed) : db.execAsync(sql)),
           closeAsync: async () => {
             await new Promise((r) => setTimeout(r, 5));
             if (busy-- > 0) {
@@ -708,11 +712,24 @@ test("keeping a started group closes the replica file it opened, also when the f
     busy = 2;
     await holdInReplicaStore(deps)(key, []);
     assert.deepEqual(log, ["open", "busy", "busy"], "one that stays busy does not undo a kept Group");
+    assert.equal(reported.mock.callCount(), 1, "and is reported once");
     log.length = 0;
     failRead = true;
-    await assert.rejects(holdInReplicaStore(deps)(key, []), /schema_failed|store/);
+    await assert.rejects(holdInReplicaStore(deps)(key, []), (error) => error === schemaFailed);
     assert.deepEqual(log, ["open", "close"], "also when the store never opened");
+    log.length = 0;
+    busy = 2;
+    await assert.rejects(holdInReplicaStore(deps)(key, []), (error) => error === schemaFailed, "a failed close never replaces the first error");
+    assert.deepEqual(log, ["open", "busy", "busy"]);
+    assert.equal(reported.mock.callCount(), 2);
   } finally {
+    for (const db of handles) {
+      try {
+        db.close();
+      } catch {
+        // Already closed.
+      }
+    }
     rmSync(dir, { recursive: true, force: true });
   }
 });

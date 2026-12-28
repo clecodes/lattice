@@ -281,9 +281,13 @@ test("leaving a Group whose file cannot close stays unfinished, and the next pre
     opts.failClose = replicaStoreName(w.key, 0);
     assert.deepEqual(await joiner.ceremony.discardGroup(), { ok: false, reason: "storage_failed" });
     assert.notEqual(joiner.local.group(), null, "nothing of the Group is dropped yet");
+    assert.equal(epochOf(joiner, w.key), 0, "nor is the store pointer moved");
+    assert.equal(joiner.local.ceremony(JOINER_CEREMONY_ID)?.discardTo, 1, "the discard is pending");
     assert.equal(joiner.ceremony.state().canDiscard, true);
     assert.deepEqual(await joiner.ceremony.discardGroup(), { ok: true, value: null });
     assert.deepEqual([...joiner.files], []);
+    assert.equal(epochOf(joiner, w.key), 1);
+    assert.equal(joiner.local.ceremony(JOINER_CEREMONY_ID)?.discardTo, undefined);
     assert.equal(joiner.local.group(), null);
   } finally {
     await joiner.close();
