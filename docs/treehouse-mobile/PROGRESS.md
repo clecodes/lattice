@@ -280,6 +280,13 @@ Newest first.
   follows a started close.
 - Tier: Core (Node). Simulator and device not run.
 
+### 2026-12-28 · fix(mobile): starting a demo group closes the replica file it wrote
+
+- `holdInReplicaStore` opened the founder's replica file to keep the started logs and never closed it, so the app opened the
+  same file a second time beside it. It now closes the file, also when the frames are refused. Demo builds only.
+- One test in `demo_start_group_unit.test.mts`, failing before the fix. The core suite result is in the pull request. Not run: a
+  Simulator or a device. Evidence tier: Core.
+
 ### 2026-12-25 · perf(shell-kit): an idle route sync reads the relay id list once
 
 - `syncRoute` read the relay's whole id list three times and pulled once even with nothing new. It now reuses the

@@ -665,6 +665,37 @@ test("review round 3: a 200 whose route fails its checks keeps the Space claim b
   assert.equal(startScreen({ ...view, busy: true }, START_GROUP_COPY).back.disabled, true);
 });
 
+test("keeping a started group closes the replica file it opened, also when the frames are refused", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "treehouse-start-close-"));
+  try {
+    const local = await openMemoryLocalStore();
+    const log: string[] = [];
+    const deps = {
+      local,
+      clock: systemClock,
+      openReplicaDb: async (name: string) => {
+        const db = nodeSqliteDb(join(dir, name));
+        log.push("open");
+        return Object.assign(db, {
+          closeAsync: async () => {
+            db.close();
+            log.push("close");
+          },
+        });
+      },
+    };
+    const key = Buffer.alloc(32, 7).toString("base64");
+    await holdInReplicaStore(deps)(key, []);
+    assert.deepEqual(log, ["open", "close"]);
+    log.length = 0;
+    const foreign = { replica: "replica:other:x", product: "Treehouse.Space", frames: [] } as never;
+    await assert.rejects(holdInReplicaStore(deps)(key, [foreign]), /not_treehouse_history/);
+    assert.deepEqual(log, ["open", "close"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("review round 4: a start with sync paused opens a whole Group with no pull; revisiting Trust never demotes it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "treehouse-start-hold-"));
   const handles: NodeSqliteDb[] = [];
