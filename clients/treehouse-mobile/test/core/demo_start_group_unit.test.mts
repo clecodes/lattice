@@ -670,18 +670,27 @@ test("keeping a started group closes the replica file it opened, also when the f
   try {
     const local = await openMemoryLocalStore();
     const log: string[] = [];
+    let busy = 0;
+    let failRead = false;
     const deps = {
       local,
       clock: systemClock,
       openReplicaDb: async (name: string) => {
         const db = nodeSqliteDb(join(dir, name));
         log.push("open");
-        return Object.assign(db, {
+        return {
+          ...db,
+          execAsync: async (sql: string) => (failRead ? Promise.reject(new Error("schema_failed")) : db.execAsync(sql)),
           closeAsync: async () => {
+            await new Promise((r) => setTimeout(r, 5));
+            if (busy-- > 0) {
+              log.push("busy");
+              throw new Error("database is locked");
+            }
             db.close();
             log.push("close");
           },
-        });
+        };
       },
     };
     const key = Buffer.alloc(32, 7).toString("base64");
@@ -691,6 +700,14 @@ test("keeping a started group closes the replica file it opened, also when the f
     const foreign = { replica: "replica:other:x", product: "Treehouse.Space", frames: [] } as never;
     await assert.rejects(holdInReplicaStore(deps)(key, [foreign]), /not_treehouse_history/);
     assert.deepEqual(log, ["open", "close"]);
+    log.length = 0;
+    busy = 1;
+    await holdInReplicaStore(deps)(key, []);
+    assert.deepEqual(log, ["open", "busy", "close"], "a busy file is closed on the second try");
+    log.length = 0;
+    failRead = true;
+    await assert.rejects(holdInReplicaStore(deps)(key, []), /schema_failed|store/);
+    assert.deepEqual(log, ["open", "close"], "also when the store never opened");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

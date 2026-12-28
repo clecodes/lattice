@@ -284,6 +284,8 @@ Newest first.
 
 - `holdInReplicaStore` opened the founder's replica file to keep the started logs and never closed it, so the app opened the
   same file a second time beside it. It now closes the file, also when the frames are refused. Demo builds only.
+- A replica file whose close failed keeps its handle, so the next close tries it again instead of reporting success; the start
+  tries twice and logs a close that still fails.
 - One test in `demo_start_group_unit.test.mts`, failing before the fix. The core suite result is in the pull request. Not run: a
   Simulator or a device. Evidence tier: Core.
 

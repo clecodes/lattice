@@ -86,8 +86,9 @@ export function holdInReplicaStore(deps: Pick<AppSessionDeps, "local" | "clock" 
         if (log.frames.some((f) => !ids.has(f.id))) throw new Error("not_held");
       }
     } finally {
-      // The Group opens this same file next. The frames are durable by now, so a close that fails changes no outcome.
-      await store.close().catch(() => undefined);
+      // The Group opens this same file next. The frames are durable by now, so a close that fails changes no outcome;
+      // it is tried once more, since the file may only have been busy.
+      await store.close().catch(() => store.close()).catch((error: unknown) => console.error("closing the started group's store failed", error));
     }
   };
 }
