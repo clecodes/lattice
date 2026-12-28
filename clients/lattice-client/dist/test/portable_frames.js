@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { authorCarrierDelegation, authorCarrierOp, authorTownshipGenesis, authorTreehouseGrantRevocation, authorTownshipCommand, authorTreehouseCommand, authorTreehouseRoleTransfer, CarrierWebSocketClient, canonicalBytesForCarrierOp, canonicalBytesForCarrierTerm, carrierDelegationsFromFrames, carrierOpToSemanticOp, carrierOpsToSemanticOps, createJsonLocalOpLogStore, decodeCarrierOpFrame, isCarrierOpTooLarge, materialize, syncCarrierOnce, verifyCarrierOp, } from "../src/index";
+import { authorCarrierDelegation, authorCarrierOp, authorTownshipGenesis, authorTreehouseGrantRevocation, authorTownshipCommand, authorTreehouseCommand, authorTreehouseRoleTransfer, CarrierWebSocketClient, canonicalBytesForCarrierDelegation, canonicalBytesForCarrierOp, canonicalBytesForCarrierTerm, carrierDelegationsFromFrames, carrierOpToSemanticOp, carrierOpsToSemanticOps, createJsonLocalOpLogStore, decodeCarrierOpFrame, isCarrierOpTooLarge, materialize, syncCarrierOnce, verifyCarrierOp, } from "../src/index";
 import { parseCarrierMessage } from "../src/wire_json";
 import { WIRE_VOCABULARY } from "../src/wire_vocabulary";
 import { previousLoad, previousTickVerdict } from "./support/previous_local_log";
@@ -508,6 +508,32 @@ test("the frame limit never stops taking access away", async () => {
     assert.equal(asked, 0);
 });
 // The signed and returned op is a copy of what was passed in: nothing the caller changes afterwards reaches it.
+// Row 801: the judge reads an audience of any length, and authoring still requires a key.
+test("authoring refuses a delegation to an audience that is no key", () => {
+    const key = (length) => Buffer.alloc(length, 1).toString("base64");
+    const to = (audience) => () => canonicalBytesForCarrierDelegation({ replica: "r", issuer: key(32), audience, parent_id: null, ops: [], roles: [], live: true });
+    assert.doesNotThrow(to(key(32)));
+    assert.throws(to(key(31)));
+    assert.throws(to(key(33)));
+});
+// Row 823: the limit lifts for a handover only when its delegation is validly signed, as on BEAM.
+test("a handover is exempt from the frame limit exactly when Op.authored says so", async () => {
+    const v = JSON.parse(readFileSync(new URL("./vectors/size_exempt/handover.json", import.meta.url), "utf8"));
+    const deps = Array.from({ length: v.depCount }, (_, i) => createHash("sha256").update(`dep:${i}`).digest("base64url"));
+    const answers = [];
+    for (const c of v.cases) {
+        try {
+            await authorCarrierOp({ replica: v.replica, deps, signer: signerFor("handover"), kind: c.kind, body: c.body, cap: ["nil"] });
+            answers.push([c.name, "authored"]);
+        }
+        catch (error) {
+            if (!isCarrierOpTooLarge(error))
+                throw error;
+            answers.push([c.name, "op_too_large"]);
+        }
+    }
+    assert.deepEqual(answers, v.cases.map((c) => [c.name, c.expected]));
+});
 test("authoring keeps its own copy of the terms", async () => {
     const seed = createHash("sha256").update("authoring-copy").digest();
     const publicKey = ed25519.getPublicKey(seed);

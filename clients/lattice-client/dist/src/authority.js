@@ -1,14 +1,13 @@
 import { verifyEd25519 } from "./signature";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { canonicalBase64Bytes, canonicalBytesForWitnessedBeaconClaim, canonicalBytesForCarrierDelegation, canonicalBytesForWitnessedRecoveryPolicy, canonicalBytesForWitnessedSuccessionArtifactId, canonicalBytesForWitnessedSuccessionClaim, verifyCarrierOp, } from "./codec";
+import { canonicalBase64Bytes, canonicalBytesForWitnessedBeaconClaim, carrierDelegationSelfConsistent, canonicalBytesForWitnessedRecoveryPolicy, canonicalBytesForWitnessedSuccessionArtifactId, canonicalBytesForWitnessedSuccessionClaim, verifyCarrierOp, } from "./codec";
 import { revokedAsOf } from "./capability";
 import { carrierOpsToSemanticOps, decodeCarrierOpFrame } from "./carrier";
 import { decodeCatalogCarrierOpFrame } from "./treehouse_catalog_frame_reader";
 import { tickBigInt } from "./uint64";
 import { canonicalOrder, index } from "./dag";
 import { pastView } from "./reach";
-import { effectViews } from "./op";
-import { isAuthorityField } from "./schema";
+import { authorityRole, authorityViews, declaresRole } from "./schema";
 import { frontier } from "./sync";
 import { continuationProfileId, normalizeContinuationCertificate, normalizeContinuationProfile, verifyContinuationCertificate, } from "./continuation";
 /** Observe an actual root-authenticated pin; the caller owns complete store snapshots. */
@@ -110,7 +109,7 @@ export function continuationProfileBindingMatches(replica, causalOps, expectedRo
     }
 }
 function emptyRoleState() {
-    return { holder: null, acquires: [], heartbeats: [] };
+    return { acquires: [], heartbeats: [] };
 }
 /**
  * Decide which role-holder writes are honored from their causal position.
@@ -141,12 +140,18 @@ export function analyzeAuthority(schema, ops, included, order, byId, expectedRep
         }
         return true;
     });
+    // Per role, the field each write with no evidence names; null for a write with evidence.
     const writesPerRole = new Map();
-    const roleViews = (op) => op.kind === "authority" ? effectViews(op) : [op];
+    const roleViews = (op) => op.kind === "authority" ? authorityViews(schema, op) : [op];
+    const savedName = (view) => view.authority === undefined ? view.savedField ?? view.field : null;
     for (const op of admitted.flatMap(roleViews)) {
         if (!authorityRoleWrite(schema, op))
             continue;
-        writesPerRole.set(op.field, (writesPerRole.get(op.field) ?? 0) + 1);
+        const writes = writesPerRole.get(op.field);
+        if (writes === undefined)
+            writesPerRole.set(op.field, [savedName(op)]);
+        else
+            writes.push(savedName(op));
     }
     const collectedDelegations = collectDelegations(admitted);
     const delegations = validateDelegations(admitted, collectedDelegations, replica);
@@ -228,10 +233,10 @@ export function analyzeAuthority(schema, ops, included, order, byId, expectedRep
                 const heartbeat = op.authority;
                 const state = states.get(heartbeat.role) ?? emptyRoleState();
                 const anc = pastView(op.id, byId, ancCache);
-                const holderAtDeps = [...state.acquires]
+                const acquired = [...state.acquires]
                     .reverse()
-                    .find((acquire) => anc.has(acquire.opId))?.holder;
-                if (holderAtDeps === op.author) {
+                    .find((acquire) => anc.has(acquire.opId));
+                if (acquired !== undefined && isAuthor(op, acquired.holderPubkey, acquired.holder)) {
                     state.heartbeats.push({ opId: op.id, atTick: tickBigInt(heartbeat.atTick) });
                 }
                 states.set(heartbeat.role, state);
@@ -248,15 +253,22 @@ export function analyzeAuthority(schema, ops, included, order, byId, expectedRep
                 }
                 continue;
             }
-            const writeCount = writesPerRole.get(op.field) ?? 0;
             if (op.authority === undefined) {
-                if (writeCount > 1)
-                    throw new Error(`missing authority evidence for ${op.id}`);
-                const state = states.get(op.field) ?? emptyRoleState();
-                if (typeof op.value === "string") {
-                    state.holder = op.value;
+                // Without evidence, a write cannot be ordered against a proven one of its role, nor a holder
+                // field written twice. One to a holder field also counts with the role it would seat.
+                const writes = writesPerRole.get(op.field) ?? [];
+                const name = savedName(op);
+                const named = authorityRole(schema, name) === null ? null : name;
+                const beside = named === null || named === op.field ? 0 : writesPerRole.get(named)?.length ?? 0;
+                if (writes.includes(null) || beside > 0 ||
+                    (named !== null && writes.indexOf(named) !== writes.lastIndexOf(named))) {
+                    throw Object.assign(new Error(`missing authority evidence for ${op.id}`), beside > 0 ? { role: named, writes: beside + 1 } : { role: op.field, writes: writes.length });
+                }
+                // It seats the role that bears the name of the field it names, if any.
+                if (named !== null && typeof op.value === "string") {
+                    const state = states.get(named) ?? emptyRoleState();
                     state.acquires.push({ opId: op.id, holder: op.value, atTick: 0n });
-                    states.set(op.field, state);
+                    states.set(named, state);
                 }
                 honoredWrites.add(op.id);
                 continue;
@@ -271,9 +283,7 @@ export function analyzeAuthority(schema, ops, included, order, byId, expectedRep
             const state = states.get(op.field) ?? emptyRoleState();
             const { honored, reason } = roleDecision(op, evidence, state);
             if (honored) {
-                const holder = evidence.delegation.audienceRealm;
-                state.holder = holder;
-                state.acquires.push(honoredAcquire(op, evidence, holder));
+                state.acquires.push(honoredAcquire(op, evidence, evidence.delegation.audienceRealm));
                 states.set(op.field, state);
                 honoredWrites.add(op.id);
                 if (evidence.type === "succeed") {
@@ -565,11 +575,21 @@ function honoredAcquire(op, evidence, holder) {
     }
     return acquire;
 }
-function authorityRoleWrite(schema, op) {
-    if (op.kind !== "authority" || op.mutation !== "write")
+/**
+ * Whether a key is the one that signed `op`. Two keys may carry one realm name, so names are
+ * compared only where an op or the evidence holds no key. Evidence whose bytes are no key is nobody's.
+ */
+export function isAuthor(op, pubkey, realm) {
+    if (pubkey !== undefined && canonicalBase64Bytes(pubkey, 32) === null)
         return false;
-    const spec = schema.fields[op.field];
-    return spec !== undefined && isAuthorityField(spec);
+    return pubkey === undefined || op.authorPubkey === undefined ? realm === op.author : pubkey === op.authorPubkey;
+}
+/** Whether `op`'s author is the holder an acquire seated. */
+export function isHolder(op, acquire) {
+    return acquire !== undefined && isAuthor(op, acquire.holderPubkey, acquire.holder);
+}
+function authorityRoleWrite(schema, op) {
+    return op.kind === "authority" && op.mutation === "write" && declaresRole(schema, op.field);
 }
 function authorityWriteHonored(op, evidence, state, delegations, policies, honoredSuccessionIntroductions, byId, revocation, revocationAncestors) {
     if (evidence.type === "heartbeat" ||
@@ -591,7 +611,7 @@ function authorityWriteHonored(op, evidence, state, delegations, policies, honor
     if (evidence.type === "genesis") {
         return (delegation.parentId === null &&
             delegation.issuer === delegation.audience &&
-            delegation.issuerRealm === op.author &&
+            isAuthor(op, delegation.audience, delegation.audienceRealm) &&
             op.replica !== undefined &&
             replicaRootMatches(op.replica, delegation.audience));
     }
@@ -600,10 +620,10 @@ function authorityWriteHonored(op, evidence, state, delegations, policies, honor
         const predecessor = [...state.acquires]
             .reverse()
             .find((acquire) => visible.has(acquire.opId));
-        return (delegation.issuerRealm === op.author &&
+        return (isAuthor(op, delegation.issuer, delegation.issuerRealm) &&
             !revokedAsOf(op, delegation.id, byId, revocation, revocationAncestors) &&
-            predecessor?.holder === op.author &&
-            state.holder === op.author &&
+            isHolder(op, predecessor) &&
+            isHolder(op, state.acquires.at(-1)) &&
             (continuationFamily(op.replica) === "legacy" || predecessor?.opId === state.acquires.at(-1)?.opId));
     }
     if (evidence.type === "succeed" && evidence.role === op.field) {
@@ -626,7 +646,7 @@ function authorityWriteRejectionReason(op, evidence, state, delegations, policie
         if (delegation.audienceRealm === op.value &&
             delegation.roles.includes(op.field) &&
             validDelegation(delegation, delegations) &&
-            delegation.issuerRealm !== op.author) {
+            !isAuthor(op, delegation.audience, delegation.audienceRealm)) {
             return "unauthorized_genesis";
         }
         return undefined;
@@ -640,7 +660,7 @@ function authorityWriteRejectionReason(op, evidence, state, delegations, policie
         !delegation.roles.includes(op.field) ||
         (!validDelegation(delegation, delegations) &&
             !candidateDelegationActivated(delegation, delegations, honoredSuccessionIntroductions, pastView(op.id, byId, revocationAncestors), op.field, byId)) ||
-        delegation.issuerRealm !== op.author) {
+        !isAuthor(op, delegation.issuer, delegation.issuerRealm)) {
         return "invalid_transfer";
     }
     // Structural validity, then revocation, then the holder checks (Elixir decide_transfer).
@@ -650,10 +670,10 @@ function authorityWriteRejectionReason(op, evidence, state, delegations, policie
     const visible = pastView(op.id, byId, revocationAncestors);
     const holderAtDeps = [...state.acquires]
         .reverse()
-        .find((acquire) => visible.has(acquire.opId))?.holder;
-    if (holderAtDeps !== op.author)
+        .find((acquire) => visible.has(acquire.opId));
+    if (!isHolder(op, holderAtDeps))
         return "transfer_not_holder";
-    if (state.holder !== op.author)
+    if (!isHolder(op, state.acquires.at(-1)))
         return "double_transfer";
     if (continuationFamily(op.replica) !== "legacy" &&
         [...state.acquires].reverse().find((a) => visible.has(a.opId))?.opId !== state.acquires.at(-1)?.opId)
@@ -667,8 +687,8 @@ function successionRejectionReason(op, evidence, state, delegations, policies, b
         !delegation.roles.includes(op.field) ||
         (!validDelegation(delegation, delegations) &&
             !successionCandidate(delegation, delegations)) ||
-        delegation.issuerRealm !== op.author ||
-        delegation.audienceRealm !== op.author) {
+        !isAuthor(op, delegation.issuer, delegation.issuerRealm) ||
+        !isAuthor(op, delegation.audience, delegation.audienceRealm)) {
         return "invalid_succession";
     }
     if (revokedAsOf(op, delegation.id, byId, revocation, revocationAncestors)) {
@@ -677,7 +697,7 @@ function successionRejectionReason(op, evidence, state, delegations, policies, b
     const policy = policies.get(op.field);
     if (policy === undefined ||
         (policy.mode === "invalid" && policy.shape === "successorless") ||
-        policy.successorRealm !== op.author) {
+        !isAuthor(op, policy.successor, policy.successorRealm)) {
         return "unauthorized_succession";
     }
     // Elixir `decide_succeed/9`: a policy carrying both arms refuses every proof shape.
@@ -732,12 +752,10 @@ function successionRejectionReason(op, evidence, state, delegations, policies, b
     const holderAcquire = [...state.acquires]
         .reverse()
         .find((acquire) => visible.has(acquire.opId));
-    const holder = canonicalBase64Bytes(holderAcquire?.holderPubkey, 32);
     const successor = canonicalBase64Bytes(delegation.audience, 32);
     const policySuccessor = canonicalBase64Bytes(policy.successor, 32);
     if (holderAcquire?.holderPubkey === undefined ||
-        state.holder !== holderAcquire.holder ||
-        holder === null ||
+        state.acquires.at(-1)?.holderPubkey !== holderAcquire.holderPubkey ||
         successor === null ||
         policySuccessor === null ||
         !equalBytes(policySuccessor, successor)) {
@@ -969,7 +987,7 @@ function collectPolicies(ops, delegations) {
             evidence.delegation.parentId !== null ||
             op.replica === undefined ||
             !replicaRootMatches(op.replica, evidence.delegation.audience) ||
-            evidence.delegation.issuerRealm !== op.author) {
+            !isAuthor(op, evidence.delegation.audience, evidence.delegation.audienceRealm)) {
             continue;
         }
         for (const [role, policy] of Object.entries(evidence.policies)) {
@@ -1184,7 +1202,8 @@ function collectRevokes(ops, delegations, root) {
         const delegation = delegations.get(evidence.delegationId)?.delegation;
         const authorized = delegation !== undefined &&
             delegation !== null &&
-            (op.author === delegation.issuerRealm || op.author === root?.realm);
+            (isAuthor(op, delegation.issuer, delegation.issuerRealm) ||
+                (root !== null && isAuthor(op, root.pubkey, root.realm)));
         if (authorized) {
             effectiveRevokes.push({
                 opId: op.id,
@@ -1293,14 +1312,15 @@ function collectBeacons(visible, byId, root, delegations, ancCache = new Map()) 
                     !delegations
                         .get(genesis.delegation.id)
                         ?.introductionOpIds.includes(source.id) ||
-                    source.author !== genesis.delegation.audienceRealm ||
+                    !isAuthor(source, genesis.delegation.audience, genesis.delegation.audienceRealm) ||
                     genesis.delegation.audience !== root?.pubkey)
                     continue;
                 const candidate = normalizeBeaconPolicy(genesis.beaconPolicy);
                 if (candidate !== null)
                     policy = candidate;
             }
-            const author = evidence.authorPubkey;
+            // The claim names the key that signed the op; a saved op without one has the evidence's copy.
+            const author = op.authorPubkey ?? evidence.authorPubkey;
             const expected = {
                 version: 1,
                 replica: op.replica ?? "",
@@ -1328,7 +1348,7 @@ function collectBeacons(visible, byId, root, delegations, ancCache = new Map()) 
                 validBeacons.push({ opId: op.id, epoch: evidence.epoch });
             }
         }
-        else if (op.author !== root?.realm) {
+        else if (root === null || !isAuthor(op, root.pubkey, root.realm)) {
             invalidBeacons.set(op.id, "unauthorized_beacon");
         }
         else if (evidence.epoch === null ||
@@ -1411,29 +1431,18 @@ function expiryWithin(child, parent) {
 function delegationSelfConsistent(delegation) {
     if (delegation.sig === undefined)
         return false;
-    try {
-        const canonicalBytes = canonicalBytesForCarrierDelegation({
-            replica: delegation.replica,
-            issuer: delegation.issuer,
-            audience: delegation.audience,
-            parent_id: delegation.parentId,
-            ops: delegation.ops,
-            roles: delegation.roles,
-            live: delegation.live,
-            ...(delegation.expiresEpoch === undefined
-                ? {}
-                : { expires_epoch: delegation.expiresEpoch }),
-        });
-        const signature = canonicalBase64Bytes(delegation.sig, 64);
-        const issuer = canonicalBase64Bytes(delegation.issuer, 32);
-        return (signature !== null &&
-            issuer !== null &&
-            bytesToBase64Url(sha256(canonicalBytes)) === delegation.id &&
-            verifyEd25519(signature, canonicalBytes, issuer));
-    }
-    catch {
-        return false;
-    }
+    return carrierDelegationSelfConsistent({
+        id: delegation.id,
+        replica: delegation.replica,
+        issuer: delegation.issuer,
+        audience: delegation.audience,
+        parent_id: delegation.parentId,
+        ops: delegation.ops,
+        roles: delegation.roles,
+        live: delegation.live,
+        sig: delegation.sig,
+        ...(delegation.expiresEpoch === undefined ? {} : { expires_epoch: delegation.expiresEpoch }),
+    });
 }
 function subset(child, parent) {
     const parentSet = new Set(parent);
@@ -1476,7 +1485,8 @@ function browserBase64(value) {
     return btoaFn(String.fromCharCode(...value));
 }
 /**
- * Identity of a delegation's content. The signature is excluded: a content-addressed
+ * Identity of a delegation's signed content. Realm names are a reader's labels for its keys, so two
+ * saved copies may differ in them. The signature is excluded: a content-addressed
  * delegation can be introduced under a second valid signature, and Elixir keys downstream
  * checks by id and the first valid introduction. Identity alone is not enough to honor
  * evidence, so every match also requires `introducedWithValidSignature`.
@@ -1484,6 +1494,8 @@ function browserBase64(value) {
 function delegationKey(delegation) {
     return JSON.stringify({
         ...delegation,
+        issuerRealm: undefined,
+        audienceRealm: undefined,
         sig: undefined,
         ops: [...delegation.ops].sort(),
         roles: [...delegation.roles].sort(),

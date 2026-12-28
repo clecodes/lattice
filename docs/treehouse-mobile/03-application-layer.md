@@ -354,6 +354,24 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
 | Verify failure on launch | `history_invalid`; offer export of held frames; never auto-delete |
 | Key missing with history present | `identity_mismatch`; never auto-create a key |
 
+### One owner, one lease
+
+`src/native/session_owner.ts` is the only thing that opens, installs, replaces and closes app sessions;
+`SessionProvider` renders its snapshot. Each connect gets a numbered lease.
+
+- **What a lease holds.** The builder (`src/composition.tsx`) registers each part as it makes it: `lease.hold` for the
+  join ceremony, the demo's own key and Start a group, `lease.open` for every app session, a re-sync included.
+- **Ending one** is immediate: the snapshot drops it, and `lease.live` is false. It then closes its parts, and after them
+  its sessions. Nothing else closes them, so a superseded connect cannot touch the newer one's.
+- **The next connect** builds only once every earlier lease has drained, an open in flight included, so two leases never
+  hold one replica file. It does not wait for a builder stuck on something else (a manifest fetch), nor for an admin
+  ceremony's step: the next Invite ceremony queues behind that instead.
+- **The rule for an operation.** Take the lease at the start, ask `lease.live` after every await, never read "the current
+  one" again. A screen that keeps something of its own keys it by the lease number (the join request, for one).
+- **Lifecycle** reaches the session the current lease opened last, before Open installs it too, but only once the connect
+  has finished, and never behind a problem screen.
+- **One session at a time.** Opening another one in the same lease (a replacement offer, a re-sync) lets the last one go.
+
 ### As built at M2.1 and M2.2 (row 624)
 
 - **Ceremony location.** `src/session/ceremony/` (types, offer routes, joiner saga, admin saga), inside the
@@ -387,9 +405,9 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   because the replica store is per key and epoch, not per Group; since rows 666 and 635 the joiner leaves it
   first (Leaving an unjoined invitation, under As built).
 - **Review round 2 (row 624).** Key creation is exclusive per key store (every custody over it), so a second
-  overlapping Create key reads the first key and refuses `key_exists` instead of overwriting it. The provider
-  watches the ceremony's session with `watchCeremonySession`, which also reconciles a session already open
-  when watching starts (resume opens it during connect). An admin rescan corrects the joiner's realm only at
+  overlapping Create key reads the first key and refuses `key_exists` instead of overwriting it. A
+  ceremony's session that opens in the background is stopped, also one resume opens during connect (since the
+  session owner, below, through `lease.open`). An admin rescan corrects the joiner's realm only at
   `request_scanned`; once the invitation and its offer text are saved a different realm refuses `not_open`,
   so the realm returned is always the offer's. A rescan of a ceremony at `admission_on_relay` starts a fresh
   record (realm and petname kept), so a removed member gets a new invitation. A removal after admission
@@ -420,13 +438,17 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   `revokeOffered` when a usable invitation is still held for the recipient, which People then lists under
   invitations not yet used with Revoke and its confirmation. `name()` saves
   the petname before the record, and both `name()` and `scanRequest` normalize it as the LocalStore does
-  (trimmed, at most 40 code points). The Admit panel offers Paste after a refusal, so a damaged acceptance can
-  be replaced. Keys travel in routes as base64url (`src/ui/route_param.ts`), since a standard base64 key's `+`,
+  (trimmed, at most 40 code points). The Admit panel offers Paste and Cancel from the saved step (row 669),
+  with Revoke while the invitation is unspent, so a damaged acceptance can be replaced also after a relaunch.
+  `cancel()` refuses `admission_incomplete` while the admit is held without every open Thread grant, unless this key may no
+  longer admit or a repeated Admit refused without adding a grant. Keys travel in routes as base64url (`src/ui/route_param.ts`), since a standard base64 key's `+`,
   `/` and `=` are not safe in a path segment or query.
 - **Composition.** `AppSession.routeConfig` is the realm and routes passed to `RelayLink.configure`; the offer's
   routes are taken from it. `Connected.openAdmin(app)` builds the saga over the app session's LocalStore and
   `routeConfig`, and the provider rebuilds `admin` (context) whenever the app session changes. The demo roles
-  share one LocalStore: the People tab lists admin ceremonies only to a key that can issue an invitation.
+  share one LocalStore, and the saga lists only this Space's records for this key. The People tab lists them to a
+  key that can issue an invitation or admit, and a ceremony at `acceptance_scanned` to any key (rows 668, 669);
+  Invite shows only to a key that can issue.
 - **Ceremony scope (row 624 PR review round 1).** An admin ceremony belongs to the Space and the admin key that
   started it: its record id is `admin:<space>:<admin key>:<recipient>` and the record saves `space` and `admin`.
   The saga reads the scope from the session (the held Space and this key in its roster), lists and acts on only
@@ -439,9 +461,14 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   know. `AdminCeremonyView.recipientRemoved` (past the admit, not in the roster) replaces Done's "can finish
   joining" with a line saying they cannot. `scanAcceptance(text, expected)` refuses `invalid_acceptance` for
   another person's acceptance without touching their ceremony. `scanRequest` refuses `no_capability` to a key
-  without `issue_invitation` in the held Space, so it saves nothing; the Invite screen is shown only to such a key
-  and resets its offer when the saga changes. `inviteScreen(...).poll` names what the screen polls (the invitation,
-  the offer or the admission on the relay), null once revoked, spent elsewhere or the recipient was removed.
+  without `issue_invitation` in the held Space, so it saves nothing. Each Invite action follows its own ability
+  (row 668): Paste join request and Create need `issue_invitation`, Admit `admit_member`, Revoke
+  `revoke_invitation` (Cancel without it), and Sync, Share, Copy, Next and Paste acceptance before the Admit step
+  need issue or admit, as does the offer text itself. Only the start (no listed ceremony) is replaced by the
+  capability line (`inviteCapability`); a ceremony the saga lists for this Space and key in its roster always
+  shows, and the screen resets its offer when the saga changes.
+  `inviteScreen(...).poll` names what the screen polls (the invitation, the offer or the admission on the relay),
+  null once revoked, spent elsewhere, the recipient was removed or this key can neither issue nor admit.
 
 ### As built at row 625 (relay loss, demo; Core tier)
 

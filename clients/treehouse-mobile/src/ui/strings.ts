@@ -617,6 +617,7 @@ export const ceremonyRefusalCopy: Record<CeremonyRefusal, string> = {
   invitation_not_honored: "The group's rules do not count this invitation.",
   member_removed: "Removed from the group after this invitation was made. A new invitation is needed.",
   already_admitted: "The group already admitted them with an invitation, so there is none to give again.",
+  admission_incomplete: "They were let in, but not to every thread yet. Tap Admit again to finish.",
   grant_revoked: "Posting in a thread this invitation covers was taken back, so this invitation can't give it again.",
   grant_expired: "Posting for this phone in a thread did not renew in time.",
   invalid_acceptance: "This acceptance is not signed by the invited phone.",

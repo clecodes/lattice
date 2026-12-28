@@ -5,11 +5,13 @@ import type { Roster } from "../session/projections/roster";
 import { adminStepLabel, inviteFlow, people } from "./strings";
 
 // The People tab (04 People tab, M2.4), as a pure function of the Roster, the InvitationDesk, the Abilities and
-// the admin ceremonies on this phone. Invite and the ceremonies in progress show only to a key that can issue
-// an invitation now: the LocalStore is shared by the demo roles, so another role's records stay hidden. An
-// outstanding invitation that has no ceremony on this phone (made elsewhere, or its ceremony was cancelled) is
+// the admin ceremonies on this phone. Invite shows only to a key that can issue an invitation now. A ceremony in
+// progress shows to one that can issue or admit, and at its saved admit step to any key (rows 668, 669). The saga
+// lists only this Space's records for this key, so another demo role's records on the shared LocalStore stay hidden.
+// An outstanding invitation that has no ceremony on this phone (made elsewhere, or its ceremony was cancelled) is
 // listed once, never when revoked, with Revoke only for a key that can sign revoke_invitation. A key that can revoke but
-// not invite (an ended Group, row 805) sees every open invitation there, and no ceremony to resume.
+// neither invite nor admit (an ended Group, row 805) sees every open invitation there, apart from one held by a
+// ceremony at its saved admit step.
 
 export interface PeopleRow {
   pubkey: string;
@@ -59,6 +61,7 @@ export function peopleScreen(
   const space = models.spaceReplica ? models.abilities.replicas[models.spaceReplica] : undefined;
   const canInvite = space?.issue_invitation?.allowed === true;
   const canRevoke = space?.revoke_invitation?.allowed === true;
+  const canAdmit = space?.admit_member?.allowed === true;
   const rows = models.roster.members.map(
     (m): PeopleRow => ({
       pubkey: m.pubkey,
@@ -69,7 +72,9 @@ export function peopleScreen(
       isMe: m.isMe,
     }),
   );
-  const ceremonies = canInvite ? admin.filter((c) => c.step !== "admission_on_relay") : [];
+  // At acceptance_scanned the screen offers its correction and end actions to any key (row 669), so it is listed.
+  const reachable = (c: AdminCeremonyView) => canInvite || canAdmit || c.step === "acceptance_scanned";
+  const ceremonies = admin.filter((c) => c.step !== "admission_on_relay" && reachable(c));
   // Admitted before this phone had their acceptance (on another admin phone): listed as such, never as waiting.
   const spent = (c: AdminCeremonyView) =>
     c.invitationAdmitted && c.step !== "acceptance_scanned" && c.step !== "admission_saved" && c.step !== "admission_on_relay";
@@ -92,7 +97,7 @@ export function peopleScreen(
       revoke: canRevoke && c.invitationId !== null && !c.invitationRevoked && !c.invitationAdmitted && c.step !== "admission_saved",
     }),
   );
-  const tracked = new Set((canInvite ? admin : []).map((c) => c.invitationId).filter((id): id is string => id !== null));
+  const tracked = new Set(admin.filter(reachable).map((c) => c.invitationId).filter((id): id is string => id !== null));
   const seen = new Set<string>();
   const outstanding = canInvite || canRevoke
     ? models.invitations.outstandingInvitations

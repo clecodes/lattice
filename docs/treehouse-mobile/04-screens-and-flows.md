@@ -104,7 +104,8 @@ otherwise the page shows the error with Retry. New thread is not offered anywher
 
 ## Invite ceremony (admin)
 
-Entry: People → Invite. Hidden unless `abilities.replicas[<Space replica>].issue_invitation.allowed`.
+Entry: People → Invite. Hidden unless `abilities.replicas[<Space replica>].issue_invitation.allowed`. A saved
+ceremony of this Space and key (still in the roster) resumes with each action on its own ability (`issue_invitation`, `admit_member`, `revoke_invitation`).
 
 | Step | Screen | Actions |
 |---|---|---|
@@ -115,8 +116,11 @@ Entry: People → Invite. Hidden unless `abilities.replicas[<Space replica>].iss
 | 5 | **Admit** summary: name, level (member) | Admit |
 | 6 | **Done** with the admission's delivery state | Close |
 
-- After step 2 the invitation is a signed op. Cancelling later offers "Revoke invitation".
-- People shows **Invitations in progress** with each ceremony's step and Resume or Revoke.
+- After step 2 the invitation is a signed op. Cancelling later offers "Revoke invitation", or Cancel to a key that
+  cannot revoke. Step 5 always offers Cancel (it signs nothing), beside Paste and Revoke. While the admission is
+  only partly saved (a thread grant is missing) and Admit can still finish it, Cancel says to tap Admit again.
+- People shows **Invitations in progress** with each ceremony's step and Resume or Revoke, to a key that can issue
+  or admit, and a ceremony at step 5 to any key.
 - If the Group has more than 3 threads, step 2 is refused with the reason (invitation scope
   limit) rather than failing at signing.
 - The admin needs the relay between steps 2 and 3: the joiner can only verify an invitation

@@ -580,3 +580,20 @@ test("the public admit smoke never relays", () => {
   for (const banned of [".relay(", "postMessage", "openAppSession"]) assert.ok(!text.includes(banned), `smoke uses ${banned}`);
   assert.ok(text.includes(".advertise()"), "the smoke reads frontiers only");
 });
+
+test("closing the own key settles an open still waiting on the key store, so a reconnect never waits on it", async () => {
+  const { createDemoOwnKey } = await import("../../src/demo/own_key");
+  const counter = countingFetch([{ status: 500, body: {} }]);
+  const origin = "https://lattice-demo-wss.fly.dev";
+  const ownKey = createDemoOwnKey({ origin, deps: {} as never, fetch: counter.fetchImpl });
+  ownKey.custody({ publicKey: () => new Promise<never>(() => undefined) } as never);
+  const group = { routes: [{ url: "wss://lattice-demo-wss.fly.dev/carrier" }] } as never;
+  const opening = ownKey.openGroup({ publicKeyBase64: keyOf(0x11) } as never, group);
+  ownKey.close();
+  let timer!: ReturnType<typeof setTimeout>;
+  const hung = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("still waiting")), 1_000)));
+  await assert.rejects(Promise.race([opening, hung]), /own_key_closed/);
+  clearTimeout(timer);
+  await assert.rejects(ownKey.openGroup({ publicKeyBase64: keyOf(0x11) } as never, group), /own_key_closed/, "nor after");
+  assert.equal(counter.calls.length, 0);
+});
