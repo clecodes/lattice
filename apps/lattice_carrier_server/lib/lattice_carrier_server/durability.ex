@@ -173,8 +173,11 @@ defmodule LatticeCarrierServer.Durability do
     directory = Path.dirname(path)
     prefix = Path.basename(path) <> ".tmp."
 
-    with {:ok, entries} <- File.ls(directory) do
+    # `File.ls/1` skips names it cannot decode and, without a UTF-8 file name
+    # encoding, returns non-ASCII names re-encoded. Compare the raw bytes.
+    with {:ok, entries} <- :file.list_dir_all(directory) do
       entries
+      |> Enum.map(&raw_name/1)
       |> Enum.filter(&String.starts_with?(&1, prefix))
       |> Enum.sort()
       |> Enum.reduce_while(:ok, fn entry, :ok ->
@@ -187,6 +190,16 @@ defmodule LatticeCarrierServer.Durability do
         end
       end)
     end
+  end
+
+  defp raw_name(name) when is_binary(name), do: name
+
+  # A decoded name must encode back; anything else fails the cleanup loudly.
+  defp raw_name(name) do
+    <<bytes::binary>> =
+      :unicode.characters_to_binary(name, :unicode, :file.native_name_encoding())
+
+    bytes
   end
 
   @doc false

@@ -15,7 +15,8 @@ defmodule Lattice.Carrier.Telemetry do
 
   @spec execute(event(), measurements(), metadata()) :: :ok
   def execute(event, measurements, metadata) do
-    if ensure_started?() do
+    # The supervisor outlives a handler table restart, and `execute` needs no table.
+    if Process.whereis(:telemetry_sup) != nil or ensure_started?() do
       :telemetry.execute(event, measurements, metadata)
     end
 
@@ -49,8 +50,12 @@ defmodule Lattice.Carrier.Telemetry do
     end
   end
 
+  # The handler table is registered while telemetry runs, so a running
+  # application is not asked to start again on every event. No result is cached:
+  # a stopped application is started again.
   defp ensure_started? do
-    Code.ensure_loaded?(:telemetry) and
-      match?({:ok, _apps}, Application.ensure_all_started(:telemetry))
+    Process.whereis(:telemetry_handler_table) != nil or
+      (Code.ensure_loaded?(:telemetry) and
+         match?({:ok, _apps}, Application.ensure_all_started(:telemetry)))
   end
 end

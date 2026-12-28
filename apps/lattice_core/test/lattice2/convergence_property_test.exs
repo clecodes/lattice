@@ -10,7 +10,8 @@ defmodule Lattice2.ConvergencePropertyTest do
     b. the authoritative field (`locked?`) was only ever mutated by the holder at
        each honored op's causal position (single-writer authority);
     c. re-running the same action sequence is byte-identical;
-    d. quarantine sets are identical across all realms.
+    d. quarantine sets are identical across all realms, and they, their reasons
+       and the moderator holder match the independent `Lattice.AuthorityOracle`.
 
   Any failing seed must be recorded in docs/lattice_poc_status.md.
   """
@@ -19,7 +20,7 @@ defmodule Lattice2.ConvergencePropertyTest do
 
   @moduletag timeout: 300_000
 
-  alias Lattice.{Authority, Dag, Log, Sim}
+  alias Lattice.{Authority, AuthorityOracle, Dag, Log, Sim}
   alias Lattice.Demo.Thread
 
   @replica "replica:thread:prop"
@@ -54,7 +55,10 @@ defmodule Lattice2.ConvergencePropertyTest do
 
   # --- interpreter ---------------------------------------------------------
 
-  defp base_sim(seed) do
+  defp base_sim(seed), do: seed |> bootstrap() |> Sim.sync_all()
+
+  # The creator and its two grants, before any sync has carried them anywhere.
+  defp bootstrap(seed) do
     sim = Sim.new(Thread, @replica, @realms, seed: seed)
 
     {sim, _g} =
@@ -62,13 +66,22 @@ defmodule Lattice2.ConvergencePropertyTest do
 
     {sim, _} = Sim.grant(sim, "r0", "r1", ops: [:post, :set_title, :join, :leave])
     {sim, _} = Sim.grant(sim, "r0", "r2", ops: [:post, :set_title, :join, :leave])
-    Sim.sync_all(sim)
+    sim
   end
 
-  defp run(actions, seed) do
-    sim = base_sim(seed)
+  defp run(actions, seed), do: actions |> run_authored(seed) |> elem(0)
 
-    {sim, _tick} = Enum.reduce(actions, {sim, 1}, &apply_action/2)
+  # Also every op any realm authored, recorded before sync can move (or lose) it.
+  defp run_authored(actions, seed) do
+    boot = bootstrap(seed)
+    authored = all_ops(boot)
+    sim = Sim.sync_all(boot)
+
+    {sim, _tick, authored} =
+      Enum.reduce(actions, {sim, 1, authored}, fn action, {sim, t, authored} ->
+        {sim, t} = apply_action(action, {sim, t})
+        {sim, t, if(authoring?(action), do: Map.merge(authored, all_ops(sim)), else: authored)}
+      end)
 
     # Full heal + converge.
     sim =
@@ -76,8 +89,15 @@ defmodule Lattice2.ConvergencePropertyTest do
         Enum.reduce(@realms, acc, fn b, acc2 -> if a < b, do: Sim.heal(acc2, a, b), else: acc2 end)
       end)
 
-    Sim.sync_all(sim)
+    {Sim.sync_all(sim), authored}
   end
+
+  defp authoring?({kind, _i, _j}) when kind in [:partition, :heal, :sync], do: false
+  defp authoring?(_action), do: true
+
+  # Author-side union: a realm's own appends are in its log before any sync.
+  defp all_ops(sim),
+    do: Enum.reduce(@realms, %{}, &Map.merge(&2, Log.ops(Sim.log(sim, &1))))
 
   defp apply_action({:post, i, text}, {sim, t}),
     do: {elem(Sim.command(sim, realm(i), :post, [text]), 0), t}
@@ -145,6 +165,188 @@ defmodule Lattice2.ConvergencePropertyTest do
       else: {sim, t}
   end
 
+  # --- independent oracle ----------------------------------------------------
+
+  # AuthorityOracle derives every verdict from the documents without calling engine
+  # code, so a rule the engine gets wrong on every realm alike is still caught.
+  defp assert_oracle(sim, realm) do
+    log = Sim.log(sim, realm)
+    analysis = Authority.analyze(Thread, log)
+
+    result = AuthorityOracle.compare(analysis, AuthorityOracle.judge(Log.ops(log)))
+    assert result == :ok, "realm #{realm}: #{inspect(result)}"
+
+    analysis
+  end
+
+  # One fixed history per oracle rule, through the generated actions.
+  @rule_scripts [
+    premature_succession: [{:heartbeat, 0}, {:sync, 0, 1}, {:succeed, 0}],
+    invalid_capability: [{:heartbeat, 0}, {:sync, 0, 1}, {:succeed, 0}, {:lock, 1}],
+    stale_holder: [{:partition, 0, 1}, {:lock, 0}, {:succeed, 2}],
+    double_transfer: [{:partition, 0, 1}, {:transfer, 2}, {:succeed, 2}],
+    stale_beacon: [{:beacon, 2}, {:beacon, 1}],
+    not_attenuated: [{:lease, 0, 1}, {:lease, 1, 3}],
+    # The third lease both outlives its parent and sits under a refused one.
+    not_attenuated: [{:lease, 0, 1}, {:lease, 0, 2}, {:lease, 0, 3}],
+    # A post citing the refused lease.
+    invalid_capability: [{:lease, 0, 1}, {:lease, 0, 2}, {:post, 0, "x"}],
+    capability_not_visible: [{:partition, 0, 1}, {:lease, 1, 4}, {:post, 1, "x"}],
+    revoked_capability: [{:revoke, 2}, {:sync, 0, 2}, {:post, 2, "x"}],
+    revoked_capability: [{:revoke, 0}, {:post, 0, "x"}],
+    revoked_capability: [{:revoke, 0}, {:transfer, 1}],
+    lease_expired: [{:lease, 1, 1}, {:beacon, 2}, {:sync, 0, 1}, {:post, 1, "x"}],
+    no_capability: [{:lock, 1}],
+    not_holder: [{:succeed, 2}, {:sync, 0, 1}, {:lock, 0}],
+    invalid_parent: [{:lease, 0, 1}, {:lease, 0, 2}, {:lease, 0, 2}],
+    invalid_transfer: [{:transfer, 1}, {:sync, 0, 1}, {:succeed, 0}, {:transfer, 2}]
+  ]
+
+  test "the oracle agrees with the engine on a history that reaches each rule" do
+    for {reason, actions} <- @rule_scripts do
+      sim = run(actions, "s")
+      reasons = sim |> assert_oracle("r0") |> Map.fetch!(:reasons) |> Map.values()
+
+      assert reason in reasons, "#{inspect(actions)} did not reach #{reason}"
+    end
+  end
+
+  # :transfer_not_holder needs the unseen claim to sort before the first transfer,
+  # which depends on op ids and so on the seed: several fixed seeds, each compared.
+  test "the oracle agrees on a return transfer whose first transfer lost to a claim" do
+    actions = [{:transfer, 2}, {:sync, 0, 2}, {:transfer, 0}, {:succeed, 0}]
+
+    reached =
+      for seed <- ~w(a b c d e f g h), reduce: MapSet.new() do
+        reached ->
+          analysis = actions |> run(seed) |> assert_oracle("r0")
+          Enum.into(Map.values(analysis.reasons), reached)
+      end
+
+    assert :transfer_not_holder in reached, inspect(reached)
+  end
+
+  # Hand-built histories (plain maps, made-up ids) pin the oracle to the ADR text
+  # without the engine. Root "A" creates the replica; "B" is the policy successor.
+  defp hand_delegation(id, who) do
+    %{
+      id: id,
+      issuer: who,
+      audience: who,
+      parent_id: nil,
+      ops: MapSet.new([:lock, :unlock]),
+      roles: MapSet.new([:moderator]),
+      live: false,
+      expires_epoch: nil
+    }
+  end
+
+  defp hand_op(id, author, deps, kind, body, cap \\ nil),
+    do: {id, %{id: id, author: author, deps: deps, kind: kind, body: body, cap: cap}}
+
+  defp hand_genesis do
+    policies = %{moderator: %{successor: "B", dormant_ticks: 2}}
+    hand_op("g", "A", [], :authority, {:genesis, hand_delegation("root", "A"), policies})
+  end
+
+  defp hand_claim(id, deps, tick) do
+    body = {:succeed, :moderator, hand_delegation("claim", "B"), tick}
+    hand_op(id, "B", deps, :authority, body)
+  end
+
+  test "oracle, ADR 0003: a returning holder's unseen command is stale" do
+    history =
+      Map.new([
+        hand_genesis(),
+        hand_claim("s", ["g"], 2),
+        hand_op("unseen", "A", ["g"], :command, {:lock, []}, "root"),
+        hand_op("later", "A", ["s", "unseen"], :command, {:unlock, []}, "root")
+      ])
+
+    assert AuthorityOracle.judge(history) == %{
+             faults: %{
+               "unseen" => MapSet.new([:stale_holder]),
+               "later" => MapSet.new([:not_holder])
+             },
+             holder: "B"
+           }
+  end
+
+  test "oracle, ADR 0004: a premature claim is refused and a later one honored" do
+    history =
+      Map.new([
+        hand_genesis(),
+        hand_claim("early", ["g"], 1),
+        hand_op("refused", "B", ["early"], :command, {:lock, []}, "claim"),
+        hand_claim("due", ["refused"], 2),
+        hand_op("held", "B", ["due"], :command, {:lock, []}, "claim")
+      ])
+
+    assert AuthorityOracle.judge(history) == %{
+             faults: %{
+               "early" => MapSet.new([:premature_succession]),
+               "refused" => MapSet.new([:invalid_capability, :not_holder])
+             },
+             holder: "B"
+           }
+  end
+
+  # A broken chain is named on the op that introduces the delegation. A command
+  # citing it introduces nothing, so it may only report the cap as unusable.
+  test "oracle: grant-level reasons stay off commands that cite a broken chain" do
+    delegation = fn id, parent_id, lease ->
+      %{hand_delegation(id, "A") | ops: MapSet.new([:post]), parent_id: parent_id}
+      |> Map.put(:expires_epoch, lease)
+    end
+
+    grant = fn id, deps, d -> hand_op(id, "A", deps, :authority, {:grant, d}) end
+    post = fn id, deps, cap -> hand_op(id, "A", deps, :command, {:post, ["x"]}, cap) end
+
+    history =
+      Map.new([
+        hand_genesis(),
+        grant.("lease", ["g"], delegation.("short", nil, 1)),
+        grant.("outlives", ["lease"], delegation.("long", "short", 2)),
+        grant.("under", ["outlives"], delegation.("child", "long", 2)),
+        post.("by_outlives", ["under"], "long"),
+        post.("by_under", ["by_outlives"], "child")
+      ])
+
+    assert AuthorityOracle.judge(history).faults == %{
+             "outlives" => MapSet.new([:not_attenuated]),
+             "under" => MapSet.new([:invalid_parent]),
+             "by_outlives" => MapSet.new([:invalid_capability]),
+             "by_under" => MapSet.new([:invalid_capability])
+           }
+  end
+
+  # compare/2 is what turns a disagreement into a failure, so each kind must show.
+  test "the comparison reports each way an analysis can differ from the verdicts" do
+    verdicts = %{faults: %{"x" => MapSet.new([:not_holder])}, holder: "A"}
+
+    analysis = %{
+      reasons: %{"x" => :not_holder},
+      quarantine: MapSet.new(["x"]),
+      holders: %{moderator: "A"}
+    }
+
+    assert AuthorityOracle.compare(analysis, verdicts) == :ok
+
+    for {changed, differs, unexplained} <- [
+          {%{reasons: %{}}, [:reasons_for], []},
+          {%{reasons: %{"x" => :not_holder, "y" => :not_holder}}, [:reasons_for],
+           [{"y", :not_holder, []}]},
+          {%{quarantine: MapSet.new()}, [:quarantine], []},
+          {%{holders: %{moderator: "B"}}, [:holder], []},
+          {%{reasons: %{"x" => :stale_holder}}, [], [{"x", :stale_holder, [:not_holder]}]}
+        ] do
+      assert {:mismatch, differences, ^unexplained} =
+               AuthorityOracle.compare(Map.merge(analysis, changed), verdicts)
+
+      assert Keyword.keys(differences) == differs, inspect(changed)
+    end
+  end
+
   # --- properties ----------------------------------------------------------
 
   property "a+d: all realms converge to equal state and identical quarantine sets after heal+sync" do
@@ -153,12 +355,18 @@ defmodule Lattice2.ConvergencePropertyTest do
             seed <- string(:alphanumeric, min_length: 1, max_length: 6),
             max_runs: 500
           ) do
-      sim = run(actions, seed)
+      {sim, authored} = run_authored(actions, seed)
+      ids = authored |> Map.keys() |> MapSet.new()
+
+      # The oracle judges a realm's own log, so first hold that log to what was authored.
+      for r <- @realms, do: assert(Log.op_ids(Sim.log(sim, r)) == ids, "realm #{r}")
+
       states = Enum.map(@realms, &Sim.state(sim, &1))
       quarantines = Enum.map(@realms, &Sim.authority(sim, &1).quarantine)
 
       assert states |> Enum.uniq() |> length() == 1, "states diverged: #{inspect(states)}"
       assert quarantines |> Enum.uniq() |> length() == 1, "quarantine sets diverged"
+      Enum.each(@realms, &assert_oracle(sim, &1))
     end
   end
 

@@ -123,6 +123,43 @@ defmodule LatticeCarrierServer.RuntimeIsolationTest do
   end
 
   @tag :tmp_dir
+  test "a relay log that would not re-serialize to its own bytes fails preflight", %{
+    tmp_dir: tmp_dir
+  } do
+    alpha = instance_fixture(tmp_dir, "drift-alpha")
+    beta = instance_fixture(tmp_dir, "drift-beta")
+
+    padded =
+      Op.new(beta.relay_identity, beta.replica, [beta.base.id], :command, {
+        :post,
+        String.duplicate("compressible ", 200)
+      })
+
+    log = beta.replica |> Log.new() |> Log.append!(beta.base) |> Log.append!(padded)
+    bytes = :erlang.term_to_binary({:lattice_log_dump_v1, log}, [:compressed])
+    refute bytes == Log.dump_bytes(log)
+    File.write!(beta.log_path, bytes)
+    inode = File.stat!(beta.log_path).inode
+
+    manifest =
+      write_manifest(tmp_dir, %{"version" => 1, "instances" => [alpha.entry, beta.entry]})
+
+    assert {:error, {:disk_encoding_drift, {:instance, 2}}} = Runtime.prepare(manifest)
+    # Refused before the rehearsal, which replaces the file.
+    assert File.read!(beta.log_path) == bytes
+    assert File.stat!(beta.log_path).inode == inode
+
+    # A read-only instance never compares bytes, so the same file still prepares.
+    read_only =
+      write_manifest(tmp_dir, %{
+        "version" => 1,
+        "instances" => [alpha.entry, Map.delete(beta.entry, "relay_realms")]
+      })
+
+    assert {:ok, _children} = Runtime.prepare(read_only)
+  end
+
+  @tag :tmp_dir
   test "one exhausted instance does not restart a healthy sibling", %{tmp_dir: tmp_dir} do
     alpha = instance_fixture(tmp_dir, "restart-alpha")
     beta = instance_fixture(tmp_dir, "restart-beta")
