@@ -361,7 +361,9 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   ceremony's step: the next Invite ceremony queues behind that instead.
 - **The rule for an operation.** Take the lease at the start, ask `lease.live` after every await, never read "the current
   one" again. A screen that keeps something of its own keys it by the lease number (the join request, for one).
-- **Lifecycle** reaches the session the current lease opened last, before Open installs it too.
+- **Lifecycle** reaches the session the current lease opened last, before Open installs it too, but only once the connect
+  has finished, and never behind a problem screen.
+- **One session at a time.** Opening another one in the same lease (a replacement offer, a re-sync) lets the last one go.
 
 ### As built at M2.1 and M2.2 (row 624)
 

@@ -310,22 +310,32 @@ test("the lifecycle reaches the session opened last, before Open installs it too
     lease = held;
     // resume opens the saved Group's session before the connect has returned
     await held.open(async () => t.fakeApp("saved"));
+    emit("active");
+    emit("background");
     await settle();
-    assert.deepEqual(t.log, [], "left online while resume still uses it");
+    assert.deepEqual(t.log, [], "left alone while resume still uses it");
     return t.connected({ stage: "joining", joiner });
   });
   await settle();
   assert.deepEqual(t.log, ["saved:background"]);
   await lease.open(async () => t.fakeApp("replacement")); // a replacement offer opened a new session
   await settle();
-  assert.deepEqual(t.log, ["saved:background", "replacement:background"]);
+  assert.deepEqual(t.log, ["saved:background", "saved:closing", "saved:closed", "replacement:background"]);
   emit("active");
   await settle();
-  assert.deepEqual(t.log.slice(2), ["replacement:foreground"]);
+  assert.deepEqual(t.log.slice(4), ["replacement:foreground"]);
   await owner.end();
   t.log.length = 0;
   emit("background");
   await settle();
   assert.deepEqual(t.log, [], "nothing is open after the lease ended");
+  // A problem screen (the key could not be read once the session was open): coming back never takes it online.
+  await owner.connect(async (held) => {
+    await held.open(async () => t.fakeApp("problem"));
+    return t.connected({ stage: "key_mismatch" });
+  });
+  emit("active");
+  await settle();
+  assert.deepEqual(t.log, []);
   binding();
 });

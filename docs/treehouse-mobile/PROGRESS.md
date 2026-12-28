@@ -208,8 +208,9 @@ Newest first.
 ### 2026-12-28 · fix(mobile): a replaced re-sync, a stalled key read and a background resume (session step 3 review)
 
 - A re-sync that finishes in the same turn as a reconnect installs nothing. Closing the demo's own key settles an open still
-  waiting on the key store or the admission, so a reconnect never waits on either. A session opened during a connect is
-  stopped for the background only once the connect has finished, as before the owner. The error line of a failed connect
+  waiting on the key store or the admission, so a reconnect never waits on either. The app going to the background or coming
+  back reaches a session only once its connect has finished, and never one behind a problem screen, as before the owner. A
+  replaced session is let go once closed. The error line of a failed connect
   goes when the app comes back and connects again.
 - Tests: one case each for the first three, all failing before the fixes; the error line has none. Two tests that matched the
   provider's source text now check the owner instead. Known, as before: a finished demo Start leaves its replica handle open;

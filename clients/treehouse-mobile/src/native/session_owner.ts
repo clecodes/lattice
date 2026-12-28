@@ -117,13 +117,22 @@ async function allClosed(closes: readonly Promise<unknown>[]): Promise<void> {
 
 class OwnedLease implements Lease {
   live = true;
-  /** The session opened last, for the lifecycle. */
+  /** The session opened last. */
   newest: AppSession | null = null;
   connected: Connected | null = null;
+
+  /**
+   * What the lifecycle reaches: nothing until the connect has finished, since the join ceremony's resume still uses its
+   * session, nor when it ended on a problem screen with neither a Group nor a join ceremony.
+   */
+  get target(): AppSession | null {
+    return this.connected?.app || this.connected?.joiner ? this.newest : null;
+  }
   /** The earlier leases' drain, until this lease has waited for it. */
   before: Promise<void> | null;
   private readonly parts: { close(): unknown }[] = [];
   private readonly sessions = new Set<Promise<AppSession>>();
+  private readonly kept = new Map<AppSession, Promise<AppSession>>();
 
   constructor(
     readonly number: number,
@@ -158,10 +167,25 @@ class OwnedLease implements Lease {
       await app.close().catch(() => undefined);
       throw new LeaseEnded();
     }
+    // A lease has one session at a time: a replacement offer or a re-sync closed the one before, which is let go here.
+    this.release(this.newest);
     this.newest = app;
+    this.kept.set(app, opening);
     // One opened during the connect is reported when that has finished: the join ceremony's resume may still use it.
     if (this.connected) this.opened();
     return app;
+  }
+
+  /** Lets a replaced session go once it has closed. One that cannot close stays, for the drain to close and report. */
+  private release(app: AppSession | null): void {
+    if (!app) return;
+    app.close().then(
+      () => {
+        this.sessions.delete(this.kept.get(app)!);
+        this.kept.delete(app);
+      },
+      () => undefined,
+    );
   }
 
   /** Dead at once; resolves when all it holds has closed, and the earlier leases' drain if it never waited for that. */
@@ -271,7 +295,7 @@ export function createSessionOwner(opts: SessionOwnerOptions): SessionOwner {
           ...(connected.stage === "key_unavailable" && connected.detail ? { error: connected.detail } : {}),
           loading: false,
         });
-        if (lease.newest) opts.opened();
+        if (lease.target) opts.opened();
       } catch (error) {
         // The failed connect keeps nothing: what its builder had made is closed, and the next connect waits for that.
         if (lease.live) endCurrent({ loading: false, failed: true, error: errorText(error) });
@@ -308,8 +332,8 @@ export function createSessionOwner(opts: SessionOwnerOptions): SessionOwner {
     },
     setError: (text) => publish({ error: text }),
     target: {
-      foreground: async () => current?.newest?.session.foreground(),
-      background: async () => current?.newest?.session.background(),
+      foreground: async () => current?.target?.session.foreground(),
+      background: async () => current?.target?.session.background(),
     },
     end() {
       endCurrent({ loading: false });
