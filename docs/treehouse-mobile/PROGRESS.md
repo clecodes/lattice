@@ -209,10 +209,13 @@ Newest first.
 
 - The ceremony no longer keeps or closes a session. It asks for the lease's one session at each use, so a step after a re-sync
   runs on the fresh session instead of the closed one. The lease gets `replace` (close, then open) and `closeSession` (a left
-  Group). Design: 03, One owner, one lease.
+  Group), and opens, replacements and closes in one lease take turns. Design: 03, One owner, one lease.
+- Review round 1: a ceremony whose lease ended writes nothing more, so leaving an unjoined Group cannot finish on a session
+  that is gone. A replica file whose close failed keeps its handle, so the next close tries it again instead of reporting
+  success.
 - Tests: the lease closes before it opens, keeps a session that cannot close, and opens nothing when it ended meanwhile; the
   ceremony follows a re-synced session and closes neither. The phone harnesses now own their sessions, as the app does.
-- Run: `npm run typecheck` clean; the Core suite, 718 of 718 passed. Not run: Simulator. Tier: Core.
+- Run: `npm run typecheck` clean; the Core suite, 719 of 719 passed. Not run: Simulator. Tier: Core.
 
 ### 2026-12-28 · fix(mobile): a replaced re-sync, a stalled key read and a background resume (session step 3 review)
 

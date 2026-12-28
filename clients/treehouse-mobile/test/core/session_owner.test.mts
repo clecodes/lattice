@@ -210,6 +210,7 @@ test("a re-sync installs the fresh session, and one that is superseded or stale 
   });
   await u.owner.connect(u.opens(b));
   const resync = u.owner.resync(b);
+  await settle();
   const next = u.owner.connect(async (lease) => {
     u.log.push("c:building");
     return u.opens(u.fakeApp("c"))(lease);
@@ -315,6 +316,19 @@ test("a lease closes its session before it opens another, and what borrows it se
   await t.owner.end();
   assert.equal(lease.session, null);
   await assert.rejects(lease.replace(async () => assert.fail("opened on an ended lease")), t.LeaseEnded);
+
+  // Two at once take turns, and a close asked for meanwhile leaves nothing open.
+  const w = await setup();
+  const first = gate();
+  await w.owner.connect(async (held) => ((lease = held), w.opens(w.fakeApp("a"))(held)));
+  const one = lease.replace(async () => (w.log.push("b:opening"), await first.wait, w.fakeApp("b")));
+  const two = lease.replace(async () => (w.log.push("c:opening"), w.fakeApp("c")));
+  const left = lease.closeSession();
+  await settle();
+  first.open();
+  await Promise.all([one, two, left]);
+  assert.deepEqual(w.log, ["a:closing", "a:closed", "b:opening", "b:closing", "b:closed", "c:opening", "c:closing", "c:closed"]);
+  assert.equal(lease.session, null);
 
   // One that cannot close may still hold its file: nothing opens beside it, and the end of the lease reports it.
   const u = await setup();

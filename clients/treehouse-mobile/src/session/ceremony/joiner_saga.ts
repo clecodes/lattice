@@ -255,7 +255,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   /** Saves the joiner record at `next` (with `extra`), durable before the caller returns anything. */
   async function save(next: JoinerStep, extra: Partial<CeremonyRecord> = {}): Promise<CeremonyRefusal | null> {
     if (publicKey === null) return "identity_unavailable";
-    if (discarded) return "not_open";
+    if (closed || discarded) return "not_open";
     if (otherKeyBound()) return "identity_mismatch";
     // A Group saved here with no joiner record (a finished demo start, row 641 review round 4) is never demoted to an
     // unfinished ceremony: the record would send the next launch to onboarding over it, or replace it.
@@ -279,7 +279,8 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   async function openSaved(): Promise<Outcome<TreehouseSession, CeremonyRefusal>> {
     const saved = record();
     // While a discard is unfinished nothing opens: the Group write below would bring the left Group back.
-    if (!saved?.offer || discarding()) return refuse("not_open");
+    // A closed ceremony writes and opens nothing: the connect that replaced it has its own.
+    if (closed || !saved?.offer || discarding()) return refuse("not_open");
     const { group } = readOffer(saved.offer);
     if (JSON.stringify(local.group()) !== JSON.stringify(group)) {
       try {
@@ -574,17 +575,19 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
           if (!discardable()) return refuse("not_open");
           // An open that throws has read nothing, so nothing is judged and the discard waits for the next press. A
           // store that cannot open is not this case: its session opens with history_invalid and holds nothing.
-          let opened: Outcome<TreehouseSession, CeremonyRefusal>;
+          let saved: Outcome<TreehouseSession, CeremonyRefusal>;
           try {
-            opened = await openSaved();
+            saved = await openSaved();
           } catch {
             return refuse("storage_failed");
           }
-          if (!opened.ok) return opened;
+          if (!saved.ok) return saved;
+          const opened = saved;
           // Refused on what is held already, before anything dials or changes; asked again after the pull, and
           // once more next to the write, since the feed may deliver an admission while the fresh store is opened.
           const stopped = (): Outcome<null, CeremonyRefusal> | null => {
-            if (!discardable()) return refuse("not_open");
+            // Judged on the session it was asked over: one that is gone says nothing about what it held.
+            if (borrowed() !== opened.value || !discardable()) return refuse("not_open");
             discardBlocked = ports.unsentCount() > 0;
             return discardBlocked ? refuse("not_open") : null;
           };

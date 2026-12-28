@@ -82,16 +82,21 @@ export async function startOwnKeyJoiner(env: Pick<DemoCeremonyEnv, "admitOrigin"
   const seed = slotSeed(slot);
   const custody = ownKey.custody(keychainCustody(new MemoryKeyStore(), { random: () => Uint8Array.from(seed) }));
   let app: AppSession | null = null;
+  let opening: Promise<unknown> = Promise.resolve();
   const ceremony = createJoinerCeremony({
     custody,
     local,
     now: () => Date.now(),
-    async openGroup(group) {
-      const identity = custody.identity(group.localRealm);
-      if (!identity) throw new Error("identity_unavailable");
-      if (app) await app.close();
-      app = await ownKey.openGroup(identity, group);
-      return app.session;
+    openGroup(group) {
+      const open = (async () => {
+        const identity = custody.identity(group.localRealm);
+        if (!identity) throw new Error("identity_unavailable");
+        if (app) await app.close();
+        app = await ownKey.openGroup(identity, group);
+        return app.session;
+      })();
+      opening = open.catch(() => undefined);
+      return open;
     },
     groupSession: () => app?.session ?? null,
     closeGroup: async () => assert.fail("no discard in this environment"),
@@ -102,6 +107,7 @@ export async function startOwnKeyJoiner(env: Pick<DemoCeremonyEnv, "admitOrigin"
   await ceremony.resume();
   const closePhone = async () => {
     await ceremony.close();
+    await opening;
     await app?.close();
   };
   const close = async () => {

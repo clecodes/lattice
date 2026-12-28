@@ -157,7 +157,19 @@ class OwnedLease implements Lease {
     return part;
   }
 
-  async open(run: () => Promise<AppSession>): Promise<AppSession> {
+  /** Opens, replacements and closes run one after another, so no two of them hold one replica file. */
+  private turn: Promise<unknown> = Promise.resolve();
+  private inTurn<T>(run: () => Promise<T>): Promise<T> {
+    const result = this.turn.then(run);
+    this.turn = result.catch(() => undefined);
+    return result;
+  }
+
+  open(run: () => Promise<AppSession>): Promise<AppSession> {
+    return this.inTurn(() => this.opens(run));
+  }
+
+  private async opens(run: () => Promise<AppSession>): Promise<AppSession> {
     if (!this.live) throw new LeaseEnded();
     const opening = (async () => run())();
     this.sessions.add(opening);
@@ -186,26 +198,35 @@ class OwnedLease implements Lease {
     return this.live ? this.newest : null;
   }
 
-  async replace(run: () => Promise<AppSession>): Promise<AppSession> {
-    await this.closeSession();
-    return this.open(run);
+  replace(run: () => Promise<AppSession>): Promise<AppSession> {
+    return this.inTurn(async () => {
+      await this.closeNewest();
+      return this.opens(run);
+    });
   }
 
-  async closeSession(): Promise<void> {
+  closeSession(): Promise<void> {
+    return this.inTurn(() => this.closeNewest());
+  }
+
+  private async closeNewest(): Promise<void> {
     const app = this.newest;
-    this.release(app);
-    await app?.close();
-    if (this.newest === app) this.newest = null;
+    if (!app) return;
+    await app.close();
+    this.forget(app);
+    this.newest = null;
+  }
+
+  private forget(app: AppSession): void {
+    this.sessions.delete(this.kept.get(app)!);
+    this.kept.delete(app);
   }
 
   /** Lets a replaced session go once it has closed. One that cannot close stays, for the drain to close and report. */
   release(app: AppSession | null): void {
     if (!app) return;
     app.close().then(
-      () => {
-        this.sessions.delete(this.kept.get(app)!);
-        this.kept.delete(app);
-      },
+      () => this.forget(app),
       () => undefined,
     );
   }
