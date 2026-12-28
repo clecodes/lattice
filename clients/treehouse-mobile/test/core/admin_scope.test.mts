@@ -307,11 +307,21 @@ test("Cancel waits while an admission is partly saved, unless Admit can no longe
     assert.deepEqual(u.admin.state(), []);
   }
 
+  // A repeat that adds a grant while another Thread ends made progress: Cancel still waits.
+  const { t: v, invitationId: moved } = await ready();
+  hold(v, moved, ["g1"]);
+  admitWith(v, () => {
+    hold(v, moved, ["g2"]);
+    return refuse("storage_failed");
+  });
+  assert.deepEqual(await v.admin.admit(v.recipient), { ok: false, reason: "storage_failed" });
+  assert.deepEqual(await v.admin.cancel(v.recipient), { ok: false, reason: "admission_incomplete" });
+
   // A key that may no longer admit is shown no Admit button, so Cancel is not held back.
   const demoted = await partly();
   // Refused first, then demoted: the line naming the Admit button goes with it.
   assert.deepEqual(await demoted.admin.cancel(demoted.recipient), { ok: false, reason: "admission_incomplete" });
-  demoted.s.set({ admitters: [], threads: ["moved"] });
+  demoted.s.set({ admitters: [] });
   assert.equal(demoted.admin.state()[0]!.refusal, null);
   assert.deepEqual(await demoted.admin.cancel(demoted.recipient), { ok: true, value: { revokeOffered: false } });
 

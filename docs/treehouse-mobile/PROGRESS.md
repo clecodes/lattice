@@ -205,6 +205,13 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-28 · fix(mobile): row 669 judge a repeated Admit by the grants it added
+
+- Whether a repeated Admit got further is judged by grant ids, not their number, and the line naming Admit goes when
+  this key loses `admit_member`. It can stay after the last thread still missing a grant ends, until the next change.
+- Two cases added to `admin_scope.test.mts`, both failing before the fix. The core suite result is in the pull request. Not run: a
+  Simulator or a device. Evidence tier: Core.
+
 ### 2026-12-28 · fix(mobile): row 669 keep a partly saved admission until Admit finishes it
 
 - Cancel at the saved Admit step now refuses `admission_incomplete` while the admit is held and a thread grant is

@@ -247,6 +247,12 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         .join("|"),
     () => publish(),
   );
+  // Losing or gaining admit_member (a handover, an ended Group) changes whether a partly saved admission is
+  // still finishable here, so its line goes with the Admit button (row 669).
+  const unsubscribeAdmit = session.subscribe(
+    (m) => (m.group ? m.abilities.replicas[m.group.replica]?.admit_member?.allowed === true : false),
+    () => publish(),
+  );
   const unsubscribeScope = session.subscribe(
     (m) => `${m.group?.replica ?? ""}|${m.roster.members.map((r) => `${r.isMe ? "*" : ""}${r.pubkey}`).join(",")}`,
     () => publish(),
@@ -383,6 +389,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         unsubscribeThreads();
         unsubscribeGrants();
         unsubscribeScope();
+        unsubscribeAdmit();
         listeners.clear();
       }
       // Every queued step after the running one refuses at once, so this settles when that one finishes.
@@ -562,11 +569,12 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
           const key = `${scopeKey(sc)}|${recipient}`;
           // The Admit that first saved a part never unlocks Cancel; only a later one that adds nothing does, also
           // when it throws or answers ok.
-          const before = partlyAdmitted(sc, rec) ? session.admissionFacts(recipient, rec.invitationId)!.grantIds.length : null;
+          const before = partlyAdmitted(sc, rec) ? new Set(session.admissionFacts(recipient, rec.invitationId)!.grantIds) : null;
           if (before === null) admitStuck.delete(key);
           else admitStuck.add(key);
           const authored = await session.admitAndGrant(rec.acceptance);
-          if (before !== null && (session.admissionFacts(recipient, rec.invitationId)?.grantIds.length ?? 0) > before) admitStuck.delete(key);
+          // By id, not by count: a Thread that ended meanwhile takes its grant out of the facts.
+          if (before !== null && session.admissionFacts(recipient, rec.invitationId)?.grantIds.some((id) => !before.has(id))) admitStuck.delete(key);
           if (!authored.ok) {
             // Stale or revoked since the offer went out: nothing was signed, and the ceremony is freed.
             if (DEAD_INVITATION.has(authored.reason)) {
