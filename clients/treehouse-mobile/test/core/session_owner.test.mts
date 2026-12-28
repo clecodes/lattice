@@ -336,6 +336,6 @@ test("the lifecycle reaches the session opened last, before Open installs it too
   });
   emit("active");
   await settle();
-  assert.deepEqual(t.log, []);
+  assert.deepEqual(t.log, ["problem:closing", "problem:closed"], "nor is it left open behind the screen");
   binding();
 });

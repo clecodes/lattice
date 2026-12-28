@@ -177,7 +177,7 @@ class OwnedLease implements Lease {
   }
 
   /** Lets a replaced session go once it has closed. One that cannot close stays, for the drain to close and report. */
-  private release(app: AppSession | null): void {
+  release(app: AppSession | null): void {
     if (!app) return;
     app.close().then(
       () => {
@@ -259,6 +259,8 @@ export function createSessionOwner(opts: SessionOwnerOptions): SessionOwner {
     if (state.admin) adminDrained = state.admin.close();
     const admin = lease.connected?.openAdmin?.(app, adminDrained) ?? null;
     if (admin) void admin.resume();
+    // The replaced session is not kept here either.
+    if (lease.connected) lease.connected = { ...lease.connected, app };
     return { app, admin, ...opts.describe(app) };
   };
 
@@ -296,6 +298,9 @@ export function createSessionOwner(opts: SessionOwnerOptions): SessionOwner {
           loading: false,
         });
         if (lease.target) opts.opened();
+        // A problem screen (the key could not be read once the session was open): nothing shows that session, so its
+        // feed and its file are not kept behind it.
+        else lease.release(lease.newest);
       } catch (error) {
         // The failed connect keeps nothing: what its builder had made is closed, and the next connect waits for that.
         if (lease.live) endCurrent({ loading: false, failed: true, error: errorText(error) });
