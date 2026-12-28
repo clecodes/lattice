@@ -413,6 +413,74 @@ defmodule LatticeCarrierServer.DurabilityTest do
     assert Bitwise.band(File.lstat!(temp_path).mode, 0o777) == 0o600
   end
 
+  # A VM without a UTF-8 file name encoding lists a non-ASCII name re-encoded.
+  @tag :tmp_dir
+  test "a latin1 file name VM still removes a non-ASCII log's temp files", %{tmp_dir: tmp_dir} do
+    path = Path.join(tmp_dir, "\u00e9.log")
+    orphan = path <> ".tmp.x"
+    File.write!(path, "live")
+    File.write!(orphan, "orphan")
+    paths = Enum.flat_map(:code.get_path(), &[~c"-pa", &1])
+    {:ok, peer, _node} = :peer.start_link(%{connection: :standard_io, args: [~c"+fnl" | paths]})
+
+    try do
+      assert :peer.call(peer, :file, :native_name_encoding, []) == :latin1
+      assert :ok = :peer.call(peer, Durability, :cleanup_orphaned_temps, [path])
+    after
+      :peer.stop(peer)
+    end
+
+    refute File.exists?(orphan)
+    assert File.read!(path) == "live"
+  end
+
+  # Only Linux file systems accept a name that is not UTF-8.
+  # The parent directory shape is a regression guard: `File.ls/1` took the raw
+  # directory path too. Only the log name shape fails without the raw listing.
+  if match?({:unix, :linux}, :os.type()) do
+    for {shape, directory, base} <- [
+          {"log name", "plain", <<"m", 0xFF, ".log">>},
+          {"parent directory", <<"d", 0xFF>>, "matter.log"}
+        ],
+        mode <- [0o700, 0o755] do
+      @tag :tmp_dir
+      test "a #{shape} that is not UTF-8 is cleaned, mode #{mode}", %{
+        tmp_dir: tmp_dir
+      } do
+        directory = Path.join(tmp_dir, unquote(directory))
+        File.mkdir!(directory)
+        # ExUnit's own tmp_dir removal skips raw names.
+        on_exit(fn -> remove_raw_directory(directory) end)
+        File.chmod!(directory, unquote(mode))
+        path = Path.join(directory, unquote(base))
+        File.write!(path, "live")
+
+        orphan = path <> ".tmp.x"
+        File.write!(orphan, "orphan")
+        assert :ok = Durability.cleanup_orphaned_temps(path)
+        assert {:error, :enoent} = File.lstat(orphan)
+        assert File.read!(path) == "live"
+
+        # A parent others can read uses the system `mktemp`, which may refuse a
+        # raw name; then the write is refused too.
+        if unquote(mode) == 0o700 do
+          assert {:ok, temp_path} = Durability.secure_temp(path)
+          assert String.starts_with?(temp_path, path <> ".tmp.")
+          assert :ok = Durability.cleanup_orphaned_temps(path)
+          assert {:error, :enoent} = File.lstat(temp_path)
+          assert :ok = Durability.rehearse_target(Durability.Posix, path)
+        end
+      end
+    end
+
+    defp remove_raw_directory(directory) do
+      with {:ok, entries} <- :file.list_dir_all(directory) do
+        Enum.each(entries, &File.rm(Path.join(directory, IO.chardata_to_string(&1))))
+        File.rmdir(directory)
+      end
+    end
+  end
+
   @tag :tmp_dir
   test "a group or world writable directory is refused", %{tmp_dir: tmp_dir} do
     File.chmod!(tmp_dir, 0o770)
