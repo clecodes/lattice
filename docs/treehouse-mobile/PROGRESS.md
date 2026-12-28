@@ -214,6 +214,45 @@ Newest first.
 - Ran: `npm ci` (exit 0), `npm ls node-forge` (1.5.0 at both paths), `npm audit` (no `node-forge`; the three
   moderate `minimatch` findings remain, already accepted). Tier: Core (lockfile only); no simulator or device run.
 
+### 2026-12-27 · test(mobile): shared-close let a rejected open reach its assertions
+
+- The test for a database opener that throws now watches the open it starts, so a rejected open fails on the opener
+  count instead of ending the test early. No source change.
+- `app_session.test.mts` 38 of 38, `npm run typecheck` clean, `npm run export:fence` ok.
+- Tier: Core (Node). Simulator and device not run.
+
+### 2026-12-27 · fix(mobile): shared-close keep every held open closed, and open the replica file once
+
+- After `AppSession.close()` a held `session.open` also rejects with `session_closed`. An app session calls its
+  database opener once. Its session and its sync setting use the `LocalStore` the open started with.
+- `app_session.test.mts`: one test rewritten and two added. Before the change 35 pass, 3 fail; then 38 pass.
+- `npm run typecheck` clean. `npm run test:core` 710 of 710. An earlier run of this change was 709 of 710: a relay
+  restart test in `demo_own_key.test.mts` failed, and that file alone then passed 4 of 4.
+  `MIX_ENV=test mix compile --warnings-as-errors` exit 0. `npm run export:fence` not run.
+- Tier: Core (Node). Simulator and device not run.
+
+### 2026-12-27 · fix(mobile): shared-close hold the file before the drain starts, and keep a closed session closed
+
+- The shared close is recorded before its drain starts, against the `LocalStore` the session was opened with.
+  After `AppSession.close()`, `session.open()` refuses with `session_closed`.
+- Four tests in `app_session.test.mts`. Before the fix three failed (33 pass, 3 fail); the fourth, which holds the
+  replica handle's close, failed when the store close was not awaited. Then 36 pass.
+- `npm run typecheck` clean. `npm run test:core` 707 of 708: the one failure was the local relay of another test
+  answering `unavailable` while starting; that file alone then passed 36 of 36.
+  `MIX_ENV=test mix compile --warnings-as-errors` exit 0. `npm run export:fence` not run.
+- Tier: Core (Node). Simulator and device not run.
+
+### 2026-12-26 · fix(mobile): shared-close one close drain per app session, and the next open waits for it
+
+- Calls to `AppSession.close()` share one close (session, then replica store) until it fails; a failed one can be
+  run again. `openAppSession` of a replica file whose close has started opens it only once that close has settled.
+  Only `app_session.ts` changed in the source.
+- Three tests in `app_session.test.mts`, all three failing before the fix (29 pass, 3 fail), then 32 pass.
+  `npm run typecheck` clean, `npm run test:core` 704 of 704, `npm run export:fence` ok,
+  `MIX_ENV=test mix compile --warnings-as-errors` exit 0. Covered: closing one app session, and an open that
+  follows a started close.
+- Tier: Core (Node). Simulator and device not run.
+
 ### 2026-12-25 · perf(shell-kit): an idle route sync reads the relay id list once
 
 - `syncRoute` read the relay's whole id list three times and pulled once even with nothing new. It now reuses the
