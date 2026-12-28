@@ -181,20 +181,41 @@ export async function launchJoiner(disks: PhoneDisks, seed: Uint8Array, fault = 
   const custody = keychainCustody(keys, { random: () => Uint8Array.from(seed) });
   const local = faultyLocal(disks.local, fault);
   const replicas = faultyReplicas(disks.replicas, fault);
+  // The phone owns the session, as the session owner's lease does in the app.
+  let held: TreehouseSession | null = null;
+  let opening: Promise<unknown> = Promise.resolve();
+  const closeGroup = async () => {
+    await held?.close();
+    held = null;
+  };
   const ceremony = createJoinerCeremony({
     custody,
     local,
     now: () => Date.now(),
     async openGroup(group: SavedGroup) {
-      return (await openSession({ custody, local, replicas, localRealm: group.localRealm, routes: group.routes })).session;
+      await closeGroup();
+      const open = openSession({ custody, local, replicas, localRealm: group.localRealm, routes: group.routes });
+      opening = open.catch(() => undefined);
+      return (held = (await open).session);
     },
+    groupSession: () => held,
+    closeGroup,
     // Memory disks have no store epochs: a discard is tested over real files (join_discard.test.mts).
     freshStoreEpoch: async () => assert.fail("this harness cannot discard a Group"),
     unsentCount: () => 0,
     heldPhase: () => null,
   });
   await ceremony.resume();
-  return { ceremony, local, fault, close: () => ceremony.close() };
+  return {
+    ceremony,
+    local,
+    fault,
+    async close() {
+      await ceremony.close();
+      await opening;
+      await closeGroup();
+    },
+  };
 }
 
 export interface AdminPhone extends Opened {

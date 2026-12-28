@@ -205,6 +205,15 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-28 · refactor(mobile): the join ceremony borrows the lease's session (session step 4)
+
+- The ceremony no longer keeps or closes a session. It asks for the lease's one session at each use, so a step after a re-sync
+  runs on the fresh session instead of the closed one. The lease gets `replace` (close, then open) and `closeSession` (a left
+  Group). Design: 03, One owner, one lease.
+- Tests: the lease closes before it opens, keeps a session that cannot close, and opens nothing when it ended meanwhile; the
+  ceremony follows a re-synced session and closes neither. The phone harnesses now own their sessions, as the app does.
+- Run: `npm run typecheck` clean; the Core suite, 718 of 718 passed. Not run: Simulator. Tier: Core.
+
 ### 2026-12-28 · fix(mobile): a replaced re-sync, a stalled key read and a background resume (session step 3 review)
 
 - A re-sync that finishes in the same turn as a reconnect installs nothing. Closing the demo's own key settles an open still

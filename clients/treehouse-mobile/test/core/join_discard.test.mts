@@ -115,6 +115,12 @@ async function launch(phone: Phone, fault = new FaultPlan(), opts: { relayDown?:
       app = await openSavedGroup(deps, identity, group);
       return app.session;
     },
+    groupSession: () => app?.session ?? null,
+    async closeGroup() {
+      const left = app;
+      app = null;
+      await left?.close();
+    },
     async freshStoreEpoch(publicKey) {
       await opts.beforeFresh?.();
       return freshStoreEpoch(deps, publicKey);

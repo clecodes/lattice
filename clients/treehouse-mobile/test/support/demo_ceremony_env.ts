@@ -93,14 +93,20 @@ export async function startOwnKeyJoiner(env: Pick<DemoCeremonyEnv, "admitOrigin"
       app = await ownKey.openGroup(identity, group);
       return app.session;
     },
+    groupSession: () => app?.session ?? null,
+    closeGroup: async () => assert.fail("no discard in this environment"),
     freshStoreEpoch: async () => assert.fail("no discard in this environment"),
     unsentCount: () => 0,
     heldPhase: () => null,
   });
   await ceremony.resume();
+  const closePhone = async () => {
+    await ceremony.close();
+    await app?.close();
+  };
   const close = async () => {
     ownKey.close();
-    await ceremony.close().catch(() => undefined);
+    await closePhone().catch(() => undefined);
     for (const db of handles) {
       try {
         db.close();
@@ -111,7 +117,7 @@ export async function startOwnKeyJoiner(env: Pick<DemoCeremonyEnv, "admitOrigin"
     rmSync(root, { recursive: true, force: true });
   };
   return {
-    phone: { ceremony, local, fault: new FaultPlan(), close: () => ceremony.close() },
+    phone: { ceremony, local, fault: new FaultPlan(), close: closePhone },
     ownKey,
     app: () => app,
     publicKey: identityFromSeed("unused", seed).pubkey,

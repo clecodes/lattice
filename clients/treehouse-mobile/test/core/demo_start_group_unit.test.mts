@@ -711,6 +711,8 @@ test("review round 4: a start with sync paused opens a whole Group with no pull;
       local,
       now: () => 0,
       openGroup: async () => assert.fail("no ceremony opens this Group"),
+      groupSession: () => null,
+      closeGroup: async () => assert.fail("no discard"),
       freshStoreEpoch: async () => assert.fail("no discard"),
       unsentCount: () => 0,
       heldPhase: () => null,

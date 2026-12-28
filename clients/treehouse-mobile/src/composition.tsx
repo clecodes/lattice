@@ -175,7 +175,6 @@ async function connectJoiner(
   const status = await custody.status();
   if (status === "unavailable")
     return { identity: null, app: null, detail: identityMismatchCopy.key_unavailable, stage: "key_unavailable", joiner: null, openAdmin: null };
-  let opened: AppSession | null = null;
   // Registered before resume, which may open the saved Group's session.
   const ceremony = lease.hold(createJoinerCeremony({
     custody,
@@ -184,13 +183,13 @@ async function connectJoiner(
     async openGroup(group) {
       const identity = custody.identity(group.localRealm);
       if (!identity) throw new Error("identity_unavailable");
-      if (opened) await opened.close();
-      opened = await lease.open(() => openGroup(identity, group));
-      return opened.session;
+      return (await lease.replace(() => openGroup(identity, group))).session;
     },
+    groupSession: () => lease.session?.session ?? null,
+    closeGroup: () => lease.closeSession(),
     freshStoreEpoch: (publicKey) => freshStoreEpoch(appDeps(store), publicKey),
-    unsentCount: () => opened?.unsentCount() ?? 0,
-    heldPhase: () => opened?.heldPhase() ?? null,
+    unsentCount: () => lease.session?.unsentCount() ?? 0,
+    heldPhase: () => lease.session?.heldPhase() ?? null,
   }));
   // Resume opens the saved Group's session when the ceremony is at routes_saved or later.
   await ceremony.resume();
@@ -208,13 +207,13 @@ async function connectJoiner(
     return { identity: null, app: null, detail: problemLine(stage, custodyNow), stage, joiner: null, openAdmin: null };
   const group = store.group();
   const identity = custody.identity(group?.localRealm ?? "mobile-device");
-  if (stage === "group" && opened === null && group && identity) opened = await lease.open(() => openGroup(identity, group));
+  if (stage === "group" && lease.session === null && group && identity) await lease.open(() => openGroup(identity, group));
   return {
     identity,
-    app: stage === "group" ? opened : null,
+    app: stage === "group" ? lease.session : null,
     detail: null,
     stage,
-    joiner: { ceremony, custody, app: () => opened },
+    joiner: { ceremony, custody, app: () => lease.session },
     openAdmin: adminOpener(store),
   };
 }

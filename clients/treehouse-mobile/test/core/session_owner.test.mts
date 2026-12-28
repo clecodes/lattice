@@ -294,6 +294,46 @@ test("each installed session gets its own Invite ceremony, queued behind the las
   step.open();
 });
 
+test("a lease closes its session before it opens another, and what borrows it sees the one open now", async () => {
+  const t = await setup();
+  let lease!: Lease;
+  const fresh = t.fakeApp("a.1");
+  const a = t.fakeApp("a", { resync: async () => (await a.close(), fresh) });
+  await t.owner.connect(async (held) => ((lease = held), t.opens(a)(held)));
+  assert.equal(lease.session, a);
+  await t.owner.resync(a);
+  assert.equal(lease.session, fresh, "a re-sync's fresh session");
+
+  t.log.length = 0;
+  const b = t.fakeApp("b");
+  await lease.replace(async () => (t.log.push("b:opening"), b));
+  assert.deepEqual(t.log, ["a.1:closing", "a.1:closed", "b:opening"], "never two on one replica file");
+  assert.equal(lease.session, b);
+  await lease.closeSession();
+  assert.equal(lease.session, null, "a left Group leaves none");
+  await lease.open(async () => t.fakeApp("c"));
+  await t.owner.end();
+  assert.equal(lease.session, null);
+  await assert.rejects(lease.replace(async () => assert.fail("opened on an ended lease")), t.LeaseEnded);
+
+  // One that cannot close may still hold its file: nothing opens beside it, and the end of the lease reports it.
+  const u = await setup();
+  await u.owner.connect(async (held) => ((lease = held), u.opens(u.fakeApp("stuck", { close: () => Promise.reject(new Error("close_failed")) }))(held)));
+  for (let i = 0; i < 2; i++) await assert.rejects(lease.replace(async () => assert.fail("opened beside it")), /close_failed/);
+  await assert.rejects(u.owner.end(), /close_failed/);
+
+  // Ended while the old one closes: nothing opens, and the next connect waits for that close.
+  const v = await setup();
+  const closing = gate();
+  await v.owner.connect(async (held) => ((lease = held), v.opens(v.fakeApp("d", { close: () => closing.wait }))(held)));
+  const replacing = lease.replace(async () => assert.fail("opened on an ended lease"));
+  const next = v.owner.connect(v.opens(v.fakeApp("e")));
+  closing.open();
+  await assert.rejects(replacing, v.LeaseEnded);
+  await next;
+  assert.equal(v.owner.snapshot().app?.storeName, "e");
+});
+
 test("the lifecycle reaches the session opened last, before Open installs it too, and stops one opened in the background", async () => {
   const { bindLifecycle } = await import("../../src/native/lifecycle");
   const { createSessionOwner } = await import("../../src/native/session_owner");

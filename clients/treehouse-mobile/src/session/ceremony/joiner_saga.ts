@@ -28,8 +28,15 @@ import type { CeremonyRefusal, JoinerStep } from "./types";
 export interface JoinerPorts {
   custody: KeyCustody;
   local: LocalStore;
-  /** Opens the one session for the saved Group (the app's app session; a memory session in tests). */
+  /**
+   * Opens the one session for the saved Group (the app's app session; a memory session in tests), closing the one it
+   * replaces first. The ceremony only borrows it: whoever provides the port owns it and closes it.
+   */
   openGroup(group: SavedGroup): Promise<TreehouseSession>;
+  /** The session open now, asked at every use: a re-sync puts a fresh one in place of the one openGroup returned. */
+  groupSession(): TreehouseSession | null;
+  /** Closes that session: the Group was left. */
+  closeGroup(): Promise<void>;
   now(): number;
   /** A replica store epoch above this key's current one whose store holds no replica. */
   freshStoreEpoch(publicKey: string): Promise<number>;
@@ -99,7 +106,7 @@ export interface JoinerCeremony {
   discardGroup(): Promise<Outcome<null, CeremonyRefusal>>;
   /** The session opened for the saved Group, once one is open. */
   session(): TreehouseSession | null;
-  /** Close the opened session, for good: a closed ceremony opens no session again (a relaunch makes a new one). */
+  /** Drops the ceremony for good: it opens no session again (a relaunch makes a new one). Its session is not its to close. */
   close(): Promise<void>;
 }
 
@@ -144,8 +151,9 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   let refusal: CeremonyRefusal | null = null;
   let busy = false;
   let discardBlocked = false;
-  let session: TreehouseSession | null = null;
+  /** The saved Group this ceremony had a session opened for; the session itself is asked for at each use. */
   let openedFor: string | null = null;
+  let watched: TreehouseSession | null = null;
   let unwatch: (() => void) | null = null;
   /** Set by close(), for good: the provider drops a closed ceremony and connects a new one. */
   let closed = false;
@@ -155,9 +163,22 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
    * a new record). The provider reconnects and the next ceremony starts from what the store holds.
    */
   let discarded = false;
-  /** The openGroup in flight (settled, never rejected). */
-  let opening: Promise<void> | null = null;
   let view: JoinerView = { step: "no_key", publicKey: null, review: null, acceptance: null, refusal: null, busy: false, canDiscard: false, discardBlocked: false };
+
+  const borrowed = (): TreehouseSession | null => (closed || openedFor === null ? null : ports.groupSession());
+  /** Frames that arrive between steps may show this key admitted: the leave button goes away then too. */
+  const watch = (session: TreehouseSession | null): void => {
+    if (session === watched) return;
+    unwatch?.();
+    watched = session;
+    unwatch =
+      session?.subscribe(
+        (models) => models,
+        () => {
+          if (!closed && (discarding() || discardable()) !== view.canDiscard) publish();
+        },
+      ) ?? null;
+  };
 
   const record = (): CeremonyRecord | null => {
     const saved = local.ceremony(JOINER_CEREMONY_ID);
@@ -169,7 +190,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   const discardable = (): boolean => {
     const saved = record();
     if (saved === null || !DISCARDABLE.has(saved.step) || saved.wasMember || refusal === "identity_mismatch") return false;
-    const phase = session ? ports.heldPhase() : null;
+    const phase = borrowed() ? ports.heldPhase() : null;
     return phase !== "member" && phase !== "removed" && phase !== "identity_mismatch";
   };
   /** A joiner record for another key (or for a key this phone no longer holds) that already saved a Group. */
@@ -269,28 +290,20 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     }
     const key = JSON.stringify(group);
     // A closed ceremony opens nothing: a step still running when it was dropped (Confirm waiting on its save,
-    // or the verify after it) must not leave a session, and its replica handle, that nobody closes.
+    // or the verify after it) must not ask for a session.
     if (closed) return refuse("not_open");
-    if (session && openedFor === key) return ok(session);
-    unwatch?.();
-    unwatch = null;
-    if (session) await session.close();
-    session = null;
-    // close() waits for this, so a session that opens while the ceremony is being dropped is still closed.
-    const open = ports.openGroup(group);
-    opening = open.then(
-      () => undefined,
-      () => undefined,
-    );
-    session = await open;
+    const held = openedFor === key ? borrowed() : null;
+    if (held) {
+      watch(held);
+      return ok(held);
+    }
+    watch(null);
+    openedFor = null;
+    const session = await ports.openGroup(group);
+    // Dropped while it opened: the session is its owner's to close.
+    if (closed) return refuse("not_open");
     openedFor = key;
-    // Frames that arrive between steps may show this key admitted: the leave button goes away then too.
-    unwatch = session.subscribe(
-      (models) => models,
-      () => {
-        if (!closed && (discarding() || discardable()) !== view.canDiscard) publish();
-      },
-    );
+    watch(session);
     return ok(session);
   }
 
@@ -349,12 +362,9 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     } catch {
       return refuse("storage_failed");
     }
-    unwatch?.();
-    unwatch = null;
-    const open = session;
-    session = null;
+    watch(null);
     openedFor = null;
-    await open?.close().catch(() => undefined);
+    await ports.closeGroup().catch(() => undefined);
     return ok(null);
   }
 
@@ -364,16 +374,11 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    session: () => session,
+    session: borrowed,
     async close() {
       closed = true;
-      await opening;
-      unwatch?.();
-      unwatch = null;
-      const open = session;
-      session = null;
+      watch(null);
       openedFor = null;
-      if (open) await open.close();
     },
     async resume() {
       pending = null;
