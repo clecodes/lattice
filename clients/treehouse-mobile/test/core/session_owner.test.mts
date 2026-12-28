@@ -220,6 +220,20 @@ test("a re-sync installs the fresh session, and one that is superseded or stale 
   assert.deepEqual(u.log, ["b:closing", "b:closed", "current:false", "c:building"]);
   assert.deepEqual([u.owner.snapshot().error, u.owner.snapshot().resyncing], [null, false]);
 
+  // Replaced in the same turn the fresh session arrives: the owner asks again after its own await.
+  for (let turns = 0; turns < 8; turns++) {
+    const w = await setup();
+    const arrives = gate();
+    const e = w.fakeApp("e", { resync: async () => (await arrives.wait, w.fakeApp("e.1")) });
+    await w.owner.connect(w.opens(e));
+    const stale = w.owner.resync(e);
+    arrives.open();
+    for (let i = 0; i < turns; i++) await Promise.resolve();
+    const later = w.owner.connect(async () => w.connected({ stage: "joining" }));
+    await Promise.all([stale, later]);
+    assert.deepEqual([w.owner.snapshot().app, w.owner.snapshot().notice], [null, null], `reconnect after ${turns} turns`);
+  }
+
   // A failed one keeps the session and says why.
   const v = await setup();
   const d = v.fakeApp("d", { resync: async () => Promise.reject(new Error("no_relay")) });
@@ -296,6 +310,8 @@ test("the lifecycle reaches the session opened last, before Open installs it too
     lease = held;
     // resume opens the saved Group's session before the connect has returned
     await held.open(async () => t.fakeApp("saved"));
+    await settle();
+    assert.deepEqual(t.log, [], "left online while resume still uses it");
     return t.connected({ stage: "joining", joiner });
   });
   await settle();

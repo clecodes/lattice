@@ -155,7 +155,11 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
       foreground: async () => {
         // The connect failed and left no session (the key store was locked at launch, for one): connect again
         // now the app is back. A connect in flight, or one that succeeded with no group, is left alone.
-        if (owner.snapshot().failed) return setAttempt((n) => n + 1);
+        if (owner.snapshot().failed) {
+          // As Retry: the failure's line goes, so it does not outlive a connect that works.
+          owner.setError(null);
+          return setAttempt((n) => n + 1);
+        }
         return owner.target.foreground();
       },
       background: () => owner.target.background(),

@@ -159,7 +159,8 @@ class OwnedLease implements Lease {
       throw new LeaseEnded();
     }
     this.newest = app;
-    this.opened();
+    // One opened during the connect is reported when that has finished: the join ceremony's resume may still use it.
+    if (this.connected) this.opened();
     return app;
   }
 
@@ -270,6 +271,7 @@ export function createSessionOwner(opts: SessionOwnerOptions): SessionOwner {
           ...(connected.stage === "key_unavailable" && connected.detail ? { error: connected.detail } : {}),
           loading: false,
         });
+        if (lease.newest) opts.opened();
       } catch (error) {
         // The failed connect keeps nothing: what its builder had made is closed, and the next connect waits for that.
         if (lease.live) endCurrent({ loading: false, failed: true, error: errorText(error) });
@@ -293,6 +295,8 @@ export function createSessionOwner(opts: SessionOwnerOptions): SessionOwner {
       try {
         // Superseded before its pointer is saved, the re-sync saves nothing (resync_superseded).
         const fresh = await lease.open(() => from.resync(() => lease.live));
+        // A reconnect can land between open's own check and this line: every await is asked after.
+        if (!lease.live) return;
         publish({ ...installed(lease, fresh), resyncing: false });
       } catch (error) {
         if (lease.live) publish({ resyncing: false, error: errorText(error) });
