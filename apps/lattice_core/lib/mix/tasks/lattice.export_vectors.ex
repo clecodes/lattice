@@ -189,6 +189,7 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     end
 
     write_lifecycle(out)
+    write_size_exempt(out)
 
     # Only a run into the committed vectors directory regenerates src/; a scratch --out
     # directory (the tests') has no side effect on the tree.
@@ -198,6 +199,76 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     end
 
     :ok
+  end
+
+  # Row 823: a handover is exempt from the size limit only when its delegation carries a valid
+  # signature. A subdirectory: these are authoring answers, not a reducer vector.
+  defp write_size_exempt(out) do
+    path = Path.join([out, "size_exempt", "handover.json"])
+    File.mkdir_p!(Path.dirname(path))
+    File.write!(path, Jason.encode!(size_exempt_handover(), pretty: true))
+    Mix.shell().info("wrote #{path}")
+  end
+
+  defp size_exempt_handover do
+    replica = "replica:matter:size-exempt-handover"
+
+    [clerk, resident] =
+      Enum.map(["clerk", "resident"], &Identity.from_seed(&1, "size-exempt:#{&1}"))
+
+    handover_id = &Base.url_encode64(:crypto.hash(:sha256, &1), padding: false)
+    deps = for i <- 1..1_500, do: handover_id.("dep:#{i}")
+
+    d =
+      Delegation.new(clerk, replica, resident.pub,
+        ops: [:post],
+        roles: [:clerk],
+        parent_id: handover_id.("parent")
+      )
+
+    <<first, rest::binary>> = d.sig
+    bad_sig = %{d | sig: <<Bitwise.bxor(first, 1), rest::binary>>}
+    bad_id = %{d | id: handover_id.("another id")}
+
+    encoding =
+      Canonical.delegation_bytes(
+        d.replica,
+        d.issuer,
+        d.audience,
+        d.parent_id,
+        d.ops,
+        d.roles,
+        d.live,
+        d.expires_epoch
+      )
+
+    other_key = %{d | sig: Identity.sign(resident, encoding)}
+
+    cases =
+      for {name, body} <- [
+            {"transfer", {:transfer, :clerk, d, 1}},
+            {"transfer with an altered signature", {:transfer, :clerk, bad_sig, 1}},
+            {"transfer with an altered id", {:transfer, :clerk, bad_id, 1}},
+            {"transfer signed by another key", {:transfer, :clerk, other_key, 1}},
+            {"succeed", {:succeed, :clerk, d, 1}},
+            {"succeed with an altered signature", {:succeed, :clerk, bad_sig, 1}}
+          ] do
+        expected =
+          case Op.authored(clerk, replica, deps, :authority, body) do
+            {:ok, _} -> "authored"
+            {:error, :op_too_large} -> "op_too_large"
+          end
+
+        frame = clerk |> Op.new(replica, [], :authority, body) |> CarrierWire.encode_op()
+        %{name: name, kind: "authority", body: frame["body"], expected: expected}
+      end
+
+    %{
+      generatedBy: "Lattice.Op.authored/6",
+      replica: replica,
+      depCount: length(deps),
+      cases: cases
+    }
   end
 
   # Row 805: the ended-log predicate. A subdirectory, because conformance loads every
@@ -429,6 +500,13 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       township_authority_successorless_policy(),
       township_authority_non_map_policy(),
       township_authority_non_atom_policy_key(),
+      township_authority_delegation_width(),
+      township_authority_succession_short_holder(),
+      township_authority_beacon_policy_non_atom_key(),
+      township_authority_succession_shared_name(),
+      township_authority_shared_name_keys(),
+      township_authority_holder_field_name(),
+      township_authority_two_role_genesis(),
       township_authority_dormant_succession_stale_holder(),
       township_authority_dormant_succession_stale_acquire(),
       township_authority_command_shaped_revoke(),
@@ -474,6 +552,7 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       township_beacon_witnessed_high_integer_metadata(),
       township_wire_malformed_atom_refusal(),
       township_wire_delegation_shape_refusal(),
+      township_wire_malformed_term_refusal(),
       township_wire_noncanonical_integer_refusal(),
       township_wire_depth_refusal(),
       township_wire_high_ticks(),
@@ -2689,6 +2768,509 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     }
   end
 
+  # Row 801: core reads an audience of any length, and refuses a delegation whose issuer or
+  # signature has the wrong one. A term that is no delegation, where one belongs, is inert.
+  defp township_authority_delegation_width do
+    {sim, root} = authority_shape_sim("authority-delegation-width")
+    clerk = Sim.identity(sim, "clerk")
+    resident = Sim.identity(sim, "resident")
+    short = :binary.part(resident.pub, 0, 31)
+    long = resident.pub <> <<0>>
+
+    delegate = fn audience, ops ->
+      Delegation.new(clerk, sim.replica, audience,
+        ops: ops,
+        roles: [:clerk],
+        parent_id: root.id
+      )
+    end
+
+    short_grant = delegate.(short, [:post])
+    long_grant = delegate.(long, [:post])
+    short_issuer = %{delegate.(resident.pub, [:admit]) | issuer: short}
+    signed = delegate.(resident.pub, [:remove_member])
+    short_sig = %{signed | sig: :binary.part(signed.sig, 0, 63)}
+    handover = delegate.(short, [:close_matter, :reopen_matter])
+    own_grant = delegate.(resident.pub, [:close_matter])
+
+    {sim, grants} =
+      append_all(sim, "clerk", :authority, [
+        {:grant, short_grant},
+        {:grant, long_grant},
+        {:grant, short_issuer},
+        {:grant, short_sig},
+        {:grant, own_grant}
+      ])
+
+    {sim, inert} =
+      append_all(sim, "clerk", :authority, [
+        {:genesis, "none", %{}},
+        {:grant, "none"},
+        {:transfer, :clerk, "none", 1},
+        {:succeed, :clerk, "none", 1}
+      ])
+
+    {sim, [transfer]} =
+      append_all(sim, "clerk", :authority, [{:transfer, :clerk, handover, 2}])
+
+    {sim, close} = Sim.command(sim, "clerk", :close_matter, [], cap: root.id)
+
+    # The resident's own key can use neither the short audience's grant nor its role.
+    sim = Sim.sync_all(sim)
+    {sim, borrowed} = Sim.command(sim, "resident", :post, ["borrowed"], cap: short_grant.id)
+    {sim, held} = Sim.command(sim, "resident", :close_matter, [], cap: own_grant.id)
+
+    [short_grant_op, long_grant_op, issuer_op, sig_op, own_grant_op] = grants
+
+    scenario =
+      authority_shape_scenario(
+        "township_authority_delegation_width",
+        sim,
+        Enum.map([short_grant_op, long_grant_op, own_grant_op, transfer | inert], &{&1, nil}) ++
+          [
+            {issuer_op, :bad_delegation_sig},
+            {sig_op, :bad_delegation_sig},
+            {close, :not_holder},
+            {borrowed, :capability_wrong_audience},
+            {held, :not_holder}
+          ]
+      )
+
+    unless Authority.holder(Matter, scenario.log, :clerk) == short do
+      raise "expected the transfer to move clerk authority to the short audience"
+    end
+
+    realms = Map.put(scenario.realms, short, "short")
+    %{scenario | realms: realms, realmByPubkey: carrier_realm_by_pubkey(realms)}
+  end
+
+  # Row 801: a seated holder of any length reaches the certificate checks, which name the refusal.
+  defp township_authority_succession_short_holder do
+    {sim, root} = authority_shape_sim_unstarted("authority-succession-short-holder")
+    clerk = Sim.identity(sim, "clerk")
+    resident = Sim.identity(sim, "resident")
+    witness = Sim.identity(sim, "mallory")
+    short = :binary.part(resident.pub, 0, 31)
+    recovery = %{mode: :witnessed, version: 1, witnesses: [witness.pub], threshold: 1}
+
+    {sim, genesis} =
+      Sim.append(
+        sim,
+        "clerk",
+        :authority,
+        {:genesis, root, %{clerk: %{successor: resident.pub, recovery: recovery}}}
+      )
+
+    handover =
+      Delegation.new(clerk, sim.replica, short,
+        ops: [:close_matter],
+        roles: [:clerk],
+        parent_id: root.id
+      )
+
+    {sim, [transfer]} =
+      append_all(sim, "clerk", :authority, [{:transfer, :clerk, handover, 1}])
+
+    sim = Sim.sync_all(sim)
+    {sim, empty} = Sim.succeed(sim, "resident", :clerk, certificate: %{})
+    sim = Sim.sync_all(sim)
+
+    {:ok, claim} =
+      SuccessionCertificate.claim(
+        Sim.replica(sim),
+        :clerk,
+        clerk.pub,
+        genesis.id,
+        resident.pub,
+        recovery
+      )
+
+    {sim, stale} =
+      Sim.succeed(sim, "resident", :clerk,
+        certificate: SuccessionCertificate.new(claim, [witness])
+      )
+
+    scenario =
+      authority_shape_scenario("township_authority_succession_short_holder", sim, [
+        {genesis, nil},
+        {transfer, nil},
+        {empty, :malformed_recovery_certificate},
+        {stale, :recovery_claim_mismatch}
+      ])
+
+    realms = Map.put(scenario.realms, short, "short")
+    %{scenario | realms: realms, realmByPubkey: carrier_realm_by_pubkey(realms)}
+  end
+
+  # Row 801: a policy under a key that is no atom leaves the beacon policy beside it in force.
+  defp township_authority_beacon_policy_non_atom_key do
+    {sim, root} = authority_shape_sim_unstarted("authority-beacon-policy-non-atom-key")
+    witnesses = Enum.map(["resident", "mallory"], &Sim.identity(sim, &1).pub)
+
+    policy = %{
+      mode: :witnessed,
+      version: 1,
+      witnesses: witnesses,
+      threshold: 2,
+      max_epoch_step: 10
+    }
+
+    {sim, genesis} =
+      Sim.append(
+        sim,
+        "clerk",
+        :authority,
+        {:genesis, root, %{"x" => 1, __beacon__: policy}}
+      )
+
+    sim = Sim.sync_all(sim)
+    {sim, beacon} = Sim.beacon(sim, "clerk", 1, witnesses: ["resident", "mallory"])
+
+    authority_shape_scenario(
+      "township_authority_beacon_policy_non_atom_key",
+      sim,
+      [{genesis, nil}, {beacon, nil}]
+    )
+  end
+
+  # Row 800: succession and heartbeats are the holder keys, never the names a realm map gives
+  # them. `mallory` shares the named successor's name and `trudy` the holder's.
+  defp township_authority_succession_shared_name do
+    sim =
+      Sim.new(
+        Matter,
+        "replica:matter:authority-succession-shared-name",
+        ["clerk", "resident", "mallory", "trudy"],
+        seed: "township:authority-succession-shared-name"
+      )
+
+    {sim, genesis} =
+      Sim.create_replica(sim, "clerk",
+        policies: %{clerk: %{successor: "resident", dormant_ticks: 5}}
+      )
+
+    sim = Sim.sync_all(sim)
+    {sim, heartbeat} = Sim.heartbeat(sim, "trudy", :clerk, 100)
+    sim = Sim.sync_all(sim)
+
+    {sim, outsider} =
+      Sim.succeed(sim, "mallory", :clerk, at_tick: 10, ops: [:close_matter, :reopen_matter])
+
+    sim = Sim.sync_all(sim)
+
+    # The same outsider again, under granted delegations where only one end is its own key: one
+    # the named successor made out to it, and one it made out to the named successor.
+    successor = Sim.identity(sim, "resident")
+    mallory = Sim.identity(sim, "mallory")
+    {:genesis, root, _policies} = genesis.body
+
+    delegate = fn issuer, audience, parent ->
+      Delegation.new(issuer, sim.replica, audience,
+        ops: [:close_matter],
+        roles: [:clerk],
+        parent_id: parent.id
+      )
+    end
+
+    to_successor = delegate.(Sim.identity(sim, "clerk"), successor.pub, root)
+    to_mallory = delegate.(Sim.identity(sim, "clerk"), mallory.pub, root)
+
+    {sim, grants} =
+      append_all(sim, "clerk", :authority, [{:grant, to_successor}, {:grant, to_mallory}])
+
+    sim = Sim.sync_all(sim)
+    from_successor = delegate.(successor, mallory.pub, to_successor)
+    from_mallory = delegate.(mallory, successor.pub, to_mallory)
+
+    {sim, onward} =
+      Enum.map_reduce(
+        [{"resident", from_successor}, {"mallory", from_mallory}],
+        sim,
+        fn {realm, delegation}, sim ->
+          {sim, op} = Sim.append(sim, realm, :authority, {:grant, delegation})
+          {op, Sim.sync_all(sim)}
+        end
+      )
+      |> then(fn {ops, sim} -> {sim, ops} end)
+
+    {sim, borrowers} =
+      Enum.map_reduce([from_successor, from_mallory], sim, fn delegation, sim ->
+        {sim, op} = Sim.append(sim, "mallory", :authority, {:succeed, :clerk, delegation, 10})
+        {op, Sim.sync_all(sim)}
+      end)
+      |> then(fn {ops, sim} -> {sim, ops} end)
+
+    {sim, claim} =
+      Sim.succeed(sim, "resident", :clerk, at_tick: 10, ops: [:close_matter, :reopen_matter])
+
+    scenario =
+      authority_shape_scenario("township_authority_succession_shared_name", sim, [
+        {genesis, nil},
+        {heartbeat, nil},
+        {outsider, :unauthorized_succession},
+        {claim, nil}
+        | Enum.map(grants ++ onward, &{&1, nil}) ++
+            Enum.map(borrowers, &{&1, :invalid_succession})
+      ])
+
+    shared = %{"mallory" => "resident", "trudy" => "clerk"}
+
+    realms =
+      Map.new(scenario.realms, fn {pub, name} -> {pub, Map.get(shared, name, name)} end)
+
+    %{scenario | realms: realms, realmByPubkey: carrier_realm_by_pubkey(realms)}
+  end
+
+  # Row 800: outsider keys that bear the names of a member, the holder and the root author what
+  # only those may. Core compares keys, so each is refused.
+  defp township_authority_shared_name_keys do
+    sim =
+      Sim.new(
+        Matter,
+        "replica:matter:authority-shared-name-keys",
+        ["clerk", "resident", "neighbor", "twin", "mallory", "trudy", "eve", "wit"],
+        seed: "township:authority-shared-name-keys"
+      )
+
+    recovery = %{mode: :witnessed, version: 1, witnesses: ["wit"], threshold: 1}
+
+    {sim, genesis} =
+      Sim.create_replica(sim, "clerk",
+        policies: %{clerk: %{successor: "resident", recovery: recovery}}
+      )
+
+    {:genesis, root, _policies} = genesis.body
+    {sim, member} = Sim.grant(sim, "clerk", "resident", ops: [:post])
+    {sim, gated} = Sim.grant(sim, "clerk", "trudy", ops: [:close_matter], roles: [:clerk])
+    {sim, spare} = Sim.grant(sim, "clerk", "twin", ops: [:close_matter], roles: [:clerk])
+    sim = Sim.sync_all(sim)
+    ops = [:close_matter, :reopen_matter]
+    {sim, held} = Sim.transfer(sim, "clerk", "neighbor", :clerk, ops: ops)
+    sim = Sim.sync_all(sim)
+    {sim, lent} = Sim.grant(sim, "neighbor", "trudy", ops: [:close_matter], roles: [:clerk])
+    sim = Sim.sync_all(sim)
+
+    {sim, borrowed} = Sim.command(sim, "mallory", :post, ["borrowed"], cap: member.id)
+    {sim, gated_command} = Sim.command(sim, "trudy", :close_matter, [], cap: gated.id)
+    {sim, lent_transfer} = Sim.append(sim, "trudy", :authority, {:transfer, :clerk, lent, 0})
+
+    own =
+      Delegation.new(
+        Sim.identity(sim, "trudy"),
+        sim.replica,
+        Sim.identity(sim, "trudy").pub,
+        ops: [:close_matter],
+        roles: [:clerk],
+        parent_id: lent.id
+      )
+
+    {sim, own_transfer} = Sim.append(sim, "trudy", :authority, {:transfer, :clerk, own, 0})
+    {sim, revoke} = Sim.revoke(sim, "eve", member.id)
+    {sim, beacon} = Sim.beacon(sim, "eve", 5)
+    eve = Sim.identity(sim, "eve").pub
+
+    policies = %{
+      :clerk => %{successor: Sim.identity(sim, "trudy").pub, dormant_ticks: 0},
+      :__beacon__ => %{
+        mode: :witnessed,
+        version: 1,
+        witnesses: [eve],
+        threshold: 1,
+        max_epoch_step: 10
+      }
+    }
+
+    {sim, replayed} = Sim.append(sim, "eve", :authority, {:genesis, root, policies})
+    {sim, witnessed_beacon} = Sim.beacon(sim, "eve", 7, witnesses: ["eve"])
+    sim = Sim.sync(sim, "trudy", "eve")
+    {sim, claim} = Sim.succeed(sim, "trudy", :clerk, at_tick: 10, ops: [:close_matter])
+    sim = Sim.sync_all(sim)
+
+    # The holder hands over to a second key of its own name. A claim and a second transfer that
+    # never saw the handover follow, then the old holder acts again.
+    # The holder itself cannot transfer under a delegation another key of its name issued.
+    {sim, foreign_transfer} =
+      Sim.append(sim, "neighbor", :authority, {:transfer, :clerk, own, 0})
+
+    sim = Sim.sync_all(sim)
+    before = Log.frontier(Sim.log(sim, "neighbor"))
+    {sim, unseen_claim} = Sim.succeed(sim, "resident", :clerk, witnesses: ["wit"])
+    neighbor = Sim.identity(sim, "neighbor")
+
+    second =
+      Delegation.new(neighbor, sim.replica, Sim.identity(sim, "resident").pub,
+        ops: ops,
+        roles: [:clerk],
+        parent_id: held.id
+      )
+
+    second_op =
+      Op.new(neighbor, sim.replica, before, :authority, {:transfer, :clerk, second, 0})
+
+    twin = Sim.identity(sim, "twin")
+
+    early =
+      Delegation.new(twin, sim.replica, Sim.identity(sim, "resident").pub,
+        ops: [:close_matter],
+        roles: [:clerk],
+        parent_id: spare.id
+      )
+
+    {sim, early_transfer} =
+      Sim.append(sim, "twin", :authority, {:transfer, :clerk, early, 0})
+
+    # Canonical order breaks a tie by id, so the tick is picked to order the handover first.
+    {sim, handover, handover_op} =
+      Enum.find_value(0..63, fn tick ->
+        {next, handover} =
+          Sim.transfer(sim, "neighbor", "twin", :clerk, ops: ops, at_tick: tick)
+
+        op = find_transfer_op!(Map.values(Log.ops(Sim.log(next, "neighbor"))), handover.id)
+
+        if op.id < Enum.min([second_op.id, unseen_claim.id, early_transfer.id]),
+          do: {next, handover, op}
+      end)
+
+    logs = Map.update!(sim.logs, "neighbor", &Log.append!(&1, second_op))
+    sim = Sim.sync_all(%{sim | logs: logs})
+    {sim, old_command} = Sim.command(sim, "neighbor", :close_matter, [], cap: held.id)
+
+    again =
+      Delegation.new(neighbor, sim.replica, Sim.identity(sim, "resident").pub,
+        ops: [:close_matter],
+        roles: [:clerk],
+        parent_id: held.id
+      )
+
+    {sim, old_transfer} = Sim.append(sim, "neighbor", :authority, {:transfer, :clerk, again, 0})
+    sim = Sim.sync_all(sim)
+    {sim, kept} = Sim.command(sim, "resident", :post, ["kept"], cap: member.id)
+    {sim, new_command} = Sim.command(sim, "twin", :close_matter, [], cap: handover.id)
+
+    # The new holder grants a delegation and then hands over under that same one.
+    {sim, regrant} = Sim.grant(sim, "twin", "resident", ops: [:close_matter], roles: [:clerk])
+    regrant_op = find_grant_op!(Map.values(Log.ops(Sim.log(sim, "twin"))), regrant.id)
+    {sim, reuse} = Sim.append(sim, "twin", :authority, {:transfer, :clerk, regrant, 0})
+
+    cases = [
+      {"a command citing the member grant", borrowed, :capability_wrong_audience},
+      {"a holder-gated command", gated_command, :not_holder},
+      {"a transfer under the holder delegation", lent_transfer, :invalid_transfer},
+      {"a transfer under an own delegation", own_transfer, :transfer_not_holder},
+      {"a revoke", revoke, :unauthorized_revoke},
+      {"a beacon", beacon, :unauthorized_beacon},
+      {"the root genesis again", replayed, :unauthorized_genesis},
+      {"a witnessed beacon under its own policy", witnessed_beacon, :unauthorized_beacon},
+      {"a succession under its own policy", claim, :unauthorized_succession},
+      {"a claim that never saw the handover", unseen_claim, :recovery_claim_mismatch},
+      {"a second transfer that never saw the handover", second_op, :double_transfer},
+      {"the holder transfers under a delegation it did not issue", foreign_transfer,
+       :invalid_transfer},
+      {"the new holder transfers before the handover reaches it", early_transfer,
+       :transfer_not_holder},
+      {"the old holder commands", old_command, :not_holder},
+      {"the old holder transfers", old_transfer, :transfer_not_holder},
+      {"the handover", handover_op, nil},
+      {"the member commands", kept, nil},
+      {"the new holder commands", new_command, nil},
+      {"the new holder grants", regrant_op, nil},
+      {"a transfer under the delegation just granted", reuse, nil}
+    ]
+
+    sim = Sim.sync_all(sim)
+    log = Sim.log(sim, "clerk")
+
+    for {_name, op, reason} <- cases, reason == nil do
+      assert_authority_honored!(log, op.id)
+    end
+
+    for {_name, op, reason} <- cases, reason != nil do
+      assert_authority_reason!(log, op.id, reason)
+    end
+
+    scenario =
+      capability_scenario("township_authority_shared_name_keys", sim, log, %{
+        "case" => "shared_name_keys",
+        "holderPubkey" => Base.encode64(Authority.holder(Matter, log, :clerk)),
+        "targets" =>
+          Enum.map(cases, fn {name, op, reason} ->
+            %{
+              "name" => name,
+              "operationId" => op.id,
+              "reason" => reason && Atom.to_string(reason)
+            }
+          end)
+      })
+
+    shared = %{
+      "twin" => "neighbor",
+      "mallory" => "resident",
+      "trudy" => "neighbor",
+      "eve" => "clerk"
+    }
+
+    realms = Map.new(scenario.realms, fn {pub, name} -> {pub, Map.get(shared, name, name)} end)
+    %{scenario | realms: realms, realmByPubkey: carrier_realm_by_pubkey(realms)}
+  end
+
+  # Row 800: a role's holder field may have another name than the role.
+  defp township_authority_holder_field_name do
+    {sim, root} = authority_shape_sim("authority-holder-field-name")
+    {sim, close} = Sim.command(sim, "clerk", :close_matter, [], cap: root.id)
+
+    rename = fn map ->
+      {value, map} = Map.pop!(map, "clerk")
+      Map.put(map, "chair", value)
+    end
+
+    "township_authority_holder_field_name"
+    |> authority_shape_scenario(sim, [{close, nil}])
+    |> Map.put(:transform, fn vector ->
+      vector
+      |> update_in(["schema", "fields"], rename)
+      |> update_in(["expectAtFullFrontier", "state"], rename)
+      |> update_in(["expectAtFullFrontier", "winners"], rename)
+    end)
+  end
+
+  # Row 800: one genesis seats every role its delegation names.
+  defp township_authority_two_role_genesis do
+    sim =
+      Sim.new(
+        DualAuthorityFixture,
+        "replica:matter:authority-two-role-genesis",
+        ["root"],
+        seed: "township:authority-two-role-genesis"
+      )
+
+    {sim, genesis} = Sim.create_replica(sim, "root")
+    log = Sim.log(sim, "root")
+    root = Sim.identity(sim, "root").pub
+
+    unless authority_quarantine(DualAuthorityFixture, log) == [] and
+             Authority.holder(DualAuthorityFixture, log, :clerk) == root and
+             Authority.holder(DualAuthorityFixture, log, :mayor) == root do
+      raise "expected one root genesis to seat both roles"
+    end
+
+    realms = realm_index(sim)
+
+    %{
+      name: "township_authority_two_role_genesis",
+      kind: "adversarial",
+      module: DualAuthorityFixture,
+      log: log,
+      realms: realms,
+      perspectives: [],
+      replica: Sim.replica(sim),
+      realmByPubkey: carrier_realm_by_pubkey(realms),
+      oracleCarrierOps: carrier_ops(log),
+      authorityQuarantine: [],
+      # The winner column reads one field per operation; this one seats both roles.
+      transform: &put_in(&1, ["expectAtFullFrontier", "winners", "mayor"], genesis.id)
+    }
+  end
+
   # Row 191 review: a non-integer `dormant_ticks` reaches Elixir's dormant clause, whose
   # stale-holder check refuses a claim that never saw the current acquire before it reads
   # the tick threshold.
@@ -3709,6 +4291,23 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     {Sim.sync_all(sim), root}
   end
 
+  # The same realms before any operation, with the root delegation a genesis would carry.
+  defp authority_shape_sim_unstarted(label) do
+    sim =
+      Sim.new(Matter, "replica:matter:" <> label, ["clerk", "resident", "mallory"],
+        seed: "township:" <> label
+      )
+
+    root =
+      Delegation.genesis(Sim.identity(sim, "clerk"), sim.replica,
+        ops: [:close_matter, :reopen_matter],
+        roles: [:clerk],
+        live: true
+      )
+
+    {sim, root}
+  end
+
   # Distinct delegations under the root, each of which allows `:post`.
   defp shape_delegations(sim, root, issuer, audience, count) do
     others = [:set_title, :set_summary, :admit, :remove_member, :close_matter, :reopen_matter]
@@ -4685,6 +5284,81 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
       "case" => "wire_delegation_shape_refusal",
       "honoredOperationId" => post.id,
       "wireCases" => cases ++ controls
+    })
+  end
+
+  # Row 213: a term outside the grammar refuses the whole batch on the BEAM, on the strict
+  # reader and on direct ingest alike.
+  defp township_wire_malformed_term_refusal do
+    {sim, log, post, _, good} = wire_posted_sim("wire-malformed-term")
+
+    ["tuple", [_, ["delegation", d]]] =
+      log
+      |> Log.topo_ops()
+      |> Enum.find(&match?({:grant, _}, &1.body))
+      |> carrier_frame()
+      |> Map.fetch!("body")
+
+    positions = [
+      {"body argument", &Map.put(good, "body", ["tuple", [["atom", "post"], ["list", [&1]]]])},
+      {"cap", &Map.put(good, "cap", &1)}
+    ]
+
+    text = ["bin", Base.encode64("x")]
+
+    terms =
+      [
+        {"nil extra element", ["nil", 1]},
+        {"bool extra element", ["bool", true, 1]},
+        {"int extra element", ["int", 1, 1]},
+        {"bin extra element", text ++ [1]},
+        {"list extra element", ["list", [], 1]},
+        {"tuple extra element", ["tuple", [], 1]},
+        {"map extra element", ["map", [], 1]},
+        {"mapset extra element", ["mapset", [], 1]},
+        {"delegation extra element", ["delegation", d, 1]},
+        {"delegation ops missing", ["delegation", Map.delete(d, "ops")]},
+        {"delegation roles missing", ["delegation", Map.delete(d, "roles")]},
+        {"delegation live missing", ["delegation", Map.delete(d, "live")]},
+        {"delegation live text", ["delegation", Map.put(d, "live", "true")]},
+        {"delegation parent_id missing", ["delegation", Map.delete(d, "parent_id")]},
+        {"unknown tag", ["zzz", 1]},
+        {"empty term", []},
+        {"bin not base64", ["bin", "%%%"]},
+        {"int negative", ["int", -1]},
+        {"int leading zero", ["int", "09007199254740992"]}
+      ]
+
+    refusals =
+      for {position, frame} <- positions, {label, term} <- terms do
+        wire_case("#{position} #{label}", position, "malformed_op", "refuse", [
+          frame.(term),
+          good
+        ])
+      end
+
+    ordering =
+      wire_case("unknown tag after good op", "cap", "malformed_op", "refuse", [
+        good,
+        Map.put(good, "cap", ["zzz", 1])
+      ])
+
+    controls =
+      for {name, frame} <- [
+            {"good frame", good},
+            {"cap bare atom", Map.put(good, "cap", ["atom", "post"])},
+            {"argument bare atom",
+             Map.put(good, "body", ["tuple", [["atom", "post"], ["list", [["atom", "post"]]]]])},
+            {"delegation unknown key",
+             Map.put(good, "cap", ["delegation", Map.put(d, "extra", 1)])}
+          ] do
+        wire_case(name, "control", "admit", "admit", [frame, good])
+      end
+
+    capability_scenario_with_canonical_ops("township_wire_malformed_term_refusal", sim, log, %{
+      "case" => "wire_malformed_term_refusal",
+      "honoredOperationId" => post.id,
+      "wireCases" => refusals ++ [ordering] ++ controls
     })
   end
 
@@ -7422,6 +8096,7 @@ defmodule Mix.Tasks.Lattice.ExportVectors do
     |> maybe_put("applicationPolicyCase", Map.get(scenario, :applicationPolicyCase))
     |> maybe_put("commandNames", Map.get(scenario, :commandNames))
     |> maybe_put("commandTable", Map.get(scenario, :commandTable))
+    |> then(Map.get(scenario, :transform, &Function.identity/1))
   end
 
   defp to_vector(%{carrier?: true} = scenario) do
