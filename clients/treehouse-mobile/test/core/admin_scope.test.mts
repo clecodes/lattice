@@ -389,7 +389,7 @@ test("a stale scope refusing Admit before any admit frees the ceremony: Create i
 });
 
 test("an unused invitation its recipient was removed after is not offered, and frees the ceremony", async () => {
-  const { refuse } = await import("../../src/session/outcomes");
+  const { ok, refuse } = await import("../../src/session/outcomes");
   const removed = { ok: false, reason: "member_removed" };
   // Still waiting for the relay: the held review refuses it.
   const t = await setup();
@@ -403,6 +403,20 @@ test("an unused invitation its recipient was removed after is not offered, and f
   assert.equal(t.admin.state()[0]!.step, "request_scanned");
   const replaced = await t.admin.createInvitation(t.recipient);
   assert.ok(replaced.ok && !replaced.value.reused && replaced.value.invitationId !== created.value.invitationId, JSON.stringify(replaced));
+  // Dead before the sync and usable after it: the ceremony is kept.
+  const x = await setup();
+  assert.ok((await x.admin.scanRequest(x.request(x.recipient))).ok);
+  assert.ok((await x.admin.createInvitation(x.recipient)).ok);
+  let problem: string | null = "stale_scope";
+  Object.assign(x.s.session, {
+    invitationProblem: () => problem,
+    syncNow: async () => {
+      problem = null;
+      return ok({});
+    },
+  });
+  assert.deepEqual(await x.admin.waitOnRelay(x.recipient), { ok: true, value: false });
+  assert.equal(x.admin.state()[0]!.step, "invitation_saved");
   // Shown already: whether or not a thread was added as well.
   for (const reason of ["member_removed", "stale_scope"]) {
     const v = await setup();

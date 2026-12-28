@@ -329,12 +329,11 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
   /** An unused invitation that can no longer admit its recipient. A spent one keeps its record (`blocked`). */
   const deadInvitation = (reason: CeremonyRefusal, rec: CeremonyRecord): boolean =>
     DEAD_INVITATION.has(reason) && !admittedHere(rec.invitationId);
-  /** Frees a ceremony whose saved invitation the held Space already shows dead, and says why; null while it is not. */
-  async function freeDead(sc: AdminScope, recipient: string, rec: CeremonyRecord): Promise<CeremonyRefusal | null> {
+  /** Why the held Space shows the saved invitation dead, or null while it does not. */
+  const deadNow = (recipient: string, rec: CeremonyRecord): CeremonyRefusal | null => {
     const problem = rec.invitationId ? session.invitationProblem(recipient, rec.invitationId) : null;
-    if (problem === null || !deadInvitation(problem, rec)) return null;
-    return (await release(sc, recipient, rec)) ?? problem;
-  }
+    return problem !== null && deadInvitation(problem, rec) ? problem : null;
+  };
 
   function offerText(sc: AdminScope, rec: CeremonyRecord, issued: IssuedInvitation): string {
     const config = ports.routes();
@@ -482,21 +481,16 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
           return refuse("revoked");
         }
         if (atOrAfter(ADMIN_STEPS, rec.step as AdminStep, "invitation_on_relay")) return ok(true);
-        // Before the sync, which an unreachable relay would fail each time.
-        const dead = await freeDead(sc, recipient, rec);
-        if (dead) return refuse(dead);
         const failed = await synced();
+        // Decided on what the sync brought, and also when it failed: an unreachable relay never keeps a dead one.
+        const dead = deadNow(recipient, rec);
+        if (dead) return refuse((await release(sc, recipient, rec)) ?? dead);
         if (failed) return refuse(failed);
         const facts = session.admissionFacts(recipient, rec.invitationId);
         if (!facts) {
           // The saved invitation is no longer usable: waiting would never end, so say why.
           const problem = rec.invitationId ? session.invitationProblem(recipient, rec.invitationId) : null;
-          if (problem === null) return ok(false);
-          if (deadInvitation(problem, rec)) {
-            const failedRelease = await release(sc, recipient, rec);
-            if (failedRelease) return refuse(failedRelease);
-          }
-          return refuse(problem);
+          return problem === null ? ok(false) : refuse(problem);
         }
         if (!facts.invitationOnRelay) return ok(false);
         const saveFailed = await save(sc, recipient, "invitation_on_relay");
@@ -516,14 +510,19 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         const unusable = (): CeremonyRefusal | null =>
           revokedHere(rec.invitationId) ? "revoked" : admittedHere(rec.invitationId) ? "not_open" : !knownHere(rec.invitationId) ? "invitation_not_found" : null;
         // Nor is one that can admit no one now (its recipient was removed since, or a thread was added): it is freed.
-        const before = unusable() ?? (await freeDead(sc, recipient, rec));
+        // Nothing is awaited between a check that passes and the offer going out.
+        const before = unusable();
         if (before) return refuse(before);
+        const deadBefore = deadNow(recipient, rec);
+        if (deadBefore) return refuse((await release(sc, recipient, rec)) ?? deadBefore);
         if (rec.step === "invitation_on_relay") {
           const failed = await save(sc, recipient, "offer_shown");
           if (failed) return refuse(failed);
           // A revoke or an admit merged while the step was saved counts too (row 671).
-          const after = unusable() ?? (await freeDead(sc, recipient, rec));
+          const after = unusable();
           if (after) return refuse(after);
+          const deadAfter = deadNow(recipient, rec);
+          if (deadAfter) return refuse((await release(sc, recipient, rec)) ?? deadAfter);
         }
         return ok(rec.offer);
       }),

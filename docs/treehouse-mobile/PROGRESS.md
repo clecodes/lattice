@@ -205,11 +205,18 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-28 · fix(mobile): decide a saved invitation is dead after the sync, not before (readmit)
+
+- Waiting for the relay now syncs first and then decides, so a sync that makes the invitation usable again no longer
+  loses the ceremony. Reopening an offer waits on nothing between its last check and handing the text out.
+- One case added to `admin_scope.test.mts` for the sync order, failing before the fix; the offer order has no test of its own. The core suite result is in the pull request.
+  Not run: a device, a Simulator or the live relay. Tier: Core.
+
 ### 2026-12-27 · fix(mobile): free a dead saved invitation when it is offered, not only at Admit (readmit)
 
-- Reopening an offer whose unused invitation can admit no one (its recipient was removed, a thread was added, or it was
-  revoked while the step saved) frees the ceremony, so Create is offered again. Waiting for the relay does so before
-  the sync. A spent invitation keeps its record.
+- Reopening an offer whose unused invitation can admit no one (its recipient was removed, or a thread was added)
+  frees the ceremony, so Create is offered again. Waiting for the relay does so too,
+  also when the relay cannot be reached. A spent invitation keeps its record.
 - `admin_scope.test.mts` covers each. `test:core` 713 of 713, typecheck clean. An offer already on screen stays there
   until the screen is reopened, as before. Not run: a device, a Simulator or the live relay. Tier: Core.
 
