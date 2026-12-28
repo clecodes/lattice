@@ -2,17 +2,17 @@ name: Dependency audit
 
 # Audits every tracked lockfile with npm audit, cargo audit and mix hex.audit (backlog row 765).
 # npm is audited for production dependencies only; development dependencies are not checked.
-# It runs for every pull request and every branch push: a path filter looks only at the first 300 changed files,
-# so it can skip a changed lockfile. An advisory can appear without a commit here, hence the timer. This is
-# not a required check, so a newly published advisory does not block unrelated merges.
+# A pull request is audited when it changes a dependency file. An advisory can appear without a commit here, and
+# used to turn every open pull request red whatever it changed; those are found on main, on each push and daily.
+# This is not a required check.
 
 on:
   push:
     branches:
-      - "**"
+      - main
   pull_request:
   schedule:
-    - cron: "17 6 * * 1"
+    - cron: "17 6 * * *"
   workflow_dispatch:
 
 # There is no concurrency group: a later run must not cancel the only audit of an earlier commit.
@@ -29,8 +29,28 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # A pull request is checked out as its merge commit; the first parent is the base.
+          fetch-depth: 2
           persist-credentials: false
+      - name: Look for a changed dependency file
+        id: scope
+        # Not a path filter on the trigger: that looks only at the first 300 changed files, so it can skip a
+        # changed lockfile. When git cannot compare, this step fails the job.
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          audit=true
+          if [ "$EVENT" = "pull_request" ]; then
+            changed="$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)"
+            files='(^|/)(mix\.exs|mix\.lock|package\.json|package-lock\.json|npm-shrinkwrap\.json|\.npmrc|Cargo\.toml|Cargo\.lock|audit\.toml)$'
+            own='^(\.github/(workflows/dependency-audit\.yml|dependency-audit-allowlist\.json)|scripts/dependency_audit\.mjs)$'
+            grep -qE "$files|$own" <<<"$changed" || audit=false
+          fi
+          echo "audit=$audit" | tee -a "$GITHUB_OUTPUT"
       - name: Set up BEAM
+        if: steps.scope.outputs.audit == 'true'
         uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
         with:
           otp-version: "28.1"
@@ -38,6 +58,7 @@ jobs:
           install-hex: false
           install-rebar: false
       - name: Install Hex
+        if: steps.scope.outputs.audit == 'true'
         # A bounded retry for the download, as in flagship.yml (backlog row 228).
         shell: bash
         run: |
@@ -52,10 +73,12 @@ jobs:
             attempt=$((attempt + 1))
           done
       - name: Set up Node
+        if: steps.scope.outputs.audit == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - name: Install cargo-audit
+        if: steps.scope.outputs.audit == 'true'
         run: |
           set -euo pipefail
           name="cargo-audit-x86_64-unknown-linux-gnu-v${CARGO_AUDIT_VERSION}"
@@ -65,4 +88,5 @@ jobs:
           tar -xzf "$RUNNER_TEMP/cargo-audit.tgz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
       - name: Audit every lockfile
+        if: steps.scope.outputs.audit == 'true'
         run: node scripts/dependency_audit.mjs
