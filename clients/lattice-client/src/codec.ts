@@ -1,4 +1,6 @@
+import { sha256 } from "@noble/hashes/sha2.js";
 import { refuseUnpairedSurrogates } from "./wire_json";
+import { verifyEd25519 } from "./signature";
 import { canonicalHighUint64Text, parseCanonicalUint64 } from "./uint64";
 import type { CarrierDelegation, CarrierOpFrame, CarrierTerm } from "./carrier";
 import type { Verifier } from "./identity";
@@ -339,13 +341,14 @@ function isTickTerm(term: CarrierTerm): boolean {
   return term[0] === "int";
 }
 
-/** Its keys and signature already have their widths, or the canonical encoder has thrown. */
+/** The shape and signature `Delegation.valid_sig?/1` accepts, for this replica. */
 function isDelegationTerm(term: CarrierTerm, replica: string): boolean {
   if (term[0] !== "delegation") return false;
   const delegation = term[1];
   return delegation.replica === replica && idForm.test(delegation.id) &&
     (delegation.parent_id === null || idForm.test(delegation.parent_id)) &&
-    Array.isArray(delegation.ops) && Array.isArray(delegation.roles) && typeof delegation.live === "boolean";
+    Array.isArray(delegation.ops) && Array.isArray(delegation.roles) && typeof delegation.live === "boolean" &&
+    carrierDelegationSelfConsistent(delegation);
 }
 
 function isProofTerm(term: CarrierTerm): boolean {
@@ -426,13 +429,38 @@ export async function authorCarrierOp(input: AuthorCarrierOpInput): Promise<Carr
   };
 }
 
+/**
+ * BEAM `Delegation.valid_sig?/1`: the id is the hash of the content and the issuer signed it. The
+ * audience may have any length, as it may there; authoring still requires a key.
+ */
+export function carrierDelegationSelfConsistent(delegation: CarrierDelegation): boolean {
+  try {
+    const canonicalBytes = delegationPayload(delegation, requireCanonicalBase64Bytes(delegation.audience));
+    const signature = canonicalBase64Bytes(delegation.sig, 64);
+    const issuer = canonicalBase64Bytes(delegation.issuer, 32);
+
+    return (
+      signature !== null &&
+      issuer !== null &&
+      bytesToBase64Url(sha256(canonicalBytes)) === delegation.id &&
+      verifyEd25519(signature, canonicalBytes, issuer)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function canonicalBytesForCarrierDelegation(delegation: CarrierDelegationCore): Uint8Array {
+  return delegationPayload(delegation, requireCanonicalBase64Bytes(delegation.audience, 32));
+}
+
+function delegationPayload(delegation: CarrierDelegationCore, audience: Uint8Array): Uint8Array {
   const expiresEpoch = delegation.expires_epoch;
   const leased = expiresEpoch !== undefined && expiresEpoch !== null;
   const shared = [
     encodeBinaryString(delegation.replica),
     encodeBytes(requireCanonicalBase64Bytes(delegation.issuer, 32)),
-    encodeBytes(requireCanonicalBase64Bytes(delegation.audience, 32)),
+    encodeBytes(audience),
     delegation.parent_id === null ? bytes(0xf6) : encodeBinaryString(delegation.parent_id),
     encodeArray(uniqueSorted(delegation.ops).map(encodeAtom)),
     encodeArray(uniqueSorted(delegation.roles).map(encodeAtom)),
