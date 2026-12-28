@@ -992,6 +992,31 @@ defmodule LatticeCarrierServer.Holder do
     end
   end
 
+  # The startup proof of a relay-enabled path, shared with release preflight.
+  @doc false
+  @spec rehearse_path(Path.t(), Log.t(), module()) ::
+          :ok
+          | {:error,
+             :disk_encoding_drift
+             | :target_lock_unavailable
+             | {:durability_unsupported, term()}}
+  def rehearse_path(path, log, durability) do
+    case Durability.with_target_lock(
+           path,
+           fn ->
+             with :ok <- verify_round_trip(path, log) do
+               Durability.rehearse_target(durability, path)
+             end
+           end,
+           retries: 3
+         ) do
+      :ok -> :ok
+      {:error, {__MODULE__, :disk_encoding_drift}} -> {:error, :disk_encoding_drift}
+      {:error, {Durability, :target_lock_aborted}} -> {:error, :target_lock_unavailable}
+      {:error, reason} -> {:error, {:durability_unsupported, reason}}
+    end
+  end
+
   defp cleanup_startup_temps(path) do
     case Durability.with_target_lock(
            path,
@@ -1028,6 +1053,9 @@ defmodule LatticeCarrierServer.Holder do
        when reason in [:persistence_ambiguous, :disk_history_diverged],
        do: {:reply, {:error, {:persistence_failed, reason}}, fence(state)}
 
+  defp persistence_refusal({__MODULE__, :disk_unreadable}, :unchanged, _log, state),
+    do: {:reply, {:error, {:persistence_failed, :durability_unsupported}}, fence(state)}
+
   defp persistence_refusal(reason, :unchanged, _log, state),
     do: {:reply, {:error, {:persistence_failed, reason}}, state}
 
@@ -1042,7 +1070,11 @@ defmodule LatticeCarrierServer.Holder do
         with :ok <- disk_matches(path, state.log),
              {:ok, temp_path} <- Durability.secure_temp(path) do
           try do
-            atomic_dump(log, path, temp_path, durability)
+            # The file can change after the comparison, so a failure before the
+            # replacement compares it again and reports that first.
+            with {:error, reason, :unchanged} <- atomic_dump(log, path, temp_path, durability),
+                 :ok <- disk_matches(path, state.log),
+                 do: {:error, reason}
           after
             _ = File.rm(temp_path)
           end
@@ -1056,10 +1088,13 @@ defmodule LatticeCarrierServer.Holder do
   # Compare exact deterministic dump bytes before replacement. This is linear
   # serialization/IO, not a cryptographic replay on every participant relay.
   # Read at most the expected dump length plus one byte, including corrupt files.
+  # An unreadable file is not a diverged one. The tag keeps it apart from an
+  # adapter error of the same name.
   defp disk_matches(path, log) do
     case compare_disk(path, log) do
       :ok -> :ok
-      {:error, _reason} -> {:error, :disk_history_diverged}
+      {:error, :mismatch} -> {:error, :disk_history_diverged}
+      {:error, {:unreadable, _reason}} -> {:error, {__MODULE__, :disk_unreadable}}
     end
   end
 
@@ -1202,7 +1237,7 @@ defmodule LatticeCarrierServer.Holder do
   # Persist-before-ack: write, sync the file, atomically rename, then sync
   # the containing directory. Only a fully synced sequence acknowledges.
   defp atomic_dump(log, path, temp_path, durability) do
-    with {:ok, %File.Stat{mode: mode}} <- File.stat(path),
+    with {:ok, %File.Stat{type: :regular, mode: mode}} <- File.stat(path),
          :ok <- Log.dump(log, temp_path),
          :ok <- File.chmod(temp_path, Bitwise.band(mode, 0o777)),
          :ok <- durability.sync_file(temp_path) do
@@ -1214,6 +1249,7 @@ defmodule LatticeCarrierServer.Holder do
       end
     else
       {:error, reason} -> {:error, reason, :unchanged}
+      {:ok, %File.Stat{}} -> {:error, :invalid_served_log, :unchanged}
     end
   end
 
@@ -1223,22 +1259,8 @@ defmodule LatticeCarrierServer.Holder do
   # re-serialize to its own bytes would boot ready and refuse every write;
   # refuse that boot instead. The comparison runs under the same target lock
   # as the rehearsal so no writer can change the file between the two.
-  defp rehearse_durability({:path, path}, [_realm | _realms], log, durability) do
-    case Durability.with_target_lock(
-           path,
-           fn ->
-             with :ok <- verify_round_trip(path, log) do
-               Durability.rehearse_target(durability, path)
-             end
-           end,
-           retries: 3
-         ) do
-      :ok -> :ok
-      {:error, {__MODULE__, :disk_encoding_drift}} -> {:error, :disk_encoding_drift}
-      {:error, {Durability, :target_lock_aborted}} -> {:error, :target_lock_unavailable}
-      {:error, reason} -> {:error, {:durability_unsupported, reason}}
-    end
-  end
+  defp rehearse_durability({:path, path}, [_realm | _realms], log, durability),
+    do: rehearse_path(path, log, durability)
 
   defp rehearse_durability(_source, _relay_realms, _log, _durability), do: :ok
 

@@ -5,15 +5,16 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
   materialized state must not depend on the order the ops arrived in.
 
   Order 1 respects dependencies; order 2 is an arbitrary shuffle, with some ops
-  repeated, that goes through the sync delivery path, which buffers ops whose
-  dependencies are missing. Each batch is then delivered a second time.
+  repeated and some `deps` lists reordered and repeated (same ids), that goes
+  through the sync delivery path, which buffers ops whose dependencies are
+  missing. Each batch is then delivered a second time.
   """
   use ExUnit.Case, async: true
   use ExUnitProperties
 
   @moduletag timeout: 300_000
 
-  alias Lattice.{Authority, Dag, Log, Sim, Sync}
+  alias Lattice.{Authority, AuthorityOracle, Dag, Log, Sim, Sync}
   alias Lattice.Demo.Thread
 
   @replica "replica:thread:order"
@@ -166,10 +167,22 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
 
   # A shuffle that also repeats a random non-empty subset of the ops, so one batch
   # carries in-batch duplicates (for example child, child, genesis) that arrive both
-  # before and after their dependencies.
+  # before and after their dependencies. About half the entries carry altered
+  # `deps`, so canonical and altered copies of one op arrive in either order.
   defp random_shuffle_with_duplicates(ops, rand_seed) do
     :rand.seed(:exsss, {rand_seed, 11, 13})
-    Enum.shuffle(ops ++ Enum.take_random(ops, :rand.uniform(length(ops))))
+
+    (ops ++ Enum.take_random(ops, :rand.uniform(length(ops))))
+    |> Enum.shuffle()
+    |> Enum.map(fn op -> if :rand.uniform(2) == 1, do: alter_deps(op), else: op end)
+  end
+
+  # The signed bytes hold the sorted, de-duplicated list, so the id is unchanged.
+  defp alter_deps(%{deps: []} = op), do: op
+
+  defp alter_deps(%{deps: deps} = op) do
+    extra = Enum.take_random(deps, :rand.uniform(length(deps)))
+    %{op | deps: Enum.shuffle(deps ++ extra)}
   end
 
   defp assert_same(sim, authored, ops_in_order) do
@@ -181,15 +194,20 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
     assert report.quarantined == []
     # Each authored op is stored exactly once; every further copy is a duplicate.
     assert Enum.sort(report.accepted) == Enum.sort(Map.keys(authored))
-    assert length(report.duplicate) == length(ops_in_order) - map_size(authored)
+    # Retry passes reorder the report, so compare which ids, not their order.
+    ids = Enum.map(ops_in_order, & &1.id)
+    assert Enum.sort(report.duplicate) == Enum.sort(ids -- Map.keys(authored))
     assert report.frontier_after == expected_frontier(authored)
     assert_log_matches(sim, authored, original, fresh)
+    # No copy left structural evidence behind, reported or not.
+    assert Log.quarantine(fresh) == []
 
     # Delivering the whole batch again changes nothing: every op is a duplicate.
     {again, report2} = Sync.deliver(fresh, ops_in_order)
     assert report2.accepted == [] and report2.pending == [] and report2.rejected == []
-    assert length(report2.duplicate) == length(ops_in_order)
-    assert_log_matches(sim, authored, original, again)
+    assert report2.quarantined == []
+    assert Enum.sort(report2.duplicate) == Enum.sort(ids)
+    assert again == fresh
   end
 
   defp assert_log_matches(sim, authored, original, fresh) do
@@ -198,8 +216,8 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
     # authored ops no authored op depends on, whatever order the ops arrived in.
     assert Log.frontier(fresh) == expected_frontier(authored)
 
-    assert Authority.analyze(Thread, fresh).reasons ==
-             Authority.analyze(Thread, original).reasons
+    # The whole analysis: reasons, quarantine set, holders and the rest.
+    assert Authority.analyze(Thread, fresh) == Authority.analyze(Thread, original)
 
     assert Lattice.state(Thread, fresh) == Sim.state(sim, "r0")
   end
@@ -218,6 +236,14 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
         do: assert(Log.op_ids(Sim.log(sim, r)) == authored_ids(authored), "realm #{r}")
   end
 
+  # Once per history, on the original log: assert_same/3 then holds every delivery
+  # order to that analysis.
+  defp assert_oracle(sim) do
+    log = Sim.log(sim, "r0")
+    verdicts = AuthorityOracle.judge(Log.ops(log))
+    assert AuthorityOracle.compare(Authority.analyze(Thread, log), verdicts) == :ok
+  end
+
   property "dependency-respecting delivery orders give the same ops, verdicts and state" do
     check all(
             actions <- list_of(action_gen(), max_length: 14),
@@ -227,6 +253,7 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
           ) do
       {sim, authored} = run(actions, seed)
       assert_synced_logs_complete(sim, authored)
+      assert_oracle(sim)
       ops = Dag.topo_sort(authored)
 
       for s <- order_seeds, do: assert_same(sim, authored, random_causal_order(ops, s))
@@ -242,10 +269,41 @@ defmodule Lattice2.DeliveryOrderPropertyTest do
           ) do
       {sim, authored} = run(actions, seed)
       assert_synced_logs_complete(sim, authored)
+      assert_oracle(sim)
       ops = Dag.topo_sort(authored)
 
       for s <- order_seeds,
           do: assert_same(sim, authored, random_shuffle_with_duplicates(ops, s))
+    end
+  end
+
+  test "reordered and repeated deps on every op give the same ops, verdicts and state" do
+    actions = [
+      {:partition, 0, 1},
+      {:post, 0, "a"},
+      {:post, 1, "b"},
+      {:heal, 0, 1},
+      {:sync, 0, 1},
+      {:post, 0, "c"},
+      {:revoke, 2},
+      {:sync, 0, 2},
+      {:post, 2, "after"},
+      {:succeed, 3}
+    ]
+
+    {sim, authored} = run(actions, "deps")
+    assert_oracle(sim)
+    # The holder has moved, so a replay that fell back to the root would show.
+    assert Sim.holder(sim, "r0", :moderator) == Sim.identity(sim, "r1").pub
+    ops = Dag.topo_sort(authored)
+
+    for alter <- [&Enum.reverse/1, &Enum.reverse(&1 ++ &1)] do
+      altered = Enum.map(ops, &%{&1 | deps: alter.(&1.deps)})
+      assert Enum.any?(Enum.zip(ops, altered), fn {a, b} -> a.deps != b.deps end)
+
+      # Altered copies alone, then canonical and altered copies in both orders.
+      for batch <- [altered, ops ++ altered, altered ++ ops],
+          do: assert_same(sim, authored, batch)
     end
   end
 
