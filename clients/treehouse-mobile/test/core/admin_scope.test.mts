@@ -244,13 +244,21 @@ test("a saved admit step offers Cancel, which signs nothing and leaves the invit
 
 test("Cancel waits while an admission is partly saved, unless Admit can no longer finish it (row 669)", async () => {
   const { ok, refuse } = await import("../../src/session/outcomes");
-  /** At acceptance_scanned with the admit held and one of two Thread grants missing. */
-  const partly = async () => {
+  const hold = (t: Awaited<ReturnType<typeof setup>>, invitationId: string, grantIds: string[]) => {
+    t.s.world().facts[t.recipient] = { invitationId, threads: ["t1", "t2"], invitationOnRelay: true, admitId: "admit-1", grantIds, admissionOnRelay: false };
+    t.s.set({ outstanding: [], admitted: [invitationId], members: [t.recipient] });
+  };
+  /** At acceptance_scanned, nothing admitted yet. */
+  const ready = async () => {
     const t = await setup();
     const invitationId = await t.toOffer(t.recipient);
     assert.ok((await t.admin.scanAcceptance(t.acceptance(t.recipient, invitationId), t.recipient)).ok);
-    t.s.world().facts[t.recipient] = { invitationId, threads: ["t1", "t2"], invitationOnRelay: true, admitId: "admit-1", grantIds: ["g1"], admissionOnRelay: false };
-    t.s.set({ outstanding: [], admitted: [invitationId], members: [t.recipient] });
+    return { t, invitationId };
+  };
+  /** The admit held and one of two Thread grants missing. */
+  const partly = async () => {
+    const { t, invitationId } = await ready();
+    hold(t, invitationId, ["g1"]);
     return t;
   };
   const admitWith = (t: Awaited<ReturnType<typeof partly>>, answer: () => unknown) => {
@@ -262,12 +270,6 @@ test("Cancel waits while an admission is partly saved, unless Admit can no longe
   assert.deepEqual(await t.admin.cancel(t.recipient), { ok: false, reason: "admission_incomplete" });
   assert.equal(t.admin.state()[0]!.refusal, "admission_incomplete");
   assert.ok(t.local.ceremonies()[0]!.acceptance);
-  // An Admit that could not save or reach the key can be tried again: still refused.
-  for (const reason of ["storage_failed", "identity_unavailable", "thread_not_available"] as const) {
-    admitWith(t, () => refuse(reason));
-    assert.deepEqual(await t.admin.admit(t.recipient), { ok: false, reason });
-    assert.deepEqual(await t.admin.cancel(t.recipient), { ok: false, reason: "admission_incomplete" }, reason);
-  }
   // Admit authors the missing grant and the ceremony goes on.
   admitWith(t, () => {
     t.s.world().facts[t.recipient]!.grantIds = ["g1", "g2"];
@@ -276,16 +278,41 @@ test("Cancel waits while an admission is partly saved, unless Admit can no longe
   assert.ok((await t.admin.admit(t.recipient)).ok);
   assert.equal(t.admin.state()[0]!.step, "admission_saved");
 
-  // Admit refused for good (posting there was taken back): Cancel is the only way out, so it clears the step.
-  const revoked = await partly();
-  admitWith(revoked, () => refuse("grant_revoked"));
-  assert.deepEqual(await revoked.admin.admit(revoked.recipient), { ok: false, reason: "grant_revoked" });
-  assert.deepEqual(await revoked.admin.cancel(revoked.recipient), { ok: true, value: { revokeOffered: false } });
-  assert.deepEqual(revoked.admin.state(), []);
+  // The Admit that saved only a part does not unlock Cancel; a repeated one that adds nothing does, whatever its
+  // reason, so an admin never has neither button working.
+  const answers = {
+    grant_revoked: () => refuse("grant_revoked"),
+    thread_not_available: () => refuse("thread_not_available"),
+    quarantined: () => ok({ admit: null, grants: [] }),
+    storage_failed: () => {
+      throw new Error("storage_failed");
+    },
+  };
+  for (const [reason, answer] of Object.entries(answers)) {
+    const { t: u, invitationId } = await ready();
+    admitWith(u, () => {
+      hold(u, invitationId, ["g1"]);
+      return refuse("storage_failed");
+    });
+    assert.deepEqual(await u.admin.admit(u.recipient), { ok: false, reason: "storage_failed" });
+    assert.deepEqual(await u.admin.cancel(u.recipient), { ok: false, reason: "admission_incomplete" });
+    admitWith(u, answer);
+    assert.deepEqual(await u.admin.admit(u.recipient), { ok: false, reason });
+    // A bad paste changes nothing; a good one gives Admit something new to try, so Cancel waits again.
+    assert.equal((await u.admin.scanAcceptance("not an acceptance", u.recipient)).ok, false);
+    assert.ok((await u.admin.scanAcceptance(u.acceptance(u.recipient, invitationId), u.recipient)).ok);
+    assert.deepEqual(await u.admin.cancel(u.recipient), { ok: false, reason: "admission_incomplete" }, reason);
+    assert.deepEqual(await u.admin.admit(u.recipient), { ok: false, reason });
+    assert.deepEqual(await u.admin.cancel(u.recipient), { ok: true, value: { revokeOffered: false } }, reason);
+    assert.deepEqual(u.admin.state(), []);
+  }
 
   // A key that may no longer admit is shown no Admit button, so Cancel is not held back.
   const demoted = await partly();
-  demoted.s.set({ admitters: [] });
+  // Refused first, then demoted: the line naming the Admit button goes with it.
+  assert.deepEqual(await demoted.admin.cancel(demoted.recipient), { ok: false, reason: "admission_incomplete" });
+  demoted.s.set({ admitters: [], threads: ["moved"] });
+  assert.equal(demoted.admin.state()[0]!.refusal, null);
   assert.deepEqual(await demoted.admin.cancel(demoted.recipient), { ok: true, value: { revokeOffered: false } });
 
   // Every grant is held and only the step was not saved: nothing is missing, so Cancel works.

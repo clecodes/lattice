@@ -209,8 +209,9 @@ Newest first.
 
 - Cancel at the saved Admit step now refuses `admission_incomplete` while the admit is held and a thread grant is
   missing: it would have deleted the acceptance Admit needs. The line says to tap Admit again. Cancel still works when
-  this key may no longer admit, when the last Admit refused for good (a grant was taken back), and when every grant
-  is held. The last Admit refusal is kept in memory, so after a relaunch Admit has to be tried once more first.
+  this key may no longer admit, when a repeated Admit refused without adding a grant (for any reason, so nobody is
+  left with neither button working), and when every grant is held. That is kept in memory, so after a relaunch
+  Admit has to be tried once more first.
 - Ran: `admin_scope.test.mts` 23 of 23 (the new test failed before the fix), `npm run typecheck` clean. The core
   suite result is in the pull request. Not run: a Simulator or a device. Evidence tier: Core.
 
