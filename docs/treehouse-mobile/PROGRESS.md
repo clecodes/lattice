@@ -205,6 +205,18 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-28 · refactor(mobile): one owner opens and closes every session (session step 3)
+
+- New `src/native/session_owner.ts`: each connect gets a lease that holds what it creates and is the only thing that
+  closes it (03, One owner, one lease). `SessionProvider` renders its snapshot; `composition.tsx` registers what it makes.
+- Fixed by it: a superseded Reconnect could close the newer join ceremony; Open could install a session after a reconnect;
+  an unmount during Join left its session open; a connect could open a replica file that an earlier connect was still
+  opening; the join screen could show the request made under the previous key.
+- `closeJoiner`, `openSessionTarget` and `watchCeremonySession` are gone; their cases moved to `session_owner.test.mts`
+  (10 tests). The provider, the composition and the join screen have no render test.
+- Ran: typecheck clean; `session_owner` and `lifecycle` 17 of 17. The core suite result is in the pull request. Not run: a
+  Simulator or a device. Evidence tier: Core.
+
 ### 2026-12-27 · test(mobile): shared-close let a rejected open reach its assertions
 
 - The test for a database opener that throws now watches the open it starts, so a rejected open fails on the opener
