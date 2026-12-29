@@ -629,7 +629,15 @@ bounded Space or Thread whose replica id commits to the author's key, signed by 
 that key must already be admitted through `/demo/admit`. Caddy limits the body to 8 KiB and
 routes each slot at `/ws/slot/01` .. `/ws/slot/16` to `127.0.0.1:4221` .. `4236`. A 200 reply
 is `{scaffolding: "demo", slot, product, replica, url, peer_realm, peer_pubkey, root_realm:
-"demo-slot-root"}`; the claimant then dials the slot's `url` as `demo-slot-root`.
+"demo-slot-root", ends_at}`; the claimant then dials the slot's `url` as `demo-slot-root`.
+`ends_at` is a unix time in seconds.
+
+`GET /demo/slots/lease?slot=N&peer=<key>` tells a phone whether the slot it knows is still open.
+`<key>` is the `peer_pubkey` it dials, in URL-safe base64. The reply is `{scaffolding: "demo",
+slot, state: "open", ends_at}` or `{scaffolding: "demo", slot, state: "ended"}`; 400 for a
+malformed query, 503 `unavailable` for a claimed slot that is down, 404 with slots off. `ended`
+means the slot is free, due, or running under another key, so it is also the answer after a
+slot-only reset. No mobile client asks yet.
 
 | Image / setting | `POST /demo/slots/claim` answers |
 |---|---|
@@ -638,7 +646,15 @@ is `{scaffolding: "demo", slot, product, replica, url, peer_realm, peer_pubkey, 
 | Today's live image, or after a rollback | 405 (the SPA catch-all) |
 
 **Bounds** (configuration may only lower them; none measured on the Fly machine):
-- 16 slots, one loopback listener each; no automatic reclaim.
+- 16 slots, one loopback listener each.
+- A slot ends 7 days after its claim, in use or not (row 819, D-1043). The relay stops the
+  slot, deletes its directory (transport identity and log, with no copy kept) and drops its entry
+  from `slots/claims.json`; it prints `DEMO_SLOT_ENDED NN`. Anyone may claim the slot next. The
+  claim time is wall-clock time in `claims.json`, so a restart does not extend it, and a slot
+  that ran out while the relay was off ends at boot. An entry with no claim time (written by an
+  older image) or a future one gets a full 7 days from that boot. If the files cannot be deleted
+  (`demo slot NN not cleared`), the slot stays claimed and down, and the relay tries again after
+  a minute. An older image rolled back onto the volume does not end slots.
 - One claim per key, recorded in `slots/claims.json`, so it survives restarts. A repeat claim
   of the same replica by the same key returns the same slot.
 - 6 new claims per hour, bucket starts full (held in memory, so a restart refills it), and per
@@ -674,8 +690,8 @@ is `{scaffolding: "demo", slot, product, replica, url, peer_realm, peer_pubkey, 
   laptop whose load average was above 200. The persistence deadline that fences a holder is
   4 s. The Fly figure is not measured.
 - One source holds at most 6 slots. Claimants at three or more addresses fill all 16 slots in
-  under 3 hours (6 claims per hour in all). The limits slow this; recovery is the slot-only
-  reset below.
+  under 3 hours (6 claims per hour in all). The limits slow this; the slots end after 7 days,
+  and earlier recovery is the slot-only reset below.
 
 **What an abuser can and cannot do to a slot.**
 
@@ -688,6 +704,8 @@ It can:
   in all) and fill each to its 512 KiB hard cap. The pool bound above is therefore what such an
   abuser can reach.
 - Fill its own slot to the cap, after which that slot is `read_only` for everyone.
+- Claim a slot again as soon as its own ends. The 7 days bound how old a slot can get, not how
+  long one person can keep holding one.
 - Possibly fence slots. Locally (macOS, load average above 200, not Fly), filling all 16 slots
   at once from empty with about 40 KB ops to the 512 KiB cap made some relays pass the 4 s
   persistence deadline (`persistence_timeout`) in each of three runs; such a slot then answers
@@ -708,7 +726,7 @@ unacknowledged write) and has been rewritten durably. The log says `persistence 
 `persistence recovered`; `/readyz` does not cover slots. A slot that stays fenced (its file holds
 another history, or storage keeps failing) needs a plain restart, which restores it from its claim
 and log without deleting either. Clearing slots that reached their cap, or taking slots back
-from a holder, needs the pool-wide slot-only reset below (remove `slots` with slots off); there is no
+from a holder before their 7 days are over, needs the pool-wide slot-only reset below (remove `slots` with slots off); there is no
 per-slot reset.
 
 **Who can read and who can withhold.**
@@ -724,8 +742,8 @@ per-slot reset.
   which public key may dial the slot as `demo-slot-root`.
 
 **Down slots.** A claimed slot whose identity or log fails to restore at boot stays down: the
-relay logs `DEMO_SLOT_DOWN NN <reason>`, the slot still counts as claimed, and it is never
-recreated or reassigned. A crashed slot stays down until the next boot. `/readyz` does not
+relay logs `DEMO_SLOT_DOWN NN <reason>`, the slot still counts as claimed, and it is not
+recreated or reassigned before its 7 days are over. A crashed slot stays down until the next boot. `/readyz` does not
 cover slots; only the log reports a down slot. Boot prints `DEMO_SLOTS_READY <claimed>/16`.
 An unreadable `slots/claims.json` refuses the whole relay boot (`demo_slots_refused`), main
 demo included; recover with the slot-only reset below, or turn `DEMO_SLOTS` off. Boot is also
@@ -743,7 +761,8 @@ a malformed structure stays down (`DEMO_SLOT_DOWN NN <reason>`) while the other 
 start. So does a claimed slot whose directory cannot be synced after boot removes its leftover log
 temps (`DEMO_SLOT_DOWN NN slot_dir_unsynced`). If the directory sync fails after a claim is recorded, that claim answers 503, its slot
 stays claimed and down (`DEMO_SLOTS_FENCED NN <reason>`), and every new claim answers 503 until
-the next boot.
+the next boot. A directory sync that fails while ending slots or writing claim times
+(`DEMO_SLOTS_FENCED ended slots` or `claim times`) refuses new claims the same way.
 
 **Slot-only reset** (operator only, not rehearsed on Fly). It leaves the main demo logs alone.
 The slot files are removed only while the machine runs with slots off, so no slot owner or

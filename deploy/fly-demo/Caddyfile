@@ -45,6 +45,14 @@
       import lattice_source
     }
   }
+  # Row 819: whether a slot is still open. Without this block the path would answer the web app.
+  handle /demo/slots/lease {
+    @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
+    respond @slots_off 404
+    reverse_proxy 127.0.0.1:4210 {
+      import lattice_source
+    }
+  }
   handle /ws/slot/01 {
     @slots_off expression `"{$DEMO_SLOTS:0}" != "1"`
     respond @slots_off 404

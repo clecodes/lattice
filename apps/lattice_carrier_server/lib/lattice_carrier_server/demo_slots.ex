@@ -36,7 +36,15 @@ defmodule LatticeCarrierServer.DemoSlots do
   Bounds (unmeasured on any hosted machine; configuration may only lower
   them):
 
-    * 16 slots, one listener port each; no automatic reclaim.
+    * 16 slots, one listener port each.
+    * A lease of 7 days (row 819): a slot ends that long after its claim, in use
+      or not. `claims.json` keeps the claim time in wall-clock seconds, so
+      restarts do not extend it; a boot stamps an entry that has none, or one
+      dated in the future, with the current time. Ending stops the instance,
+      deletes the slot directory under the log target lock, then commits
+      `claims.json` without the entry, so a slot is free only once its files are
+      gone. A failed step leaves the slot claimed and down, and it is tried
+      again. The next claim of that slot gets a new transport identity.
     * One claim per key, persisted in `claims.json`, so it survives restarts.
     * 6 new claims per hour; the bucket starts full. An idempotent re-claim
       of the same replica by the same key is free.
@@ -79,9 +87,9 @@ defmodule LatticeCarrierServer.DemoSlots do
 
   Slot claims, identities and logs survive restarts; admission rows do not.
   A claimed slot whose identity or log fails to restore stays down, is
-  printed as `DEMO_SLOT_DOWN NN <reason>`, and is never recreated or
-  reassigned. A crashed slot instance also stays down until the next boot
-  (`restart: :temporary`). The reset is an operator one: stop the relay,
+  printed as `DEMO_SLOT_DOWN NN <reason>`, and is not recreated or
+  reassigned before its lease ends. A crashed slot instance also stays down
+  until the next boot (`restart: :temporary`). An earlier reset is an operator one: stop the relay,
   remove the slots directory, start it again. A boot whose configured slot
   count is below a claimed slot number is refused and leaves the claims as
   they are. If the slots directory cannot be synced after `claims.json` is
@@ -91,6 +99,13 @@ defmodule LatticeCarrierServer.DemoSlots do
   slots directory itself before reading `claims.json`, and refuses
   (`:slots_dir_unsynced`) when it cannot. A new
   slot directory is synced before `claims.json` commits its claim.
+
+  `GET /demo/slots/lease?slot=N&peer=<base64url key>` says whether the slot that
+  dialed as that transport key is still open. A joiner never sees a claim reply,
+  so this is how a phone tells an ended demo from a lost connection. The key is
+  compared with the slot as it is now and nothing is remembered: any other key,
+  an operator reset included, answers `ended`. The answer is the relay operator
+  speaking, unsigned; it is no reason to delete anything.
 
   Boundary: the claim reads the genesis frame's hash and signature, the
   replica id string's root commitment, and whether that key holds a live
@@ -125,7 +140,8 @@ defmodule LatticeCarrierServer.DemoSlots do
     ceiling_bytes: 512 * 1_024,
     ceiling_ops: 500,
     admitted_cutoff_bytes: 256 * 1_024,
-    admitted_cutoff_ops: 250
+    admitted_cutoff_ops: 250,
+    lease_s: 7 * 86_400
   }
 
   # Row 703: per-source bounds, configurable up to the matching global default.
@@ -401,6 +417,17 @@ defmodule LatticeCarrierServer.DemoSlots do
     :exit, _reason -> nil
   end
 
+  @doc """
+  Whether slot `n` still runs under the transport key `peer`: open until a unix
+  time in seconds, ended, or unavailable when the slot is claimed but down.
+  """
+  @spec lease(pos_integer(), binary()) :: {:open, integer()} | :ended | :unavailable
+  def lease(n, <<_::256>> = peer) when n in 1..@max_slots do
+    GenServer.call(@owner, {:lease, n, peer})
+  catch
+    :exit, _reason -> :unavailable
+  end
+
   @doc "`{claimed, total}` once the owner runs, or nil. Down slots count as claimed."
   @spec status() :: {non_neg_integer(), non_neg_integer()} | nil
   def status do
@@ -447,6 +474,7 @@ defmodule LatticeCarrierServer.DemoSlots do
     alias LatticeCarrierServer.{DemoAdmission, DemoSlots, Durability, Holder, Listener, Manifest}
 
     @claims "claims.json"
+    @end_retry_s 60
 
     @spec start_link(term()) :: GenServer.on_start()
     def start_link(config), do: GenServer.start_link(__MODULE__, config, name: __MODULE__)
@@ -474,6 +502,11 @@ defmodule LatticeCarrierServer.DemoSlots do
           Map.merge(parsed, %{
             claims: claims,
             pubs: %{},
+            # slot => its running instance supervisor
+            pids: %{},
+            timer: nil,
+            # slot => when a failed end may be tried again (monotonic ms)
+            retry_at: %{},
             tokens: parsed.limits.claims_per_hour * 1.0,
             refilled_at: DemoAdmission.now(),
             # source hash => %{tokens, refilled_at}
@@ -482,7 +515,8 @@ defmodule LatticeCarrierServer.DemoSlots do
             durability: durability
           })
 
-        {:ok, Enum.reduce(Enum.sort(claims), state, &restore_slot/2)}
+        state = state |> stamp_claims(unix_now()) |> end_slots()
+        {:ok, state.claims |> Enum.sort() |> Enum.reduce(state, &restore_slot/2) |> arm()}
       else
         {:error, reason} -> {:stop, {:demo_slots_refused, reason}}
       end
@@ -704,9 +738,10 @@ defmodule LatticeCarrierServer.DemoSlots do
          when is_integer(n) and n in 1..16 and is_binary(replica) and is_binary(root) and
                 product in ["space", "thread"] do
       with {:ok, <<_::256>> = pub} <- Base.decode64(root),
-           {:ok, source} <- decode_source(Map.fetch(entry, "source")) do
+           {:ok, source} <- decode_source(Map.fetch(entry, "source")),
+           {:ok, claimed_at} <- decode_claimed_at(Map.fetch(entry, "claimed_at")) do
         claim = %{replica: replica, root: pub, product: String.to_existing_atom(product)}
-        {:ok, n, Map.put(claim, :source, source)}
+        {:ok, n, Map.merge(claim, %{source: source, claimed_at: claimed_at})}
       else
         _invalid -> :error
       end
@@ -726,6 +761,154 @@ defmodule LatticeCarrierServer.DemoSlots do
     end
 
     defp decode_source({:ok, _other}), do: :error
+
+    # An entry written before row 819 has no claim time; stamp_claims/2 gives it one.
+    defp decode_claimed_at(:error), do: {:ok, nil}
+    defp decode_claimed_at({:ok, at}) when is_integer(at) and at >= 0, do: {:ok, at}
+    defp decode_claimed_at({:ok, _other}), do: :error
+
+    defp unix_now, do: System.system_time(:second)
+
+    # A claim without a time, or dated in the future by a clock that was wrong,
+    # starts its lease at this boot. A failed write is only logged: the time is
+    # held in memory and goes out with the next claims commit.
+    defp stamp_claims(state, now) do
+      claims =
+        Map.new(state.claims, fn {n, c} -> {n, %{c | claimed_at: min(c.claimed_at, now)}} end)
+
+      if claims == state.claims, do: state, else: commit_claims(state, claims, "claim times")
+    end
+
+    # The claims as they are now in memory, written. An unsynced rename may be
+    # lost by a host crash; the owner is then fenced as for a fresh claim.
+    defp commit_claims(state, claims, what) do
+      case write_claims(state, claims) do
+        :ok ->
+          %{state | claims: claims}
+
+        {:error, {:unsynced, reason}} ->
+          fenced_line(what, reason)
+          %{state | claims: claims, fenced: true}
+
+        {:error, reason} ->
+          Logger.error("demo slots #{what} not written: #{inspect(reason)}")
+          %{state | claims: claims}
+      end
+    end
+
+    defp fenced_line(what, reason) do
+      line = "DEMO_SLOTS_FENCED #{what} #{inspect(reason)}"
+      Logger.error(line)
+      IO.puts(line)
+    end
+
+    defp ends_at(claim, state), do: claim.claimed_at + state.limits.lease_s
+
+    # Row 819: end every slot whose lease is over. The files go first and the
+    # claims commit second, so a slot is handed out again only once its old log
+    # is gone; a crash in between leaves an expired claim without files, which
+    # the next boot ends. A slot that cannot be cleared stays claimed and down,
+    # and is left alone for a minute so requests cannot make the owner wait on it
+    # again and again.
+    defp end_slots(state) do
+      now = unix_now()
+
+      case for {n, claim} <- state.claims, ends_at(claim, state) <= now, retry?(n, state), do: n do
+        [] ->
+          state
+
+        due ->
+          state = Enum.reduce(due, state, &stop_slot/2)
+          cleared = Enum.filter(due, &(clear_slot(&1, state) == :ok))
+          state = release_slots(cleared, state)
+          %{state | retry_at: retry_at(due, state)}
+      end
+    end
+
+    defp retry?(n, state),
+      do: Map.get(state.retry_at, n, DemoAdmission.now()) <= DemoAdmission.now()
+
+    defp retry_at(due, state) do
+      later = DemoAdmission.now() + @end_retry_s * 1_000
+
+      due
+      |> Enum.filter(&is_map_key(state.claims, &1))
+      |> Enum.reduce(Map.drop(state.retry_at, due), &Map.put(&2, &1, later))
+    end
+
+    defp stop_slot(n, state) do
+      with {:ok, pid} <- Map.fetch(state.pids, n),
+           do: DynamicSupervisor.terminate_child(DemoSlots.Instances, pid)
+
+      %{state | pids: Map.delete(state.pids, n), pubs: Map.delete(state.pubs, n)}
+    end
+
+    # A relay writes under this lock and checks there that its holder is alive,
+    # so once the lock is held here no write of the stopped holder can begin.
+    # A file call already running when its worker was killed can finish later,
+    # but only on a temp of its own name: the rename then finds it deleted.
+    defp clear_slot(n, state) do
+      dir = slot_dir(state, n)
+      log_path = Path.join(dir, "log")
+
+      case Durability.with_target_lock(log_path, fn -> remove_uncommitted(dir) end, retries: 3) do
+        :ok ->
+          :ok
+
+        {:error, reason} ->
+          Logger.error("demo slot #{DemoSlots.label(n)} not cleared: #{inspect(reason)}")
+          :error
+      end
+    end
+
+    defp release_slots([], state), do: state
+
+    defp release_slots(cleared, state) do
+      claims = Map.drop(state.claims, cleared)
+
+      case write_claims(state, claims) do
+        {:error, reason} when not is_tuple(reason) or elem(reason, 0) != :unsynced ->
+          Logger.error("ended demo slots not written: #{inspect(reason)}")
+          state
+
+        written ->
+          for n <- cleared do
+            IO.puts("DEMO_SLOT_ENDED #{DemoSlots.label(n)}")
+            DemoAdmission.telemetry(:slot, :ended)
+          end
+
+          case written do
+            :ok ->
+              %{state | claims: claims}
+
+            {:error, {:unsynced, reason}} ->
+              fenced_line("ended slots", reason)
+              %{state | claims: claims, fenced: true}
+          end
+      end
+    end
+
+    # One timer for the next end. Wall-clock time can be stepped, so it is read
+    # again at least every hour; an end that failed is tried again in a minute.
+    defp arm(state) do
+      if state.timer, do: Process.cancel_timer(state.timer)
+
+      timer =
+        case Enum.map(state.claims, &wait_ms(&1, state)) do
+          [] -> nil
+          waits -> Process.send_after(self(), :end_slots, min(Enum.min(waits), 3_600_000))
+        end
+
+      %{state | timer: timer}
+    end
+
+    # A slot can come due while a call is being answered; it is then ended next,
+    # and only a slot whose end failed waits for its retry.
+    defp wait_ms({n, claim}, state) do
+      now = DemoAdmission.now()
+      retry = Map.get(state.retry_at, n, now) - now
+      Enum.max([(ends_at(claim, state) - unix_now()) * 1_000, retry, 0])
+    end
 
     # An owner restart under the slots supervisor finds the previous owner's
     # instances still running; stop them so every claimed slot is restored
@@ -761,14 +944,17 @@ defmodule LatticeCarrierServer.DemoSlots do
 
     defp restore_slot({n, claim}, state) do
       case start_slot(n, claim, state, :restart) do
-        {:ok, pub} ->
-          %{state | pubs: Map.put(state.pubs, n, pub)}
+        {:ok, pub, pid} ->
+          running(state, n, pub, pid)
 
         {:error, reason} ->
           down(n, reason)
           state
       end
     end
+
+    defp running(state, n, pub, pid),
+      do: %{state | pubs: Map.put(state.pubs, n, pub), pids: Map.put(state.pids, n, pid)}
 
     defp down(n, reason) do
       line = "DEMO_SLOT_DOWN #{DemoSlots.label(n)} #{inspect(reason)}"
@@ -790,8 +976,8 @@ defmodule LatticeCarrierServer.DemoSlots do
            {:ok, %Log{replica: replica} = log} when replica == claim.replica <- restore(log_path),
            :ok <- slot_dir_synced(origin, dir, state),
            :ok <- restored_within_ceiling(log_path, log, state),
-           {:ok, _pid} <- start_instance(n, identity, log_path, claim.root, state) do
-        {:ok, pub}
+           {:ok, pid} <- start_instance(n, identity, log_path, claim.root, state) do
+        {:ok, pub, pid}
       else
         {:ok, %Log{}} -> {:error, :replica_mismatch}
         {:error, reason} -> {:error, reason}
@@ -880,19 +1066,38 @@ defmodule LatticeCarrierServer.DemoSlots do
       end
     end
 
+    # Every call first ends what is due, so an answer never waits for the timer.
     @impl GenServer
-    def handle_call({:claim, replica, root, product, source}, _from, state) do
+    def handle_call(request, _from, state) do
+      {reply, state} = answer(request, end_slots(state))
+      {:reply, reply, arm(state)}
+    end
+
+    @impl GenServer
+    def handle_info(:end_slots, state), do: {:noreply, state |> end_slots() |> arm()}
+    def handle_info(_message, state), do: {:noreply, state}
+
+    defp answer({:claim, replica, root, product, source}, state) do
       {reply, state} = claim(replica, root, product, source, state)
       DemoAdmission.telemetry(:claim, outcome(reply))
-      {:reply, reply, state}
+      {reply, state}
     end
 
-    def handle_call({:route, n}, _from, state) do
-      {:reply, route(n, state), state}
-    end
+    defp answer({:route, n}, state), do: {route(n, state), state}
+    defp answer({:lease, n, peer}, state), do: {lease(n, peer, state), state}
+    defp answer(:status, state), do: {{map_size(state.claims), state.limits.slots}, state}
 
-    def handle_call(:status, _from, state) do
-      {:reply, {map_size(state.claims), state.limits.slots}, state}
+    # A claimed slot that is down has no key to compare, unless it is only
+    # waiting to be cleared.
+    defp lease(n, peer, state) do
+      claim = Map.get(state.claims, n)
+
+      cond do
+        claim == nil or ends_at(claim, state) <= unix_now() -> :ended
+        not is_map_key(state.pubs, n) -> :unavailable
+        state.pubs[n] == peer -> {:open, ends_at(claim, state)}
+        true -> :ended
+      end
     end
 
     defp outcome({:ok, _reply}), do: :claimed
@@ -918,7 +1123,8 @@ defmodule LatticeCarrierServer.DemoSlots do
           {{:error, :replica_claimed}, state}
 
         true ->
-          fresh(%{replica: replica, root: root, product: product, source: source}, state)
+          claim = %{replica: replica, root: root, product: product, source: source}
+          fresh(Map.put(claim, :claimed_at, unix_now()), state)
       end
     end
 
@@ -1007,8 +1213,8 @@ defmodule LatticeCarrierServer.DemoSlots do
         state = spend(%{state | claims: claims}, claim.source)
 
         case start_slot(n, claim, state, :claim) do
-          {:ok, pub} ->
-            state = %{state | pubs: Map.put(state.pubs, n, pub)}
+          {:ok, pub, pid} ->
+            state = running(state, n, pub, pid)
             {idempotent(n, state), state}
 
           {:error, reason} ->
@@ -1085,7 +1291,8 @@ defmodule LatticeCarrierServer.DemoSlots do
             "slot" => n,
             "replica" => c.replica,
             "root" => Base.encode64(c.root),
-            "product" => Atom.to_string(c.product)
+            "product" => Atom.to_string(c.product),
+            "claimed_at" => c.claimed_at
           }
 
           if c.source, do: Map.put(entry, "source", Base.encode64(c.source)), else: entry
@@ -1114,7 +1321,7 @@ defmodule LatticeCarrierServer.DemoSlots do
     end
 
     defp route(n, state) do
-      with %{replica: replica, product: product} <- Map.get(state.claims, n),
+      with %{replica: replica, product: product} = claim <- Map.get(state.claims, n),
            {:ok, pub} <- Map.fetch(state.pubs, n),
            pid when is_pid(pid) <- GenServer.whereis(Holder.via(DemoSlots.instance(n))),
            {:ok, port} <- listen_port(n) do
@@ -1126,7 +1333,8 @@ defmodule LatticeCarrierServer.DemoSlots do
           url: url(n, port, state),
           peer_realm: realm(n),
           peer_pubkey: Base.encode64(pub),
-          root_realm: DemoSlots.root_realm()
+          root_realm: DemoSlots.root_realm(),
+          ends_at: ends_at(claim, state)
         }
       else
         _down -> nil
@@ -1184,6 +1392,36 @@ defmodule LatticeCarrierServer.DemoSlots do
           else: :cowboy_req.reply(405, %{"allow" => "POST"}, "", req)
 
       {:ok, req, :claim}
+    end
+
+    def init(req, :lease) do
+      req =
+        if :cowboy_req.method(req) == "GET",
+          do: lease(req),
+          else: :cowboy_req.reply(405, %{"allow" => "GET"}, "", req)
+
+      {:ok, req, :lease}
+    end
+
+    defp lease(req) do
+      query = Map.new(:cowboy_req.parse_qs(req))
+
+      with %{"slot" => slot, "peer" => peer} when is_binary(slot) and is_binary(peer) <- query,
+           {n, ""} when n in 1..16 <- Integer.parse(slot),
+           {:ok, <<_::256>> = key} <- Base.url_decode64(peer, padding: false) do
+        case DemoSlots.lease(n, key) do
+          {:open, ends_at} ->
+            reply(req, 200, %{scaffolding: "demo", slot: n, state: "open", ends_at: ends_at})
+
+          :ended ->
+            reply(req, 200, %{scaffolding: "demo", slot: n, state: "ended"})
+
+          :unavailable ->
+            reply(req, 503, %{error: "unavailable"})
+        end
+      else
+        _malformed -> reply(req, 400, %{error: "malformed"})
+      end
     end
 
     defp post(req) do

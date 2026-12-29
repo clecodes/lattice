@@ -347,7 +347,7 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       assert headers["content-type"] == "application/json"
 
       assert Map.keys(reply) |> Enum.sort() ==
-               ~w(peer_pubkey peer_realm product replica root_realm scaffolding slot url)
+               ~w(ends_at peer_pubkey peer_realm product replica root_realm scaffolding slot url)
 
       assert %{
                "scaffolding" => "demo",
@@ -1125,6 +1125,251 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       assert DemoSlots.route(1) == nil
       assert DemoSlots.status() == {1, 16}
       assert File.read!(slot_log(1)) == before
+    end
+  end
+
+  describe "slot lease (row 819)" do
+    @describetag :row819
+
+    test "a slot is leased for 7 days and configuration can only shorten that" do
+      assert DemoSlots.defaults().lease_s == 604_800
+
+      assert {:ok, %{limits: %{lease_s: 604_800}}} =
+               DemoSlots.parse_config(dir: "x", lease_s: 604_801)
+
+      assert {:ok, %{limits: %{lease_s: 60}}} = DemoSlots.parse_config(dir: "x", lease_s: 60)
+      assert DemoSlots.parse_config(dir: "x", lease_s: -1) == :error
+    end
+
+    test "the timer ends a slot without any request and deletes its files",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      boot!(manifest, admission_config(), slots_config(slots_dir, lease_s: 1))
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+      assert {200, _, _} = post_claim(space_genesis(a).genesis)
+      await(fn -> File.ls!(slots_dir) == ["claims.json"] end)
+      await(fn -> stored_claims(slots_dir) == [] end)
+      assert DemoSlots.status() == {0, 16}
+      assert GenServer.whereis(Holder.via({:demo_slot, 1})) == nil
+    end
+
+    test "a slot that comes due while a request is answered ends at once, not after the retry wait",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      boot!(manifest, admission_config(), slots_config(slots_dir, lease_s: 0))
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+      _ = post_claim(space_genesis(a).genesis)
+      await(fn -> File.ls!(slots_dir) == ["claims.json"] end)
+      await(fn -> stored_claims(slots_dir) == [] end)
+    end
+
+    test "an ended slot goes to the next claimant with an empty log and a new transport key",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      boot!(
+        manifest,
+        admission_config(),
+        slots_config(slots_dir, slots: 1, base_port: free_base_port())
+      )
+
+      [a, b] = for _ <- 1..2, do: disposable()
+      for key <- [a, b], do: assert({200, _, _} = post_admit(key.pub))
+      old = space_genesis(a)
+      new = space_genesis(b)
+      assert {200, first, _} = post_claim(old.genesis)
+      relay_all!(first, a, "demo-slot-root", old.pending)
+      assert {:ok, open} = connect_slot(first, a, "demo-slot-root")
+      assert {503, %{"error" => "full"}, _} = post_claim(new.genesis)
+      ends_at = first["ends_at"]
+
+      assert {200,
+              %{"scaffolding" => "demo", "slot" => 1, "state" => "open", "ends_at" => ^ends_at},
+              _} =
+               get_lease(1, first["peer_pubkey"])
+
+      # Due, and not yet ended by the timer: the claim itself frees the slot.
+      age_running!(1)
+      assert {200, second, _} = post_claim(new.genesis)
+      assert second["slot"] == 1
+      assert second["url"] == first["url"]
+      assert second["replica"] == new.replica
+      assert second["peer_pubkey"] != first["peer_pubkey"]
+      empty = Log.dump_bytes(Log.new(new.replica))
+      assert File.read!(slot_log(1)) == empty
+
+      # The old phone is told, and can neither stay connected nor reach the new group.
+      assert {200, %{"slot" => 1, "state" => "ended"} = ended, _} =
+               get_lease(1, first["peer_pubkey"])
+
+      refute Map.has_key?(ended, "ends_at")
+      assert {200, %{"state" => "open"}, _} = get_lease(1, second["peer_pubkey"])
+      assert {:error, _} = WebSocket.relay(open, stray(a, old.replica, "late"))
+      assert {:error, _} = connect_slot(first, a, "demo-slot-root")
+      assert {:ok, conn} = connect_slot(second, b, "demo-slot-root")
+      assert {:ok, %{accepted: [], rejected: [_]}, conn} = WebSocket.relay(conn, hd(old.pending))
+      :ok = WebSocket.close(conn)
+      assert File.read!(slot_log(1)) == empty
+
+      # The first key holds nothing now and may claim again under the same limits.
+      assert {503, %{"error" => "full"}, _} = post_claim(old.genesis)
+    end
+
+    test "a restart keeps the claim time and ends what ran out while the relay was off",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      config = slots_config(slots_dir)
+      boot!(manifest, admission_config(), config)
+      [a, b] = for _ <- 1..2, do: disposable()
+      for key <- [a, b], do: assert({200, _, _} = post_admit(key.pub))
+      assert {200, one, _} = post_claim(space_genesis(a).genesis)
+      assert {200, two, _} = post_claim(space_genesis(b).genesis)
+      assert [%{"claimed_at" => at}, %{"claimed_at" => _}] = stored_claims(slots_dir)
+      assert one["ends_at"] == at + 604_800
+
+      boot!(manifest, admission_config(), config)
+      assert route_reply(1)["ends_at"] == one["ends_at"]
+
+      :ok = safe_stop()
+      edit_claim!(slots_dir, 1, &Map.update!(&1, "claimed_at", fn at -> at - 604_800 end))
+      kept = File.read!(Path.join(slots_dir, "slot_02/log"))
+      boot!(manifest, admission_config(), config)
+      assert Enum.sort(File.ls!(slots_dir)) == ["claims.json", "slot_02"]
+      assert [%{"slot" => 2}] = stored_claims(slots_dir)
+      assert DemoSlots.status() == {1, 16}
+      assert File.read!(slot_log(2)) == kept
+      assert route_reply(2)["ends_at"] == two["ends_at"]
+      assert {200, %{"state" => "ended"}, _} = get_lease(1, one["peer_pubkey"])
+    end
+
+    test "an entry without a claim time, or with one in the future, gets a full lease from this boot; a malformed one refuses boot",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      roots = for _ <- 1..2, do: disposable()
+
+      write_claims!(
+        slots_dir,
+        for({root, n} <- Enum.with_index(roots, 1), do: {n, root, space_genesis(root).replica})
+      )
+
+      before = System.system_time(:second)
+      edit_claim!(slots_dir, 2, &Map.put(&1, "claimed_at", before + 10_000_000))
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+      times = for %{"claimed_at" => at} <- stored_claims(slots_dir), do: at
+      assert [_, _] = times
+      for at <- times, do: assert(at in before..System.system_time(:second))
+      for n <- 1..2, do: assert(route_reply(n)["ends_at"] == Enum.at(times, n - 1) + 604_800)
+
+      # The time was written, so a later boot does not start the lease again.
+      :ok = safe_stop()
+      edit_claim!(slots_dir, 1, &Map.update!(&1, "claimed_at", fn at -> at - 1_000 end))
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+      assert route_reply(1)["ends_at"] == hd(times) - 1_000 + 604_800
+
+      for bad <- [nil, -1, 1.5, "1"] do
+        :ok = safe_stop()
+        edit_claim!(slots_dir, 1, &Map.put(&1, "claimed_at", bad))
+
+        assert refused_boot(manifest, admission_config(), slots_config(slots_dir)) =~
+                 "claims_unreadable"
+      end
+    end
+
+    test "a slot whose log is still locked by a writer is stopped but not handed out until it is cleared",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+      [a, b, c] = for _ <- 1..3, do: disposable()
+      for key <- [a, b, c], do: assert({200, _, _} = post_admit(key.pub))
+      old = space_genesis(a)
+      assert {200, first, _} = post_claim(old.genesis)
+      path = slot_log(1)
+      test = self()
+
+      writer =
+        spawn_link(fn ->
+          LatticeCarrierServer.Durability.with_target_lock(path, fn ->
+            send(test, :locked)
+            receive do: (:write -> File.write!(path, "late write"))
+          end)
+
+          send(test, :unlocked)
+        end)
+
+      assert_receive :locked, 5_000
+      age_running!(1)
+      assert {200, %{"slot" => 2}, _} = post_claim(space_genesis(b).genesis)
+      assert DemoSlots.status() == {2, 16}
+      assert DemoSlots.route(1) == nil
+      assert GenServer.whereis(Holder.via({:demo_slot, 1})) == nil
+      assert {200, %{"state" => "ended"}, _} = get_lease(1, first["peer_pubkey"])
+
+      send(writer, :write)
+      assert_receive :unlocked, 5_000
+
+      # A failed end waits a minute, so requests do not each wait on the lock.
+      owner = Process.whereis(DemoSlots.Owner)
+      send(owner, :end_slots)
+      assert DemoSlots.status() == {2, 16}
+      :sys.replace_state(owner, &%{&1 | retry_at: %{1 => DemoAdmission.now()}})
+
+      new = space_genesis(c)
+      assert {200, %{"slot" => 1}, _} = post_claim(new.genesis)
+      assert File.read!(path) == Log.dump_bytes(Log.new(new.replica))
+    end
+
+    test "an end whose directory sync fails fences new claims until the next boot",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      Application.put_env(:lattice_carrier_server, :demo_slots_durability, __MODULE__.UnsyncedDir)
+
+      on_exit(fn ->
+        __MODULE__.UnsyncedDir.fail(nil)
+        Application.delete_env(:lattice_carrier_server, :demo_slots_durability)
+      end)
+
+      __MODULE__.UnsyncedDir.fail(nil)
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+      [a, b] = for _ <- 1..2, do: disposable()
+      for key <- [a, b], do: assert({200, _, _} = post_admit(key.pub))
+      assert {200, _, _} = post_claim(space_genesis(a).genesis)
+
+      __MODULE__.UnsyncedDir.fail(slots_dir)
+      age_running!(1)
+      assert {503, %{"error" => "unavailable"}, _} = post_claim(space_genesis(b).genesis)
+      assert DemoSlots.status() == {0, 16}
+      assert File.ls!(slots_dir) == ["claims.json"]
+
+      __MODULE__.UnsyncedDir.fail(nil)
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+      assert {200, _, _} = post_admit(b.pub)
+      assert {200, %{"slot" => 1}, _} = post_claim(space_genesis(b).genesis)
+    end
+
+    test "the lease route answers 400 to a malformed query, 405 to POST and 503 for a claimed slot that is down",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      config = slots_config(slots_dir)
+      boot!(manifest, admission_config(), config)
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+      assert {200, first, _} = post_claim(space_genesis(a).genesis)
+      peer = first["peer_pubkey"] |> Base.decode64!() |> Base.url_encode64(padding: false)
+
+      for query <- [
+            "",
+            "?slot=1",
+            "?peer=#{peer}",
+            "?slot&peer",
+            "?slot=0&peer=#{peer}",
+            "?slot=17&peer=#{peer}",
+            "?slot=1x&peer=#{peer}",
+            "?slot=1&peer=AAAA"
+          ],
+          do: assert({400, _, _} = request(:get, "/demo/slots/lease" <> query, nil), query)
+
+      assert {405, _, %{"allow" => "GET"}} = request(:post, "/demo/slots/lease", "{}")
+      assert {200, %{"state" => "ended"}, headers} = get_lease(2, first["peer_pubkey"])
+      assert headers["cache-control"] == "no-store"
+
+      path = slot_log(1)
+      :ok = safe_stop()
+      File.write!(path, "corrupt")
+      boot!(manifest, admission_config(), config)
+      assert {503, %{"error" => "unavailable"}, _} = get_lease(1, first["peer_pubkey"])
     end
   end
 
@@ -2024,6 +2269,31 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
     )
   end
 
+  defp stored_claims(slots_dir),
+    do:
+      slots_dir
+      |> Path.join("claims.json")
+      |> File.read!()
+      |> Jason.decode!()
+      |> Map.fetch!("claims")
+
+  # Only while the relay is stopped.
+  defp edit_claim!(slots_dir, n, fun) do
+    claims = for c <- stored_claims(slots_dir), do: if(c["slot"] == n, do: fun.(c), else: c)
+
+    File.write!(
+      Path.join(slots_dir, "claims.json"),
+      Jason.encode!(%{"version" => 1, "claims" => claims})
+    )
+  end
+
+  # Makes a running slot due, as if it had been claimed a full lease ago.
+  defp age_running!(n) do
+    :sys.replace_state(DemoSlots.Owner, fn state ->
+      update_in(state.claims[n].claimed_at, &(&1 - state.limits.lease_s))
+    end)
+  end
+
   # Relay until the slot answers read_only; returns the accepted count.
   defp fill_until_refused(reply, who, make_op) do
     assert {:ok, conn} = connect_slot(reply, who, "demo-slot-root")
@@ -2111,6 +2381,11 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
 
   defp post_claim(%Op{} = op),
     do: request(:post, "/demo/slots/claim", Jason.encode!(%{genesis: Wire.encode_op(op)}))
+
+  defp get_lease(n, peer_pubkey) do
+    peer = peer_pubkey |> Base.decode64!() |> Base.url_encode64(padding: false)
+    request(:get, "/demo/slots/lease?slot=#{n}&peer=#{peer}", nil)
+  end
 
   defp request(method, path, body) do
     url = ~c"http://127.0.0.1:#{DemoAdmission.port()}#{path}"
