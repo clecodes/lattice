@@ -5281,7 +5281,8 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>When</dt><dd>2026-12-25, rows 636, 743, 668 and 669; rows 675 and 645</dd>
 <dt>Decision</dt><dd>Neither branch is merged. One design for how a session opens, closes and reconnects comes first, then both are rebuilt on it.</dd>
 <dt>Reason</dt><dd>Both reached their third review round, and both change the join screen and the session code.</dd>
-<dt>Status</dt><dd>Proposed to the operator; not yet decided.</dd>
+<dt>Result</dt><dd>Built in steps on one session owner: PRs #399, #405, #400, #401, #409, #410, #414, #416 and #417.</dd>
+<dt>Status</dt><dd>Approved by the operator (2026-12-26); merged by 2026-12-29.</dd>
 </dl></section>
 <section id="d1039"><h2><span>D-1039</span> The next batch is relay startup, the judge differences and the permission-test oracle</h2><dl>
 <dt>When</dt><dd>2026-12-26</dd>
@@ -5325,6 +5326,27 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Cost</dt><dd>The answer is unsigned: the relay operator could say a live slot has ended. The phone must keep its local copy whatever the answer, and read anything but the documented JSON as unknown, because an older image answers this path with the web app. The route has no rate limit.</dd>
 <dt>Left open</dt><dd>The phone side is not built. The same person may claim again as soon as their slot ends.</dd>
 <dt>Status</dt><dd>Follows D-1043; not reviewed by the operator.</dd>
+</dl></section>
+<section id="d1045"><h2><span>D-1045</span> A removed person comes back only through a new invitation</h2><dl>
+<dt>When</dt><dd>2026-12-26, row 636</dd>
+<dt>Decision</dt><dd>The same key may return, but only when an admin admits it with an invitation issued after the removal. It gets new grants. Posts the removal stopped counting stay uncounted. On the phone the finished join is kept, and the new invitation is a second record beside it.</dd>
+<dt>Why</dt><dd>An older invitation must not undo a removal, and asking for a new key would lose the readable Group on that phone.</dd>
+<dt>Cost</dt><dd>The new Thread grants are leased, so they cannot parent an unleased grant.</dd>
+<dt>Status</dt><dd>Approved by the operator (2026-12-26).</dd>
+</dl></section>
+<section id="d1046"><h2><span>D-1046</span> A record this version cannot read asks for an app update</h2><dl>
+<dt>When</dt><dd>2026-12-26, row 743</dd>
+<dt>Decision</dt><dd>When a Group is saved and the join record is another key's, at a step this version does not know, the join screen says to update the app. It offers no Leave and no Discard, and changes nothing that is saved for that Group.</dd>
+<dt>Why</dt><dd>The record most likely comes from a newer version, and an earlier build of Leave for this case lost data in review.</dd>
+<dt>Cost</dt><dd>The person cannot go on until they update. In demo builds the demo bar stays, so a public identity can still be chosen.</dd>
+<dt>Status</dt><dd>Approved by the operator (2026-12-26).</dd>
+</dl></section>
+<section id="d1047"><h2><span>D-1047</span> One refused Thread keeps a joiner waiting</h2><dl>
+<dt>When</dt><dd>2026-12-26, row 675</dd>
+<dt>Decision</dt><dd>While the relay refuses a Thread the invitation offers, the phone is not let into the Group. The join screen names the Thread and offers Reconnect. A Thread that has ended does not count.</dd>
+<dt>Why</dt><dd>Letting someone in partly needs a state for a Thread they cannot read, which does not exist.</dd>
+<dt>Not covered</dt><dd>Joining again after a removal ends once the Space lists the key; the Threads list then marks a refused Thread. This exception is assumed under delegation and not reviewed by the operator.</dd>
+<dt>Status</dt><dd>Approved by the operator (2026-12-26), except the part marked not covered.</dd>
 </dl></section>
 </main>
 </body>
