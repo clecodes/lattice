@@ -349,7 +349,7 @@ export const people = {
   actionDone: "Saved on this phone. It reaches the group when it reaches the relay.",
   confirmRemoveMember: (name: string | number) =>
     `Remove ${name} from the group? Their posts already on this phone keep counting. Any this phone has not received yet, and any they make later, stop counting for everyone. ` +
-    `This can't be undone in this app: it can't admit their key again. They keep everything already on their phone, ` +
+    `This can't be undone: what stops counting stays uncounted. To let them back in, an admin has to send them a new invitation. They keep everything already on their phone, ` +
     `and the relay may still let their key connect.`,
   confirmMakeModerator: (name: string | number) =>
     `Make ${name} the moderator of the group and of every thread on this phone? You stop being moderator. This can't be undone by you: only ${name} can hand it back.`,
@@ -615,7 +615,7 @@ export const ceremonyRefusalCopy: Record<CeremonyRefusal, string> = {
   offer_scope_mismatch: "The offer's threads do not match the invitation. Ask the admin for a new offer.",
   invitation_not_found: "The invitation is not on the relay yet. Ask the admin to sync, then try again.",
   invitation_not_honored: "The group's rules do not count this invitation.",
-  member_removed: "This phone was removed from the group. A new invitation is needed.",
+  member_removed: "Removed from the group after this invitation was made. A new invitation is needed.",
   already_admitted: "The group already admitted them with an invitation, so there is none to give again.",
   admission_incomplete: "They were let in, but not to every thread yet. Tap Admit again to finish.",
   grant_revoked: "Posting in a thread this invitation covers was taken back, so this invitation can't give it again.",

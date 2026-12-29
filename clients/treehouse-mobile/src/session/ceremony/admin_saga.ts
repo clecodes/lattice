@@ -353,7 +353,15 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
     const { invitationId: _id, threads: _threads, offer: _offer, acceptance: _acceptance, admitId: _admit, grantIds: _grants, ...kept } = rec;
     return write(sc, recipient, { ...kept, step: "request_scanned" });
   }
-  const DEAD_INVITATION: ReadonlySet<CeremonyRefusal> = new Set<CeremonyRefusal>(["stale_scope", "revoked"]);
+  const DEAD_INVITATION: ReadonlySet<CeremonyRefusal> = new Set<CeremonyRefusal>(["stale_scope", "revoked", "member_removed"]);
+  /** An unused invitation that can no longer admit its recipient. A spent one keeps its record (`blocked`). */
+  const deadInvitation = (reason: CeremonyRefusal, rec: CeremonyRecord): boolean =>
+    DEAD_INVITATION.has(reason) && !admittedHere(rec.invitationId);
+  /** Why the held Space shows the saved invitation dead, or null while it does not. */
+  const deadNow = (recipient: string, rec: CeremonyRecord): CeremonyRefusal | null => {
+    const problem = rec.invitationId ? session.invitationProblem(recipient, rec.invitationId) : null;
+    return problem !== null && deadInvitation(problem, rec) ? problem : null;
+  };
 
   function offerText(sc: AdminScope, rec: CeremonyRecord, issued: IssuedInvitation): string {
     const config = ports.routes();
@@ -503,17 +511,15 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         }
         if (atOrAfter(ADMIN_STEPS, rec.step as AdminStep, "invitation_on_relay")) return ok(true);
         const failed = await synced();
+        // Decided on what the sync brought, and also when it failed: an unreachable relay never keeps a dead one.
+        const dead = deadNow(recipient, rec);
+        if (dead) return refuse((await release(sc, recipient, rec)) ?? dead);
         if (failed) return refuse(failed);
         const facts = session.admissionFacts(recipient, rec.invitationId);
         if (!facts) {
           // The saved invitation is no longer usable: waiting would never end, so say why.
           const problem = rec.invitationId ? session.invitationProblem(recipient, rec.invitationId) : null;
-          if (problem === null) return ok(false);
-          if (DEAD_INVITATION.has(problem)) {
-            const failedRelease = await release(sc, recipient, rec);
-            if (failedRelease) return refuse(failedRelease);
-          }
-          return refuse(problem);
+          return problem === null ? ok(false) : refuse(problem);
         }
         if (!facts.invitationOnRelay) return ok(false);
         const saveFailed = await save(sc, recipient, "invitation_on_relay");
@@ -532,14 +538,20 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         // the held Space does not know is not offered at all.
         const unusable = (): CeremonyRefusal | null =>
           revokedHere(rec.invitationId) ? "revoked" : admittedHere(rec.invitationId) ? "not_open" : !knownHere(rec.invitationId) ? "invitation_not_found" : null;
+        // Nor is one that can admit no one now (its recipient was removed since, or a thread was added): it is freed.
+        // Nothing is awaited between a check that passes and the offer going out.
         const before = unusable();
         if (before) return refuse(before);
+        const deadBefore = deadNow(recipient, rec);
+        if (deadBefore) return refuse((await release(sc, recipient, rec)) ?? deadBefore);
         if (rec.step === "invitation_on_relay") {
           const failed = await save(sc, recipient, "offer_shown");
           if (failed) return refuse(failed);
           // A revoke or an admit merged while the step was saved counts too (row 671).
           const after = unusable();
           if (after) return refuse(after);
+          const deadAfter = deadNow(recipient, rec);
+          if (deadAfter) return refuse((await release(sc, recipient, rec)) ?? deadAfter);
         }
         return ok(rec.offer);
       }),
@@ -577,7 +589,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
           if (before !== null && session.admissionFacts(recipient, rec.invitationId)?.grantIds.some((id) => !before.has(id))) admitStuck.delete(key);
           if (!authored.ok) {
             // Stale or revoked since the offer went out: nothing was signed, and the ceremony is freed.
-            if (DEAD_INVITATION.has(authored.reason)) {
+            if (deadInvitation(authored.reason, rec)) {
               const failedRelease = await release(sc, recipient, rec);
               if (failedRelease) return refuse(failedRelease);
             }
