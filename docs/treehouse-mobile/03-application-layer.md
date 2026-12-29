@@ -257,9 +257,16 @@ Decisions recorded for M2.5 (row 638):
   admin holder can be told a target reason (`grant_not_revocable`, say) before `not_holder`; nothing is signed
   either way.
 - A revocation is retroactive: every op citing the revoked chain that is not in the revocation's causal past is
-  not counted, including posts of theirs already on the relay that this phone had not pulled. An honest removal
-  blocks re-admission of the same key through this app (admit re-authors the same grant id, which is revoked:
-  `grant_revoked`). It is not a key ban: a grant with different bounds has a new id and would count.
+  not counted, including posts of theirs already on the relay that this phone had not pulled. It is not a key ban:
+  an invitation issued after every removal of that key (each in its causal past) admits them again, with a grant per
+  Thread whose `expires_epoch` is derived from the invitation id, so its id is new. An unused invitation that
+  has not seen every removal refuses `member_removed` whatever grants they still hold, and is not reused by Invite; so does one
+  already admitted while they are removed. Replaying a readmission after its grant was revoked refuses `grant_revoked`. Only a removal of an admitted key counts. A readmission that
+  has not seen a later removal still counts only its own grant, and authors nothing (`grant_revoked`). A readmission needs an
+  unleased parent in every scoped, unended Thread (`no_capability`), and refuses `grant_expired` where a beacon is
+  already past that epoch. The app counts only that grant for it: the admin's delivery, the bounded-Thread parent
+  precheck and the joiner's "admitted" ignore a grant held from before the removal. Before saving, the app judges the
+  frames committed by then again (PROGRESS, the pre-judge row) and saves nothing if the key was removed again or a grant of the readmission is revoked or lapsed.
 - `changeModerator` and `transferAdmin` refuse `self`, `not_a_member`, `already_holds_role` and `no_space`
   (`changeModerator` also `thread_not_available` while a referenced Thread is not held with frames), and
   `not_holder` where this key does not hold the role (or carries no delegation with it) in a replica it would
@@ -435,13 +442,17 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   `revokeOffered` when a usable invitation is still held for the recipient, which People then lists under
   invitations not yet used with Revoke and its confirmation. `name()` saves
   the petname before the record, and both `name()` and `scanRequest` normalize it as the LocalStore does
-  (trimmed, at most 40 code points). The Admit panel offers Paste after a refusal, so a damaged acceptance can
-  be replaced. Keys travel in routes as base64url (`src/ui/route_param.ts`), since a standard base64 key's `+`,
+  (trimmed, at most 40 code points). The Admit panel offers Paste and Cancel from the saved step (row 669),
+  with Revoke while the invitation is unspent, so a damaged acceptance can be replaced also after a relaunch.
+  `cancel()` refuses `admission_incomplete` while the admit is held without every open Thread grant, unless this key may no
+  longer admit or a repeated Admit refused without adding a grant. Keys travel in routes as base64url (`src/ui/route_param.ts`), since a standard base64 key's `+`,
   `/` and `=` are not safe in a path segment or query.
 - **Composition.** `AppSession.routeConfig` is the realm and routes passed to `RelayLink.configure`; the offer's
   routes are taken from it. `Connected.openAdmin(app)` builds the saga over the app session's LocalStore and
   `routeConfig`, and the provider rebuilds `admin` (context) whenever the app session changes. The demo roles
-  share one LocalStore: the People tab lists admin ceremonies only to a key that can issue an invitation.
+  share one LocalStore, and the saga lists only this Space's records for this key. The People tab lists them to a
+  key that can issue an invitation or admit, and a ceremony at `acceptance_scanned` to any key (rows 668, 669);
+  Invite shows only to a key that can issue.
 - **Ceremony scope (row 624 PR review round 1).** An admin ceremony belongs to the Space and the admin key that
   started it: its record id is `admin:<space>:<admin key>:<recipient>` and the record saves `space` and `admin`.
   The saga reads the scope from the session (the held Space and this key in its roster), lists and acts on only
@@ -454,9 +465,14 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   know. `AdminCeremonyView.recipientRemoved` (past the admit, not in the roster) replaces Done's "can finish
   joining" with a line saying they cannot. `scanAcceptance(text, expected)` refuses `invalid_acceptance` for
   another person's acceptance without touching their ceremony. `scanRequest` refuses `no_capability` to a key
-  without `issue_invitation` in the held Space, so it saves nothing; the Invite screen is shown only to such a key
-  and resets its offer when the saga changes. `inviteScreen(...).poll` names what the screen polls (the invitation,
-  the offer or the admission on the relay), null once revoked, spent elsewhere or the recipient was removed.
+  without `issue_invitation` in the held Space, so it saves nothing. Each Invite action follows its own ability
+  (row 668): Paste join request and Create need `issue_invitation`, Admit `admit_member`, Revoke
+  `revoke_invitation` (Cancel without it), and Sync, Share, Copy, Next and Paste acceptance before the Admit step
+  need issue or admit, as does the offer text itself. Only the start (no listed ceremony) is replaced by the
+  capability line (`inviteCapability`); a ceremony the saga lists for this Space and key in its roster always
+  shows, and the screen resets its offer when the saga changes.
+  `inviteScreen(...).poll` names what the screen polls (the invitation, the offer or the admission on the relay),
+  null once revoked, spent elsewhere, the recipient was removed or this key can neither issue nor admit.
 
 ### As built at row 625 (relay loss, demo; Core tier)
 
