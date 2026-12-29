@@ -220,6 +220,15 @@ Newest first.
   route saved with an invitation needs a new invitation to correct; stopping sync does not wait for a write under way.
   A Thread that begins to refuse while its open subscription stays live is seen only once that subscription ends.
 
+### 2026-12-28 · fix(treehouse): read the initialized check from the normalized dependency list
+
+- Row 793: `verify_held.ts` compares the normalized dependency list when it decides whether a
+  Space is initialized, so a repeated entry no longer makes it disagree with the judges.
+- Ran: `verify_held.test.mts` fails without the change and passes with it; `tsc --noEmit` clean.
+  Mobile core suite: 711 of 711 in two of four runs. The other two failed only "after a relay
+  restart the phone re-admits once and syncs again", on a machine at load 40.
+- Not run: a simulator or a device. Tier: Core.
+
 ### 2026-12-28 · fix(deps): update node-forge to 1.5.0 in treehouse-mobile (GHSA-4f24-j528-49r3)
 
 - The dependency audit began reporting GHSA-4f24-j528-49r3 (low: a certificate's encoding can be changed without

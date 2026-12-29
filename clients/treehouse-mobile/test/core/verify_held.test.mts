@@ -107,6 +107,18 @@ test("verify rejects a tampered signature, a missing dependency, a wrong root an
   });
 });
 
+test("verify accepts a creation op that repeats its one dependency (row 793)", async () => {
+  const { verifyHeld } = await import("../../src/session/verify_held");
+  const { held } = await groupHeld();
+  const repeated = clone(held);
+  for (const { profile } of repeated) {
+    const creation = profile.frames[1]!;
+    assert.deepEqual(creation.deps, [profile.frames[0]!.id]);
+    creation.deps = [...creation.deps, ...creation.deps];
+  }
+  assert.deepEqual(await verifyHeld(repeated), { ok: true });
+});
+
 async function sessionLayers() {
   const session = await import("../../src/session/session");
   const store = await import("../../src/session/memory/replica_store");

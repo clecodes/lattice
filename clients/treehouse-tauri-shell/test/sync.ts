@@ -383,6 +383,32 @@ await joiner.confirmOffer();
   const mark = j3.record;
   await assert.rejects(probe.mergeSync(f.space, [twisted], []), /frame_conflict/);
   assert.equal(j3.record, mark);
+  // Row 794: a copy of a retained op whose dependencies are only laid out differently is a duplicate.
+  // The retained copy stays as it is.
+  const linked = probe.state.profiles.find((p) => p.replica === f.space)!.frames.find((fr) => fr.deps.length > 0)!;
+  const repeated = structuredClone(linked);
+  repeated.deps = [...linked.deps, linked.deps[0]!];
+  assert.deepEqual(await probe.mergeSync(f.space, [repeated], []), { added: 0, acked: 0 });
+  assert.equal(j3.record, mark, "the retained layout is kept and nothing is written");
+  // The same layout change does not excuse any other difference.
+  const unsigned = { ...structuredClone(repeated), sig: forged.sig };
+  await assert.rejects(probe.mergeSync(f.space, [unsigned], []), /frame_conflict/);
+  const fewer = { ...structuredClone(linked), deps: [] };
+  await assert.rejects(probe.mergeSync(f.space, [fewer], []), /frame_conflict/);
+  const unknownVersion = { ...structuredClone(repeated), v: 99 } as unknown as CarrierOpFrame;
+  await assert.rejects(probe.mergeSync(f.space, [unknownVersion], []), /frame_conflict/);
+  assert.equal(j3.record, mark);
+  // In a pull that also brings new frames, the first layout is kept and the rest commits; one bad copy
+  // refuses the whole pull.
+  const j4 = new FaultNative();
+  j4.seed = jNative.seed;
+  j4.record = before;
+  const mixed = await fresh(j4);
+  const served = structuredClone(probe.state.profiles.find((p) => p.replica === f.space)!.frames);
+  await assert.rejects(mixed.mergeSync(f.space, [...served, fewer], []), /frame_conflict/);
+  assert.equal(j4.record, before, "a refused pull writes no frame and no acknowledgement");
+  assert.deepEqual(await mixed.mergeSync(f.space, [...served, repeated], []), { added: served.length, acked: served.length });
+  assert.deepEqual(profileOf(j4, f.space).frames.find((fr) => fr.id === linked.id)!.deps, linked.deps);
   // Merging a byte-equal retained frame again is a no-op: no revision bump, no write.
   const writes = j3.writes;
   assert.deepEqual(await probe.mergeSync(f.space, [structuredClone(held)], []), { added: 0, acked: 0 });
@@ -399,7 +425,7 @@ await joiner.confirmOffer();
   assert.equal(j3.record, mark, "byte-equal duplicates are ignored without a write");
   sRelay.ignoreHave = false;
   sRelay.advertisedIds = listing;
-  console.log("PASS corrupt pulled frames change nothing; duplicates must be byte-equal and write nothing");
+  console.log("PASS corrupt pulled frames change nothing; duplicates may differ only in dependency layout");
 }
 
 // More than four routes refuses to start.
