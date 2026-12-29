@@ -34,7 +34,9 @@ export function demoChoice(role: string): DemoChoice {
  * with a join record or a Group (onboarding has no demo bar, so there would be no way back); else the first role.
  */
 export function restoredChoice(kept: Readonly<{ choice?: string; origin?: string }>, origin: string, joinRecord: boolean): DemoChoice {
-  const choice = kept.origin === origin ? demoChoice(kept.choice ?? "") : DEMO_ROLES[0];
+  // As the requests read an address: a trailing slash is the same relay.
+  const same = kept.origin?.replace(/\/$/, "") === origin.replace(/\/$/, "");
+  const choice = same ? demoChoice(kept.choice ?? "") : DEMO_ROLES[0];
   return choice === DEMO_OWN_KEY && !joinRecord ? DEMO_ROLES[0] : choice;
 }
 

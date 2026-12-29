@@ -156,7 +156,7 @@ function demoBarSlot(modules: DemoModules, choices: KeptChoice): React.Component
     const shown = useSyncExternalStore(subscribeOwnKey, () => choices.choiceOf(props.role));
     // The launch's choice has an empty role: tapping the segment already shown must not connect again.
     const onRole = (next: string) => {
-      if (next !== shown) props.onRole(next);
+      if (!choices.isShown(props.role, next)) props.onRole(next);
     };
     return <Bar {...props} role={shown} onRole={onRole} ownKeyStatus={ownKeyStatus} />;
   };
