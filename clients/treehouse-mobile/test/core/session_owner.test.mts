@@ -107,6 +107,20 @@ test("a superseded connect publishes nothing, closes only what it made, and neve
   assert.equal(t.owner.snapshot().error, null, "a superseded connect is not an error");
 });
 
+test("a connect hears that it is shown once it is, and never when it was superseded or failed", async () => {
+  const t = await setup();
+  const heard: string[] = [];
+  const named = (name: string) => t.connected({ detail: name, shown: () => void heard.push(`${name}:${t.owner.snapshot().detail}`) });
+  await t.owner.connect(async () => named("a"));
+  const slow = gate();
+  const superseded = t.owner.connect(async () => (await slow.wait, named("b")));
+  await settle();
+  const failed = t.owner.connect(async () => Promise.reject(new Error("offline")));
+  slow.open();
+  await Promise.all([superseded, failed]);
+  assert.deepEqual(heard, ["a:a"]);
+});
+
 test("a session still opening when its connect is replaced is closed before the next one opens", async () => {
   const t = await setup();
   const opening = gate();

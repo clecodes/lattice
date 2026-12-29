@@ -39,6 +39,8 @@ export interface Connected {
    * release build and in every other connect path.
    */
   startGroup?: StartGroupPort | null;
+  /** Called once this connect's result is what the screens show; never for one that failed or was superseded. Must not throw. */
+  shown?(): void;
 }
 
 /** Thrown to a builder whose connect was superseded; the owner drops it. */
@@ -350,6 +352,7 @@ export function createSessionOwner(opts: SessionOwnerOptions): SessionOwner {
         // A problem screen (the key could not be read once the session was open): nothing shows that session, so its
         // feed and its file are not kept behind it.
         else lease.release(lease.newest);
+        if (lease.live) connected.shown?.();
       } catch (error) {
         // The failed connect keeps nothing: what its builder had made is closed, and the next connect waits for that.
         if (lease.live) endCurrent({ loading: false, failed: true, error: errorText(error) });

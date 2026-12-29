@@ -205,6 +205,15 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-28 · feat(mobile): keep the demo choice across relaunches, and show the share left (session step 6, row 645)
+
+- Demo builds: a choice whose connect succeeded is restored at the next launch on the same demo origin. This phone's key
+  is restored only once a join is past its key or a Group is saved, since onboarding has no demo bar; a key problem,
+  or a key that is gone, restores the first public identity.
+- While a key is admitted, its status line states the share left in the relay's last admit answer. It is a snapshot, and
+  absent when the relay named none.
+- Evidence tier: Core. Not run: a Simulator or a device. The composition's own wiring has no test.
+
 ### 2026-12-28 · feat(mobile): name a refused Thread while joining, and redial a late demo answer (session step 5, rows 675, 645)
 
 - While a phone waits to be admitted, the join screen names each Thread whose route the relay refuses and offers

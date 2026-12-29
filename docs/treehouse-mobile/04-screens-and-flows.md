@@ -332,8 +332,11 @@ says the person stops receiving messages.
   (nothing more is sent until Reconnect), full, too many phones connecting, could not reach the
   relay, or a later answer means the key must connect another way (the app redials by itself; reading and
   sending stop until Reconnect only if that redial fails). The join screen shows the line and Reconnect when the
-  join is stopped, and always "Use a public demo identity" (row 675). An admitted key is never called joined, invited or a member. Leaving this choice from
-  onboarding needs a relaunch, since onboarding has no demo bar.
+  join is stopped, and always "Use a public demo identity" (row 675). While the key can connect, the line also states
+  the share left in the relay's last admit answer. A choice that connected is kept across a relaunch on the same demo
+  origin, this phone's key only once a join is past its key or a Group is saved (row 645). An admitted key is never
+  called joined, invited or a member. Leaving this choice from onboarding, before there is a join record, needs a
+  relaunch, since onboarding has no demo bar.
 - **Relay, "Demo: the relay lost its copy" (row 625, demo builds only; Core tier, never seen on a simulator).**
   A demo-labelled section inside the Relay card, below Sync now. Its component and every word of it live in
   `src/demo`, so a release bundle holds none of it. One button, "Check the relay's copy", gives one line per

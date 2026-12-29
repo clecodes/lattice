@@ -34,7 +34,7 @@ export type DemoAdmitFailure = "no_demo_access" | "key_in_use" | "full" | "rate_
 export const TERMINAL_ADMIT_FAILURES: readonly DemoAdmitFailure[] = ["no_demo_access", "key_in_use", "refused", "realm_mismatch"];
 
 export type DemoAdmitResult =
-  | { ok: true; realm: string; budgetLeftBytes: number; expiresInS: number }
+  | { ok: true; realm: string; budgetLeftBytes: number | null; expiresInS: number }
   | { ok: false; reason: DemoAdmitFailure; status?: number; retryAfterS?: number };
 
 interface BodyReader {
@@ -187,7 +187,7 @@ export async function requestDemoAdmission(origin: string, publicKeyBase64: stri
     return {
       ok: true,
       realm: expected,
-      budgetLeftBytes: nonNegative(json.budget_left_bytes) ? json.budget_left_bytes : 0,
+      budgetLeftBytes: nonNegative(json.budget_left_bytes) ? json.budget_left_bytes : null,
       expiresInS: nonNegative(json.expires_in_s) ? json.expires_in_s : 0,
     };
   }
@@ -211,6 +211,7 @@ export interface DemoAdmissionState {
   status: DemoAdmissionStatus;
   /** The derived realm once admitted, else null. */
   realm: string | null;
+  /** Null also when the answer named no share. */
   budgetLeftBytes: number | null;
   /** Local clock time the admission lapses, else null. */
   expiresAtMs: number | null;
@@ -309,7 +310,7 @@ export function createDemoAdmission(opts: CreateDemoAdmissionOptions): DemoAdmis
       return Promise.resolve({
         ok: true,
         realm: state.realm,
-        budgetLeftBytes: state.budgetLeftBytes ?? 0,
+        budgetLeftBytes: state.budgetLeftBytes,
         expiresInS: Math.floor((state.expiresAtMs - now()) / 1_000),
       });
     const kept = terminal() ?? (lastFailure && windowLeft() > 0 ? lastFailure : null);
@@ -319,7 +320,7 @@ export function createDemoAdmission(opts: CreateDemoAdmissionOptions): DemoAdmis
       return Promise.resolve({
         ok: true,
         realm: state.realm,
-        budgetLeftBytes: state.budgetLeftBytes ?? 0,
+        budgetLeftBytes: state.budgetLeftBytes,
         expiresInS: Math.max(0, Math.floor((state.expiresAtMs - now()) / 1_000)),
       });
     return post("admitting");

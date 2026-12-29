@@ -64,6 +64,7 @@ test("requestDemoAdmission reads 200 and treats 404, 405 and non-JSON as no demo
   const realm = demoTransportRealm(key);
   const cases: [string, Reply, Record<string, unknown>][] = [
     ["200 good", json(200, { realm, expires_in_s: 86_400, budget_left_bytes: 32_768, scaffolding: "demo" }), { ok: true, realm, budgetLeftBytes: 32_768, expiresInS: 86_400 }],
+    ["200 no share named", json(200, { realm, expires_in_s: 60, scaffolding: "demo" }), { ok: true, realm, budgetLeftBytes: null, expiresInS: 60 }],
     ["200 another realm", json(200, { realm: demoTransportRealm(keyOf(0x08)), expires_in_s: 1, budget_left_bytes: 1, scaffolding: "demo" }), { ok: false, reason: "realm_mismatch", status: 200 }],
     ["404", json(404, { error: "not_found" }), { ok: false, reason: "no_demo_access", status: 404 }],
     ["405", (_q, res) => (res.writeHead(405, { allow: "POST" }), res.end()), { ok: false, reason: "no_demo_access", status: 405 }],
