@@ -112,6 +112,7 @@ test("a late key_in_use redials the saved routes under the offer's realm in the 
   assert.equal(app.routeConfig.localRealm, "observer");
   assert.equal(ownKey.dialedRealm(), "observer");
   assert.equal(ownKey.status(), "key_in_use");
+  assert.equal(ownKey.joinStopped(), false, "the join moves again, whatever the answer was");
   assert.equal(admits.count, 2);
 });
 
@@ -390,7 +391,7 @@ test("closing the own key while its redial is under way stops the link before th
   assert.notEqual(ownKey.dialedRealm(), "observer", "a closed own key reports nothing more");
 });
 
-test("the check waits under a replacement offer in review and runs once that is cancelled", { timeout: 400_000 }, async () => {
+for (const then of ["cancel", "confirm"] as const) test(`the check waits under a replacement offer in review and runs once after ${then}`, { timeout: 400_000 }, async () => {
   const env = await startDemoCeremonyEnv([poolIdentity(0)]);
   cleanups.push(() => env.stop());
   const admin = await launchAdmin(env, new PhoneDisks());
@@ -404,13 +405,47 @@ test("the check waits under a replacement offer in review and runs once that is 
   const run = { joiner: joiner.phone, admin, slot: 0, artifacts: {} as { offer?: string } };
   await assert.rejects(drive(run, { deadlineMs: 240_000 }), /verify refused relay_refused/);
   const { ceremony } = joiner.phone;
+  let checks = 0;
+  const verify = ceremony.verify;
+  ceremony.verify = () => (checks++, verify.call(ceremony));
   assert.ok((await ceremony.reviewOffer(run.artifacts.offer!)).ok);
   answering = true;
   await until(() => joiner.app()!.session.read().link.routes.some((r) => r.replica === env.group.space.replica && r.connection === "live"), "the redialled Space");
   await pause();
-  assert.equal(ceremony.state().step, "offer_reviewed");
-  ceremony.cancel();
+  assert.deepEqual([ceremony.state().step, checks], ["offer_reviewed", 0]);
+  if (then === "cancel") ceremony.cancel();
+  // As the screen does on Confirm.
+  else if ((await ceremony.confirmOffer()).ok) await ceremony.verify();
   await until(() => ceremony.state().step === "invitation_verified", "the check");
+  await pause();
+  assert.equal(checks, 1);
+});
+
+test("a check that finds the invitation revoked is not run again when the Space comes back", { timeout: 300_000 }, async () => {
+  const { app, ownKey } = await listedKeyBehindALateAnswer(async () => new Response("", { status: 404 }));
+  let checks = 0;
+  const view = { busy: false, step: "routes_saved" };
+  ownKey.follow({ state: () => view, subscribe: () => () => undefined, verify: async () => (checks++, { ok: false, reason: "revoked" }) } as never);
+  await until(() => checks === 1, "the check");
+  await app.session.background();
+  await app.session.foreground();
+  await routesLive(app);
+  await pause();
+  assert.equal(checks, 1);
+});
+
+test("overlapping redials each report the realm they dialed, and one still queued at close dials nothing", { timeout: 300_000 }, async () => {
+  const { identity, deps, group } = await observerPhone();
+  const app = await openSavedGroup(deps, identity, group);
+  const seen: string[] = [];
+  const note = () => void seen.push(app.routeConfig.localRealm);
+  await Promise.all([app.redial("alpha").then(note), app.redial().then(note)]);
+  assert.deepEqual(seen, ["alpha", "observer"]);
+  assert.deepEqual(await routesLive(app), ["live", "live"]);
+  const first = app.redial().catch(() => undefined);
+  const queued = assert.rejects(app.redial("late"), /session_closed/);
+  await Promise.all([app.close(), first, queued]);
+  assert.equal(app.routeConfig.localRealm, "observer");
 });
 
 test("an offer realm equal to the derived realm is not dialled again after a late answer", { timeout: 300_000 }, async () => {

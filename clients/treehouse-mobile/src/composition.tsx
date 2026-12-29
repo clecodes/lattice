@@ -306,7 +306,7 @@ export const bootstrap: Bootstrap = {
           // Row 675: the own-key join screen's status, Reconnect and way back.
           JoinStatus: demo.joinStatus.joinStatusSlot({
             subscribe: subscribeOwnKey,
-            status: () => currentOwnKey?.status() ?? null,
+            stopped: () => currentOwnKey?.joinStopped() ?? false,
             line: () => ownKeyLine(demo),
           }),
         };

@@ -337,6 +337,7 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     throw error;
   }
 
+  let redialed: Promise<unknown> = Promise.resolve();
   let resyncing: Promise<AppSession> | null = null;
   let closed = false;
   // Wrapped before any caller can hold it: once close() is called the session cannot be opened again.
@@ -354,14 +355,19 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     storeName,
     relayAddresses: relayOrigins(routes),
     routeConfig,
-    async redial(transportRealm) {
-      if (closed) throw new Error("session_closed");
-      const { transportRealm: _previous, ...rest } = config;
-      const localRealm = transportRealm ?? identity.realm;
-      // Kept only once the link took it: a refused realm is advertised nowhere and no re-sync uses it.
-      await link!.configure({ ...routeConfig, localRealm });
-      config = transportRealm === undefined ? rest : { ...rest, transportRealm };
-      routeConfig.localRealm = localRealm;
+    redial(transportRealm) {
+      // One at a time: the link reads its realm when it dials, so a second one would change what the first dials.
+      const run = redialed.then(async () => {
+        if (closed) throw new Error("session_closed");
+        const { transportRealm: _previous, ...rest } = config;
+        const localRealm = transportRealm ?? identity.realm;
+        // Kept only once the link took it: a refused realm is advertised nowhere and no re-sync uses it.
+        await link!.configure({ ...routeConfig, localRealm });
+        config = transportRealm === undefined ? rest : { ...rest, transportRealm };
+        routeConfig.localRealm = localRealm;
+      });
+      redialed = run.catch(() => undefined);
+      return run;
     },
     resync(current) {
       if (closed) return Promise.reject(new Error("session_closed"));

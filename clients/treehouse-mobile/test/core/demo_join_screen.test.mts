@@ -5,15 +5,12 @@ import { setSession, takeButtons, takeRedirects } from "../support/screen_stubs"
 // Row 675 (demo scaffolding; Core evidence): the join screen renders its demo slot and wires it to the session.
 // The real src/app/join.tsx and src/demo/JoinStatus.tsx, over React Native stand-ins.
 
-type Status = import("../../src/demo/copy").DemoOwnKeyStatus;
-
-async function render(over: { stage?: string; step?: string; identity?: unknown; joiner?: unknown; error?: string | null; refusedThreads?: string[]; release?: boolean; status?: Status | null; line?: string | null }) {
+async function render(over: { stage?: string; step?: string; identity?: unknown; joiner?: unknown; error?: string | null; refusedThreads?: string[]; release?: boolean; stopped?: boolean; line?: string | null }) {
   const React = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { default: Join } = await import("../../src/app/join");
   const { joinStatusSlot } = await import("../../src/demo/JoinStatus");
   const calls: string[] = [];
-  const status = over.status ?? null;
   const view = { step: over.step ?? "routes_saved", publicKey: "k", review: null, acceptance: null, refusal: null, busy: false, canDiscard: false, discardBlocked: false, refusedThreads: over.refusedThreads ?? [] };
   setSession({
     lease: 1,
@@ -27,7 +24,7 @@ async function render(over: { stage?: string; step?: string; identity?: unknown;
     demo: over.release ? null : {
       reconnect: () => calls.push("apply-draft-and-reconnect"),
       setRole: (role: string) => calls.push(`role:${role}`),
-      JoinStatus: joinStatusSlot({ subscribe: () => () => undefined, status: () => status, line: () => over.line ?? null }),
+      JoinStatus: joinStatusSlot({ subscribe: () => () => undefined, stopped: () => over.stopped ?? false, line: () => over.line ?? null }),
     },
   });
   takeButtons();
@@ -39,7 +36,7 @@ async function render(over: { stage?: string; step?: string; identity?: unknown;
 }
 
 test("a stopped own join shows its status and a Reconnect that keeps the applied relay address", async () => {
-  const screen = await render({ status: "refused", line: "The demo relay refused this key." });
+  const screen = await render({ stopped: true, line: "The demo relay refused this key." });
   assert.match(screen.html, /The demo relay refused this key\./);
   assert.ok(screen.ids.includes("join-demo-reconnect"));
   screen.press("join-demo-reconnect");
@@ -48,7 +45,7 @@ test("a stopped own join shows its status and a Reconnect that keeps the applied
 });
 
 test("a running own join offers no Reconnect, only the way back", async () => {
-  const screen = await render({ status: "admitted", line: "admitted line" });
+  const screen = await render({ stopped: false, line: "admitted line" });
   assert.doesNotMatch(screen.html, /admitted line/);
   assert.equal(screen.ids.includes("join-demo-reconnect"), false);
   assert.ok(screen.ids.includes("join-demo-identity"));
@@ -68,7 +65,7 @@ test("a reconnect that failed says why and offers one way to connect again, with
 });
 
 test("the waiting screen shows the refused Thread's line, and its Reconnect connects again", async () => {
-  const screen = await render({ step: "acceptance_shown", refusedThreads: [`replica:treehouse:thread:${"T".repeat(43)}#0`], status: "refused", line: "l" });
+  const screen = await render({ step: "acceptance_shown", refusedThreads: [`replica:treehouse:thread:${"T".repeat(43)}#0`], stopped: true, line: "l" });
   assert.match(screen.html, /TTTTTTTTTT/);
   assert.ok(!screen.ids.includes("join-demo-reconnect"), "one Reconnect");
   screen.press("join-connect_again");

@@ -215,7 +215,7 @@ Newest first.
   invitation again once the Space route is live. The join screen shows the key's status, Reconnect when the join is
   stopped, and a way back to a public demo identity. The kept demo choice and the share left (row 645) are step 6.
 - A public demo role that cannot connect lands on the tabs, whose demo bar can correct the address.
-- Evidence tier: Core. Not run: a Simulator or a device. The composition's own wiring of the slot has no test.
+- Evidence tier: Core. Not run: a Simulator or a device. The provider's and the composition's own wiring has no test.
   Known, as before: the check waits for every route's sync, so a Thread that connects and stalls delays it; a wrong Thread
   route saved with an invitation needs a new invitation to correct.
 
