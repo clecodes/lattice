@@ -1,5 +1,5 @@
 import { JOINER_STEPS } from "../session/ceremony/types";
-import { ADMISSION_LOST, REPLACEABLE_INVITATION, UNRECOGNIZED_STEP } from "../session/ceremony/joiner_saga";
+import { ADMISSION_LOST, OTHER_KEY_UNRECOGNIZED, REPLACEABLE_INVITATION, UNRECOGNIZED_STEP } from "../session/ceremony/joiner_saga";
 import type { JoinerView } from "../session/ceremony/joiner_saga";
 import type { RejoinView } from "../session/ceremony/rejoin";
 import { ceremonyRefusalCopy, HOSTING_SENTENCE, joinFlow } from "./strings";
@@ -243,6 +243,9 @@ export function joinScreen(view: JoinerView): JoinScreen {
           ],
         };
       return { ...base, panel: "ready", title: joinFlow.readyTitle, body: joinFlow.readyBody, actions: [{ id: "open", label: joinFlow.open, disabled: busy }] };
+    case OTHER_KEY_UNRECOGNIZED:
+      // Not this key's to discard, and nothing here can go on: a build that knows the step can.
+      return { ...base, refusal: null, panel: "none", title: joinFlow.updateTitle, body: joinFlow.updateBody, actions: [] };
     default:
       // A saved step this build does not know (written by a newer build): say so, and offer the one way out. The saga
       // names it UNRECOGNIZED_STEP, so a saved "no_key" or "key_unavailable" is offered the discard too.

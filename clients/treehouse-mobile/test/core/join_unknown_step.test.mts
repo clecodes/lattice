@@ -5,7 +5,7 @@ import { JOINER_CEREMONY_ID } from "../../src/session/ceremony/types";
 import { launchStage } from "../../src/ui/onboarding_view";
 import { afterDiscard, discardingScreen, JOIN_DISCARD_ACTION, JOIN_RECONNECT_ACTION, joinScreen, nextDiscardPhase, reconnectFailedScreen, runDiscardAction } from "../../src/ui/join_view";
 import type { DiscardActionPorts, DiscardPhase } from "../../src/ui/join_view";
-import { UNRECOGNIZED_STEP } from "../../src/session/ceremony/joiner_saga";
+import { OTHER_KEY_UNRECOGNIZED, UNRECOGNIZED_STEP } from "../../src/session/ceremony/joiner_saga";
 import type { JoinerView } from "../../src/session/ceremony/joiner_saga";
 import { launchJoiner, PhoneDisks } from "../support/ceremony_harness";
 
@@ -246,6 +246,50 @@ test("a subscriber that asks for a request on the discard's busy notice runs aft
     assert.equal(phone.local.ceremony(JOINER_CEREMONY_ID), null);
     assert.equal(stageOf(), "onboarding");
     assert.equal(phone.ceremony.state().busy, false);
+  } finally {
+    await phone.close();
+  }
+});
+
+test("another key's record at an unknown step over a saved Group: update the app, and nothing on this phone is changed", async () => {
+  const disks = new PhoneDisks();
+  const s = seed();
+  const first = await launchJoiner(disks, s);
+  assert.ok((await first.ceremony.createKey()).ok);
+  const other = { side: "joiner" as const, step: "future_step" as never, recipient: Buffer.from(randomBytes(32)).toString("base64") };
+  const group = { localRealm: "j-00", space: "replica:treehouse:space:AAAAAAAAAAAAAAAA", routes: [] };
+  await first.local.saveCeremony(JOINER_CEREMONY_ID, other);
+  await first.local.saveGroup(group);
+  await first.close();
+  const phone = await launchJoiner(disks, s);
+  try {
+    assert.equal(launchStage({ custody: "available", ceremonyStep: "future_step", groupSaved: true, ceremonyOwnKey: false }), "joining", "the launch shows /join");
+    assert.equal(phone.ceremony.state().step, OTHER_KEY_UNRECOGNIZED);
+    const shown = joinScreen(phone.ceremony.state());
+    assert.match(shown.title, /update the app/i);
+    assert.deepEqual([shown.panel, shown.actions, shown.refusal], ["none", [], null]);
+
+    for (const refused of [await phone.ceremony.joinRequest(), await phone.ceremony.reviewOffer("x"), await phone.ceremony.confirmOffer(), await phone.ceremony.discardUnrecognized(), await phone.ceremony.discardGroup()])
+      assert.deepEqual(refused, { ok: false, reason: "not_open" });
+    assert.equal(phone.ceremony.state().step, OTHER_KEY_UNRECOGNIZED);
+    assert.deepEqual(joinScreen(phone.ceremony.state()).actions, [], "a refused step adds no way out");
+    assert.deepEqual(phone.local.ceremony(JOINER_CEREMONY_ID), other);
+    assert.deepEqual(phone.local.group(), group);
+  } finally {
+    await phone.close();
+  }
+});
+
+test("another key's unknown record without a saved Group leaves joining as it was", async () => {
+  const disks = new PhoneDisks();
+  const s = seed();
+  const first = await launchJoiner(disks, s);
+  assert.ok((await first.ceremony.createKey()).ok);
+  await first.local.saveCeremony(JOINER_CEREMONY_ID, { side: "joiner", step: "future_step" as never, recipient: Buffer.from(randomBytes(32)).toString("base64") });
+  await first.close();
+  const phone = await launchJoiner(disks, s);
+  try {
+    assert.equal(phone.ceremony.state().step, "key_ready");
   } finally {
     await phone.close();
   }

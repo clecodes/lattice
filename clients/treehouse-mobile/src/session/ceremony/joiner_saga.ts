@@ -57,13 +57,15 @@ export interface OfferReview {
 
 /** The view's step for a saved joiner record whose step this build does not know; it can only be discarded. */
 export const UNRECOGNIZED_STEP = "unrecognized_saved_step" as const;
+/** The view's step while a Group is saved and the joiner record is another key's, at a step this build does not know. */
+export const OTHER_KEY_UNRECOGNIZED = "other_key_unrecognized_step" as const;
 
 export interface JoinerView {
   /**
    * "no_key" before a key exists; "key_unavailable" when custody did not answer; UNRECOGNIZED_STEP for a saved step
-   * this build does not know.
+   * this build does not know; OTHER_KEY_UNRECOGNIZED when that record is another key's, over a saved Group.
    */
-  step: JoinerStep | "no_key" | "key_unavailable" | typeof UNRECOGNIZED_STEP;
+  step: JoinerStep | "no_key" | "key_unavailable" | typeof UNRECOGNIZED_STEP | typeof OTHER_KEY_UNRECOGNIZED;
   publicKey: string | null;
   /** Set while an offer is reviewed in memory (offer_reviewed). */
   review: OfferReview | null;
@@ -233,6 +235,11 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     const saved = local.ceremony(JOINER_CEREMONY_ID);
     return saved !== null && saved.side === "joiner" && saved.recipient !== publicKey && atOrAfter(JOINER_STEPS, saved.step as JoinerStep, "routes_saved");
   };
+  /** Another key's record at a step this build does not know, over a saved Group: only a newer build can say what it is. */
+  const otherKeyUnrecognized = (): boolean => {
+    const saved = local.ceremony(JOINER_CEREMONY_ID);
+    return saved !== null && saved.side === "joiner" && saved.recipient !== publicKey && !JOINER_STEPS.includes(saved.step as JoinerStep) && local.group() !== null;
+  };
 
   function publish(): void {
     const saved = savedStep();
@@ -240,7 +247,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     // key_unavailable) is shown as one fixed step, which offers the discard.
     const known = saved === null || JOINER_STEPS.includes(saved) ? saved : UNRECOGNIZED_STEP;
     const step: JoinerView["step"] =
-      custodyState === "unavailable" ? "key_unavailable" : publicKey === null ? "no_key" : pending ? "offer_reviewed" : (known ?? "key_ready");
+      custodyState === "unavailable" ? "key_unavailable" : publicKey === null ? "no_key" : otherKeyUnrecognized() ? OTHER_KEY_UNRECOGNIZED : pending ? "offer_reviewed" : (known ?? "key_ready");
     const canDiscard = discarding() || discardable();
     refusedThreads = refusedNow();
     view = { step, publicKey, review: pending?.review ?? null, acceptance: record()?.acceptance ?? null, refusal, busy, canDiscard, discardBlocked, refusedThreads };
@@ -492,7 +499,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
         discardBlocked = false;
         if (publicKey === null) return refuse("identity_unavailable");
         const at = savedStep();
-        if (at === "ready" || discarding()) return refuse("not_open");
+        if (at === "ready" || discarding() || otherKeyUnrecognized()) return refuse("not_open");
         // After the acceptance was shown (or admission was saved), only a replacement for an invitation that can
         // no longer admit this key: revoked, stale, or admitted and then removed (row 624 review round 2).
         const replacing = atOrAfter(JOINER_STEPS, at, "acceptance_shown");
