@@ -348,7 +348,7 @@ defmodule LatticeCarrierServer.Holder do
          {:ok, digest} <- courier_digest(candidate),
          true <- digest == token.candidate_digest,
          :ok <- courier_bounds(state, op, outcome, candidate) do
-      case persist_relay(candidate, report, state) do
+      case persist_courier(outcome, candidate, report, state) do
         {:reply, {:ok, _}, next} ->
           receipt = Map.merge(availability(candidate), %{reference_id: op.id, outcome: outcome})
           {:reply, {:ok, receipt}, next}
@@ -414,6 +414,13 @@ defmodule LatticeCarrierServer.Holder do
 
   defp relay_enabled?(state),
     do: MapSet.size(state.relay_realms) > 0 or DemoAdmission.scoped?(elem(state.release_key, 1))
+
+  # A present operation is answered from the served history. Nothing is written, so
+  # it neither compares the file nor fences; the operator reads the file itself.
+  defp persist_courier(:present, _candidate, report, state), do: {:reply, {:ok, report}, state}
+
+  defp persist_courier(:delivered, candidate, report, state),
+    do: persist_relay(candidate, report, state)
 
   defp courier_write_proven(_state, :present), do: :ok
   defp courier_write_proven(%{courier_durability_proven: true}, :delivered), do: :ok
@@ -1038,14 +1045,9 @@ defmodule LatticeCarrierServer.Holder do
     end
   end
 
-  # Nothing to write, but on a holder that relays the answer still says the served
-  # log is durable. A read-only holder never compared its file with canonical
-  # bytes, so it answers from what it serves.
-  defp persist_relay(log, report, %{log: log, source: {:path, path}} = state) do
-    if relay_enabled?(state),
-      do: acknowledge_present(path, report, state),
-      else: {:reply, {:ok, report}, state}
-  end
+  # Nothing to write, but the answer still says the served log is durable.
+  defp persist_relay(log, report, %{log: log, source: {:path, path}} = state),
+    do: acknowledge_present(path, report, state)
 
   defp persist_relay(log, report, %{log: log} = state) do
     {:reply, {:ok, report}, state}

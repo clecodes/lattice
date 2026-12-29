@@ -569,10 +569,10 @@ defmodule LatticeCarrierServer.CourierTest do
              Holder.courier(holder, stored, reviewed(snapshot, stored))
   end
 
-  # The file restores to the same log but is not its canonical encoding, which a
-  # read-only holder accepts at boot.
+  # The file restores to the same log but is not its canonical encoding, so a
+  # byte comparison would refuse it.
   @tag :tmp_dir
-  test "a present operation does not fence a read-only holder over another encoding", context do
+  test "a present operation is answered without comparing the file", context do
     author = Identity.from_seed("author", "courier-test-author")
     op = Op.new(author, @replica, [], :command, {:post, String.duplicate("held ", 200)})
     log = Log.append!(Log.new(@replica), op)
