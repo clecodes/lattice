@@ -868,7 +868,8 @@ impl PreviewStore {
             let key = match existing {
                 Some(seed) => SigningKey::from_bytes(&seed),
                 None => {
-                    let key = SigningKey::generate(&mut rand_core::OsRng);
+                    let seed = crate::witness_entropy::nonce32()?;
+                    let key = SigningKey::from_bytes(&seed.0);
                     self.keys
                         .save_seed(&alias, key.to_bytes())
                         .map_err(|_| "key_store_unavailable")?;
