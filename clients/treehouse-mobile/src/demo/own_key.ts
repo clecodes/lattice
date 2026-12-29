@@ -249,6 +249,10 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
   // The last Group asked about (admitFor or openGroup) is on another host than the demo origin.
   let otherRelay = false;
   let closed = false;
+  // close() settles an open still waiting on the relay's admission or the key store, so a reconnect never waits on them.
+  let stop!: () => void;
+  const stopped = new Promise<never>((_, reject) => (stop = () => reject(new Error("own_key_closed"))));
+  stopped.catch(() => undefined);
 
   const admission = createDemoAdmission({
     origin: opts.origin,
@@ -269,7 +273,7 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
     otherRelay = !routesOnOrigin(opts.origin, group.routes);
     notify();
     if (otherRelay) return undefined;
-    return dialRealm(await admission.ensure(), identity.publicKeyBase64);
+    return dialRealm(await Promise.race([admission.ensure(), stopped]), identity.publicKeyBase64);
   }
 
   /** Watch this app session (and the one a re-sync replaces it with) for a relay that forgot the key. */
@@ -314,6 +318,7 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
     },
     async openGroup(identity, group) {
       knownKey = identity.publicKeyBase64;
+      if (closed) throw new Error("own_key_closed");
       const realm = await transportRealm(identity, group);
       return track(await openSavedGroup(opts.deps, identity, group, realm === undefined ? {} : { transportRealm: realm }), realm !== undefined);
     },
@@ -333,6 +338,7 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
     },
     close() {
       closed = true;
+      stop();
       detach?.();
       detach = null;
       offAdmission();

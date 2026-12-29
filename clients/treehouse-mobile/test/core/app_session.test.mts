@@ -1085,20 +1085,3 @@ test("an M0 snapshot whose profiles are an array is unreadable, not an empty car
   await assert.rejects(readLegacyProfiles(db, "arr"), /legacy_snapshot_unreadable/);
   assert.deepEqual(await readLegacyProfiles(db, "empty"), {}, "an empty object stays valid");
 });
-
-test("the provider runs one re-sync at a time and a connect reads the pointer only after it settles (CodeRabbit)", async () => {
-  // SessionProvider has no Core render harness; the AppSession half is covered above. This pins the provider's
-  // wiring: a second confirmation is dropped before it can supersede the first, the re-sync is told when it was
-  // superseded (so it saves nothing), and a reconnect or role switch waits for a pending re-sync before connecting.
-  const { readFileSync } = await import("node:fs");
-  const { dirname, resolve } = await import("node:path");
-  const { fileURLToPath } = await import("node:url");
-  const provider = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../src/ui/SessionProvider.tsx"), "utf8");
-  const confirm = provider.slice(provider.indexOf("const confirmResync"));
-  const pending = confirm.indexOf("if (resyncRef.current) return;");
-  assert.ok(pending > 0 && pending < confirm.indexOf("++connectGenRef.current"), "a pending re-sync is checked before the generation moves");
-  assert.match(confirm, /current\.resync\(stillCurrent\)/);
-  const connect = provider.slice(provider.indexOf("const connect = useCallback"));
-  const waits = connect.indexOf("await resyncRef.current;");
-  assert.ok(waits > 0 && waits < connect.indexOf("boot.connect("), "connect waits for the re-sync before reading the pointer");
-});

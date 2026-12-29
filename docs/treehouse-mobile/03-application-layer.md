@@ -347,6 +347,24 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
 | Verify failure on launch | `history_invalid`; offer export of held frames; never auto-delete |
 | Key missing with history present | `identity_mismatch`; never auto-create a key |
 
+### One owner, one lease
+
+`src/native/session_owner.ts` is the only thing that opens, installs, replaces and closes app sessions;
+`SessionProvider` renders its snapshot. Each connect gets a numbered lease.
+
+- **What a lease holds.** The builder (`src/composition.tsx`) registers each part as it makes it: `lease.hold` for the
+  join ceremony, the demo's own key and Start a group, `lease.open` for every app session, a re-sync included.
+- **Ending one** is immediate: the snapshot drops it, and `lease.live` is false. It then closes its parts, and after them
+  its sessions. Nothing else closes them, so a superseded connect cannot touch the newer one's.
+- **The next connect** builds only once every earlier lease has drained, an open in flight included, so two leases never
+  hold one replica file. It does not wait for a builder stuck on something else (a manifest fetch), nor for an admin
+  ceremony's step: the next Invite ceremony queues behind that instead.
+- **The rule for an operation.** Take the lease at the start, ask `lease.live` after every await, never read "the current
+  one" again. A screen that keeps something of its own keys it by the lease number (the join request, for one).
+- **Lifecycle** reaches the session the current lease opened last, before Open installs it too, but only once the connect
+  has finished, and never behind a problem screen.
+- **One session at a time.** Opening another one in the same lease (a replacement offer, a re-sync) lets the last one go.
+
 ### As built at M2.1 and M2.2 (row 624)
 
 - **Ceremony location.** `src/session/ceremony/` (types, offer routes, joiner saga, admin saga), inside the
@@ -380,9 +398,9 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   because the replica store is per key and epoch, not per Group; since rows 666 and 635 the joiner leaves it
   first (Leaving an unjoined invitation, under As built).
 - **Review round 2 (row 624).** Key creation is exclusive per key store (every custody over it), so a second
-  overlapping Create key reads the first key and refuses `key_exists` instead of overwriting it. The provider
-  watches the ceremony's session with `watchCeremonySession`, which also reconciles a session already open
-  when watching starts (resume opens it during connect). An admin rescan corrects the joiner's realm only at
+  overlapping Create key reads the first key and refuses `key_exists` instead of overwriting it. A
+  ceremony's session that opens in the background is stopped, also one resume opens during connect (since the
+  session owner, below, through `lease.open`). An admin rescan corrects the joiner's realm only at
   `request_scanned`; once the invitation and its offer text are saved a different realm refuses `not_open`,
   so the realm returned is always the offer's. A rescan of a ceremony at `admission_on_relay` starts a fresh
   record (realm and petname kept), so a removed member gets a new invitation. A removal after admission

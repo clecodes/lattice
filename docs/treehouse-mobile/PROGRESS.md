@@ -214,6 +214,30 @@ Newest first.
 - Ran: `npm ci` (exit 0), `npm ls node-forge` (1.5.0 at both paths), `npm audit` (no `node-forge`; the three
   moderate `minimatch` findings remain, already accepted). Tier: Core (lockfile only); no simulator or device run.
 
+### 2026-12-28 · fix(mobile): a replaced re-sync, a stalled key read and a background resume (session step 3 review)
+
+- A re-sync that finishes in the same turn as a reconnect installs nothing. Closing the demo's own key settles an open still
+  waiting on the key store or the admission, so a reconnect never waits on either. The app going to the background or coming
+  back reaches a session only once its connect has finished, and never one behind a problem screen, as before the owner. A
+  replaced session is let go once closed, and one behind a problem screen is closed. The error line of a failed connect
+  goes when the app comes back and connects again.
+- Tests: one case each for the first three, all failing before the fixes; the error line has none. Two tests that matched the
+  provider's source text now check the owner instead. Known, as before: a finished demo Start leaves its replica handle open;
+  a provider that is mounted anew while the old one is still opening does not wait for it. The core suite result is in
+  the pull request. Not run: a Simulator or a device. Evidence tier: Core.
+
+### 2026-12-28 · refactor(mobile): one owner opens and closes every session (session step 3)
+
+- New `src/native/session_owner.ts`: each connect gets a lease that holds what it creates and is the only thing that
+  closes it (03, One owner, one lease). `SessionProvider` renders its snapshot; `composition.tsx` registers what it makes.
+- Fixed by it: a superseded Reconnect could close the newer join ceremony; Open could install a session after a reconnect;
+  an unmount during Join left its session open; a connect could open a replica file that an earlier connect was still
+  opening; the join screen could show the request made under the previous key.
+- `closeJoiner`, `openSessionTarget` and `watchCeremonySession` are gone; their cases moved to `session_owner.test.mts`
+  (10 tests). The provider, the composition and the join screen have no render test.
+- Ran: typecheck clean; `session_owner` and `lifecycle` 17 of 17. The core suite result is in the pull request. Not run: a
+  Simulator or a device. Evidence tier: Core.
+
 ### 2026-12-27 · test(mobile): shared-close let a rejected open reach its assertions
 
 - The test for a database opener that throws now watches the open it starts, so a rejected open fails on the opener

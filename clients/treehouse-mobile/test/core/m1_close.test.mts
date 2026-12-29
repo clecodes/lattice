@@ -199,7 +199,8 @@ test("a confirmation whose action is gone closes; a stale re-sync alert does not
   const sheet = read("src/ui/MessageSheet.tsx");
   assert.match(sheet, /confirmationLeft\(/, "the sheet re-checks the pending confirmation against the live items");
   const provider = read("src/ui/SessionProvider.tsx");
-  assert.match(provider, /appRef\.current !== current/, "confirmResync acts only on the session the alert was raised for");
+  // What the owner does with it is in session_owner.test.mts.
+  assert.match(provider, /onPress: \(\) => void owner\.resync\(from\)/, "confirmResync acts only on the session the alert was raised for");
 });
 
 test("the dev self-check is required only behind __DEV__, like the replica store check (Neon 11)", () => {
