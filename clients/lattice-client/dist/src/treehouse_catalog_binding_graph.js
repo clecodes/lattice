@@ -936,8 +936,17 @@ function catLineage(a, b, parent) {
     return onChain(a, b, parent);
 }
 function routesOf(a) { return a?.routes ?? {}; }
+// Every catalog cited for the closed watermark binding is held with a valid, complete chain, and the watermark catalog is on
+// none of them. A valid catalog there is closed out or uncovered whatever else arrives in its own chain, so its bytes are not
+// needed. A citation that is still pending proves nothing.
+function offCitedChains(a, graph, validity) {
+    const cited = graph.citations.get(a.binding) ?? [];
+    return cited.length > 0 &&
+        cited.every((c) => c === null || (validity.get(c)?.t === "ok" && !onChain(a.catalog, c, graph.previous)));
+}
 // The watermark against the graph. Changed (C6): its binding refused or closed out, or (with the binding held) its catalog
-// refused, closed out or uncovered. A missing watermark artifact blocks acceptance but no longer masks a changed binding. A
+// refused, closed out or uncovered. A missing watermark artifact blocks acceptance but masks neither a changed binding nor a
+// closed-out catalog that the citations prove without its bytes. A
 // watermark catalog whose own chain is pending is missing whatever union class it was given (row 386 lemma, path (2)).
 function watermarkChange(a, graph, nodesAll, closed, outRot, validity) {
     const abs = a === null ? "missing" : outRot.has(a.binding) ? "closed_out" :
@@ -948,7 +957,8 @@ function watermarkChange(a, graph, nodesAll, closed, outRot, validity) {
         s === "closed_out" || s === "uncovered" ? "closed_out" : s === "current" ? "current" : s === "refused" ? "refused" : "missing";
     const missing = a !== null && (abs === "missing" || acs === "missing");
     const changed = a !== null && (abs === "refused" || abs === "closed_out" ||
-        (abs !== "missing" && (acs === "refused" || acs === "closed_out")));
+        (abs !== "missing" && (acs === "refused" || acs === "closed_out")) ||
+        (abs === "closed" && acs === "missing" && offCitedChains(a, graph, validity)));
     return { abs, acs, missing, changed };
 }
 // Serving_c(A): the watermark catalog while present and unchanged, its binding an unclosed node, nothing forks and RouteCompat
