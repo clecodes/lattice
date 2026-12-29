@@ -401,7 +401,8 @@ defmodule Treehouse.CatalogBindingGraphPropertyTest do
   end
 
   # Read from the whole pool's artifact bytes, undelivered ones included, so a freeze over a
-  # citation that does reach the watermark catalog fails here.
+  # citation that does reach the watermark catalog fails here. A delivered replacement that is
+  # still pending counts too, with every rotation it would close.
   defp left_out?(a, g, facts) do
     cited =
       for {id, _} <- g.nodes,
@@ -411,8 +412,25 @@ defmodule Treehouse.CatalogBindingGraphPropertyTest do
           b == a.binding,
           do: c
 
+    waiting =
+      for {id, :pending} <- g.verdicts,
+          %{kind: :replacement, prior: prior} = b <- [facts.bindings[id]],
+          cites <- [
+            prior | Enum.map(rotations_above(facts, b.parents), &facts.bindings[&1].prior)
+          ],
+          %{binding: binding, catalog: c} <- cites,
+          binding == a.binding,
+          do: c
+
     a.binding in g.closed and cited != [] and
-      not Enum.any?(cited, &(&1 != nil and chain?(a.catalog, &1, facts.previous)))
+      not Enum.any?(cited ++ waiting, &(&1 != nil and chain?(a.catalog, &1, facts.previous)))
+  end
+
+  defp rotations_above(facts, ids) do
+    for id <- ids,
+        %{kind: :rotation, parents: up} <- [facts.bindings[id]],
+        found <- [id | rotations_above(facts, up)],
+        do: found
   end
 
   # An honored replacement in H's lineage that the watermark binding did not descend from.

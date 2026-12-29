@@ -74,6 +74,8 @@ export interface CatalogBindingGraph {
   /** Catalog heads a resolution must cite: current heads plus chain-valid catalogs under a union-refused node. */
   citableCatalogHeads: ReadonlyMap<string, readonly string[]>; catalogStatus: ReadonlyMap<string, CatalogStatus>;
   citations: ReadonlyMap<string, readonly (string | null)[]>; previous: ReadonlyMap<string, string | null>;
+  /** What held but pending bindings would cite; never a citation, it only withholds a freeze over a lost watermark catalog. */
+  pendingCitations: ReadonlyMap<string, readonly (string | null)[]>;
   forks: readonly CatalogBindingFork[]; rotationForks: readonly CatalogRotationFork[]; forkBindings: readonly string[];
   /** Floor(N) per final node: the entries every valid catalog under N must extend and its route map (RESERVED marks a
    * route reserved-to-none, row 387). */
@@ -821,6 +823,28 @@ function citations(nodes: ReadonlyMap<string, CatalogBindingNode>, closed: Set<s
   return acc;
 }
 
+// The prior catalogs the held but pending bindings would cite: each pending candidate, and the rotations it would close. They
+// are never citations; they only keep a lost watermark catalog from being read as left out while a binding that cites it waits
+// for it.
+function pendingCitations(ctx: Ctx): Map<string, (string | null)[]> {
+  const acc = new Map<string, Set<string | null>>();
+  const cite = (binding: string, catalog: string | null) => { acc.set(binding, (acc.get(binding) ?? new Set()).add(catalog)); };
+  const seen = new Set<string>();
+  for (const [id, v] of ctx.memo) {
+    if (v.t !== "pending" || !ctx.candidates.has(id)) continue;
+    const claim = claimOf(ctx, id);
+    for (const {binding, catalog} of claim.priorCatalogs) cite(binding, catalog);
+    for (const parent of claim.parents) {
+      for (let r = ctx.input.rotations.get(parent), at = parent; r !== undefined && !seen.has(at);
+        at = r.rotation.parent, r = ctx.input.rotations.get(at)) {
+        seen.add(at);
+        cite(r.rotation.parent, r.rotation.priorCatalog);
+      }
+    }
+  }
+  return new Map([...acc].map(([binding, catalogs]) => [binding, [...catalogs]]));
+}
+
 function extendsEntries(before: readonly CatalogEntry[], next: readonly CatalogEntry[]): boolean {
   return before.every((entry) => {
     const other = next.find((item) => item.replica === entry.replica);
@@ -937,6 +961,7 @@ function assemble(ctx: Ctx, nodesAll: Map<string, CatalogBindingNode>, final: Ma
     pending: [...final.values()].filter((n) => n.pending.length > 0).map((n) => n.id).sort(compareUtf8), rawEvidence: raw,
     refusals, catalogHeads: catHeads, citableCatalogHeads: citableCatalogHeadsOf(ctx, final, closed, cat),
     catalogStatus: cat.status, citations: cat.cites, previous: cat.previous,
+    pendingCitations: pendingCitations(ctx),
     forks: forksOf(ctx, final, heads, closed, cat, catHeads, rotationForks), rotationForks, forkBindings, floors,
     catalogRoutes: new Map(ctx.croutes), catParent,
     catalogs: new Map([...ctx.input.catalogs].map(([id, e]) => [id, e.catalog] as [string, TransportCatalog])),
@@ -969,11 +994,13 @@ interface WatermarkChange {
 
 // Every catalog cited for the closed watermark binding is held with a valid, complete chain, and the watermark catalog is on
 // none of them. A valid catalog there is closed out or uncovered whatever else arrives in its own chain, so its bytes are not
-// needed. A citation that is still pending proves nothing.
+// needed. A citation that is still pending proves nothing, and a pending binding that cites a chain through the watermark
+// catalog would cover it once its bytes are back.
 function offCitedChains(a: CatalogBindingAccepted, graph: CatalogBindingGraph, validity: ReadonlyMap<string, Validity>): boolean {
   const cited = graph.citations.get(a.binding) ?? [];
   return cited.length > 0 &&
-    cited.every((c) => c === null || (validity.get(c)?.t === "ok" && !onChain(a.catalog, c, graph.previous)));
+    cited.every((c) => c === null || (validity.get(c)?.t === "ok" && !onChain(a.catalog, c, graph.previous))) &&
+    !(graph.pendingCitations.get(a.binding) ?? []).some((c) => onChain(a.catalog, c, graph.previous));
 }
 
 // The watermark against the graph. Changed (C6): its binding refused or closed out, or (with the binding held) its catalog

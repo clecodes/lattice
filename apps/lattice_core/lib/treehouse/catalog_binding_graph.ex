@@ -1484,6 +1484,32 @@ defmodule Treehouse.CatalogBindingGraph do
     end
   end
 
+  # The prior catalogs the held but pending bindings would cite: each pending candidate, and the
+  # rotations it would close. They are never citations; they only keep a lost watermark catalog
+  # from being read as left out while a binding that cites it waits for it.
+  defp pending_citations(ctx, memo) do
+    claims =
+      for {id, :pending} <- memo, Map.has_key?(ctx.candidates, id), do: claim_of(ctx, id)
+
+    claims
+    |> Enum.flat_map(& &1.parents)
+    |> closing_rotations(ctx, MapSet.new())
+    |> Enum.map(&%{binding: &1.parent, catalog: &1.prior_catalog})
+    |> Enum.concat(Enum.flat_map(claims, & &1.prior_catalogs))
+    |> Enum.uniq()
+    |> Enum.group_by(& &1.binding, & &1.catalog)
+    |> Map.new(fn {binding, catalogs} -> {binding, Enum.sort(catalogs)} end)
+  end
+
+  defp closing_rotations([], ctx, seen), do: Enum.map(seen, &ctx.rotations[&1].rotation)
+
+  defp closing_rotations([id | rest], ctx, seen) do
+    if Map.has_key?(ctx.rotations, id) and not MapSet.member?(seen, id),
+      do:
+        closing_rotations([ctx.rotations[id].rotation.parent | rest], ctx, MapSet.put(seen, id)),
+      else: closing_rotations(rest, ctx, seen)
+  end
+
   defp extends?(before, next) do
     Enum.all?(before, fn entry ->
       case Enum.find(next, &(&1.replica == entry.replica)) do
@@ -1667,6 +1693,7 @@ defmodule Treehouse.CatalogBindingGraph do
       citable_catalog_heads: citable_catalog_heads(final, closed, cat, ctx),
       catalog_status: cat.status,
       citations: cat.cites,
+      pending_citations: pending_citations(ctx, memo),
       previous: cat.previous,
       cat_parent: cat_parent,
       forks: forks(final, heads, closed, cat, cat_heads, rot_forks, ctx),
@@ -1722,7 +1749,8 @@ defmodule Treehouse.CatalogBindingGraph do
   # Every catalog cited for the closed watermark binding is held with a valid, complete chain,
   # and the watermark catalog is on none of them. A valid catalog there is closed out or
   # uncovered whatever else arrives in its own chain, so its bytes are not needed (seed 646704).
-  # A citation that is still pending proves nothing.
+  # A citation that is still pending proves nothing, and a pending binding that cites a chain
+  # through the watermark catalog would cover it once its bytes are back.
   defp off_cited_chains?(a, graph) do
     cited = Map.get(graph.citations, a.binding, [])
 
@@ -1730,7 +1758,11 @@ defmodule Treehouse.CatalogBindingGraph do
       Enum.all?(cited, fn c ->
         c == nil or
           (graph.verdicts[c] == :ok and not on_chain?(a.catalog, c, graph.previous))
-      end)
+      end) and
+      not Enum.any?(
+        Map.get(graph.pending_citations, a.binding, []),
+        &on_chain?(a.catalog, &1, graph.previous)
+      )
   end
 
   # Serving_c(A): the watermark catalog while it is present and unchanged, its binding an

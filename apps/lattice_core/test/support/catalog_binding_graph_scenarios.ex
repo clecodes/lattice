@@ -3615,8 +3615,9 @@ defmodule Treehouse.CatalogBindingGraphScenarios do
 
   # S14l: the S14 client that accepted C1, with C1's bytes lost before R {B, C0} arrives. C0's
   # held chain proves C1 was closed out, so the loss does not hide the freeze, on a pending
-  # union either. When R cites C1 itself, its loss leaves R pending: nothing is proven, so
-  # nothing freezes, and the complete page promotes R.
+  # union either. When S cites C1 itself, its loss leaves S pending: nothing is proven, so
+  # nothing freezes, and the complete page promotes S. With R beside S, R closes B and leaves C1
+  # out, but S still vouches for it: the pair is a fork and never a freeze.
   defp s14_lost_watermark(base) do
     [space] = F.base_entries(base)
     c0 = F.c0(base)
@@ -3633,7 +3634,22 @@ defmodule Treehouse.CatalogBindingGraphScenarios do
 
     ks = F.first(base, s)
     ls = add(base.log, [s])
+    lrs = add(base.log, [r, s])
     o = orphan(base, "s14l")
+
+    # T rotates B on C1, and S2 closes T: C1 is cited through a rotation that is pending too.
+    t = rotation(base, node(base.boot.id, 0), c1, base.catalog, "s14l-t")
+    ct = F.catalog(base, t.id, 0, nil, F.identity("rot-s14l-t"), entries)
+
+    s2 =
+      carrying(base, base.log, "s14l-s2", entries,
+        parents: [t.id],
+        prior_catalogs: [%{binding: t.id, catalog: F.cid(ct)}],
+        generation: 2
+      )
+
+    ks2 = F.first(base, s2)
+    lrs2 = add(base.log, [r, s2])
 
     labels =
       Map.merge(base_labels(base, c0), %{
@@ -3641,7 +3657,11 @@ defmodule Treehouse.CatalogBindingGraphScenarios do
         "R" => r.id,
         "KR" => F.cid(kr),
         "S" => s.id,
-        "KS" => F.cid(ks)
+        "KS" => F.cid(ks),
+        "T" => t.id,
+        "CT" => F.cid(ct),
+        "S2" => s2.id,
+        "KS2" => F.cid(ks2)
       })
 
     accepted = [
@@ -3675,6 +3695,41 @@ defmodule Treehouse.CatalogBindingGraphScenarios do
             step(
               ev(ls, catalogs: [c0, c1, ks]),
               ok(["S"], closed: ["B"], decision: accept("S", "KS", clears: true))
+            )
+          ]
+      ),
+      one(
+        "S14l: a lost watermark catalog that one of two resolutions cites does not freeze",
+        labels,
+        accepted ++
+          [
+            step(ev(lrs, catalogs: [c0, kr, ks]), err("trust_pending")),
+            step(
+              ev(lrs, catalogs: [c0, c1, kr, ks]),
+              ok(["R", "S"],
+                closed: ["B"],
+                forks: ["heads"],
+                decision: [reason: "catalog_fork", block: "catalog_fork"]
+              )
+            )
+          ]
+      ),
+      one(
+        "S14l: a lost watermark catalog cited through a closed rotation does not freeze",
+        labels,
+        accepted ++
+          [
+            step(
+              ev(lrs2, rotations: [t], catalogs: [c0, kr, ct, ks2]),
+              err("trust_pending")
+            ),
+            step(
+              ev(lrs2, rotations: [t], catalogs: [c0, c1, kr, ct, ks2]),
+              ok(["R", "S2"],
+                closed: ["B", "T"],
+                forks: ["heads"],
+                decision: [reason: "catalog_fork", block: "catalog_fork"]
+              )
             )
           ]
       )
