@@ -526,6 +526,9 @@ export const joinFlow = {
   acceptanceBody: "Send this to the admin. It is signed by this phone's key and names only this invitation.",
   waitingTitle: "Waiting to be admitted",
   waitingBody: "The admin admits this phone next. Nothing more is needed here until then.",
+  refusedThreads: (checks: string | number, count: number) =>
+    `The relay does not let this phone into ${count === 1 ? "thread check" : "thread checks"} ${checks}, so joining cannot finish. Tell the admin, then reconnect.`,
+  reconnect: "Reconnect",
   syncNow: "Sync now",
   readyTitle: "You're in",
   readyBody: "This phone is now a member of the group.",

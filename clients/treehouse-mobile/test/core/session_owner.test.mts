@@ -406,3 +406,17 @@ test("the lifecycle reaches the session opened last, before Open installs it too
   assert.deepEqual(t.log, ["problem:closing", "problem:closed"], "nor is it left open behind the screen");
   binding();
 });
+
+test("a connect given a stage shows it at once and keeps it when it fails; one without keeps the stage before", async () => {
+  const t = await setup();
+  await t.owner.connect(async () => t.connected({ stage: "joining" }));
+  const offline = async () => {
+    throw new Error("offline");
+  };
+  await t.owner.connect(offline);
+  assert.equal(t.owner.snapshot().stage, "joining");
+  const next = t.owner.connect(offline, "group");
+  assert.equal(t.owner.snapshot().stage, "group");
+  await next;
+  assert.deepEqual([t.owner.snapshot().stage, t.owner.snapshot().error], ["group", "offline"]);
+});

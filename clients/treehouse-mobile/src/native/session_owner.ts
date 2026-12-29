@@ -89,8 +89,11 @@ export interface OwnerSnapshot {
 export interface SessionOwner {
   snapshot(): OwnerSnapshot;
   subscribe(listener: () => void): () => void;
-  /** Ends the current lease and builds a new one, after everything the earlier leases hold has closed. Never rejects. */
-  connect(build: (lease: Lease) => Promise<Connected>): Promise<void>;
+  /**
+   * Ends the current lease and builds a new one, after everything the earlier leases hold has closed. Never rejects.
+   * `stage` is shown from now on, also when the connect fails; without one, the stage before stays until it finishes.
+   */
+  connect(build: (lease: Lease) => Promise<Connected>, stage?: LaunchStage | null): Promise<void>;
   /** The joiner's Open: finishes the ceremony and installs the session it opened. False when it did not. */
   finishJoin(): Promise<boolean>;
   /** Re-syncs `from` into a fresh store and installs that. Ignored when `from` is not installed or one is running. */
@@ -316,8 +319,8 @@ export function createSessionOwner(opts: SessionOwnerOptions): SessionOwner {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    async connect(build) {
-      endCurrent({ loading: true });
+    async connect(build, stage) {
+      endCurrent({ loading: true, ...(stage ? { stage } : {}) });
       const lease = new OwnedLease(++count, drained, opts.opened);
       current = lease;
       publish({ lease: lease.number });

@@ -34,6 +34,7 @@ interface DemoModules {
   relayCopy: typeof import("./demo/RelayCopyCard");
   startGroup: typeof import("./demo/start_group");
   slots: typeof import("./demo/slots");
+  joinStatus: typeof import("./demo/JoinStatus");
 }
 const demo: DemoModules | null = DEMO_ENABLED
   ? {
@@ -45,6 +46,7 @@ const demo: DemoModules | null = DEMO_ENABLED
       relayCopy: require("./demo/RelayCopyCard"),
       startGroup: require("./demo/start_group"),
       slots: require("./demo/slots"),
+      joinStatus: require("./demo/JoinStatus"),
     }
   : null;
 
@@ -128,14 +130,18 @@ function initialOrigin(modules: DemoModules): { origin: string; error: string | 
   }
 }
 
+/** The current own-key choice's status line, or null in every other choice. A string, so it is a stable snapshot. */
+function ownKeyLine(modules: DemoModules): string | null {
+  return currentOwnKey ? modules.copy.ownKeyStatusLine(currentOwnKey.status(), currentOwnKey.admission.state()) : null;
+}
+
 function demoBarSlot(modules: DemoModules): React.ComponentType<DemoBarSlotProps> {
   const { DEMO_CHOICES, DEMO_ROLES } = modules.identities;
   const isChoice = (r: string): r is (typeof DEMO_CHOICES)[number] => (DEMO_CHOICES as readonly string[]).includes(r);
   const Bar = modules.bar.DemoBar;
-  const ownKeyLine = () =>
-    currentOwnKey ? modules.copy.ownKeyStatusLine(currentOwnKey.status(), currentOwnKey.admission.state()) : null;
+  const line = () => ownKeyLine(modules);
   return function DemoBarSlot(props: DemoBarSlotProps) {
-    const ownKeyStatus = useSyncExternalStore(subscribeOwnKey, ownKeyLine);
+    const ownKeyStatus = useSyncExternalStore(subscribeOwnKey, line);
     return <Bar {...props} role={isChoice(props.role) ? props.role : DEMO_ROLES[0]} ownKeyStatus={ownKeyStatus} />;
   };
 }
@@ -171,6 +177,7 @@ async function connectJoiner(
   custody: ReturnType<typeof keychainCustody>,
   openGroup: (identity: MobileIdentity, group: SavedGroup) => Promise<AppSession>,
   startFacts: ((key: string | null) => StartFacts) | null = null,
+  follow: DemoOwnKey["follow"] | null = null,
 ): Promise<Connected> {
   const status = await custody.status();
   if (status === "unavailable")
@@ -191,6 +198,7 @@ async function connectJoiner(
     unsentCount: () => lease.session?.unsentCount() ?? 0,
     heldPhase: () => lease.session?.heldPhase() ?? null,
   }));
+  follow?.(ceremony);
   // Resume opens the saved Group's session when the ceremony is at routes_saved or later.
   await ceremony.resume();
   const custodyNow = (await custody.status()) === "available" ? "available" : status;
@@ -238,6 +246,7 @@ async function connectDemoOwnKey(lease: Lease, modules: DemoModules, origin: str
     custody,
     (identity, group) => ownKey.openGroup(identity, group),
     (key) => ({ startBound: modules.startGroup.startBinds(record), startOwnKey: record === null || record.founder === key }),
+    ownKey.follow,
   );
   // Row 641: Start a group, before a Group is saved (and to finish a start whose Group is saved but whose last step
   // is not). Not for a problem stage.
@@ -287,11 +296,19 @@ export const bootstrap: Bootstrap = {
           initialOrigin: start.origin,
           initialError: start.error,
           defaultRole: demo.identities.DEMO_ROLES[0],
+          // The tabs hold the demo bar, whose address field corrects a public role that cannot connect.
+          stageOf: (role) => (demo.identities.demoChoice(role) === demo.identities.DEMO_OWN_KEY ? null : "group"),
           Bar: demoBarSlot(demo),
           // The demo relay is open in every demo choice, so the Safety card says so too.
           safetyNote: `${demo.identities.DEMO_KEYS_PUBLIC} ${demo.copy.DEMO_RELAY_OPEN}`,
           // Row 625: the Relay card's relay-loss section (demo builds only).
           RelayCopy: demo.relayCopy.RelayCopyCard,
+          // Row 675: the own-key join screen's status, Reconnect and way back.
+          JoinStatus: demo.joinStatus.joinStatusSlot({
+            subscribe: subscribeOwnKey,
+            stopped: () => currentOwnKey?.joinStopped() ?? false,
+            line: () => ownKeyLine(demo),
+          }),
         };
       })()
     : null,
