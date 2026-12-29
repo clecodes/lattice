@@ -14,7 +14,7 @@ import { launchJoiner, PhoneDisks } from "../support/ceremony_harness";
 // harness, so join.tsx's wiring of these functions is not exercised here.
 
 const seed = () => new Uint8Array(randomBytes(32));
-const view = (step: string, publicKey: string | null = "k"): JoinerView => ({ step: step as JoinerView["step"], publicKey, review: null, acceptance: null, refusal: null, busy: false, canDiscard: false, discardBlocked: false });
+const view = (step: string, publicKey: string | null = "k"): JoinerView => ({ step: step as JoinerView["step"], publicKey, review: null, acceptance: null, refusal: null, busy: false, canDiscard: false, discardBlocked: false, refusedThreads: [] });
 
 /** A phone whose saved joiner record, for its own key, is at `step`. */
 async function phoneAt(step: string, group = false) {

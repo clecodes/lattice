@@ -45,6 +45,16 @@ export interface RelayCopySlotProps {
   addresses: readonly string[];
 }
 
+/** Row 675: the join screen's demo slot, structurally (src/demo/JoinStatus.tsx). */
+export interface JoinStatusSlotProps {
+  /** The connect failed and left no ceremony. */
+  failed: boolean;
+  /** The screen already offers a way to connect again. */
+  hasReconnect: boolean;
+  onReconnect(): void;
+  onRole(role: string): void;
+}
+
 export interface Bootstrap {
   /** Null in a release build without EXPO_PUBLIC_TREEHOUSE_DEMO=1. */
   demo: {
@@ -57,6 +67,8 @@ export interface Bootstrap {
     safetyNote: string;
     /** Row 625: the Relay card's demo section, or absent. */
     RelayCopy?: ComponentType<RelayCopySlotProps>;
+    /** Row 675: the join screen's demo status and actions, or absent. */
+    JoinStatus?: ComponentType<JoinStatusSlotProps>;
   } | null;
   /** Registers everything it creates with `lease`, which closes it (03, One owner, one lease). */
   connect(lease: Lease, origin: string, role: string): Promise<Connected>;
@@ -72,6 +84,7 @@ export interface DemoControls {
   Bar: ComponentType<DemoBarSlotProps>;
   safetyNote: string;
   RelayCopy?: ComponentType<RelayCopySlotProps>;
+  JoinStatus?: ComponentType<JoinStatusSlotProps>;
 }
 
 export interface SessionContextValue {
@@ -229,6 +242,7 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
             Bar: boot.demo.Bar,
             safetyNote: boot.demo.safetyNote,
             ...(boot.demo.RelayCopy ? { RelayCopy: boot.demo.RelayCopy } : {}),
+            ...(boot.demo.JoinStatus ? { JoinStatus: boot.demo.JoinStatus } : {}),
           }
         : null,
     [boot, origin, role, originDraft],

@@ -260,6 +260,16 @@ export async function launchAdmin(env: CeremonyEnv, disks: PhoneDisks, fault = n
   return { ...opened, ceremony, local, fault, signs, routes: env.relay.routes, close: () => opened.session.close() };
 }
 
+/**
+ * The same environment, whose offers name another relay key for every Thread route: a phone that joins with one
+ * reaches the Space and is refused at each Thread. The admin's own routes are unchanged.
+ */
+export function withThreadsRefused<E extends CeremonyEnv>(env: E): E {
+  const wrong = testIdentity("another-relay").pubkey;
+  const routes = env.relay.routes.map((r) => (r.replica === env.group.space.replica ? r : { ...r, expectedPeerPubkey: wrong }));
+  return { ...env, relay: { ...env.relay, routes } };
+}
+
 // ---- Environment: one relay per test file ------------------------------------------------------------------
 
 export interface CeremonyEnv {

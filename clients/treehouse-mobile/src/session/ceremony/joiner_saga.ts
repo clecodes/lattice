@@ -77,6 +77,11 @@ export interface JoinerView {
   canDiscard: boolean;
   /** The last discard was refused because this phone holds commands that were not sent. */
   discardBlocked: boolean;
+  /**
+   * The offered Threads whose route the relay refused, while this key waits to be admitted. Joining needs a post grant
+   * in each Thread that has not ended, and a grant behind a refused route never arrives, so the wait would not end.
+   */
+  refusedThreads: readonly string[];
 }
 
 export interface JoinerCeremony {
@@ -163,19 +168,34 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
    * a new record). The provider reconnects and the next ceremony starts from what the store holds.
    */
   let discarded = false;
-  let view: JoinerView = { step: "no_key", publicKey: null, review: null, acceptance: null, refusal: null, busy: false, canDiscard: false, discardBlocked: false };
+  /** Each named until its route is live again: every check redials it, and the line must not come and go with that. */
+  let refusedThreads: readonly string[] = [];
+  let view: JoinerView = { step: "no_key", publicKey: null, review: null, acceptance: null, refusal: null, busy: false, canDiscard: false, discardBlocked: false, refusedThreads };
 
   const borrowed = (): TreehouseSession | null => (closed || openedFor === null ? null : ports.groupSession());
+  const refusedNow = (): readonly string[] => {
+    const session = savedStep() === "acceptance_shown" ? borrowed() : null;
+    if (!session) return [];
+    const { link, timelines } = session.read();
+    const next = (record()?.threads ?? []).filter((thread) => {
+      if (timelines[thread]?.postRefusal === "thread ended") return false;
+      const connection = link.routes.find((route) => route.replica === thread)?.connection;
+      return connection === "refused" || (connection !== "live" && refusedThreads.includes(thread));
+    });
+    return next.join() === refusedThreads.join() ? refusedThreads : next;
+  };
   /** Frames that arrive between steps may show this key admitted: the leave button goes away then too. */
   const watch = (session: TreehouseSession | null): void => {
     if (session === watched) return;
+    // Said of the routes of the session before.
+    refusedThreads = [];
     unwatch?.();
     watched = session;
     unwatch =
       session?.subscribe(
         (models) => models,
         () => {
-          if (!closed && (discarding() || discardable()) !== view.canDiscard) publish();
+          if (!closed && ((discarding() || discardable()) !== view.canDiscard || refusedNow() !== refusedThreads)) publish();
         },
       ) ?? null;
   };
@@ -207,7 +227,8 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     const step: JoinerView["step"] =
       custodyState === "unavailable" ? "key_unavailable" : publicKey === null ? "no_key" : pending ? "offer_reviewed" : (known ?? "key_ready");
     const canDiscard = discarding() || discardable();
-    view = { step, publicKey, review: pending?.review ?? null, acceptance: record()?.acceptance ?? null, refusal, busy, canDiscard, discardBlocked };
+    refusedThreads = refusedNow();
+    view = { step, publicKey, review: pending?.review ?? null, acceptance: record()?.acceptance ?? null, refusal, busy, canDiscard, discardBlocked, refusedThreads };
     for (const listener of [...listeners]) listener(view);
   }
 

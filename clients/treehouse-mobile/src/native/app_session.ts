@@ -97,6 +97,12 @@ export interface AppSession {
    */
   resync(current?: () => boolean): Promise<AppSession>;
   /**
+   * Dial the saved routes under another transport realm (row 645): the identity's own when `transportRealm` is
+   * absent. Same session and store; `routeConfig` and a later re-sync follow. A running link redials every route,
+   * a stopped one keeps the config for its next start. Rejects `session_closed` after close().
+   */
+  redial(transportRealm?: string): Promise<void>;
+  /**
    * The commands this store holds that the relay has not acknowledged, counted from the store, not the read models
    * (which are empty when history fails). What an unreadable replica holds cannot be counted.
    */
@@ -348,6 +354,15 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     storeName,
     relayAddresses: relayOrigins(routes),
     routeConfig,
+    async redial(transportRealm) {
+      if (closed) throw new Error("session_closed");
+      const { transportRealm: _previous, ...rest } = config;
+      const localRealm = transportRealm ?? identity.realm;
+      // Kept only once the link took it: a refused realm is advertised nowhere and no re-sync uses it.
+      await link!.configure({ ...routeConfig, localRealm });
+      config = transportRealm === undefined ? rest : { ...rest, transportRealm };
+      routeConfig.localRealm = localRealm;
+    },
     resync(current) {
       if (closed) return Promise.reject(new Error("session_closed"));
       if (session.read().history.ok) return Promise.reject(new Error("history_ok"));

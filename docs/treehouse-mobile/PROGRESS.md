@@ -205,6 +205,18 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-28 · feat(mobile): name a refused Thread while joining, and redial a late demo answer (session step 5, rows 675, 645)
+
+- While a phone waits to be admitted, the join screen names each Thread whose route the relay refuses and offers
+  Reconnect. The phone is still not let in until every offered Thread that has not ended has its grant.
+- A connect that failed from the join screen shows its error and a button to connect again, in a release build too; one
+  that ended on a key problem goes to the problem card.
+- Demo own key: a late `key_in_use` or `no_demo_access` redials the same session under the offer's realm, then checks the
+  invitation again once the Space route is live. The join screen shows the key's status, Reconnect when the join is
+  stopped, and a way back to a public demo identity. The kept demo choice and the share left (row 645) are step 6.
+- The link runs reconfigures one at a time, and a stop waits for them: before, a stop during one could leave a poll.
+- Evidence tier: Core. Not run: a Simulator or a device. The composition's own wiring of the slot has no test.
+
 ### 2026-12-28 · fix(deps): update node-forge to 1.5.0 in treehouse-mobile (GHSA-4f24-j528-49r3)
 
 - The dependency audit began reporting GHSA-4f24-j528-49r3 (low: a certificate's encoding can be changed without

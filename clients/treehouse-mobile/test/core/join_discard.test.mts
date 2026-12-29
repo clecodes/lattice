@@ -763,6 +763,7 @@ const view = (step: JoinerView["step"], extra: Partial<JoinerView> = {}): Joiner
   busy: false,
   canDiscard: false,
   discardBlocked: false,
+  refusedThreads: [],
   ...extra,
 });
 

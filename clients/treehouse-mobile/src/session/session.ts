@@ -793,6 +793,13 @@ export interface FeedRelayLinkOptions {
 export function createFeedRelayLink(host: SessionHost, options: FeedRelayLinkOptions = {}): RelayLink {
   let config: RouteConfig | null = null;
   let feed: FeedController | null = null;
+  /** Tells the running controller that a stop took it: see build(). */
+  let retire: () => void = () => undefined;
+  // Reconfigures run one at a time, and every stop() waits for them and for the stops before it: the controller
+  // does not look again for a stop or a second reconfigure after its own waits, and would start workers and a poll
+  // nothing could end.
+  let reconfiguring: Promise<void> = Promise.resolve();
+  let stopping: Promise<void> = Promise.resolve();
   const listeners = new Set<(state: FeedState) => void>();
   // Row 625: the open withRoute connections (and dials still in flight); stop() closes every one of them.
   const routeClosers = new Set<() => void>();
@@ -810,22 +817,29 @@ export function createFeedRelayLink(host: SessionHost, options: FeedRelayLinkOpt
   const emit = (state: FeedState) => {
     for (const listener of [...listeners]) listener(state);
   };
-  const build = (onState: (state: FeedState) => void) =>
-    createFeedController({
-      host: shellHost,
+  // A retired controller reads no routes, so a reconfigure still in it launches nothing, and reports no state.
+  const build = (onState: (state: FeedState) => void) => {
+    let retired = false;
+    const controller = createFeedController({
+      host: { ...shellHost, relay: () => (retired ? null : config) },
       sync,
       connect: connector.connectFeed,
       ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }),
       autosyncOnMount: true,
-      onState,
+      onState: (next) => {
+        if (!retired) onState(next);
+      },
     });
+    return { controller, retire: () => void (retired = true) };
+  };
   // Never started: it only answers state() with idle routes and the held counts.
-  const idle = build(() => undefined);
+  const idle = build(() => undefined).controller;
   const state = (): FeedState => (feed ?? idle).state();
 
   return {
     async configure(next) {
-      config =
+      // Checked at once, taken in turn: each reconfigure dials the config it was called with.
+      const checked =
         next === null
           ? null
           : {
@@ -833,13 +847,20 @@ export function createFeedRelayLink(host: SessionHost, options: FeedRelayLinkOpt
               // The set-level check: non-empty, no duplicate replica, exactly one Space, within maxRoutes.
               routes: host.validators.validateRoutes([...next.routes]),
             };
-      if (feed) await feed.reconfigure();
+      const run = reconfiguring.then(() => {
+        config = checked;
+        return feed?.reconfigure();
+      });
+      reconfiguring = run.catch(() => undefined);
+      await run;
       emit(state());
     },
     async start() {
       if (feed) return;
-      const started = build((s) => emit(s));
+      const built = build((s) => emit(s));
+      const started = built.controller;
       feed = started;
+      retire = built.retire;
       try {
         await started.start();
       } catch (error) {
@@ -854,7 +875,17 @@ export function createFeedRelayLink(host: SessionHost, options: FeedRelayLinkOpt
       for (const close of [...routeClosers]) close();
       const running = feed;
       feed = null;
-      if (running) await running.stop();
+      if (running) {
+        retire();
+        const before = stopping;
+        const run = (async () => {
+          await before;
+          await reconfiguring;
+          await running.stop();
+        })();
+        stopping = run.catch(() => undefined);
+        await run;
+      } else await stopping;
       emit(state());
     },
     // Stopped means the person turned sync off: syncNow then dials nothing and reports the idle state.
