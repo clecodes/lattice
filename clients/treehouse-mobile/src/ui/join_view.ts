@@ -9,6 +9,8 @@ import { ceremonyRefusalCopy, HOSTING_SENTENCE, joinFlow } from "./strings";
 /** The action ids the unknown-step screen and the discarded-then-failed screen emit; src/app/join.tsx handles both. */
 export const JOIN_DISCARD_ACTION = "discard_saved" as const;
 export const JOIN_RECONNECT_ACTION = "reconnect" as const;
+/** Connects again from the waiting screen (a refused Thread) or after a connect that failed and left no ceremony. */
+export const JOIN_CONNECT_AGAIN_ACTION = "connect_again" as const;
 /** Leaving an unjoined invitation (rows 666, 635): the button only asks; the confirmation discards. */
 export const JOIN_DISCARD_GROUP_ACTION = "discard_group" as const;
 export const JOIN_CONFIRM_DISCARD_GROUP_ACTION = "confirm_discard_group" as const;
@@ -21,10 +23,12 @@ export interface JoinScreen {
   body: string;
   /** The reason the last step stopped, in words, or null. */
   refusal: string | null;
+  /** The Threads the relay refuses, while waiting to be admitted, or null. */
+  refusedThreads?: string | null;
   /** The hosting sentence, shown with the offer review (who can read and who can withhold). */
   hosting: string | null;
   actions: {
-    id: "share" | "copy" | "paste" | "confirm" | "cancel" | "retry" | "sync" | "open" | typeof JOIN_DISCARD_ACTION | typeof JOIN_RECONNECT_ACTION | typeof JOIN_DISCARD_GROUP_ACTION;
+    id: "share" | "copy" | "paste" | "confirm" | "cancel" | "retry" | "sync" | "open" | typeof JOIN_DISCARD_ACTION | typeof JOIN_RECONNECT_ACTION | typeof JOIN_CONNECT_AGAIN_ACTION | typeof JOIN_DISCARD_GROUP_ACTION;
     label: string;
     disabled: boolean;
   }[];
@@ -62,6 +66,8 @@ export interface DiscardActionPorts {
   joiner: { discardUnrecognized(): Promise<{ ok: boolean }>; discardGroup(): Promise<{ ok: boolean }> } | null;
   /** The provider's retry(): clears its error and reconnects. */
   retry(): void;
+  /** The person chose a public demo role while the discard ran: that connect is not this discard's to restart. */
+  left(): boolean;
 }
 
 /**
@@ -86,8 +92,10 @@ export async function runDiscardAction(id: string, ports: DiscardActionPorts): P
   } catch {
     ok = false;
   }
-  ports.advance(ok ? "deleted" : "refused");
-  if (ok) ports.retry();
+  // Left: back to "idle", so the screen follows the new stage.
+  const reconnect = ok && !ports.left();
+  ports.advance(reconnect ? "deleted" : "refused");
+  if (reconnect) ports.retry();
   return true;
 }
 
@@ -130,6 +138,11 @@ export function reconnectFailedScreen(error: string): JoinScreen {
     hosting: null,
     actions: [{ id: JOIN_RECONNECT_ACTION, label: joinFlow.tryAgain, disabled: false }],
   };
+}
+
+/** A connect that failed leaves no ceremony to show: the error, and one way to connect again. */
+export function connectFailedScreen(error: string): JoinScreen {
+  return { ...reconnectFailedScreen(error), actions: [{ id: JOIN_CONNECT_AGAIN_ACTION, label: joinFlow.tryAgain, disabled: false }] };
 }
 
 export function joinScreen(view: JoinerView): JoinScreen {
@@ -190,9 +203,12 @@ export function joinScreen(view: JoinerView): JoinScreen {
           ...leave,
         ],
       };
-    case "acceptance_shown":
+    case "acceptance_shown": {
+      // Not over a refusal: a refused Space or a dead invitation is what the person must act on.
+      const refused = view.refusal === null && !blocked ? view.refusedThreads : [];
       return {
         ...base,
+        refusedThreads: refused.length > 0 ? joinFlow.refusedThreads(refused.map((thread) => groupCheck(thread)).join(", "), refused.length) : null,
         panel: "acceptance",
         title: joinFlow.acceptanceTitle,
         body: `${joinFlow.acceptanceBody}\n\n${joinFlow.waitingTitle}. ${joinFlow.waitingBody}`,
@@ -200,11 +216,13 @@ export function joinScreen(view: JoinerView): JoinScreen {
           { id: "share", label: joinFlow.share, disabled: busy },
           { id: "copy", label: joinFlow.copy, disabled: busy },
           { id: "sync", label: joinFlow.syncNow, disabled: busy },
+          ...(refused.length > 0 ? [{ id: JOIN_CONNECT_AGAIN_ACTION, label: joinFlow.reconnect, disabled: false }] : []),
           // The invitation can no longer admit this key: a new offer from the admin can be pasted.
           ...(view.refusal && REPLACEABLE_INVITATION.has(view.refusal) ? [{ id: "paste" as const, label: joinFlow.paste, disabled: busy }] : []),
           ...leave,
         ],
       };
+    }
     case "admitted":
     case "ready":
       // Current membership decides: after a removal (or a key or history problem) there is no "You're in".

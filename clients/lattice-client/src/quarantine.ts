@@ -4,7 +4,8 @@ import { ancestors } from "./dag";
 import { pastOf } from "./reach";
 import { fieldEffects, gatedBy } from "./schema";
 import type { ReplicaSchema } from "./schema";
-import type { AuthorityAnalysis } from "./authority";
+import { isHolder } from "./authority";
+import type { AuthorityAnalysis, HonoredAcquire } from "./authority";
 import { capabilityQuarantine } from "./capability";
 import { consentQuarantine } from "./consent";
 import { commandOpStatus, hasApplicationPolicy } from "./policy";
@@ -83,16 +84,16 @@ export function isQuarantined(
     const acquires = authority.acquiresByRole.get(role) ?? [];
     const visible = pastOf(op.id, byId, ancCache);
 
-    let holderAtDeps: string | undefined;
+    let holderAtDeps: HonoredAcquire | undefined;
     let lastOwnIndex = -1;
     for (let i = 0; i < acquires.length; i++) {
       const acquire = acquires[i]!;
       if (!visible(acquire.opId)) continue;
-      holderAtDeps = acquire.holder;
-      if (acquire.holder === op.author) lastOwnIndex = i;
+      holderAtDeps = acquire;
+      if (isHolder(op, acquire)) lastOwnIndex = i;
     }
 
-    if (holderAtDeps !== op.author) {
+    if (!isHolder(op, holderAtDeps)) {
       return { quarantined: true, reason: "not_holder" };
     }
 

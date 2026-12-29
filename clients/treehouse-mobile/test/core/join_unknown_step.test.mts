@@ -14,7 +14,7 @@ import { launchJoiner, PhoneDisks } from "../support/ceremony_harness";
 // harness, so join.tsx's wiring of these functions is not exercised here.
 
 const seed = () => new Uint8Array(randomBytes(32));
-const view = (step: string, publicKey: string | null = "k"): JoinerView => ({ step: step as JoinerView["step"], publicKey, review: null, acceptance: null, refusal: null, busy: false, canDiscard: false, discardBlocked: false });
+const view = (step: string, publicKey: string | null = "k"): JoinerView => ({ step: step as JoinerView["step"], publicKey, review: null, acceptance: null, refusal: null, busy: false, canDiscard: false, discardBlocked: false, refusedThreads: [] });
 
 /** A phone whose saved joiner record, for its own key, is at `step`. */
 async function phoneAt(step: string, group = false) {
@@ -84,7 +84,7 @@ test("a second discard press while one is under way changes nothing; only a refu
 });
 
 /** The Join screen's discard ports over a phase held like its ref, counting the provider's retry() calls. */
-function screenPorts(joiner: DiscardActionPorts["joiner"]) {
+function screenPorts(joiner: DiscardActionPorts["joiner"], left = () => false) {
   let phase: DiscardPhase = "idle";
   const seen = { retries: 0 };
   const ports: DiscardActionPorts = {
@@ -96,6 +96,7 @@ function screenPorts(joiner: DiscardActionPorts["joiner"]) {
     retry: () => {
       seen.retries++;
     },
+    left,
   };
   return { ports, seen, phase: () => phase };
 }
@@ -136,6 +137,23 @@ test("the reconnect action calls the provider's retry with no joiner, and only w
   assert.equal(await runDiscardAction(JOIN_RECONNECT_ACTION, failed.ports), true);
   assert.equal(failed.seen.retries, 2);
   assert.equal(await runDiscardAction("retry", failed.ports), false, "other ids are the ceremony's");
+});
+
+test("a discard that ends after the person chose a public demo role does not reconnect that role's session", async () => {
+  let left = false;
+  let written!: () => void;
+  const write = new Promise<void>((resolve) => (written = resolve));
+  const screen = screenPorts(
+    { discardUnrecognized: () => write.then(() => ({ ok: true })), discardGroup: async () => assert.fail("not the Group discard") },
+    () => left,
+  );
+  const pressed = runDiscardAction(JOIN_DISCARD_ACTION, screen.ports);
+  assert.equal(screen.phase(), "deleting");
+  left = true;
+  written();
+  await pressed;
+  assert.equal(screen.phase(), "idle", "the screen follows the new stage");
+  assert.equal(screen.seen.retries, 0);
 });
 
 test("a discard that is refused or throws returns to idle and does not reconnect", async () => {

@@ -17,6 +17,7 @@ import {
   encodeTreehouseOffer,
   liveTreehouseDelegations,
   memberCapability,
+  normalizeDeps,
   treehouseCapabilityLookup,
   observeTreehouse,
   prepareTreehouseBoundedSpaceCreation,
@@ -195,6 +196,15 @@ const frontier = (frames: CarrierOpFrame[]) => {
     .sort();
 };
 
+// A stored op may repeat a dependency; the judges and the Rust evaluator read the set (row 793).
+const dependsOnlyOn = (deps: readonly string[], id: string): boolean => {
+  const set = normalizeDeps(deps);
+  return set.length === 1 && set[0] === id;
+};
+// An op id and signature commit to the dependency set, so the order and repeats of `deps` are not content.
+const sameUpToDepsLayout = (a: CarrierOpFrame, b: CarrierOpFrame): boolean =>
+  canonicalJson({ ...a, deps: normalizeDeps(a.deps) }) ===
+  canonicalJson({ ...b, deps: normalizeDeps(b.deps) });
 export class TreehouseWorkflow {
   state = emptyState();
   views = new Map<string, Observation>();
@@ -351,8 +361,7 @@ export class TreehouseWorkflow {
         (op) =>
           op.kind === "command" &&
           op.command === creationCommand &&
-          op.deps.length === 1 &&
-          op.deps[0] === root.id &&
+          dependsOnlyOn(op.deps, root.id) &&
           !view.quarantineReasons.has(op.id),
       )
     )
@@ -1289,7 +1298,8 @@ export class TreehouseWorkflow {
   /**
    * Plan 181 slice 3: merge a verified relay pull and relay acknowledgements in one CAS commit. Pulled
    * frames are retained and acked together; `ackedIds` may name only retained ids this device authored.
-   * Nothing is written when the merge adds nothing. A pull that fails `verifyProfile` (a missing
+   * A retained frame is never replaced: a copy that differs only in the order or repeats of its
+   * dependencies is a duplicate, and any other frame under a retained id is refused (row 794). Nothing is written when the merge adds nothing. A pull that fails `verifyProfile` (a missing
    * dependency, a bad root, a Thread the Space does not reference) writes nothing. This runs on the
    * same queue as every other writer, so a hint-triggered pull cannot race a user post.
    */
@@ -1321,7 +1331,7 @@ export class TreehouseWorkflow {
         if (frame.replica !== replica) throw new Error("wrong_replica");
         const have = held.get(frame.id);
         if (have) {
-          if (canonicalJson(have) !== canonicalJson(frame))
+          if (!sameUpToDepsLayout(have, frame))
             throw new Error("frame_conflict");
         } else {
           const copy = structuredClone(frame);

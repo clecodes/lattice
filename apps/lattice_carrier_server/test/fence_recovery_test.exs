@@ -337,6 +337,48 @@ defmodule LatticeCarrierServer.FenceRecoveryTest do
   end
 
   @tag :tmp_dir
+  test "a duplicate is not acknowledged while the log file is missing", %{tmp_dir: dir} do
+    {holder, path, author} = holder(dir, gate!())
+    mine = op(author, "mine")
+    assert {:ok, %{accepted: [_]}} = Holder.relay(holder, "author", mine)
+    # Once the file is old enough, the second answer keeps its stamp.
+    Process.sleep(3_000)
+    assert {:ok, %{accepted: []}} = Holder.relay(holder, "author", mine)
+    assert {:ok, %{accepted: []}} = Holder.relay(holder, "author", mine)
+    assert :sys.get_state(holder).disk_stamp
+    served = File.read!(path)
+    File.rm!(path)
+
+    assert {:error, {:persistence_failed, :durability_unsupported}} =
+             Holder.relay(holder, "author", mine)
+
+    assert {:error, :persistence_ambiguous} = Holder.ready?(holder)
+    File.write!(path, served)
+    await_ready(holder)
+    assert {:ok, %{accepted: []}} = Holder.relay(holder, "author", mine)
+  end
+
+  @tag :tmp_dir
+  test "a duplicate is not acknowledged over another history of the same size", %{tmp_dir: dir} do
+    {holder, path, author} = holder(dir, gate!())
+    mine = op(author, "mine")
+    assert {:ok, %{accepted: [_]}} = Holder.relay(holder, "author", mine)
+    assert {:ok, %{accepted: []}} = Holder.relay(holder, "author", mine)
+    # Same size, written in place, within the same second.
+    size = File.stat!(path).size
+    dump_history!(path <> ".other", op(author, "them"))
+    File.write!(path, File.read!(path <> ".other"))
+    assert File.stat!(path).size == size
+    before = file_snapshot(path)
+
+    assert {:error, {:persistence_failed, :disk_history_diverged}} =
+             Holder.relay(holder, "author", mine)
+
+    assert {:error, :persistence_ambiguous} = Holder.ready?(holder)
+    assert file_snapshot(path) == before
+  end
+
+  @tag :tmp_dir
   test "an unreadable disk fences without being reported as diverged", %{tmp_dir: dir} do
     {holder, path, author} = holder(dir, gate!())
     served = File.read!(path)

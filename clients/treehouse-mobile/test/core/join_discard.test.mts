@@ -10,6 +10,7 @@ import type { AppSession, AppSessionDeps } from "../../src/native/app_session";
 import { keychainCustody } from "../../src/native/keychain_custody";
 import { SqliteReplicaStore } from "../../src/native/sqlite_replica_store";
 import { createJoinerCeremony } from "../../src/session/ceremony/joiner_saga";
+import type { SavedGroup } from "../../src/local/local_store";
 import type { JoinerView } from "../../src/session/ceremony/joiner_saga";
 import { JOINER_CEREMONY_ID } from "../../src/session/ceremony/types";
 import { JOIN_CONFIRM_DISCARD_GROUP_ACTION, JOIN_DISCARD_GROUP_ACTION, joinScreen, runDiscardAction } from "../../src/ui/join_view";
@@ -69,6 +70,8 @@ class Phone {
 
 interface Launched extends JoinerPhone {
   deps: AppSessionDeps;
+  /** Replica files open now. */
+  files: Set<string>;
 }
 
 /** A relay nothing listens on: every socket the session dials goes there. */
@@ -78,42 +81,62 @@ const Down = class extends WebSocket {
   }
 } as unknown as typeof globalThis.WebSocket;
 
-async function launch(phone: Phone, fault = new FaultPlan(), opts: { relayDown?: boolean; failOpen?: boolean; beforeFresh?: () => Promise<void> } = {}): Promise<Launched> {
+async function launch(phone: Phone, fault = new FaultPlan(), opts: { relayDown?: boolean; failOpen?: boolean; failClose?: string; beforeFresh?: () => Promise<void> } = {}): Promise<Launched> {
   const custody = keychainCustody(faultyKeys(phone.disks.keys, fault), { random: () => Uint8Array.from(phone.seed) });
   const local = faultyLocal(phone.disks.local, fault);
+  const files = new Set<string>();
   const deps: AppSessionDeps = {
     local,
     clock: { now: () => Date.now() },
     async openReplicaDb(name) {
       const db = nodeSqliteDb(join(phone.dir, name));
+      files.add(name);
       return {
         ...db,
         runAsync: async (sql, ...params) => {
           fault.check();
           return db.runAsync(sql, ...params);
         },
-        closeAsync: async () => db.close(),
+        closeAsync: async () => {
+          if (opts.failClose === name) {
+            opts.failClose = "";
+            throw new Error("database is locked");
+          }
+          db.close();
+          files.delete(name);
+        },
       };
     },
     readLegacyProfiles: async () => null,
     link: { pollMs: 0, ...(opts.relayDown ? { webSocket: Down } : {}) },
   };
   let app: AppSession | null = null;
+  let opening: Promise<unknown> = Promise.resolve();
+  const opens = async (group: SavedGroup) => {
+    // One open that fails, as a store interrupted while opening does.
+    if (opts.failOpen) {
+      opts.failOpen = false;
+      throw new Error("replica_store_open_interrupted");
+    }
+    const identity = custody.identity(group.localRealm);
+    if (!identity) throw new Error("identity_unavailable");
+    if (app) await app.close();
+    app = await openSavedGroup(deps, identity, group);
+    return app.session;
+  };
   const ceremony = createJoinerCeremony({
     custody,
     local,
     now: () => Date.now(),
-    async openGroup(group) {
-      // One open that fails, as a store interrupted while opening does.
-      if (opts.failOpen) {
-        opts.failOpen = false;
-        throw new Error("replica_store_open_interrupted");
-      }
-      const identity = custody.identity(group.localRealm);
-      if (!identity) throw new Error("identity_unavailable");
-      if (app) await app.close();
-      app = await openSavedGroup(deps, identity, group);
-      return app.session;
+    openGroup(group) {
+      const open = opens(group);
+      opening = open.catch(() => undefined);
+      return open;
+    },
+    groupSession: () => app?.session ?? null,
+    async closeGroup() {
+      await app?.close();
+      app = null;
     },
     async freshStoreEpoch(publicKey) {
       await opts.beforeFresh?.();
@@ -128,8 +151,10 @@ async function launch(phone: Phone, fault = new FaultPlan(), opts: { relayDown?:
     local,
     fault,
     deps,
+    files,
     async close() {
       await ceremony.close().catch(() => undefined);
+      await opening;
       await (app as AppSession | null)?.close().catch(() => undefined);
     },
   };
@@ -227,6 +252,7 @@ test("a joiner of the wrong Group leaves it and joins another with the same key;
     assert.deepEqual(joiner.local.ceremony(JOINER_CEREMONY_ID), { side: "joiner", step: "request_shown", recipient: w.key });
     assert.equal(joiner.local.group(), null);
     assert.equal(joiner.ceremony.session(), null);
+    assert.deepEqual([...joiner.files], [], "leaving closed the old store itself");
     await joiner.close();
     // Taken after the discard, whose own sync may have added frames.
     const left = await dump(w.phone, w.key, 0);
@@ -241,6 +267,55 @@ test("a joiner of the wrong Group leaves it and joins another with the same key;
     assert.deepEqual(await held(w.phone, w.key, 0), oldRows, "the old store still holds the first Space");
     assert.equal(await dump(w.phone, w.key, 0), left, "no row of the old store changed");
     assert.ok(!(await held(w.phone, w.key, 1)).includes(a.group.space.replica));
+  } finally {
+    await joiner.close();
+  }
+});
+
+test("leaving a Group whose file cannot close stays unfinished, and the next press closes it", { timeout: 120_000 }, async () => {
+  const w = await wrongGroup();
+  await w.joiner.close();
+  const opts = { failClose: "" };
+  const joiner = await launch(w.phone, undefined, opts);
+  try {
+    opts.failClose = replicaStoreName(w.key, 0);
+    assert.deepEqual(await joiner.ceremony.discardGroup(), { ok: false, reason: "storage_failed" });
+    assert.notEqual(joiner.local.group(), null, "nothing of the Group is dropped yet");
+    assert.equal(epochOf(joiner, w.key), 0, "nor is the store pointer moved");
+    assert.equal(joiner.local.ceremony(JOINER_CEREMONY_ID)?.discardTo, 1, "the discard is pending");
+    assert.equal(joiner.ceremony.state().canDiscard, true);
+    assert.deepEqual(await joiner.ceremony.discardGroup(), { ok: true, value: null });
+    assert.deepEqual([...joiner.files], []);
+    assert.equal(epochOf(joiner, w.key), 1);
+    assert.equal(joiner.local.ceremony(JOINER_CEREMONY_ID)?.discardTo, undefined);
+    assert.equal(joiner.local.group(), null);
+  } finally {
+    await joiner.close();
+  }
+});
+
+test("a reconnect while leaving waits for the fresh store saves nothing", { timeout: 120_000 }, async () => {
+  let reached!: () => void;
+  const probing = new Promise<void>((r) => (reached = r));
+  let go!: () => void;
+  const probe = new Promise<void>((r) => (go = r));
+  const phone = new Phone(new Uint8Array(randomBytes(32)));
+  const joiner = await launch(phone, undefined, { beforeFresh: () => (reached(), probe) });
+  try {
+    const request = await requestOf(joiner);
+    const scanned = await adminA.ceremony.scanRequest(request);
+    assert.ok(scanned.ok);
+    assert.ok((await joiner.ceremony.reviewOffer(await offerFrom(adminA, request, scanned.value.joinerRealm))).ok);
+    assert.ok((await joiner.ceremony.confirmOffer()).ok);
+    const key = joiner.ceremony.state().publicKey!;
+    const before = saved(joiner, key);
+    const leaving = joiner.ceremony.discardGroup();
+    await probing;
+    // The lease ended: the session, and what it held about this key, is no longer there to ask.
+    void joiner.ceremony.close();
+    go();
+    assert.deepEqual(await leaving, { ok: false, reason: "not_open" });
+    assert.equal(saved(joiner, key), before);
   } finally {
     await joiner.close();
   }
@@ -688,6 +763,7 @@ const view = (step: JoinerView["step"], extra: Partial<JoinerView> = {}): Joiner
   busy: false,
   canDiscard: false,
   discardBlocked: false,
+  refusedThreads: [],
   ...extra,
 });
 
@@ -723,6 +799,7 @@ test("the join screen offers to leave only an unjoined invitation, and only the 
       },
     },
     retry: () => retries++,
+    left: () => false,
   };
   assert.equal(await runDiscardAction(JOIN_DISCARD_GROUP_ACTION, ports), false);
   assert.deepEqual([calls, phase, retries], [0, "idle", 0]);

@@ -83,9 +83,10 @@ phone's key" choice admits the device key, joins through the ceremony, and dials
 routes under the derived realm; the offer, the admin saga and the saved Group keep the offer's realm.
 It re-admits at most once a minute after the relay forgets the key, stops after an answer that asking
 again does not change (no demo access, a key the relay already lists, another refusal), dials the
-offer's realm for a key the relay already lists, and treats `read_only` as a plain state. When such an
-answer comes only at a later re-admit, after the link already dials the derived realm, the link is not
-redialed in place: the bar says reading and sending are stopped until Reconnect (review round 2). Admit
+offer's realm for a key the relay already lists, and treats `read_only` as a plain state. When `no_demo_access` or
+`key_in_use` comes only at a later re-admit, after the link already dials the derived realm, the same app
+session redials the saved routes under the offer's realm (row 645); only if that redial fails does the bar say
+reading and sending are stopped until Reconnect. Admit
 replies are read only up to 16 KiB where the runtime has a body stream (on React Native, whose fetch
 downloads the whole body first, only the parse is skipped), and a retry-after is honoured up to an hour. Evidence: Core against a local demo-admission relay; never seen on a simulator. Anyone
 can join the demo relay, its operator can read everything on it and can withhold any of it, and an

@@ -1,3 +1,4 @@
+import { isAuthor } from "./authority";
 import { pastOf } from "./reach";
 import { effectsFor } from "./op";
 import { gatedBy, validCommandEffects } from "./schema";
@@ -38,7 +39,7 @@ export function capabilityQuarantine(op, schema, byId, security, ancCache = new 
     if (!record.validation.valid && !honoredSuccessionVisible) {
         return { quarantined: true, reason: "invalid_capability" };
     }
-    if (op.author !== delegation.audienceRealm) {
+    if (!isAuthor(op, delegation.audience, delegation.audienceRealm)) {
         return { quarantined: true, reason: "capability_wrong_audience" };
     }
     if (op.command === undefined || !delegation.ops.includes(op.command)) {

@@ -1088,7 +1088,9 @@ function maybeCarrierFrameId(frame) {
     return null;
 }
 export function carrierOpsToSemanticOps(frames, realmByPubkey = {}, commandDecoders) {
-    return frames.map((frame) => carrierOpToSemanticOp(frame, realmByPubkey, commandDecoders));
+    // Row 213: one frame outside the grammar refuses the batch, so every frame is read before a
+    // decoder of the caller runs.
+    return frames.map(readCarrierFrame).map((read) => semanticOp(read, realmByPubkey, commandDecoders));
 }
 /**
  * Read one op frame, or throw. It admits what BEAM `Wire.decode_op/1` admits: an integer up to
@@ -1100,13 +1102,48 @@ export function decodeCarrierOpFrame(frame) {
 /** The same reader. It differed while the generic one refused a high command argument (rows 336, 769). */
 export const decodeCarrierCommandJudgeFrame = decodeCarrierOpFrame;
 export function carrierOpToSemanticOp(frame, realmByPubkey = {}, commandDecoders) {
+    return semanticOp(readCarrierFrame(frame), realmByPubkey, commandDecoders);
+}
+/**
+ * Row 213: a term outside the grammar refuses the frame, as on BEAM. What is read later is copied
+ * here, so a decoder that runs for one frame cannot change another. Only an authority body is read
+ * again in its wire form.
+ */
+function readCarrierFrame(frame) {
     const op = assertCarrierOpFrame(frame, false);
+    try {
+        const body = decodeCarrierTerm(op.body);
+        const capTerm = decodeCarrierTerm(op.cap);
+        const wire = op.kind === "authority" ? copyTerm(op.body) : op.body;
+        return { op: { ...op, deps: [...op.deps], body: wire }, body, capTerm };
+    }
+    catch {
+        throw new Error("malformed carrier op");
+    }
+}
+/**
+ * A copy of the containers of a term that `decodeCarrierTerm` has read, so to its depth bound. A
+ * delegation is not read in this form, and what it holds besides is not walked.
+ */
+function copyTerm(term) {
+    switch (term[0]) {
+        case "list":
+        case "tuple":
+        case "mapset":
+            return [term[0], term[1].map(copyTerm)];
+        case "map":
+            return ["map", term[1].map(([key, value]) => [copyTerm(key), copyTerm(value)])];
+        default:
+            return [...term];
+    }
+}
+function semanticOp({ op, body, capTerm }, realmByPubkey, commandDecoders) {
     let payload;
     let cap;
     let structuralError;
     let authorityInputReason;
+    // This catch keeps only what the judge holds against one op.
     try {
-        const body = decodeCarrierTerm(op.body);
         if (continuationOutsideSucceedShape(op.kind, op.body)) {
             const family = continuationFamily(op.replica);
             authorityInputReason = family === "legacy" ? "unauthorized_continuation" :
@@ -1116,7 +1153,7 @@ export function carrierOpToSemanticOp(frame, realmByPubkey = {}, commandDecoders
         else {
             payload = payloadFromBody(op.kind, body, realmByPubkey, op.body, commandDecoders);
         }
-        cap = capabilityId(decodeCarrierTerm(op.cap));
+        cap = capabilityId(capTerm);
     }
     catch {
         payload = neutralPayload("malformed_term");
@@ -1285,7 +1322,8 @@ function decodeCarrierTerm(term, depth = maxTermDepth) {
             base64ToBytes(term[1].issuer);
             base64ToBytes(term[1].audience);
             base64ToBytes(term[1].sig);
-            return { ...term[1], type: "delegation" };
+            // The name lists are read later, so the caller keeps no hold on them.
+            return { ...term[1], ops: [...term[1].ops], roles: [...term[1].roles], type: "delegation" };
         }
     }
     throw new Error("malformed carrier term");
@@ -1388,7 +1426,7 @@ function payloadFromBody(kind, body, realmByPubkey, rawBody, commandDecoders) {
         switch (command) {
             case "genesis": {
                 const delegation = delegationTerm(body.values[1]);
-                const beaconPolicy = witnessedBeaconPolicy(atomMap(body.values[2])?.get("__beacon__"));
+                const beaconPolicy = witnessedBeaconPolicy(atomKeyedEntries(body.values[2])?.get("__beacon__"));
                 const policies = successionPolicies(body.values[2], realmByPubkey);
                 const rawPolicies = rawBody[0] === "tuple" ? rawBody[1][2] : undefined;
                 const continuationTerm = rawMapValue(rawPolicies, "__continuation__");
@@ -1413,9 +1451,9 @@ function payloadFromBody(kind, body, realmByPubkey, rawBody, commandDecoders) {
                         value: realmForPubkey(delegation.issuer, realmByPubkey),
                         command: `genesis ${role}`,
                         authority,
-                        ...(commandDecoders === undefined ? {} : { effects: [...new Set(delegation.roles)].map((field) => ({
-                                field, mutation: "write", value: realmForPubkey(delegation.issuer, realmByPubkey),
-                            })) }),
+                        effects: [...new Set(delegation.roles)].map((field) => ({
+                            field, mutation: "write", value: realmForPubkey(delegation.issuer, realmByPubkey),
+                        })),
                     };
                 }
                 return { ...neutralPayload("genesis"), authority };
