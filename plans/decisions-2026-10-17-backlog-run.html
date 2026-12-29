@@ -5290,6 +5290,20 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Limits</dt><dd>Two heavy builds at a time and six open pull requests. The operator merges and deploys.</dd>
 <dt>Status</dt><dd>Operator asked to continue (2026-12-26); the selection is assumed under delegation.</dd>
 </dl></section>
+<section id="d1040"><h2><span>D-1040</span> A lost catalog freezes when every citation leaves it out</h2><dl>
+<dt>When</dt><dd>2026-12-28</dd>
+<dt>Decision</dt><dd>When the accepted catalog is missing and its binding is closed, freeze if every citation of that binding is proven to leave the catalog out. A citation of no catalog leaves every catalog out. If any cited chain is incomplete or does reach the catalog, do not freeze. A binding that is still pending counts here too: when it cites the lost catalog, do not freeze.</dd>
+<dt>Why</dt><dd>The same bytes froze when the catalog was held and did not when it was lost, so losing a file could hide a change. D-619 and D-651 still hold: a missing file is not proof by itself.</dd>
+<dt>Changes</dt><dd>One earlier expectation is reversed: an accepted catalog absent from the input, closed by a citation of no catalog, now freezes.</dd>
+<dt>Known limit</dt><dd>If the catalog is lost when a resolution that would clear it arrives, the client freezes where a client holding the catalog accepts. Nothing is served while the catalog is missing, and the same resolution lifts the freeze once it is back.</dd>
+<dt>Status</dt><dd>Assumed under delegation; review with row 832.</dd>
+</dl></section>
+<section id="d1041"><h2><span>D-1041</span> The gap between preflight and route start stays open</h2><dl>
+<dt>When</dt><dd>2026-12-28</dd>
+<dt>Decision</dt><dd>Do not move the operator marker after route start to close the last finding of row 829.</dd>
+<dt>Why</dt><dd>Only a second process writing the log can use the gap, and <code>Durability</code> already rules that out. The route still refuses to start. Closing it means changing the operator marker protocol.</dd>
+<dt>Status</dt><dd>Assumed under delegation; the operator can reopen it.</dd>
+</dl></section>
 </main>
 </body>
 </html>

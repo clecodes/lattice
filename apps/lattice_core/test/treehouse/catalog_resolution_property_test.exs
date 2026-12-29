@@ -228,8 +228,9 @@ defmodule Treehouse.CatalogResolutionPropertyTest do
     end
   end
 
-  # An accepted replacement, then authority events, with the watermark catalog lost at some
-  # step (C6), for the FZ obligation.
+  # A replacement, then authority events and old-key catalogs, with the watermark catalog lost at
+  # some step (C6), for the FZ obligation. An old-key catalog delivered first is accepted, then
+  # closed out by the replacement; losing it must not hide the freeze (seed 646704).
   defp freeze_script do
     gen all(
           pre <- list_of(adv_catalog(), max_length: 2),
@@ -238,7 +239,8 @@ defmodule Treehouse.CatalogResolutionPropertyTest do
               one_of([
                 map(integer(0..3), &{:revoke, &1}),
                 map({integer(1..3), member_of([2, 30])}, fn {k, l} -> {:transfer, k, l} end),
-                map(integer(0..3), &{:beacon, &1})
+                map(integer(0..3), &{:beacon, &1}),
+                adv_catalog()
               ]),
               min_length: 1,
               max_length: 4
