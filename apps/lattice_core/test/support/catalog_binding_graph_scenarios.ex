@@ -204,6 +204,7 @@ defmodule Treehouse.CatalogBindingGraphScenarios do
       &s12s_successive_replacements/1,
       &s13_missing_watermark/1,
       &s14_same_page_trade/1,
+      &s14_lost_watermark/1,
       &s15_seen_only/1,
       &s16_pending_freeze/1,
       &s16b_withheld_prior/1,
@@ -2261,7 +2262,8 @@ defmodule Treehouse.CatalogBindingGraphScenarios do
     ])
   end
 
-  # Accepted (B, C0), but the caller omits C0: the resolver fails closed instead of promoting.
+  # Accepted (B, C0), then R closes B with a nil citation, which closes out every catalog under B.
+  # The client freezes whether the caller supplies C0 or omits it.
   defp missing_accepted(base) do
     c0 = F.c0(base)
     r = F.replacement(base, base.log, "r")
@@ -2279,16 +2281,20 @@ defmodule Treehouse.CatalogBindingGraphScenarios do
       frozen: false
     }
 
-    one("an accepted catalog absent from the input fails closed", labels, [
-      step(
-        ev(add(base.log, [r]), catalogs: [kr]),
-        ok(["R"],
-          closed: ["B"],
-          decision: [head: "R", reason: "authority_changed", block: "authority_changed"]
-        ),
-        state
-      )
-    ])
+    lr = add(base.log, [r])
+
+    [
+      one("an accepted catalog absent from the input fails closed", labels, [
+        step(ev(lr, catalogs: [kr]), frozen_at("R", closed: ["B"]), state)
+      ]),
+      one("an accepted catalog closed out by a nil citation fails closed", labels, [
+        step(
+          ev(lr, catalogs: [c0, kr]),
+          frozen_at("R", closed: ["B"], closed_out: ["C0"]),
+          state
+        )
+      ])
+    ]
   end
 
   # Review round 3, finding 1 (D-275 non-stall): accepted R1/K1 closes B. An old-key rotation T
@@ -3604,6 +3610,74 @@ defmodule Treehouse.CatalogBindingGraphScenarios do
         step(ev(base.log, catalogs: [c0, c1]), ok(["B"], decision: accept("B", "C1"))),
         step(ev(lr, catalogs: [c0, c1, kr]), frozen_at("R", closed: ["B"], closed_out: ["C1"]))
       ])
+    ]
+  end
+
+  # S14l: the S14 client that accepted C1, with C1's bytes lost before R {B, C0} arrives. C0's
+  # held chain proves C1 was closed out, so the loss does not hide the freeze, on a pending
+  # union either. When R cites C1 itself, its loss leaves R pending: nothing is proven, so
+  # nothing freezes, and the complete page promotes R.
+  defp s14_lost_watermark(base) do
+    [space] = F.base_entries(base)
+    c0 = F.c0(base)
+    entries = [space, thread_of(base, space, "s14l")]
+    c1 = F.catalog(base, base.boot.id, 1, F.cid(c0), base.catalog, entries)
+    r = cite_c0(base, c0, "s14l-r")
+    kr = F.first(base, r)
+    lr = add(base.log, [r])
+
+    s =
+      carrying(base, base.log, "s14l-s", entries,
+        prior_catalogs: [%{binding: base.boot.id, catalog: F.cid(c1)}]
+      )
+
+    ks = F.first(base, s)
+    ls = add(base.log, [s])
+    o = orphan(base, "s14l")
+
+    labels =
+      Map.merge(base_labels(base, c0), %{
+        "C1" => F.cid(c1),
+        "R" => r.id,
+        "KR" => F.cid(kr),
+        "S" => s.id,
+        "KS" => F.cid(ks)
+      })
+
+    accepted = [
+      step(ev(base.log, catalogs: [c0]), ok(["B"], decision: accept("B", "C0"))),
+      step(ev(base.log, catalogs: [c0, c1]), ok(["B"], decision: accept("B", "C1")))
+    ]
+
+    closed_out = step(ev(lr, catalogs: [c0, kr]), frozen_at("R", closed: ["B"]))
+
+    [
+      one(
+        "S14l: a lost watermark catalog that a resolution closed out freezes",
+        labels,
+        accepted ++ [closed_out]
+      ),
+      one(
+        "S14l: a lost watermark catalog that a resolution closed out freezes on a pending union",
+        labels,
+        accepted ++
+          [
+            step(ev(loose(lr, [o]), catalogs: [c0, kr]), err("trust_pending", freeze: true)),
+            closed_out
+          ]
+      ),
+      one(
+        "S14l: a lost watermark catalog that a resolution cites does not freeze",
+        labels,
+        accepted ++
+          [
+            step(ev(ls, catalogs: [c0, ks]), err("trust_pending")),
+            step(
+              ev(ls, catalogs: [c0, c1, ks]),
+              ok(["S"], closed: ["B"], decision: accept("S", "KS", clears: true))
+            )
+          ]
+      )
     ]
   end
 
