@@ -205,6 +205,16 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-29 · feat(mobile): ask for an app update over a record this version cannot read (row 743)
+
+- With a Group saved and the join record another key's, at a step this version does not know, the join screen says to
+  update the app and offers nothing else. Before, it showed this phone's join request, which could not be used.
+  Nothing is deleted. Without a saved Group, joining works as before and replaces that record.
+- Demo builds only: the demo bar stays on this screen, and a leftover demo start for the other key shows the key problem
+  card instead.
+- Tests: two in `join_unknown_step.test.mts`.
+- Evidence tier: Core. Not run: a Simulator or a device. The screen itself is not rendered in a test.
+
 ### 2026-12-29 · feat(mobile): join the saved group again after a removal (session step 8, row 636)
 
 - A removed member whose join was finished gets "Join again" over the readable Group: send the join request, paste the

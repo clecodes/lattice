@@ -536,6 +536,9 @@ export const joinFlow = {
   tryAgain: "Try again",
   startOver: "Start over",
   unknownStepBody: "This phone saved an invitation state that this version of the app does not recognise. Discard it to start the join again.",
+  updateTitle: "Update the app",
+  updateBody:
+    "This phone has a group saved with another key, in a state that this version of the app does not recognise. Update the app to continue. Nothing has been deleted.",
   discardSaved: "Discard saved invitation",
   discardGroup: "Leave this invitation",
   discardGroupConfirm:
