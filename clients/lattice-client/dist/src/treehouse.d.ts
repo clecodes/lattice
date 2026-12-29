@@ -61,17 +61,17 @@ export declare function authorTreehouseCommand(input: {
 export type TreehouseInitialization = "uninitialized" | "incomplete" | "ready";
 /** Product observation preserves signed post identity and counts original DAG nodes. */
 export declare function observeTreehouse(product: TreehouseProduct, ops: Op[]): {
+    state: Record<string, unknown>;
+    quarantine: string[];
+    quarantineReasons: ReadonlyMap<string, string>;
+    order: string[];
+    winners: Record<string, string | null>;
     operationCount: number;
     posts: {
         id: string;
         author: string;
         text: unknown;
     }[];
-    state: Record<string, unknown>;
-    quarantine: string[];
-    quarantineReasons: ReadonlyMap<string, string>;
-    order: string[];
-    winners: Record<string, string | null>;
 };
 export type TreehouseCatalogBootstrapsResult = {
     ok: true;

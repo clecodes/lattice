@@ -14,7 +14,7 @@ export declare function semanticSummary(replica: string, frames: readonly Carrie
     links: {
         old_pub: string;
         heads: string[];
-        status: "unlinked" | "attested" | "contested" | "review_required" | "capacity_stop";
+        status: "attested" | "capacity_stop" | "contested" | "review_required" | "unlinked";
         affected_wrappers: {
             op_id: string;
             reason: string;
@@ -55,7 +55,7 @@ export declare function semanticCorpus(): Promise<{
             links: {
                 old_pub: string;
                 heads: string[];
-                status: "unlinked" | "attested" | "contested" | "review_required" | "capacity_stop";
+                status: "attested" | "capacity_stop" | "contested" | "review_required" | "unlinked";
                 affected_wrappers: {
                     op_id: string;
                     reason: string;
