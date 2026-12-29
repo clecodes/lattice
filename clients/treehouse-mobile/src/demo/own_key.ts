@@ -2,10 +2,14 @@ import type { SavedGroup } from "../local/local_store";
 import { openSavedGroup } from "../native/app_session";
 import type { AppSession, AppSessionDeps } from "../native/app_session";
 import type { MobileIdentity } from "../native/custody";
+import { REPLACEABLE_INVITATION } from "../session/ceremony/joiner_saga";
+import type { JoinerCeremony } from "../session/ceremony/joiner_saga";
 import type { FeedState, KeyCustody } from "../session/ports";
+import { relayAccess } from "../session/projections/link_status";
 import type { TreehouseSession } from "../session/session";
 import { createDemoAdmission, demoTransportRealm, TERMINAL_ADMIT_FAILURES } from "./admission";
 import type { CreateDemoAdmissionOptions, DemoAdmission, DemoAdmissionState, DemoAdmitResult } from "./admission";
+import { ownKeyStopped } from "./copy";
 import type { DemoOwnKeyStatus } from "./copy";
 
 // Demo only (row 632, G-1 option (b), phone side): this phone's own key on the demo relay. The key asks the
@@ -22,9 +26,9 @@ import type { DemoOwnKeyStatus } from "./copy";
 // - anything else (admitted, full, rate limited, unreachable, refused, another realm): the derived realm, so a
 //   later re-admit makes the running link valid without a reconfigure. A terminal refusal (refused, another
 //   realm) is never asked again by this admission; Reconnect makes a new one.
-// - a later answer that would have picked the offer's realm (no demo access or `key_in_use` at a re-admit, after
-//   the open dialed the derived realm): the running link is not redialed in place; the status says the link is
-//   stopped until Reconnect, which opens the Group again and picks the offer's realm (review round 2).
+// - a later answer that would have picked the offer's realm (no demo access or `key_in_use`, after the link dialed
+//   the derived realm): the same app session redials the saved routes under the offer's realm (row 645). Only if
+//   that redial fails does the status say the link is stopped until Reconnect, which opens the Group again.
 
 export type { DemoOwnKeyStatus };
 
@@ -219,9 +223,18 @@ export interface DemoOwnKey {
   admitFor(group: SavedGroup | null): Promise<void>;
   /** Admission first, then the saved Group's session under the realm this key may dial. */
   openGroup(identity: MobileIdentity, group: SavedGroup): Promise<AppSession>;
+  /**
+   * The join ceremony whose Group this key opens. After a redial that succeeds, a check still stopped at
+   * routes_saved runs again each time the Space route comes live, so it does not wait for a tap on a refusal the
+   * redial has cured, nor for a redial that happened in the background. The check reads only the Space, so a Thread
+   * route the relay refuses does not hold it back.
+   */
+  follow(ceremony: Pick<JoinerCeremony, "state" | "subscribe" | "verify">): void;
   /** The realm the last openGroup dialed under. */
   dialedRealm(): string | null;
   status(): DemoOwnKeyStatus;
+  /** Row 675: the join does not move by itself: the status says so and the saved Group's Space is not live either. */
+  joinStopped(): boolean;
   subscribe(listener: () => void): () => void;
   close(): void;
 }
@@ -243,12 +256,29 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
   let custodyRef: KeyCustody | null = null;
   let knownKey: string | null = null;
   let session: TreehouseSession | null = null;
+  let tracked: AppSession | null = null;
   let detach: (() => void) | null = null;
+  /** Ends the re-admission watch, which a redial under the offer's realm no longer needs. */
+  let stopWatch: (() => void) | null = null;
   let dialed: string | null = null;
   let dialedDerived = false;
+  /** The app session a redial is under way on. */
+  let redialing: AppSession | null = null;
+  // The realm the saved Group names: a link already dialing it needs no redial.
+  let offerRealm: string | null = null;
+  /** The saved Group's Space, whose route decides joining. */
+  let space: string | null = null;
+  // Set by a redial until the followed ceremony has left routes_saved.
+  let checkDue = false;
+  let offCheck: (() => void) | null = null;
+  let followed: Parameters<DemoOwnKey["follow"]>[0] | null = null;
   // The last Group asked about (admitFor or openGroup) is on another host than the demo origin.
   let otherRelay = false;
   let closed = false;
+  // close() settles an open still waiting on the relay's admission or the key store, so a reconnect never waits on them.
+  let stop!: () => void;
+  const stopped = new Promise<never>((_, reject) => (stop = () => reject(new Error("own_key_closed"))));
+  stopped.catch(() => undefined);
 
   const admission = createDemoAdmission({
     origin: opts.origin,
@@ -263,28 +293,144 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
     ...(opts.now ? { now: opts.now } : {}),
     ...(opts.readmitIntervalMs === undefined ? {} : { minIntervalMs: opts.readmitIntervalMs }),
   });
-  const offAdmission = admission.subscribe(() => notify());
+  const offAdmission = admission.subscribe(() => {
+    redialIfStopped();
+    notify();
+  });
+
+  /**
+   * Row 645: the link dialed the derived realm and the answer now picks another, the offer's, so redial under it.
+   * `dialedDerived` is cleared before the await, so one answer redials once. A redial that fails restores it (the
+   * status then reads reconnect_needed), unless another app session replaced this one.
+   */
+  function redialIfStopped(): void {
+    const app = tracked;
+    const { status } = admission.state();
+    if (closed || !app || !dialedDerived || knownKey === null || dialed === offerRealm) return;
+    if (status !== "key_in_use" && status !== "no_demo_access") return;
+    if (dialRealm({ ok: false, reason: status }, knownKey) !== undefined) return;
+    dialedDerived = false;
+    stopWatch?.();
+    stopWatch = null;
+    redialing = app;
+    const over = () => {
+      if (redialing === app) redialing = null;
+      // Its lease ended, or another app session replaced this one.
+      return closed || tracked !== app;
+    };
+    void app.redial().then(
+      () => {
+        if (over()) return;
+        dialed = app.routeConfig.localRealm;
+        notify();
+        checkDue = true;
+        watchCheck();
+      },
+      () => {
+        if (over()) return;
+        dialedDerived = true;
+        notify();
+      },
+    );
+  }
+
+  /**
+   * While a check is due: run it once no step of the followed ceremony runs and the Space route is live, and again
+   * each time it comes back live, until the ceremony leaves routes_saved. A redial on a stopped link dials nothing, so
+   * a check right after it would be refused and never asked again.
+   */
+  function watchCheck(): void {
+    offCheck?.();
+    offCheck = null;
+    const ceremony = followed;
+    const on = session;
+    if (!checkDue || !ceremony || !on || space === null) return;
+    let ran = false;
+    let done = false;
+    const offs: (() => void)[] = [];
+    const off = () => {
+      done = true;
+      offs.splice(0).forEach((stop) => stop());
+    };
+    const finished = () => {
+      checkDue = false;
+      off();
+      offCheck = null;
+    };
+    const check = () => {
+      if (done || closed || session !== on) return;
+      if (relayAccess(on.read().link, space) !== "admitted") {
+        ran = false;
+        return;
+      }
+      const view = ceremony.state();
+      if (view.busy) return;
+      // A replacement offer under review covers the step: Cancel brings routes_saved back.
+      if (view.step === "offer_reviewed") return;
+      if (view.step !== "routes_saved") {
+        return finished();
+      }
+      if (ran) return;
+      ran = true;
+      // Not in the same turn: Confirm on a replacement offer checks it itself, and that one is enough.
+      setTimeout(() => {
+        if (done || closed || session !== on) return;
+        const now = ceremony.state();
+        // Confirm's own check, or a tapped one: it began with the Space live, so it stands for this one, also refused.
+        if (now.busy && now.step === "routes_saved") return;
+        if (now.busy || now.step !== "routes_saved") {
+          ran = false;
+          return check();
+        }
+        void ceremony.verify().then((verified) => {
+          // Asking again does not bring a dead invitation back.
+          if (!verified.ok && REPLACEABLE_INVITATION.has(verified.reason) && !done) finished();
+        });
+      }, 0);
+    };
+    offs.push(on.subscribe((models) => models.link, check), ceremony.subscribe(check));
+    offCheck = off;
+    check();
+  }
 
   async function transportRealm(identity: MobileIdentity, group: SavedGroup): Promise<string | undefined> {
     otherRelay = !routesOnOrigin(opts.origin, group.routes);
     notify();
     if (otherRelay) return undefined;
-    return dialRealm(await admission.ensure(), identity.publicKeyBase64);
+    return dialRealm(await Promise.race([admission.ensure(), stopped]), identity.publicKeyBase64);
+  }
+
+  /** The app session before is closed or closing: a late answer is for the next one. */
+  function untrack(): void {
+    detach?.();
+    detach = null;
+    stopWatch?.();
+    stopWatch = null;
+    tracked = null;
+    dialedDerived = false;
   }
 
   /** Watch this app session (and the one a re-sync replaces it with) for a relay that forgot the key. */
-  function track(opened: AppSession, demoRealm: boolean): AppSession {
-    detach?.();
-    detach = null;
+  function track(opened: AppSession, publicKeyBase64: string, group: SavedGroup): AppSession {
+    untrack();
+    tracked = opened;
     session = opened.session;
+    offerRealm = group.localRealm;
+    space = group.space;
     dialed = opened.routeConfig.localRealm;
-    dialedDerived = demoRealm;
-    if (demoRealm && !closed) detach = watchReadmission(opened.session, admission, { onChange: notify });
-    notify();
+    // Judged by what it dials, so a re-sync opened before a redial is not taken for one after it. A Group on
+    // another host is never watched, whatever realm its offer names: the watch sends this key to the demo origin.
+    dialedDerived = routesOnOrigin(opts.origin, group.routes) && dialed === demoTransportRealm(publicKeyBase64);
+    if (!closed) detach = opened.session.subscribe((models) => models.link, notify);
+    if (dialedDerived && !closed) stopWatch = watchReadmission(opened.session, admission, { onChange: notify });
     const resync = opened.resync.bind(opened);
     // The re-synced session keeps the same config, so the same realm; the watch moves to it.
     // The supersede check travels through: a role switch or Reconnect mid-re-sync must still save nothing.
-    opened.resync = async (current) => track(await resync(current), demoRealm);
+    opened.resync = async (current) => track(await resync(current), publicKeyBase64, group);
+    // The answer may have arrived while the session opened.
+    redialIfStopped();
+    watchCheck();
+    notify();
     return opened;
   }
 
@@ -314,8 +460,14 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
     },
     async openGroup(identity, group) {
       knownKey = identity.publicKeyBase64;
+      if (closed) throw new Error("own_key_closed");
+      untrack();
       const realm = await transportRealm(identity, group);
-      return track(await openSavedGroup(opts.deps, identity, group, realm === undefined ? {} : { transportRealm: realm }), realm !== undefined);
+      const opened = await openSavedGroup(opts.deps, identity, group, realm === undefined ? {} : { transportRealm: realm });
+      return track(opened, identity.publicKeyBase64, group);
+    },
+    follow(ceremony) {
+      followed = ceremony;
     },
     dialedRealm: () => dialed,
     status(): DemoOwnKeyStatus {
@@ -325,7 +477,10 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
       } catch {
         link = null;
       }
-      return ownKeyStatus(admission.state(), link, { otherRelay, dialedDerived });
+      return ownKeyStatus(admission.state(), link, { otherRelay, dialedDerived: dialedDerived && dialed !== offerRealm });
+    },
+    joinStopped() {
+      return ownKeyStopped(this.status()) && (session === null || relayAccess(session.read().link, space) !== "admitted");
     },
     subscribe(listener) {
       listeners.add(listener);
@@ -333,8 +488,12 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
     },
     close() {
       closed = true;
-      detach?.();
-      detach = null;
+      stop();
+      // The lease closes the session only after its parts: until then a redial still draining would dial again.
+      void redialing?.session.background().catch(() => undefined);
+      untrack();
+      offCheck?.();
+      offCheck = null;
       offAdmission();
       admission.close();
       listeners.clear();

@@ -83,6 +83,8 @@ export interface CatalogBindingGraph {
     catalogStatus: ReadonlyMap<string, CatalogStatus>;
     citations: ReadonlyMap<string, readonly (string | null)[]>;
     previous: ReadonlyMap<string, string | null>;
+    /** What held but pending bindings would cite; never a citation, it only withholds a freeze over a lost watermark catalog. */
+    pendingCitations: ReadonlyMap<string, readonly (string | null)[]>;
     forks: readonly CatalogBindingFork[];
     rotationForks: readonly CatalogRotationFork[];
     forkBindings: readonly string[];

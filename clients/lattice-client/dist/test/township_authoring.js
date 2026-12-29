@@ -788,7 +788,14 @@ for (const [caseIndex, invalid] of malformedMetadata.entries()) {
         refused = true;
     }
     check(`metadata grammar ${caseIndex} remains strict`, refused, true);
-    check(`metadata grammar ${caseIndex} stays structurally malformed`, carrierOpsToSemanticOps([frame])[0]?.structuralError, "malformed_term");
+    let ingestRefusal = "";
+    try {
+        carrierOpsToSemanticOps([frame]);
+    }
+    catch (error) {
+        ingestRefusal = error.message;
+    }
+    check(`metadata grammar ${caseIndex} refuses direct ingest`, ingestRefusal, "malformed carrier op");
 }
 async function checkMetadataFrame(frame, label, reason) {
     check(`${label} raw hash and signature`, (await verifyCarrierOp(frame, { verify: async (pub, bytes, sig) => ed25519.verify(sig, bytes, Buffer.from(pub, "base64"), { zip215: false }) })).valid, true);

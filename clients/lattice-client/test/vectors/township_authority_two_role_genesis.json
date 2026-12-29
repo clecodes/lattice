@@ -1,0 +1,108 @@
+{
+  "expectAtFrontier": [],
+  "expectAtFullFrontier": {
+    "authorityQuarantine": [],
+    "quarantine": [],
+    "state": {
+      "clerk": "root",
+      "clerk_locked": false,
+      "mayor": "root",
+      "mayor_locked": false
+    },
+    "winners": {
+      "clerk": "vt1W7FJeQU4dSLPyZd88hwifFk4PqmvUXiDhuLHprsQ",
+      "clerk_locked": null,
+      "mayor": "vt1W7FJeQU4dSLPyZd88hwifFk4PqmvUXiDhuLHprsQ",
+      "mayor_locked": null
+    }
+  },
+  "generatedBy": "Lattice.Sim",
+  "ops": [
+    {
+      "author": "root",
+      "command": "genesis clerk",
+      "deps": [],
+      "field": "clerk",
+      "hash": "vt1W7FJeQU4dSLPyZd88hwifFk4PqmvUXiDhuLHprsQ",
+      "id": "vt1W7FJeQU4dSLPyZd88hwifFk4PqmvUXiDhuLHprsQ",
+      "kind": "authority",
+      "mutation": "write",
+      "value": "root"
+    }
+  ],
+  "oracleCarrierOps": [
+    {
+      "author": "wIHUF7xDfqEXE77QcTIEhjmKH/rPsMdMJ7g2C7CJYvM=",
+      "body": [
+        "tuple",
+        [
+          [
+            "atom",
+            "genesis"
+          ],
+          [
+            "delegation",
+            {
+              "audience": "wIHUF7xDfqEXE77QcTIEhjmKH/rPsMdMJ7g2C7CJYvM=",
+              "id": "L2HIH4aWGPJ_lKxKa6_ijfxG87CUfY7cxTPNEOpp6bU",
+              "issuer": "wIHUF7xDfqEXE77QcTIEhjmKH/rPsMdMJ7g2C7CJYvM=",
+              "live": true,
+              "ops": [
+                "close_clerk",
+                "close_mayor"
+              ],
+              "parent_id": null,
+              "replica": "replica:matter:authority-two-role-genesis#root:FxaRDZLX4N-S_0tkglGRnX1Oe407etVMeD0LgmHXVG0",
+              "roles": [
+                "clerk",
+                "mayor"
+              ],
+              "sig": "LKK2UZNJciFmACEOMtr2iR/nabx3UftUn9cIZQ3a5a5SAVZxjubw7YLsHe1ghPflpAv0R/gSjiXBrZou1f4pCw=="
+            }
+          ],
+          [
+            "map",
+            []
+          ]
+        ]
+      ],
+      "cap": [
+        "nil"
+      ],
+      "deps": [],
+      "id": "vt1W7FJeQU4dSLPyZd88hwifFk4PqmvUXiDhuLHprsQ",
+      "kind": "authority",
+      "replica": "replica:matter:authority-two-role-genesis#root:FxaRDZLX4N-S_0tkglGRnX1Oe407etVMeD0LgmHXVG0",
+      "sig": "wZyavxwDB0RH/2Txit4Qu4FwVvEM72/89P0Fc8+P90Zwr0uyw+9B35n90EbmXzXy9YRdldJkJXVfOZKD+/A+BA==",
+      "v": 1
+    }
+  ],
+  "perspectives": [],
+  "realmByPubkey": {
+    "wIHUF7xDfqEXE77QcTIEhjmKH/rPsMdMJ7g2C7CJYvM=": "root"
+  },
+  "replica": "replica:matter:authority-two-role-genesis#root:FxaRDZLX4N-S_0tkglGRnX1Oe407etVMeD0LgmHXVG0",
+  "scenario": "township_authority_two_role_genesis",
+  "scenarioKind": "adversarial",
+  "schema": {
+    "fields": {
+      "clerk": {
+        "authority": "clerk"
+      },
+      "clerk_locked": {
+        "default": false,
+        "gatedBy": "clerk",
+        "merge": "lww"
+      },
+      "mayor": {
+        "authority": "mayor"
+      },
+      "mayor_locked": {
+        "default": false,
+        "gatedBy": "mayor",
+        "merge": "lww"
+      }
+    },
+    "name": "DualAuthorityFixture"
+  }
+}

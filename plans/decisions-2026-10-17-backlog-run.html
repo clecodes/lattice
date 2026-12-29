@@ -5290,6 +5290,42 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Limits</dt><dd>Two heavy builds at a time and six open pull requests. The operator merges and deploys.</dd>
 <dt>Status</dt><dd>Operator asked to continue (2026-12-26); the selection is assumed under delegation.</dd>
 </dl></section>
+<section id="d1040"><h2><span>D-1040</span> A lost catalog freezes when every citation leaves it out</h2><dl>
+<dt>When</dt><dd>2026-12-28</dd>
+<dt>Decision</dt><dd>When the accepted catalog is missing and its binding is closed, freeze if every citation of that binding is proven to leave the catalog out. A citation of no catalog leaves every catalog out. If any cited chain is incomplete or does reach the catalog, do not freeze. A binding that is still pending counts here too: when it cites the lost catalog, do not freeze.</dd>
+<dt>Why</dt><dd>The same bytes froze when the catalog was held and did not when it was lost, so losing a file could hide a change. D-619 and D-651 still hold: a missing file is not proof by itself.</dd>
+<dt>Changes</dt><dd>One earlier expectation is reversed: an accepted catalog absent from the input, closed by a citation of no catalog, now freezes.</dd>
+<dt>Known limit</dt><dd>If the catalog is lost when a resolution that would clear it arrives, the client freezes where a client holding the catalog accepts. Nothing is served while the catalog is missing, and the same resolution lifts the freeze once it is back.</dd>
+<dt>Status</dt><dd>Confirmed by the operator (2026-12-28), including the reversed expectation.</dd>
+</dl></section>
+<section id="d1041"><h2><span>D-1041</span> The gap between preflight and route start stays open</h2><dl>
+<dt>When</dt><dd>2026-12-28</dd>
+<dt>Decision</dt><dd>Do not move the operator marker after route start to close the last finding of row 829.</dd>
+<dt>Why</dt><dd>Only a second process writing the log can use the gap, and <code>Durability</code> already rules that out. The route still refuses to start. Closing it means changing the operator marker protocol.</dd>
+<dt>Status</dt><dd>Confirmed by the operator (2026-12-28).</dd>
+</dl></section>
+<section id="d1042"><h2><span>D-1042</span> A client keeps the copy of an operation it already holds</h2><dl>
+<dt>When</dt><dd>2026-12-28, row 794</dd>
+<dt>Decision</dt><dd>When a held operation arrives again with its dependencies in another order or repeated, keep the held copy and treat the new one as a duplicate, but only if nothing else differs. Any other copy under a held id is refused.</dd>
+<dt>Why</dt><dd>The id and signature cover the sorted, de-duplicated list, so both layouts are the same operation. The held copy is already verified, so a copy that matches it in everything else is verified too. <code>Lattice.Log.accept/2</code> also never replaces the held copy. Taking the new copy would let a relay rewrite stored bytes for no benefit.</dd>
+<dt>Status</dt><dd>Decided by the operator (2026-12-28).</dd>
+</dl></section>
+<section id="d1043"><h2><span>D-1043</span> A demo slot ends seven days after it is claimed</h2><dl>
+<dt>When</dt><dd>2026-12-28, row 819</dd>
+<dt>Decision</dt><dd>A slot ends a fixed 7 days after its claim, whether or not it is in use. Its log is deleted. Anyone may claim the slot next under the existing limits. A phone on the old route is told that the demo has ended and keeps its local copy.</dd>
+<dt>Why</dt><dd>One post a day would defeat a rule based on idleness. Slot contents are already public demo data. The phone must not show a network fault or connect to another group.</dd>
+<dt>Cost</dt><dd>An active tester loses the slot after a week. The 7 days is a guess, not based on use.</dd>
+<dt>Left open</dt><dd>Not built. Slots stay off until rows 819 and 703 are done.</dd>
+<dt>Status</dt><dd>Decided by the operator (2026-12-28).</dd>
+</dl></section>
+<section id="d1044"><h2><span>D-1044</span> A phone asks the relay whether its demo has ended</h2><dl>
+<dt>When</dt><dd>2026-12-28, row 819</dd>
+<dt>Decision</dt><dd>The relay answers <code>GET /demo/slots/lease</code> for a slot number and the transport key the phone dials: open with its end time, or ended. It compares the key with the slot as it is now and keeps no record of ended slots. The files are deleted before the claim is dropped, so a slot is free only once its old log is gone. A claim with no time, or a future one, gets a full 7 days from the next boot.</dd>
+<dt>Why</dt><dd>Each claim makes a new transport key, so an old phone cannot connect to the next group, but on its own that looks like a network fault. A joiner never sees the claim reply, so the end time there is not enough.</dd>
+<dt>Cost</dt><dd>The answer is unsigned: the relay operator could say a live slot has ended. The phone must keep its local copy whatever the answer, and read anything but the documented JSON as unknown, because an older image answers this path with the web app. The route has no rate limit.</dd>
+<dt>Left open</dt><dd>The phone side is not built. The same person may claim again as soon as their slot ends.</dd>
+<dt>Status</dt><dd>Follows D-1043; not reviewed by the operator.</dd>
+</dl></section>
 </main>
 </body>
 </html>

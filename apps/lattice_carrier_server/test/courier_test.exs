@@ -569,6 +569,22 @@ defmodule LatticeCarrierServer.CourierTest do
              Holder.courier(holder, stored, reviewed(snapshot, stored))
   end
 
+  # The file restores to the same log but is not its canonical encoding, so a
+  # byte comparison would refuse it.
+  @tag :tmp_dir
+  test "a present operation is answered without comparing the file", context do
+    author = Identity.from_seed("author", "courier-test-author")
+    op = Op.new(author, @replica, [], :command, {:post, String.duplicate("held ", 200)})
+    log = Log.append!(Log.new(@replica), op)
+    {holder, path, _} = holder(context, initial_log: log)
+    File.write!(path, :erlang.term_to_binary({:lattice_log_dump_v1, log}, [:compressed]))
+    assert {:ok, ^log} = Log.restore(path)
+    {:ok, snapshot} = Holder.served_snapshot(holder)
+
+    assert {:ok, %{outcome: :present}} = Holder.courier(holder, op, reviewed(snapshot, op))
+    assert :ok = Holder.ready?(holder)
+  end
+
   @tag :tmp_dir
   test "a stored operation over the size limit is still present to the courier", context do
     author = Identity.from_seed("author", "courier-test-author")

@@ -97,6 +97,12 @@ export interface AppSession {
    */
   resync(current?: () => boolean): Promise<AppSession>;
   /**
+   * Dial the saved routes under another transport realm (row 645): the identity's own when `transportRealm` is
+   * absent. Same session and store; `routeConfig` and a later re-sync follow. A running link redials every route,
+   * a stopped one keeps the config for its next start. Rejects `session_closed` after close().
+   */
+  redial(transportRealm?: string): Promise<void>;
+  /**
    * The commands this store holds that the relay has not acknowledged, counted from the store, not the read models
    * (which are empty when history fails). What an unreadable replica holds cannot be counted.
    */
@@ -108,7 +114,11 @@ export interface AppSession {
    * again. Null when the held Space cannot be judged.
    */
   heldPhase(): SessionPhase | null;
-  /** Closes the session, then the replica database handle once its queued writes have settled. */
+  /**
+   * Closes the session, then the replica database handle once its queued writes have settled. Calls share one close
+   * until it fails, an openAppSession of the same replica file waits for a close that has started, and the session
+   * cannot be opened again.
+   */
   close(): Promise<void>;
 }
 
@@ -192,15 +202,42 @@ export async function freshStoreEpoch(deps: AppSessionDeps, publicKeyBase64: str
   throw new Error("no_fresh_store");
 }
 
+/** Replica files being closed, per LocalStore and store name. An entry never rejects. */
+const closesInProgress = new WeakMap<LocalStore, Map<string, Promise<unknown>>>();
+
+/** Records `run` as a close of `storeName` until it and every earlier close of that file have settled. */
+function trackClose(local: LocalStore, storeName: string, run: Promise<void>): Promise<void> {
+  const names = closesInProgress.get(local) ?? new Map<string, Promise<unknown>>();
+  closesInProgress.set(local, names);
+  const entry = Promise.allSettled([names.get(storeName), run]);
+  names.set(storeName, entry);
+  // Registered before any waiter, so the entry is gone when one resumes.
+  void entry.then(() => {
+    if (names.get(storeName) === entry) names.delete(storeName);
+  });
+  return run;
+}
+
 export async function openAppSession(deps: AppSessionDeps, config: AppSessionConfig, atEpoch?: number): Promise<AppSession> {
   const { identity } = config;
   checkRoutes(config.routes);
+  // Closes are looked up and recorded against this one, whatever `deps.local` names later.
+  const local = deps.local;
   // A re-sync opens its fresh store by epoch before the pointer names it (closing review, Codex).
-  const epoch = atEpoch ?? epochFor(deps.local, identity.publicKeyBase64);
-  const storeName = replicaStoreName(identity.publicKeyBase64, epoch);
+  let epoch: number;
+  let storeName: string;
+  for (;;) {
+    epoch = atEpoch ?? epochFor(local, identity.publicKeyBase64);
+    storeName = replicaStoreName(identity.publicKeyBase64, epoch);
+    const pending = closesInProgress.get(local)?.get(storeName);
+    if (!pending) break;
+    // The pointer may move while this waits, so it is read again.
+    await pending;
+  }
   // One handle per store: the session's open() opens the store again and must reuse it.
+  // A throw is kept as a rejection, so the opener is not called again after the check above.
   let db: Promise<ReplicaDb> | null = null;
-  const store = new SqliteReplicaStore(() => (db ??= deps.openReplicaDb(storeName)), deps.clock);
+  const store = new SqliteReplicaStore(() => (db ??= (async () => deps.openReplicaDb(storeName))()), deps.clock);
 
   let carryOver: CarryOverReport = null;
   const adoptFailed: { replica: string; reason: string }[] = [];
@@ -241,8 +278,8 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     custody: identityCustody(identity),
     store,
     clock: deps.clock,
-    // Drafts and read markers are this key's own; settings (the store pointer, sync) stay on deps.local.
-    local: identityLocalStore(deps.local, identity.publicKeyBase64),
+    // Drafts and read markers are this key's own; settings (the store pointer, sync) stay on the device.
+    local: identityLocalStore(local, identity.publicKeyBase64),
     link: (host) => (link = createFeedRelayLink(host, deps.link)),
     blockedHistory: blocked,
   });
@@ -265,6 +302,19 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
       await store.close();
     }
   };
+  // One close at a time, shared by every caller. A failed one is forgotten, so a later call runs again.
+  let closing: Promise<void> | null = null;
+  const closeOnce = (): Promise<void> => {
+    if (closing) return closing;
+    // Recorded before the drain starts: what the drain calls on the way may ask for a close or an open.
+    let start!: (drain: Promise<void>) => void;
+    const run = (closing = trackClose(local, storeName, new Promise<void>((resolve) => (start = resolve))));
+    run.catch(() => {
+      closing = null;
+    });
+    start(closeAll());
+    return run;
+  };
   try {
     await session.open();
     // The first open failed and the session's own open then succeeded: the M0 carry-over and the route adoption
@@ -278,17 +328,21 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     await link!.configure(routeConfig);
     // History that failed its check never goes online (04); nor does a key that does not match it, nor a phone
     // whose person turned sync off (the saved setting, read before goOnline would set it).
-    if (session.read().history.ok && session.read().status.phase !== "identity_mismatch" && deps.local.setting("syncEnabled"))
+    if (session.read().history.ok && session.read().status.phase !== "identity_mismatch" && local.setting("syncEnabled"))
       await session.goOnline();
   } catch (error) {
     // The caller never receives this session, so it is closed here (a rejected route set, for one): a retry
     // must not leave a second handle open on the same file.
-    await closeAll().catch(() => undefined);
+    await closeOnce().catch(() => undefined);
     throw error;
   }
 
+  let redialed: Promise<unknown> = Promise.resolve();
   let resyncing: Promise<AppSession> | null = null;
   let closed = false;
+  // Wrapped before any caller can hold it: once close() is called the session cannot be opened again.
+  const reopen = session.open;
+  session.open = () => (closed ? Promise.reject(new Error("session_closed")) : reopen());
 
   // The held Space as heldPhase() last judged it. Frames are only ever added, so the count says whether it changed.
   let judged: { replica: string; count: number; view: ReturnType<typeof viewReplica> } | null = null;
@@ -301,6 +355,20 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
     storeName,
     relayAddresses: relayOrigins(routes),
     routeConfig,
+    redial(transportRealm) {
+      // One at a time: the link reads its realm when it dials, so a second one would change what the first dials.
+      const run = redialed.then(async () => {
+        if (closed) throw new Error("session_closed");
+        const { transportRealm: _previous, ...rest } = config;
+        const localRealm = transportRealm ?? identity.realm;
+        // Kept only once the link took it: a refused realm is advertised nowhere and no re-sync uses it.
+        await link!.configure({ ...routeConfig, localRealm });
+        config = transportRealm === undefined ? rest : { ...rest, transportRealm };
+        routeConfig.localRealm = localRealm;
+      });
+      redialed = run.catch(() => undefined);
+      return run;
+    },
     resync(current) {
       if (closed) return Promise.reject(new Error("session_closed"));
       if (session.read().history.ok) return Promise.reject(new Error("history_ok"));
@@ -365,9 +433,9 @@ export async function openAppSession(deps: AppSessionDeps, config: AppSessionCon
         return null;
       }
     },
-    async close() {
+    close() {
       closed = true;
-      await closeAll();
+      return closeOnce();
     },
   };
   return opened;

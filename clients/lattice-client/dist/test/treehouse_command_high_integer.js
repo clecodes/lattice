@@ -70,7 +70,7 @@ for (const [label, load] of runtimes) {
             for (const read of [api.decodeCarrierOpFrame, api.decodeCarrierCommandJudgeFrame])
                 assert.throws(() => read(c.frame), /malformed carrier op/, c.name);
             for (const decoders of [undefined, api.treehouseCommandDecoders("Treehouse.Space")]) {
-                assert.equal(api.carrierOpToSemanticOp(c.frame, {}, decoders).structuralError, "malformed_term", c.name);
+                assert.throws(() => api.carrierOpToSemanticOp(c.frame, {}, decoders), /malformed carrier op/, c.name);
             }
         }
     });

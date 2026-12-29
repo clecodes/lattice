@@ -542,18 +542,33 @@ defmodule LatticeCarrierServer.Manifest do
     end
   end
 
+  # Startup cleanup removes every name in a log's temporary-file namespace as the
+  # volume spells it. A volume that ignores case or Unicode form can spell a
+  # configured path differently, so the paths are compared folded on every volume.
   defp log_temp_namespace_collision?(log_files) do
+    log_files = Enum.map(log_files, &fold_path/1)
+
     Enum.any?(log_files, fn log_file ->
-      prefix = log_file <> ".tmp."
-      Enum.any?(log_files, &(&1 != log_file and String.starts_with?(&1, prefix)))
+      Enum.any?(log_files, &String.starts_with?(&1, log_file <> ".tmp."))
     end)
   end
 
   defp identity_log_temp_namespace_collision?(identity_files, log_files) do
     Enum.any?(log_files, fn log_file ->
-      prefix = log_file <> ".tmp."
-      Enum.any?(identity_files, &String.starts_with?(&1, prefix))
+      prefix = fold_path(log_file) <> ".tmp."
+      Enum.any?(identity_files, &String.starts_with?(fold_path(&1), prefix))
     end)
+  end
+
+  # Upcasing between the two downcases also folds letters such as U+017F and U+00DF
+  # that a case-insensitive volume matches. Folding too much only refuses more.
+  defp fold_path(path) do
+    path
+    |> String.normalize(:nfd)
+    |> String.downcase()
+    |> String.upcase()
+    |> String.downcase()
+    |> String.normalize(:nfd)
   end
 
   defp canonicalize_paths(paths) do

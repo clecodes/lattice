@@ -218,6 +218,8 @@ export const CEREMONY_REFUSALS = [
   "invitation_not_honored",
   "member_removed",
   "already_admitted",
+  // Row 669: Cancel while the admit is saved but a Thread grant is not.
+  "admission_incomplete",
   "grant_revoked",
   "grant_expired",
   "invalid_acceptance",

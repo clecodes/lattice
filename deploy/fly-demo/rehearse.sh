@@ -339,6 +339,8 @@ CLAIM_ROUTES="$(jq '[.. | objects | select(has("match")) | .match[] | (.path // 
 check "routes matching /demo/slots/claim in the new config" "$CLAIM_ROUTES" "1"
 SLOT_ROUTES="$(jq '[.. | objects | select(has("match")) | .match[] | (.path // [])[] | select(test("^/ws/slot/(0[1-9]|1[0-6])$"))] | unique | length' "$WORK/new.json")"
 check "distinct /ws/slot/NN routes in the new config" "$SLOT_ROUTES" "16"
+LEASE_ROUTES="$(jq '[.. | objects | select(has("match")) | .match[] | (.path // [])[] | select(. == "/demo/slots/lease")] | length' "$WORK/new.json")"
+check "routes matching /demo/slots/lease in the new config" "$LEASE_ROUTES" "1"
 CLAIM_MAX_SIZE="$(jq -c '[.. | objects | select(has("match")) | select([.match[] | (.path // [])[]] | index("/demo/slots/claim")) | .. | objects | select(.handler == "request_body") | .max_size]' "$WORK/new.json")"
 check "request_body max_size on the /demo/slots/claim route" "$CLAIM_MAX_SIZE" "[8192]"
 # Caddy numbers its handle groups in order, so one more handle renumbers the later groups;
@@ -353,7 +355,7 @@ check "handlers on the /readyz route in the new config" "$(jq -c "$READYZ_HANDLE
 # asserted on the new config and the setting is stripped before comparing, so any other change to a
 # proxy still shows.
 SOURCE_PROXIES="$(jq '[.. | objects | select(.handler? == "reverse_proxy") | select(.headers.request.set["X-Lattice-Source"] != null)] | length' "$WORK/new.json")"
-check "proxies that replace X-Lattice-Source in the new config" "$SOURCE_PROXIES" "23"
+check "proxies that replace X-Lattice-Source in the new config" "$SOURCE_PROXIES" "24"
 NO_SOURCE_HEADER='walk(if type == "object" and .handler? == "reverse_proxy" then del(.headers.request.set["X-Lattice-Source"]) | if .headers.request.set? == {} then del(.headers.request.set) else . end | if .headers.request? == {} then del(.headers.request) else . end | if .headers? == {} then del(.headers) else . end else . end)'
 # Drops the routes matching any listed path, then renames the groups (see CANON_GROUPS).
 without_routes() { # <json file> <jq boolean over a path string>
@@ -363,10 +365,10 @@ without_routes() { # <json file> <jq boolean over a path string>
 # so they are dropped from both configs and asserted on the new one below.
 without_routes "$WORK/old.json" '. == "/readyz" or startswith("/demo-seed/")' >"$WORK/old-canon.json"
 without_routes "$WORK/new.json" \
-  '. == "/readyz" or . == "/demo/admit" or . == "/demo/slots/claim" or startswith("/ws/slot/") or startswith("/demo-seed/")' \
+  '. == "/readyz" or . == "/demo/admit" or . == "/demo/slots/claim" or . == "/demo/slots/lease" or startswith("/ws/slot/") or startswith("/demo-seed/")' \
   >"$WORK/new-without-admit.json"
 diff -q "$WORK/old-canon.json" "$WORK/new-without-admit.json" >/dev/null ||
-  fail "the adapted configs differ beyond the /readyz, /demo/admit, /demo/slots/claim, /ws/slot/NN and /demo-seed routes: $(diff "$WORK/old-canon.json" "$WORK/new-without-admit.json" | head -20)"
+  fail "the adapted configs differ beyond the /readyz, /demo/admit, /demo/slots/claim, /demo/slots/lease, /ws/slot/NN and /demo-seed routes: $(diff "$WORK/old-canon.json" "$WORK/new-without-admit.json" | head -20)"
 seed_routes() { # <path>: how many routes of the new config match exactly that path
   jq --arg p "$1" '[.. | objects | select(has("match")) | .match[] | (.path // [])[] | select(. == $p)] | length' "$WORK/new.json"
 }
@@ -568,6 +570,7 @@ logs_have "$R7" "DEMO_SLOTS_READY 0/16" || fail "container log lacks 'DEMO_SLOTS
 SLOT_LIMITS="DEMO_SLOT_LIMITS ceiling=524288B/500 cutoff=262144B/250 pool_at_rest=8524800B pool_peak=17048576B"
 check "full slot limits lines on the first boot" "$(logs_count "$R7" "$SLOT_LIMITS")" 1
 check "GET /demo/slots/claim" "$(code GET /demo/slots/claim)" 405
+check "GET /demo/slots/lease without a query" "$(code GET /demo/slots/lease)" 400
 check "9 KiB POST /demo/slots/claim" \
   "$(code POST /demo/slots/claim -H 'content-type: application/json' --data-binary "$BIG_CLAIM")" 413
 check "POST /demo/slots/claim with a malformed body" \
@@ -601,6 +604,7 @@ run_ctr "$R8" "$NEW_IMG" "$VOL_B" -e DEMO_ADMISSION=1
 wait_boot "$R8"
 logs_have "$R8" "Demo slots off." || fail "container log lacks 'Demo slots off.'"
 check "POST /demo/slots/claim" "$(code POST /demo/slots/claim -H 'content-type: application/json' --data-binary '{}')" 404
+check "GET /demo/slots/lease" "$(code GET /demo/slots/lease)" 404
 check "GET /ws/slot/01" "$(code GET /ws/slot/01)" 404
 check "slot port inside the container" \
   "$(docker exec "$R8" curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:4221/carrier || true)" 000
