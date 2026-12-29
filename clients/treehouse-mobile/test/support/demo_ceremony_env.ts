@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDemoOwnKey } from "../../src/demo/own_key";
-import type { DemoOwnKey } from "../../src/demo/own_key";
+import type { CreateDemoOwnKeyOptions, DemoOwnKey } from "../../src/demo/own_key";
 import { openMemoryLocalStore } from "../../src/local/local_store";
 import type { AppSession } from "../../src/native/app_session";
 import { MemoryKeyStore } from "../../src/native/custody";
@@ -13,6 +13,7 @@ import { systemClock } from "../../src/session/memory/clock";
 import { FaultPlan, slotSeed } from "./ceremony_harness";
 import type { CeremonyEnv, JoinerPhone } from "./ceremony_harness";
 import { buildGroup, identityFromSeed, testIdentity } from "./group_fixture";
+import type { TestIdentity } from "./group_fixture";
 import { startLocalRelay } from "./local_relay";
 import { nodeSqliteDb } from "./node_sqlite";
 
@@ -27,10 +28,11 @@ export interface DemoCeremonyEnv extends CeremonyEnv {
   restart(): Promise<void>;
 }
 
-export async function startDemoCeremonyEnv(): Promise<DemoCeremonyEnv> {
+/** `listed` keys are admitted by the manifest under their own realm, so the relay answers their admit 409 key_in_use. */
+export async function startDemoCeremonyEnv(listed: TestIdentity[] = []): Promise<DemoCeremonyEnv> {
   const group = await buildGroup({ members: 0 });
   const observer = testIdentity("observer");
-  const relay = await startLocalRelay(group, [group.admin, observer], { demoAdmission: true });
+  const relay = await startLocalRelay(group, [group.admin, observer, ...listed], { demoAdmission: true });
   if (!relay.admitOrigin) {
     await relay.kill();
     throw new Error("demo relay started without an admit endpoint");
@@ -63,7 +65,7 @@ export interface OwnKeyJoiner {
  * device-key custody wrapped by ownKey.custody, and the saved Group opened by ownKey.openGroup over SQLite files
  * (node:sqlite) and an in-memory LocalStore. The seed is the pool slot's, held only in this closure.
  */
-export async function startOwnKeyJoiner(env: Pick<DemoCeremonyEnv, "admitOrigin">, slot: number, opts: { readmitIntervalMs?: number } = {}): Promise<OwnKeyJoiner> {
+export async function startOwnKeyJoiner(env: Pick<DemoCeremonyEnv, "admitOrigin">, slot: number, opts: { readmitIntervalMs?: number; fetch?: CreateDemoOwnKeyOptions["fetch"] } = {}): Promise<OwnKeyJoiner> {
   const root = mkdtempSync(join(tmpdir(), "treehouse-own-key-"));
   const handles: { close(): void }[] = [];
   const local = await openMemoryLocalStore();
@@ -78,7 +80,7 @@ export async function startOwnKeyJoiner(env: Pick<DemoCeremonyEnv, "admitOrigin"
     readLegacyProfiles: async () => null,
     link: { pollMs: 0 },
   };
-  const ownKey = createDemoOwnKey({ origin: env.admitOrigin, deps, ...(opts.readmitIntervalMs === undefined ? {} : { readmitIntervalMs: opts.readmitIntervalMs }) });
+  const ownKey = createDemoOwnKey({ origin: env.admitOrigin, deps, ...(opts.readmitIntervalMs === undefined ? {} : { readmitIntervalMs: opts.readmitIntervalMs }), ...(opts.fetch ? { fetch: opts.fetch } : {}) });
   const seed = slotSeed(slot);
   const custody = ownKey.custody(keychainCustody(new MemoryKeyStore(), { random: () => Uint8Array.from(seed) }));
   let app: AppSession | null = null;
@@ -104,6 +106,7 @@ export async function startOwnKeyJoiner(env: Pick<DemoCeremonyEnv, "admitOrigin"
     unsentCount: () => 0,
     heldPhase: () => null,
   });
+  ownKey.follow(ceremony);
   await ceremony.resume();
   const closePhone = async () => {
     await ceremony.close();

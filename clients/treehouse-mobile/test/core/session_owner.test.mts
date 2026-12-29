@@ -107,6 +107,20 @@ test("a superseded connect publishes nothing, closes only what it made, and neve
   assert.equal(t.owner.snapshot().error, null, "a superseded connect is not an error");
 });
 
+test("a connect hears that it is shown once it is, and never when it was superseded or failed", async () => {
+  const t = await setup();
+  const heard: string[] = [];
+  const named = (name: string) => t.connected({ detail: name, shown: () => void heard.push(`${name}:${t.owner.snapshot().detail}`) });
+  await t.owner.connect(async () => named("a"));
+  const slow = gate();
+  const superseded = t.owner.connect(async () => (await slow.wait, named("b")));
+  await settle();
+  const failed = t.owner.connect(async () => Promise.reject(new Error("offline")));
+  slow.open();
+  await Promise.all([superseded, failed]);
+  assert.deepEqual(heard, ["a:a"]);
+});
+
 test("a session still opening when its connect is replaced is closed before the next one opens", async () => {
   const t = await setup();
   const opening = gate();
@@ -405,4 +419,18 @@ test("the lifecycle reaches the session opened last, before Open installs it too
   await settle();
   assert.deepEqual(t.log, ["problem:closing", "problem:closed"], "nor is it left open behind the screen");
   binding();
+});
+
+test("a connect given a stage shows it at once and keeps it when it fails; one without keeps the stage before", async () => {
+  const t = await setup();
+  await t.owner.connect(async () => t.connected({ stage: "joining" }));
+  const offline = async () => {
+    throw new Error("offline");
+  };
+  await t.owner.connect(offline);
+  assert.equal(t.owner.snapshot().stage, "joining");
+  const next = t.owner.connect(offline, "group");
+  assert.equal(t.owner.snapshot().stage, "group");
+  await next;
+  assert.deepEqual([t.owner.snapshot().stage, t.owner.snapshot().error], ["group", "offline"]);
 });

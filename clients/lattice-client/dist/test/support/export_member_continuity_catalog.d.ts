@@ -13,10 +13,10 @@ export declare function continuityCatalogFixture(): Promise<{
     };
     catalogJson: string;
     histories: {
+        replica: string;
         frames: import("../../src").CarrierOpFrame[];
         rejected: {
             frame: {
-                sig: string;
                 v: number;
                 id: string;
                 replica: string;
@@ -25,10 +25,10 @@ export declare function continuityCatalogFixture(): Promise<{
                 kind: import("../../src").OpKind;
                 body: CarrierTerm;
                 cap: CarrierTerm;
+                sig: string;
             };
             reason: "bad_signature";
         }[];
-        replica: string;
     }[];
     cutoffProofs: never[];
     expected: {

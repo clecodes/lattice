@@ -18,7 +18,6 @@ export declare function trustFixture(threadCount?: number): Promise<{
         frames: import("../../src").CarrierOpFrame[];
     };
     threads: {
-        reference: import("../../src").CarrierOpFrame;
         replica: string;
         signer: CarrierOpSigner;
         delegation: import("../../src").CarrierDelegation;
@@ -27,6 +26,7 @@ export declare function trustFixture(threadCount?: number): Promise<{
         pin: import("../../src").CarrierOpFrame;
         profile: ContinuationProfile;
         frames: import("../../src").CarrierOpFrame[];
+        reference: import("../../src").CarrierOpFrame;
     }[];
     root: CarrierOpSigner;
     catalogSigner: CarrierOpSigner;

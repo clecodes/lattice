@@ -11,7 +11,6 @@ export declare function cutoffFixture(): Promise<{
     high: CarrierOpFrame;
     genuine: CarrierOpFrame;
     forged: {
-        sig: string;
         v: number;
         id: string;
         replica: string;
@@ -20,17 +19,18 @@ export declare function cutoffFixture(): Promise<{
         kind: import("../../src").OpKind;
         body: CarrierTerm;
         cap: CarrierTerm;
+        sig: string;
     };
     supplied: {
-        id: string;
-        deps: string[];
-        sig: string;
         v: number;
         replica: string;
         author: string;
         kind: import("../../src").OpKind;
         body: CarrierTerm;
         cap: CarrierTerm;
+        id: string;
+        deps: string[];
+        sig: string;
     };
     frames: CarrierOpFrame[];
 }>;

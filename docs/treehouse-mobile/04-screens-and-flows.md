@@ -89,7 +89,7 @@ otherwise the page shows the error with Retry. New thread is not offered anywher
 | 3 | **Review** | Group id check, relay address and reader sentence, thread list | Confirm, Cancel |
 | 4 | **Checking** | link state while the Space is pulled and the invitation verified | Retry |
 | 5 | **Show your acceptance** | QR | Share as text instead |
-| 6 | **Waiting to be admitted** | link state | Sync now |
+| 6 | **Waiting to be admitted** | link state; a Thread the relay refuses, by its check | Sync now; Reconnect while a Thread is refused |
 | 7 | **You're in** | Group name | Open |
 
 - Closing the app at any step resumes at that step. Step 3 holds the offer in memory only, so
@@ -330,9 +330,13 @@ says the person stops receiving messages.
   this phone), the key's time on the relay is up, no demo access on this relay (the key connects
   only if the operator listed it), the relay already lists this key, the relay turned the key away
   (nothing more is sent until Reconnect), full, too many phones connecting, could not reach the
-  relay, or a later answer means the key must connect another way (reading and sending stop until
-  Reconnect). An admitted key is never called joined, invited or a member. Leaving this choice from
-  onboarding needs a relaunch, since onboarding has no demo bar.
+  relay, or a later answer means the key must connect another way (the app redials by itself; reading and
+  sending stop until Reconnect only if that redial fails). The join screen shows the line and Reconnect when the
+  join is stopped, and always "Use a public demo identity" (row 675). While the key can connect, the line also states
+  the share left in the relay's last admit answer. A choice that connected is kept across a relaunch on the same demo
+  origin, this phone's key only once a join is past its key or a Group is saved (row 645). An admitted key is never
+  called joined, invited or a member. Leaving this choice from onboarding, before there is a join record, needs a
+  relaunch, since onboarding has no demo bar.
 - **Relay, "Demo: the relay lost its copy" (row 625, demo builds only; Core tier, never seen on a simulator).**
   A demo-labelled section inside the Relay card, below Sync now. Its component and every word of it live in
   `src/demo`, so a release bundle holds none of it. One button, "Check the relay's copy", gives one line per

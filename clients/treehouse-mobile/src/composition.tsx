@@ -34,6 +34,8 @@ interface DemoModules {
   relayCopy: typeof import("./demo/RelayCopyCard");
   startGroup: typeof import("./demo/start_group");
   slots: typeof import("./demo/slots");
+  joinStatus: typeof import("./demo/JoinStatus");
+  keptChoice: typeof import("./demo/kept_choice");
 }
 const demo: DemoModules | null = DEMO_ENABLED
   ? {
@@ -45,11 +47,14 @@ const demo: DemoModules | null = DEMO_ENABLED
       relayCopy: require("./demo/RelayCopyCard"),
       startGroup: require("./demo/start_group"),
       slots: require("./demo/slots"),
+      joinStatus: require("./demo/JoinStatus"),
+      keptChoice: require("./demo/kept_choice"),
     }
   : null;
 
 type DemoManifest = import("./demo/manifest").DemoEndpointsManifest;
 type DemoOwnKey = import("./demo/own_key").DemoOwnKey;
+type KeptChoice = import("./demo/kept_choice").KeptChoice;
 
 // Row 632 (demo only): the one current "this phone's key" demo choice, closed with its lease, and the demo
 // bar's subscription to its status line.
@@ -58,6 +63,9 @@ const ownKeyListeners = new Set<() => void>();
 const notifyOwnKey = () => {
   for (const listener of [...ownKeyListeners]) listener();
 };
+
+// Row 645 (demo only): the choice kept across relaunches, and what an empty role stands for this launch.
+const kept = demo?.keptChoice.createKeptChoice(notifyOwnKey) ?? null;
 
 /** Shows `next` in the demo bar until its lease ends. The lease closes only its own choice, never a newer one's. */
 function holdOwnKey(lease: Lease, next: DemoOwnKey): void {
@@ -83,6 +91,13 @@ function subscribeOwnKey(listener: () => void): () => void {
 const keyStore = new ExpoSecureStoreKeyStore();
 // The device-local store: one expo-sqlite file for the app's lifetime. No memory fallback (M1a.3).
 let local: Promise<LocalStore> | null = null;
+/** A failed open is not kept, so Retry or Reconnect opens the file again (no restart needed). */
+function openLocal(): Promise<LocalStore> {
+  local ??= forgetOnReject(openExpoLocalStore(), (failed) => {
+    if (local === failed) local = null;
+  });
+  return local;
+}
 // The M0 snapshot file, opened once and only read (carry-over).
 let legacyDb: Promise<LegacyDb> | null = null;
 
@@ -128,15 +143,22 @@ function initialOrigin(modules: DemoModules): { origin: string; error: string | 
   }
 }
 
-function demoBarSlot(modules: DemoModules): React.ComponentType<DemoBarSlotProps> {
-  const { DEMO_CHOICES, DEMO_ROLES } = modules.identities;
-  const isChoice = (r: string): r is (typeof DEMO_CHOICES)[number] => (DEMO_CHOICES as readonly string[]).includes(r);
+/** The current own-key choice's status line, or null in every other choice. A string, so it is a stable snapshot. */
+function ownKeyLine(modules: DemoModules): string | null {
+  return currentOwnKey ? modules.copy.ownKeyStatusLine(currentOwnKey.status(), currentOwnKey.admission.state()) : null;
+}
+
+function demoBarSlot(modules: DemoModules, choices: KeptChoice): React.ComponentType<DemoBarSlotProps> {
   const Bar = modules.bar.DemoBar;
-  const ownKeyLine = () =>
-    currentOwnKey ? modules.copy.ownKeyStatusLine(currentOwnKey.status(), currentOwnKey.admission.state()) : null;
+  const line = () => ownKeyLine(modules);
   return function DemoBarSlot(props: DemoBarSlotProps) {
-    const ownKeyStatus = useSyncExternalStore(subscribeOwnKey, ownKeyLine);
-    return <Bar {...props} role={isChoice(props.role) ? props.role : DEMO_ROLES[0]} ownKeyStatus={ownKeyStatus} />;
+    const ownKeyStatus = useSyncExternalStore(subscribeOwnKey, line);
+    const shown = useSyncExternalStore(subscribeOwnKey, () => choices.choiceOf(props.role));
+    // The launch's choice has an empty role: tapping the segment already shown must not connect again.
+    const onRole = (next: string) => {
+      if (!choices.isShown(props.role, next)) props.onRole(next);
+    };
+    return <Bar {...props} role={shown} onRole={onRole} ownKeyStatus={ownKeyStatus} />;
   };
 }
 
@@ -147,11 +169,7 @@ function demoBarSlot(modules: DemoModules): React.ComponentType<DemoBarSlotProps
  * for the saved Group; the provider installs that same session once the joiner is in.
  */
 async function connectOwn(lease: Lease): Promise<Connected> {
-  // A failed open is not kept, so Retry opens the file again (as the demo connect does).
-  local ??= forgetOnReject(openExpoLocalStore(), (failed) => {
-    if (local === failed) local = null;
-  });
-  const store = await local;
+  const store = await openLocal();
   return connectJoiner(lease, store, keychainCustody(keyStore), (identity, group) => openSavedGroup(appDeps(store), identity, group));
 }
 
@@ -171,6 +189,7 @@ async function connectJoiner(
   custody: ReturnType<typeof keychainCustody>,
   openGroup: (identity: MobileIdentity, group: SavedGroup) => Promise<AppSession>,
   startFacts: ((key: string | null) => StartFacts) | null = null,
+  follow: DemoOwnKey["follow"] | null = null,
 ): Promise<Connected> {
   const status = await custody.status();
   if (status === "unavailable")
@@ -191,6 +210,7 @@ async function connectJoiner(
     unsentCount: () => lease.session?.unsentCount() ?? 0,
     heldPhase: () => lease.session?.heldPhase() ?? null,
   }));
+  follow?.(ceremony);
   // Resume opens the saved Group's session when the ceremony is at routes_saved or later.
   await ceremony.resume();
   const custodyNow = (await custody.status()) === "available" ? "available" : status;
@@ -223,11 +243,7 @@ async function connectJoiner(
  * build; a created key asks the demo relay to let it connect, and the saved Group is opened under the realm the
  * relay derives from the key (src/demo/own_key.ts). The offer, the admin's saga and the saved Group are unchanged.
  */
-async function connectDemoOwnKey(lease: Lease, modules: DemoModules, origin: string): Promise<Connected> {
-  local ??= forgetOnReject(openExpoLocalStore(), (failed) => {
-    if (local === failed) local = null;
-  });
-  const store = await local;
+async function connectDemoOwnKey(lease: Lease, modules: DemoModules, store: LocalStore, origin: string): Promise<Connected> {
   const ownKey = modules.ownKey.createDemoOwnKey({ origin, deps: appDeps(store) });
   holdOwnKey(lease, ownKey);
   const custody = ownKey.custody(keychainCustody(keyStore));
@@ -238,6 +254,7 @@ async function connectDemoOwnKey(lease: Lease, modules: DemoModules, origin: str
     custody,
     (identity, group) => ownKey.openGroup(identity, group),
     (key) => ({ startBound: modules.startGroup.startBinds(record), startOwnKey: record === null || record.founder === key }),
+    ownKey.follow,
   );
   // Row 641: Start a group, before a Group is saved (and to finish a start whose Group is saved but whose last step
   // is not). Not for a problem stage.
@@ -254,19 +271,26 @@ async function connectDemoOwnKey(lease: Lease, modules: DemoModules, origin: str
   return { ...connected, startGroup };
 }
 
+/** A saved Group, or a join past its key: what makes the own-key choice safe to restore. */
+function hasJoinRecord(store: LocalStore): boolean {
+  const step = store.ceremony(JOINER_CEREMONY_ID)?.step ?? null;
+  return store.group() !== null || (step !== null && step !== "key_ready");
+}
+
 async function connect(lease: Lease, origin: string, role: string): Promise<Connected> {
-  if (!demo) return connectOwn(lease);
-  const choice = demo.identities.demoChoice(role);
-  if (choice === demo.identities.DEMO_OWN_KEY) return connectDemoOwnKey(lease, demo, origin);
-  const demoRole = choice;
-  const manifest = await demo.manifest.fetchDemoEndpoints(origin);
-  const identity = await demo.identities.loadDemoIdentity(origin, demoRole);
-  // A failed open is not kept, so Reconnect opens the file again (no restart needed).
-  local ??= forgetOnReject(openExpoLocalStore(), (failed) => {
-    if (local === failed) local = null;
-  });
-  const store = await local;
-  const app = await lease.open(() => openAppSession(appDeps(store), { identity, routes: routesOf(manifest, demo.manifest.isTreehouseRouteProduct) }));
+  if (!demo || !kept) return connectOwn(lease);
+  const store = await openLocal();
+  return kept.connect({ lease, store, origin, role, joinRecord: hasJoinRecord(store) }, (choice) =>
+    choice === demo.identities.DEMO_OWN_KEY ? connectDemoOwnKey(lease, demo, store, origin) : connectDemoRole(lease, demo, store, origin, choice),
+  );
+}
+
+/** Demo only: a public demo identity over the relay the manifest at `origin` names. */
+async function connectDemoRole(lease: Lease, modules: DemoModules, store: LocalStore, origin: string, role: import("./demo/identities").DemoRole): Promise<Connected> {
+  const manifest = await modules.manifest.fetchDemoEndpoints(origin);
+  const identity = await modules.identities.loadDemoIdentity(origin, role);
+  const routes = routesOf(manifest, modules.manifest.isTreehouseRouteProduct);
+  const app = await lease.open(() => openAppSession(appDeps(store), { identity, routes }));
   return {
     identity,
     app,
@@ -275,23 +299,32 @@ async function connect(lease: Lease, origin: string, role: string): Promise<Conn
     // The demo roles share one LocalStore: the saga reads only the ceremonies of the Space and key it holds now,
     // and the People tab and the Invite screen show them only to a key that can invite.
     openAdmin: adminOpener(store),
-    detail: `Mode: ${manifest.mode} · Routes: ${routesOf(manifest, demo.manifest.isTreehouseRouteProduct).length}${__DEV__ ? ` · store ${app.epoch}` : ""}`,
+    detail: `Mode: ${manifest.mode} · Routes: ${routes.length}${__DEV__ ? ` · store ${app.epoch}` : ""}`,
   };
 }
 
 export const bootstrap: Bootstrap = {
-  demo: demo
+  demo: demo && kept
     ? (() => {
         const start = initialOrigin(demo);
         return {
           initialOrigin: start.origin,
           initialError: start.error,
-          defaultRole: demo.identities.DEMO_ROLES[0],
-          Bar: demoBarSlot(demo),
+          // Empty: the first connect restores the kept choice (row 645).
+          defaultRole: "",
+          // The tabs hold the demo bar, whose address field corrects a public role that cannot connect.
+          stageOf: (role) => (kept.choiceOf(role) === demo.identities.DEMO_OWN_KEY ? null : "group"),
+          Bar: demoBarSlot(demo, kept),
           // The demo relay is open in every demo choice, so the Safety card says so too.
           safetyNote: `${demo.identities.DEMO_KEYS_PUBLIC} ${demo.copy.DEMO_RELAY_OPEN}`,
           // Row 625: the Relay card's relay-loss section (demo builds only).
           RelayCopy: demo.relayCopy.RelayCopyCard,
+          // Row 675: the own-key join screen's status, Reconnect and way back.
+          JoinStatus: demo.joinStatus.joinStatusSlot({
+            subscribe: subscribeOwnKey,
+            stopped: () => currentOwnKey?.joinStopped() ?? false,
+            line: () => ownKeyLine(demo),
+          }),
         };
       })()
     : null,

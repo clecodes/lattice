@@ -45,6 +45,14 @@ export interface RelayCopySlotProps {
   addresses: readonly string[];
 }
 
+/** Row 675: the join screen's demo slot, structurally (src/demo/JoinStatus.tsx). */
+export interface JoinStatusSlotProps {
+  /** The screen already offers a way to connect again. */
+  hasReconnect: boolean;
+  onReconnect(): void;
+  onRole(role: string): void;
+}
+
 export interface Bootstrap {
   /** Null in a release build without EXPO_PUBLIC_TREEHOUSE_DEMO=1. */
   demo: {
@@ -52,11 +60,15 @@ export interface Bootstrap {
     /** Why the dev pointer was refused (never replaced by the public relay), or null. */
     initialError: string | null;
     defaultRole: string;
+    /** The stage `role` is shown at while it connects, also when that fails; null keeps the one before. */
+    stageOf(role: string): LaunchStage | null;
     Bar: ComponentType<DemoBarSlotProps>;
     /** The Safety card's demo line (04: the demo keys are public), from the demo fence. */
     safetyNote: string;
     /** Row 625: the Relay card's demo section, or absent. */
     RelayCopy?: ComponentType<RelayCopySlotProps>;
+    /** Row 675: the join screen's demo status and actions, or absent. */
+    JoinStatus?: ComponentType<JoinStatusSlotProps>;
   } | null;
   /** Registers everything it creates with `lease`, which closes it (03, One owner, one lease). */
   connect(lease: Lease, origin: string, role: string): Promise<Connected>;
@@ -72,6 +84,7 @@ export interface DemoControls {
   Bar: ComponentType<DemoBarSlotProps>;
   safetyNote: string;
   RelayCopy?: ComponentType<RelayCopySlotProps>;
+  JoinStatus?: ComponentType<JoinStatusSlotProps>;
 }
 
 export interface SessionContextValue {
@@ -144,7 +157,7 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
   const [originDraft, setOriginDraft] = useState(boot.demo?.initialOrigin ?? "");
   const [role, setRole] = useState(boot.demo?.defaultRole ?? "");
   useEffect(() => {
-    if (initialError === null) void owner.connect((held) => boot.connect(held, origin, role));
+    if (initialError === null) void owner.connect((held) => boot.connect(held, origin, role), boot.demo?.stageOf(role) ?? null);
   }, [owner, boot, initialError, origin, role, attempt]);
 
   useEffect(() => () => void owner.end().catch(() => undefined), [owner]);
@@ -229,6 +242,7 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
             Bar: boot.demo.Bar,
             safetyNote: boot.demo.safetyNote,
             ...(boot.demo.RelayCopy ? { RelayCopy: boot.demo.RelayCopy } : {}),
+            ...(boot.demo.JoinStatus ? { JoinStatus: boot.demo.JoinStatus } : {}),
           }
         : null,
     [boot, origin, role, originDraft],

@@ -27,8 +27,20 @@ export type DemoOwnKeyStatus =
   | "failed"
   | "no_key";
 
-/** One line for the demo bar. */
-export function ownKeyStatusLine(status: DemoOwnKeyStatus, state: Pick<DemoAdmissionState, "expiresAtMs">, now: number = Date.now()): string {
+/** Row 675: the statuses under which the own join does not move by itself, so the join screen offers Reconnect. */
+export function ownKeyStopped(status: DemoOwnKeyStatus): boolean {
+  return status === "reconnect_needed" || status === "refused" || status === "failed" || status === "no_demo_access" || status === "key_in_use";
+}
+
+/** Row 675: the join screen's demo actions. */
+export const JOIN_STATUS_COPY = { reconnect: "Reconnect", publicIdentity: "Use a public demo identity" } as const;
+
+/** One line for the demo bar and the join screen. */
+export function ownKeyStatusLine(
+  status: DemoOwnKeyStatus,
+  state: Pick<DemoAdmissionState, "expiresAtMs"> & Partial<Pick<DemoAdmissionState, "budgetLeftBytes">>,
+  now: number = Date.now(),
+): string {
   switch (status) {
     case "not_asked":
       return "This phone's key has not asked the demo relay yet.";
@@ -43,7 +55,7 @@ export function ownKeyStatusLine(status: DemoOwnKeyStatus, state: Pick<DemoAdmis
         return "This phone's key's time on the demo relay is up. It asks again when the relay turns it away.";
       const hours = state.expiresAtMs === null ? 0 : Math.round((state.expiresAtMs - now) / 3_600_000);
       const span = hours >= 2 ? `about ${hours} more hours` : hours === 1 ? "about 1 more hour" : "less than an hour more";
-      return `This phone's key can connect to the demo relay for ${span}. That is not the same as being in a group: you still need an invitation to post.`;
+      return `This phone's key can connect to the demo relay for ${span}. That is not the same as being in a group: you still need an invitation to post.${shareLeft(state.budgetLeftBytes)}`;
     }
     case "reconnecting":
       return "The demo relay restarted and no longer knows this phone. Reconnecting.";
@@ -64,6 +76,16 @@ export function ownKeyStatusLine(status: DemoOwnKeyStatus, state: Pick<DemoAdmis
     case "no_key":
       return "This phone has no key yet. Create one to connect to the demo relay.";
   }
+}
+
+/**
+ * Row 645: the share left in the relay's last admit answer, a snapshot. No total: a relay may be configured with a
+ * smaller one and the answer does not carry it.
+ */
+function shareLeft(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined) return "";
+  const amount = bytes < 1024 ? "Less than 1 KiB" : `About ${Math.floor(bytes / 1024)} KiB`;
+  return ` ${amount} of this key's share was left when this phone last asked; Reconnect asks again.`;
 }
 
 // ---- Row 625: the relay lost its copy (demo builds only) ------------------------------------------------------

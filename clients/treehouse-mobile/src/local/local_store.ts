@@ -24,9 +24,14 @@ export interface Settings {
    * (rows 666, 635). Device-local, never part of a signed op.
    */
   replicaStoreEpochs: Readonly<Record<string, number>>;
+  /**
+   * Demo builds only (row 645): the demo bar's last choice and the demo origin it was made on. Shape unchecked
+   * here; the demo decides what it restores.
+   */
+  demoChoice: Readonly<{ choice?: string; origin?: string }>;
 }
 
-export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({ syncEnabled: true, replicaStoreEpochs: Object.freeze({}) });
+export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({ syncEnabled: true, replicaStoreEpochs: Object.freeze({}), demoChoice: Object.freeze({}) });
 
 export type LocalKind = "petname" | "draft" | "read" | "setting" | "ceremony" | "group" | "provision";
 

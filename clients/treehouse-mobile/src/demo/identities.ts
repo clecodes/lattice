@@ -29,6 +29,17 @@ export function demoChoice(role: string): DemoChoice {
   return (DEMO_CHOICES as readonly string[]).includes(role) ? (role as DemoChoice) : DEMO_ROLES[0];
 }
 
+/**
+ * Row 645: the choice a launch restores. Only one kept on this same demo origin, and this phone's own key only
+ * with a join record or a Group (onboarding has no demo bar, so there would be no way back); else the first role.
+ */
+export function restoredChoice(kept: Readonly<{ choice?: string; origin?: string }>, origin: string, joinRecord: boolean): DemoChoice {
+  // As the requests read an address: a trailing slash is the same relay.
+  const same = kept.origin?.replace(/\/$/, "") === origin.replace(/\/$/, "");
+  const choice = same ? demoChoice(kept.choice ?? "") : DEMO_ROLES[0];
+  return choice === DEMO_OWN_KEY && !joinRecord ? DEMO_ROLES[0] : choice;
+}
+
 /** Demo bar and Group > Safety notice (04). */
 export const DEMO_KEYS_PUBLIC =
   "Demo identities. Their keys are public, so anyone can post as these identities. Do not use them for anything real.";

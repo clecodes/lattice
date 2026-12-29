@@ -42,11 +42,6 @@ export declare function check(b: Bundle, onDecision?: (name: string, decision: T
         routes: import("../../src").VerifiedTreehouseCatalogRoute[];
     };
     blockedAt: {
-        authorityWitnesses: {
-            frontier: string[];
-            replica: string;
-            opIds: string[];
-        }[];
         reason: "catalog_fork" | "authority_changed" | "control_history_limit";
         bindings: string[];
         catalogs: string[];
@@ -54,13 +49,13 @@ export declare function check(b: Bundle, onDecision?: (name: string, decision: T
         opIds: string[];
         pendingProofIds: string[];
         triggers: import("../../src").TreehouseCatalogOverflowTrigger[];
+        authorityWitnesses: {
+            replica: string;
+            opIds: string[];
+            frontier: string[];
+        }[];
     } | null;
     blockedOver: {
-        authorityWitnesses: {
-            frontier: string[];
-            replica: string;
-            opIds: string[];
-        }[];
         reason: "catalog_fork" | "authority_changed" | "control_history_limit";
         bindings: string[];
         catalogs: string[];
@@ -68,6 +63,11 @@ export declare function check(b: Bundle, onDecision?: (name: string, decision: T
         opIds: string[];
         pendingProofIds: string[];
         triggers: import("../../src").TreehouseCatalogOverflowTrigger[];
+        authorityWitnesses: {
+            replica: string;
+            opIds: string[];
+            frontier: string[];
+        }[];
     } | null;
 }>;
 export {};
