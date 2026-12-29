@@ -1,4 +1,4 @@
-import { encodeTreehouseJoinRequest } from "@treetopdevs/lattice-client";
+import { decodeTreehouseAcceptance, encodeTreehouseJoinRequest } from "@treetopdevs/lattice-client";
 import type { CeremonyRecord, LocalStore, SavedGroup } from "../../local/local_store";
 import { ceremonyRefusal, ok, refuse } from "../outcomes";
 import type { Outcome } from "../outcomes";
@@ -63,6 +63,12 @@ export interface RejoinCeremony {
 
 const same = (a: SavedGroup | null, b: SavedGroup | null) => JSON.stringify(a) === JSON.stringify(b);
 
+/** The saved acceptance is this key's, for this offer's invitation. Throws when it cannot be read. */
+function accepts(saved: CeremonyRecord): boolean {
+  const { replica, invitationId, recipient } = decodeTreehouseAcceptance(saved.acceptance ?? "");
+  return replica === saved.space && invitationId === saved.invitationId && recipient === saved.recipient;
+}
+
 /** This key's confirmed offer for the saved Group, or null; a step or an offer this build does not know is not read. */
 function savedRejoin(local: LocalStore, publicKey: string | null): CeremonyRecord | null {
   const saved = local.ceremony(REJOIN_CEREMONY_ID);
@@ -75,7 +81,7 @@ function savedRejoin(local: LocalStore, publicKey: string | null): CeremonyRecor
       review.space === saved.space &&
       review.invitationId === saved.invitationId &&
       JSON.stringify(review.threads.map((t) => t.replica)) === JSON.stringify(saved.threads) &&
-      (saved.step === "routes_saved" || !!saved.acceptance);
+      (saved.step === "routes_saved" || accepts(saved));
     return whole ? saved : null;
   } catch {
     return null;
@@ -205,12 +211,13 @@ export function createRejoin(ports: RejoinPorts): RejoinCeremony {
     if (!saved) return ok(true);
     const { group } = readOffer(saved.offer!);
     const first = local.ceremony(JOINER_CEREMONY_ID);
-    const adopt = saved.step === "acceptance_shown" && !same(group, local.group());
+    const checked = saved.step === "acceptance_shown";
+    // Each on its own: an earlier take-over may have stopped between the two.
     const failed =
-      (adopt && first?.offer
+      (checked && first?.offer && !same(group, readOffer(first.offer).group)
         ? await write(() => local.saveCeremony(JOINER_CEREMONY_ID, { ...first, offer: saved.offer, invitationId: saved.invitationId, threads: saved.threads, acceptance: saved.acceptance }))
         : null) ??
-      (adopt ? await write(() => local.saveGroup(group)) : null) ??
+      (checked && !same(group, local.group()) ? await write(() => local.saveGroup(group)) : null) ??
       (await write(() => local.saveCeremony(REJOIN_CEREMONY_ID, null)));
     if (failed) return refuse(failed);
     redial = !same(ports.dialed(), local.group());
@@ -258,8 +265,9 @@ export function createRejoin(ports: RejoinPorts): RejoinCeremony {
     }
     if (!reviewed!.ok) return refuse(reviewed!.reason);
     if (saved.step === "acceptance_shown") return ok(false);
-    // Held history alone can answer the review. Only a Space route that works lets the offer's routes be taken over.
-    if (relayAccess(session.read().link, saved.space!) !== "admitted") return refuse("relay_refused");
+    // Held history alone can answer the review. Only a Space route that synced lets the offer's routes be taken over.
+    const { link } = session.read();
+    if (relayAccess(link, saved.space!) !== "admitted" || link.routes.find((r) => r.replica === saved.space)?.syncFailed) return refuse("relay_refused");
     const signed = await session.signAcceptance(saved.invitationId!, saved.threads ?? []);
     // Admitted while custody signed, so not by this invitation.
     if (isMember()) return settle();

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { decodeTreehouseOffer, encodeTreehouseOffer } from "@treetopdevs/lattice-client";
+import { decodeTreehouseOffer, encodeTreehouseAcceptance, encodeTreehouseOffer } from "@treetopdevs/lattice-client";
 import { freshStoreEpoch, openSavedGroup } from "../../src/native/app_session";
 import type { AppSession, AppSessionDeps } from "../../src/native/app_session";
 import { keychainCustody } from "../../src/native/keychain_custody";
@@ -462,15 +462,19 @@ async function alone() {
   const threads = [{ replica: env.group.thread.replica, archived: false }];
   const routes = group.routes.map(({ product: _product, ...r }) => ({ ...r, url: r.url.replace("127.0.0.1", "localhost") }));
   const offer = encodeTreehouseOffer({ space: group.space, invitationId: env.group.space.frames[0]!.id, threads, routes, localRealm: "j-00" } as Parameters<typeof encodeTreehouseOffer>[0]);
+  const signer = poolIdentity(0).signer;
+  const acceptanceOf = async (invitationId: string) => encodeTreehouseAcceptance({ replica: group.space, invitationId, recipient: key, acceptance: Buffer.from(await signer.sign(new Uint8Array(1))).toString("base64") });
+  const acceptance = await acceptanceOf(env.group.space.frames[0]!.id);
   const local = await openMemoryLocalStore();
   await local.saveGroup(group);
   let phase = "removed";
   let told = () => undefined as void;
-  let sign: () => Promise<{ ok: true; value: string }> = async () => ({ ok: true, value: "acceptance" });
+  let sign: () => Promise<{ ok: true; value: string }> = async () => ({ ok: true, value: acceptance });
   let dialed: SavedGroup = group;
   let connection = "live";
+  let syncFailed = false;
   const session = {
-    read: () => ({ status: { phase }, group: null, linkStatus: { syncEnabled: true }, link: { configured: true, routes: [{ replica: group.space, connection }] } }),
+    read: () => ({ status: { phase }, group: null, linkStatus: { syncEnabled: true }, link: { configured: true, routes: [{ replica: group.space, connection, syncFailed }] } }),
     subscribe: (_select: unknown, listener: () => void) => ((told = listener), () => undefined),
     syncNow: async () => ({ ok: true, value: null }),
     reviewInvitation: async () => ({ ok: true, value: {} }),
@@ -484,7 +488,9 @@ async function alone() {
     offer,
     rejoin,
     dial: () => void (dialed = rejoinGroup(local, key)!),
-    connection: (next: string) => void (connection = next),
+    connection: (next: string, failed = false) => void ((connection = next), (syncFailed = failed)),
+    acceptance,
+    acceptanceOf,
     set: (next: string) => ((phase = next), told()),
     signs: (next: typeof sign) => void (sign = next),
   };
@@ -519,7 +525,7 @@ test("admitted while the acceptance is signed: not by this offer, so its routes 
   done(await t.rejoin.reviewOffer(t.offer));
   done(await t.rejoin.confirmOffer());
   t.dial();
-  t.signs(async () => (t.set("member"), { ok: true, value: "acceptance" }));
+  t.signs(async () => (t.set("member"), { ok: true, value: t.acceptance }));
   done(await t.rejoin.check());
   await until("cleared", () => t.local.ceremony(REJOIN_CEREMONY_ID) === null);
   assert.deepEqual(t.local.group(), t.group);
@@ -535,7 +541,7 @@ test("removed again before a queued clean-up runs: the confirmed offer stands", 
     // Admitted and removed again while the check runs: the clean-up it queued finds no member.
     t.set("member");
     t.set("removed");
-    return { ok: true, value: "acceptance" };
+    return { ok: true, value: t.acceptance };
   });
   done(await t.rejoin.check());
   await pause(20);
@@ -558,8 +564,8 @@ test("an invitation held already is not signed for while the offer's own Space r
   done(await t.rejoin.reviewOffer(t.offer));
   done(await t.rejoin.confirmOffer());
   t.dial();
-  for (const connection of ["reconnecting", "connecting", "idle"]) {
-    t.connection(connection);
+  for (const connection of ["reconnecting", "connecting", "idle", "live"]) {
+    t.connection(connection, connection === "live");
     assert.deepEqual(await t.rejoin.check(), { ok: false, reason: "relay_refused" }, connection);
     assert.equal(t.rejoin.state().step, "routes_saved");
   }
@@ -574,12 +580,15 @@ test("a record that does not match its own offer, or has no acceptance, is not a
   done(await t.rejoin.confirmOffer());
   const whole = t.local.ceremony(REJOIN_CEREMONY_ID)!;
   const { threads: _threads, ...noThreads } = whole;
-  for (const broken of [{ ...whole, invitationId: "another" }, { ...whole, threads: [] }, noThreads, { ...whole, step: "acceptance_shown" }]) {
+  const other = await t.acceptanceOf(env.group.space.frames[1]!.id);
+  for (const broken of [{ ...whole, step: "acceptance_shown", acceptance: other }, { ...whole, step: "acceptance_shown", acceptance: "a newer format" }, { ...whole, invitationId: "another" }, { ...whole, threads: [] }, noThreads, { ...whole, step: "acceptance_shown" }]) {
     await t.local.saveCeremony(REJOIN_CEREMONY_ID, broken);
     assert.equal(rejoinGroup(t.local, whole.recipient), null);
   }
-  await t.local.saveCeremony(REJOIN_CEREMONY_ID, whole);
-  assert.ok(rejoinGroup(t.local, whole.recipient));
+  for (const good of [whole, { ...whole, step: "acceptance_shown", acceptance: t.acceptance }]) {
+    await t.local.saveCeremony(REJOIN_CEREMONY_ID, good);
+    assert.ok(rejoinGroup(t.local, whole.recipient));
+  }
 });
 
 test("a phone that has not pulled the Space yet can stop a saved rejoin, and not start another", async () => {
@@ -607,4 +616,21 @@ test("Stop after a take-over that stopped halfway asks for the Group the next la
   assert.notDeepEqual(t.local.group(), rejoinGroup(t.local, poolIdentity(0).pubkey));
   done(await t.rejoin.cancel());
   assert.equal(t.rejoin.state().redial, false, "a launch restores the Group from the finished join");
+});
+
+test("a take-over updates the finished join also when the Group row already names the offer's routes", async () => {
+  const t = await alone();
+  const key = poolIdentity(0).pubkey;
+  const old = encodeTreehouseOffer({ ...decodeTreehouseOffer(t.offer), routes: decodeTreehouseOffer(t.offer).routes.map((r) => ({ ...r, url: r.url!.replace("localhost", "127.0.0.1") })) });
+  await t.local.saveCeremony(JOINER_CEREMONY_ID, { side: "joiner", step: "ready", recipient: key, offer: old, invitationId: "i", threads: [] });
+  done(await t.rejoin.reviewOffer(t.offer));
+  done(await t.rejoin.confirmOffer());
+  t.dial();
+  await t.local.saveGroup(rejoinGroup(t.local, key));
+  done(await t.rejoin.check());
+  assert.equal(t.rejoin.state().step, "acceptance_shown");
+  t.set("member");
+  await until("cleared", () => t.local.ceremony(REJOIN_CEREMONY_ID) === null);
+  const finished = t.local.ceremony(JOINER_CEREMONY_ID)!;
+  assert.deepEqual([finished.step, finished.offer], ["ready", t.offer]);
 });
