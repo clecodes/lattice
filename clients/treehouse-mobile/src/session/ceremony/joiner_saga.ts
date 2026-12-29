@@ -130,7 +130,7 @@ export const ADMISSION_LOST: ReadonlySet<CeremonyRefusal> = new Set<CeremonyRefu
 const origins = (urls: readonly string[]) => [...new Set(urls.map((u) => /^[a-z][a-z0-9+.-]*:\/\/[^/?#]+/i.exec(u)?.[0] ?? u))];
 
 /** Decode, validate the realm and the routes: the Group this offer would save, or a refusal. */
-function readOffer(text: string): { review: OfferReview; group: SavedGroup } {
+export function readOffer(text: string): { review: OfferReview; group: SavedGroup } {
   const offer = decodeTreehouseOffer(text);
   const localRealm = validateJoinerRealm(offer.localRealm);
   const threads = offer.threads.map((t) => t.replica);
@@ -143,6 +143,20 @@ function readOffer(text: string): { review: OfferReview; group: SavedGroup } {
       routes: routes.map((r) => ({ ...r, product: r.replica === offer.space ? "Treehouse.Space" : "Treehouse.Thread" })),
     },
   };
+}
+
+/** One sync a join step asked for: null once the relay answered for the Space. */
+export async function syncToJoin(s: TreehouseSession, space: string | null): Promise<CeremonyRefusal | null> {
+  // Sync is a device setting, and one left off (by an earlier Group on this phone) makes syncNow report the idle
+  // state without dialing. Joining needs the relay and this screen has no sync switch, so a check here turns
+  // sync back on: Retry and Sync now are the person asking for it.
+  if (!s.read().linkStatus.syncEnabled) {
+    const on = await s.goOnline();
+    if (!on.ok) return on.reason === "link_failed" ? "relay_refused" : ceremonyRefusal(on.reason);
+  }
+  const synced = await s.syncNow();
+  if (!synced.ok) return synced.reason === "link_failed" ? "relay_refused" : ceremonyRefusal(synced.reason);
+  return relayAccess(s.read().link, space) === "no_relay_access" ? "relay_refused" : null;
 }
 
 /** The saved steps a Group may be left at: confirmed, and not yet admitted. */
@@ -330,20 +344,10 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     return ok(session);
   }
 
-  async function sync(s: TreehouseSession): Promise<CeremonyRefusal | null> {
-    // Sync is a device setting, and one left off (by an earlier Group on this phone) makes syncNow report the idle
-    // state without dialing. Joining needs the relay and this screen has no sync switch, so a check here turns
-    // sync back on: Retry and Sync now are the person asking for it.
-    if (!s.read().linkStatus.syncEnabled) {
-      const on = await s.goOnline();
-      if (!on.ok) return on.reason === "link_failed" ? "relay_refused" : ceremonyRefusal(on.reason);
-    }
-    const synced = await s.syncNow();
-    if (!synced.ok) return synced.reason === "link_failed" ? "relay_refused" : ceremonyRefusal(synced.reason);
-    const space = record()?.offer ? readOffer(record()!.offer!).group.space : null;
-    if (relayAccess(s.read().link, space) === "no_relay_access") return "relay_refused";
-    return null;
-  }
+  const sync = async (s: TreehouseSession): Promise<CeremonyRefusal | null> => {
+    const offer = record()?.offer;
+    return syncToJoin(s, offer ? readOffer(offer).group.space : null);
+  };
 
   const offerScope = () => {
     const saved = record()!;

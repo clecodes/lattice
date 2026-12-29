@@ -11,6 +11,7 @@ import type { Connected, Lease } from "../native/session_owner";
 import type { TreehouseSession } from "../session/session";
 import type { AdminCeremony } from "../session/ceremony/admin_saga";
 import type { JoinerCeremony } from "../session/ceremony/joiner_saga";
+import type { RejoinCeremony } from "../session/ceremony/rejoin";
 import { runExportHeld } from "./export_held";
 import type { LaunchStage } from "./onboarding_view";
 import type { StartGroupPort } from "./start_group_view";
@@ -115,6 +116,8 @@ export interface SessionContextValue {
   stage: LaunchStage | null;
   /** The join ceremony without the demo and in the demo's own-key choice (row 632); null for the demo's public roles. */
   joiner: JoinerCeremony | null;
+  /** Joining the saved Group again after a removal (row 636); null while connecting and where there is no join. */
+  rejoin: RejoinCeremony | null;
   /** The admin's Invite ceremony over the current app session (M2.4); null with no session. */
   admin: AdminCeremony | null;
   /** Rerun connect: the problem card's Retry, after the key store did not answer. */
@@ -147,7 +150,7 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
   const [owner] = useState(() =>
     createSessionOwner({ stage: boot.demo ? "group" : null, error: initialError, describe, opened: () => lifecycleRef.current?.reconcile() }),
   );
-  const { lease, app, identity, detail, error, notice, resyncing, stage, joiner, admin, startGroup, ...now } = useSyncExternalStore(owner.subscribe, owner.snapshot);
+  const { lease, app, identity, detail, error, notice, resyncing, stage, joiner, rejoin, admin, startGroup, ...now } = useSyncExternalStore(owner.subscribe, owner.snapshot);
   // A refused dev pointer connects to nothing.
   const loading = now.loading && initialError === null;
   const setError = owner.setError;
@@ -215,6 +218,19 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
     setAttempt((n) => n + 1);
   }, [setError]);
 
+  // Row 636: a confirmed or cancelled rejoin whose routes the session does not dial connects once more.
+  useEffect(() => {
+    if (!rejoin) return;
+    let asked = false;
+    const follow = () => {
+      if (asked || !rejoin.state().redial) return;
+      asked = true;
+      retry();
+    };
+    follow();
+    return rejoin.subscribe(follow);
+  }, [rejoin, retry]);
+
   const keyCreated = owner.keyCreated;
   const finishJoin = owner.finishJoin;
 
@@ -266,13 +282,14 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
       demo,
       stage,
       joiner,
+      rejoin,
       admin,
       retry,
       keyCreated,
       finishJoin,
       startGroup,
     }),
-    [lease, setError, app, identity, detail, loading, error, notice, displayName, exportHeld, confirmResync, resyncing, demo, stage, joiner, admin, retry, keyCreated, finishJoin, startGroup],
+    [lease, setError, app, identity, detail, loading, error, notice, displayName, exportHeld, confirmResync, resyncing, demo, stage, joiner, rejoin, admin, retry, keyCreated, finishJoin, startGroup],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
