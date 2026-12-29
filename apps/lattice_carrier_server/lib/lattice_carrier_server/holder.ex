@@ -1038,21 +1038,13 @@ defmodule LatticeCarrierServer.Holder do
     end
   end
 
-  # Nothing to write, but the answer still says the served log is durable. One
-  # full comparison after a write settles that; later answers only check that the
-  # file is the one compared, so repeated duplicates stay cheap. The stamp is read
-  # before the comparison, so a change after it is seen by the next answer.
+  # Nothing to write, but on a holder that relays the answer still says the served
+  # log is durable. A read-only holder never compared its file with canonical
+  # bytes, so it answers from what it serves.
   defp persist_relay(log, report, %{log: log, source: {:path, path}} = state) do
-    stamp = disk_stamp(path)
-
-    if stamp != nil and stamp == state.disk_stamp do
-      {:reply, {:ok, report}, state}
-    else
-      case bounded_persistence(fn -> disk_matches(path, log) end, path, write_context(state)) do
-        :ok -> {:reply, {:ok, report}, %{state | disk_stamp: stamp}}
-        {:error, reason, disposition} -> persistence_refusal(reason, disposition, log, state)
-      end
-    end
+    if relay_enabled?(state),
+      do: acknowledge_present(path, report, state),
+      else: {:reply, {:ok, report}, state}
   end
 
   defp persist_relay(log, report, %{log: log} = state) do
@@ -1069,6 +1061,39 @@ defmodule LatticeCarrierServer.Holder do
 
       {:error, reason} ->
         persistence_refusal(reason, :ambiguous, log, state)
+    end
+  end
+
+  # One full comparison after a write settles it; later answers only check that
+  # the file is the one compared, so repeated duplicates stay cheap. The stamp is
+  # read before the comparison, so a change after it is seen by the next answer.
+  # Both reads run in the bounded worker: a stalled volume cannot hold the holder.
+  defp acknowledge_present(path, report, %{log: log, disk_stamp: proven} = state) do
+    holder = self()
+    ref = make_ref()
+
+    check = fn ->
+      stamp = disk_stamp(path)
+
+      with :ok <- if(stamp != nil and stamp == proven, do: :ok, else: disk_matches(path, log)) do
+        send(holder, {ref, stamp})
+        :ok
+      end
+    end
+
+    # The worker sends the stamp before its result, so it is already here.
+    result = bounded_persistence(check, path, write_context(state))
+
+    stamp =
+      receive do
+        {^ref, stamp} -> stamp
+      after
+        0 -> nil
+      end
+
+    case result do
+      :ok -> {:reply, {:ok, report}, %{state | disk_stamp: stamp}}
+      {:error, reason, disposition} -> persistence_refusal(reason, disposition, log, state)
     end
   end
 
