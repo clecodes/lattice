@@ -506,7 +506,6 @@ defmodule LatticeCarrierServer.DemoSlots do
             # slot => its running instance supervisor
             pids: %{},
             timer: nil,
-            clock_offset: System.time_offset(),
             # slot => when a failed end may be tried again (monotonic ms)
             retry_at: %{},
             tokens: parsed.limits.claims_per_hour * 1.0,
@@ -517,10 +516,8 @@ defmodule LatticeCarrierServer.DemoSlots do
             durability: durability
           })
 
-        state = state |> stamp_claims(unix_now(state)) |> end_slots()
-        # An ended slot whose files could not be cleared is not started again.
-        live = for {_n, c} = entry <- state.claims, ends_at(c, state) > unix_now(state), do: entry
-        {:ok, live |> Enum.sort() |> Enum.reduce(state, &restore_slot/2) |> arm()}
+        state = state |> start_leases() |> end_slots()
+        {:ok, state.claims |> Enum.sort() |> Enum.reduce(state, &restore_slot/2) |> arm()}
       else
         {:error, reason} -> {:stop, {:demo_slots_refused, reason}}
       end
@@ -771,22 +768,34 @@ defmodule LatticeCarrierServer.DemoSlots do
     defp decode_claimed_at({:ok, at}) when is_integer(at) and at >= 0, do: {:ok, at}
     defp decode_claimed_at({:ok, _other}), do: :error
 
-    # Unix seconds from the OS clock as the owner read it at start, counted on
-    # with the monotonic clock: the VM follows OS clock steps (multi_time_warp),
-    # and a step must not end, or prolong, a slot of a running relay. A boot
-    # trusts the OS clock: one that is far ahead ends every slot.
-    defp unix_now(%{clock_offset: offset}),
-      do: System.convert_time_unit(System.monotonic_time() + offset, :native, :second)
-
+    # claims.json keeps the claim time by the system clock; a running owner counts
+    # each lease down on the monotonic clock, so a step of the system clock ends
+    # or prolongs nothing until the next boot reads the claim times again.
+    #
     # A claim without a time, or dated in the future by a clock that was wrong,
     # starts its lease at this boot. A failed write is only logged: the time is
     # held in memory and goes out with the next claims commit.
-    defp stamp_claims(state, now) do
-      claims =
-        Map.new(state.claims, fn {n, c} -> {n, %{c | claimed_at: min(c.claimed_at, now)}} end)
+    defp start_leases(state) do
+      now = System.system_time(:second)
 
-      if claims == state.claims, do: state, else: commit_claims(state, claims, "claim times")
+      claims =
+        Map.new(state.claims, fn {n, c} ->
+          at = min(c.claimed_at, now)
+
+          {n,
+           Map.merge(c, %{claimed_at: at, deadline: deadline(at + state.limits.lease_s - now)})}
+        end)
+
+      stamped? = Enum.any?(claims, fn {n, c} -> c.claimed_at != state.claims[n].claimed_at end)
+
+      if stamped?,
+        do: commit_claims(state, claims, "claim times"),
+        else: %{state | claims: claims}
     end
+
+    defp deadline(seconds_left), do: DemoAdmission.now() + seconds_left * 1_000
+
+    defp due?(claim), do: claim.deadline <= DemoAdmission.now()
 
     # The claims as they are now in memory, written. An unsynced rename may be
     # lost by a host crash; the owner is then fenced as for a fresh claim.
@@ -820,9 +829,7 @@ defmodule LatticeCarrierServer.DemoSlots do
     # and is left alone for a minute so requests cannot make the owner wait on it
     # again and again.
     defp end_slots(state) do
-      now = unix_now(state)
-
-      case for {n, claim} <- state.claims, ends_at(claim, state) <= now, retry?(n, state), do: n do
+      case for {n, claim} <- state.claims, due?(claim), retry?(n, state), do: n do
         [] ->
           state
 
@@ -916,7 +923,7 @@ defmodule LatticeCarrierServer.DemoSlots do
     defp wait_ms({n, claim}, state) do
       now = DemoAdmission.now()
       retry = Map.get(state.retry_at, n, now) - now
-      Enum.max([(ends_at(claim, state) - unix_now(state)) * 1_000, retry, 0])
+      Enum.max([claim.deadline - now, retry, 0])
     end
 
     # An owner restart under the slots supervisor finds the previous owner's
@@ -952,13 +959,19 @@ defmodule LatticeCarrierServer.DemoSlots do
     end
 
     defp restore_slot({n, claim}, state) do
-      case start_slot(n, claim, state, :restart) do
-        {:ok, pub, pid} ->
-          running(state, n, pub, pid)
+      # Judged here, not before the loop: restoring earlier slots takes time. An
+      # ended slot whose files could not be cleared is not started again either.
+      if due?(claim) do
+        state
+      else
+        case start_slot(n, claim, state, :restart) do
+          {:ok, pub, pid} ->
+            running(state, n, pub, pid)
 
-        {:error, reason} ->
-          down(n, reason)
-          state
+          {:error, reason} ->
+            down(n, reason)
+            state
+        end
       end
     end
 
@@ -1102,7 +1115,7 @@ defmodule LatticeCarrierServer.DemoSlots do
       claim = Map.get(state.claims, n)
 
       cond do
-        claim == nil or ends_at(claim, state) <= unix_now(state) -> :ended
+        claim == nil or due?(claim) -> :ended
         not is_map_key(state.pubs, n) -> :unavailable
         state.pubs[n] == peer -> {:open, ends_at(claim, state)}
         true -> :ended
@@ -1133,7 +1146,13 @@ defmodule LatticeCarrierServer.DemoSlots do
 
         true ->
           claim = %{replica: replica, root: root, product: product, source: source}
-          fresh(Map.put(claim, :claimed_at, unix_now(state)), state)
+
+          lease = %{
+            claimed_at: System.system_time(:second),
+            deadline: deadline(state.limits.lease_s)
+          }
+
+          fresh(Map.merge(claim, lease), state)
       end
     end
 

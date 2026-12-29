@@ -1163,18 +1163,18 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       await(fn -> stored_claims(slots_dir) == [] end)
     end
 
-    test "the lease runs on the clock read at boot, not on later steps of the system clock",
+    test "a step of the system clock does not end a running slot",
          %{manifest: manifest, slots_dir: slots_dir} do
       boot!(manifest, admission_config(), slots_config(slots_dir))
       a = disposable()
       assert {200, _, _} = post_admit(a.pub)
-
-      # An offset that differs from the VM's is what a step after boot leaves.
-      behind = System.convert_time_unit(1_000_000, :second, :native)
-      :sys.replace_state(DemoSlots.Owner, &%{&1 | clock_offset: &1.clock_offset - behind})
       assert {200, reply, _} = post_claim(space_genesis(a).genesis)
-      expected = System.system_time(:second) - 1_000_000 + 604_800
-      assert_in_delta reply["ends_at"], expected, 60
+
+      # What a clock stepped eight days ahead looks like: the claim time is long past.
+      :sys.replace_state(DemoSlots.Owner, fn state ->
+        update_in(state.claims[1].claimed_at, &(&1 - 8 * 86_400))
+      end)
+
       send(DemoSlots.Owner, :end_slots)
       assert DemoSlots.status() == {1, 16}
       assert {200, %{"state" => "open"}, _} = get_lease(1, reply["peer_pubkey"])
@@ -1343,7 +1343,13 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       # A read-only slot directory makes the deletion fail with the files intact.
       File.chmod!(Path.dirname(path), 0o500)
       on_exit(fn -> File.chmod(Path.dirname(path), 0o700) end)
-      boot!(manifest, admission_config(), config)
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn -> boot!(manifest, admission_config(), config) end)
+
+      assert log =~ "demo slot 01 not cleared"
+      # Not even tried: a restore that failed would say so.
+      refute log =~ "DEMO_SLOT_DOWN"
       assert DemoSlots.status() == {1, 16}
       assert File.exists?(path)
       assert GenServer.whereis(Holder.via({:demo_slot, 1})) == nil
@@ -2332,7 +2338,7 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
   # Makes a running slot due, as if it had been claimed a full lease ago.
   defp age_running!(n) do
     :sys.replace_state(DemoSlots.Owner, fn state ->
-      update_in(state.claims[n].claimed_at, &(&1 - state.limits.lease_s))
+      put_in(state.claims[n].deadline, DemoAdmission.now())
     end)
   end
 
