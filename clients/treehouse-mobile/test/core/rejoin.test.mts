@@ -9,9 +9,11 @@ import type { AppSession, AppSessionDeps } from "../../src/native/app_session";
 import { keychainCustody } from "../../src/native/keychain_custody";
 import { createSessionOwner } from "../../src/native/session_owner";
 import type { Lease } from "../../src/native/session_owner";
+import { openMemoryLocalStore } from "../../src/local/local_store";
 import type { SavedGroup } from "../../src/local/local_store";
+import type { TreehouseSession } from "../../src/session/session";
 import { createJoinerCeremony } from "../../src/session/ceremony/joiner_saga";
-import { createRejoin, openForRejoin } from "../../src/session/ceremony/rejoin";
+import { createRejoin, openForRejoin, rejoinGroup } from "../../src/session/ceremony/rejoin";
 import { JOINER_CEREMONY_ID, REJOIN_CEREMONY_ID } from "../../src/session/ceremony/types";
 import { launchStage } from "../../src/ui/onboarding_view";
 import { faultyKeys, faultyLocal, FaultPlan, launchAdmin, observeRelay, pause, PhoneDisks, poolIdentity, poolRealm, slotSeed, startCeremonyEnv } from "../support/ceremony_harness";
@@ -286,7 +288,10 @@ test("a crash at each write of a rejoin is picked up by the next launch", { time
   let now: Launched = app;
   try {
     for (const mode of ["before", "after"] as const) {
-      const offer = await offerFor(phone, now.rejoin.state().request!, mode === "before" ? "localhost" : undefined);
+      // Each round names the address the saved Group does not, so its routes are taken over at the end.
+      const [from, to] = mode === "before" ? ["127.0.0.1", "localhost"] : ["localhost", "127.0.0.1"];
+      const host = () => new URL(saved(now).group!.routes[0]!.url).hostname;
+      const offer = await offerFor(phone, now.rejoin.state().request!, to);
       for (const tag of ["routes_saved", "acceptance_shown"]) {
         await now.close();
         now = await launch(phone, new FaultPlan({ tag, mode }));
@@ -301,6 +306,7 @@ test("a crash at each write of a rejoin is picked up by the next launch", { time
         assert.equal(now.owner.snapshot().stage, "group", `${mode} ${tag}`);
         assert.equal(saved(now).finished!.step, "ready");
         assert.equal(saved(now).rejoin === null, tag === "routes_saved" && mode === "before");
+        assert.equal(host(), from);
       }
       if (now.rejoin.state().step === "request") {
         done(await now.rejoin.reviewOffer(offer));
@@ -311,10 +317,11 @@ test("a crash at each write of a rejoin is picked up by the next launch", { time
       const { acceptance } = now.rejoin.state();
       await now.close();
       await admit(phone, acceptance!);
-      // The writes that end it: the finished join and the Group take the routes (first round only), then the delete.
-      for (const tag of mode === "before" ? ["ready", "group", "deleted"] : ["deleted"]) {
+      // The writes that end it: the finished join and the Group take the routes first, then the delete.
+      for (const tag of ["ready", "group", "deleted"]) {
         now = await launch(phone, new FaultPlan({ tag, mode }));
-        await until(`crash ${mode} ${tag}`, async () => (await now.rejoin.check(), now.fault.tripped));
+        // Once a write has landed the next launch has nothing left to write under that tag, or restores it itself.
+        await until(`crash ${mode} ${tag}`, async () => (await now.rejoin?.check(), now.fault.tripped || saved(now).rejoin === null));
         await now.close();
       }
       now = await launch(phone);
@@ -322,7 +329,8 @@ test("a crash at each write of a rejoin is picked up by the next launch", { time
       assert.equal(now.session.read().status.phase, "member");
       assert.equal(now.rejoin.state().offered, false);
       assert.equal(saved(now).finished!.step, "ready");
-      assert.ok(saved(now).group!.routes[0]!.url.includes("localhost") || mode === "after");
+      assert.equal(host(), to);
+      assert.equal(now.opens.at(-1), to);
       if (mode === "before") await remove(phone, now);
     }
   } finally {
@@ -331,20 +339,21 @@ test("a crash at each write of a rejoin is picked up by the next launch", { time
 });
 
 test("membership wins over a record left on disk, and an unchecked offer's routes are never adopted", { timeout: 120_000 }, async () => {
-  const { phone, app } = await removedMember();
+  const { phone, app, firstOffer } = await removedMember();
   let now = app;
   try {
     const group = app.local.group();
-    // Two offers: this phone confirms the first (other routes), then is admitted with a record still unchecked.
+    // Admitted by one invitation, with a record on disk for another, unchecked, that names other routes.
     const offer = await offerFor(phone, app.rejoin.state().request!);
     done(await app.rejoin.reviewOffer(offer));
     done(await app.rejoin.confirmOffer());
     const record = saved(app).rejoin!;
     await admit(phone, record.acceptance!);
     await until("settled", async () => (await app.rejoin.check()).ok && saved(app).rejoin === null);
-    const decoded = decodeTreehouseOffer(offer);
+    const decoded = decodeTreehouseOffer(firstOffer);
+    assert.notEqual(decoded.invitationId, record.invitationId);
     const elsewhere = encodeTreehouseOffer({ ...decoded, routes: decoded.routes.map((r) => ({ ...r, url: r.url!.replace("127.0.0.1", "localhost") })) });
-    await app.local.saveCeremony(REJOIN_CEREMONY_ID, { ...record, step: "routes_saved", offer: elsewhere });
+    await app.local.saveCeremony(REJOIN_CEREMONY_ID, { ...record, step: "routes_saved", invitationId: decoded.invitationId, offer: elsewhere });
     await app.close();
     now = await launch(phone);
     assert.equal(now.rejoin.state().offered, false, "never offered, before the delete too");
@@ -391,7 +400,13 @@ test("routes that cannot open leave the Group readable, and the rejoin can be st
     now = await launch(phone, new FaultPlan(), { refuseRoutes: "localhost" });
     assert.equal(now.opens.at(-1), "127.0.0.1");
     assert.ok(now.session.read().group);
+    await until("it says so", () => now.rejoin.state().refusal === "invalid_route");
     assert.equal(now.rejoin.state().redial, false, "it does not connect in a loop");
+    assert.equal(now.rejoin.state().step, "routes_saved", "the invitation is on the saved relay, and is not signed for over it");
+    done(await now.rejoin.check());
+    assert.equal(now.rejoin.state().redial, true, "Try again connects again");
+    await now.connect();
+    assert.equal(now.opens.at(-1), "127.0.0.1");
     done(await now.rejoin.cancel());
     assert.equal(now.rejoin.state().redial, false);
     assert.deepEqual(saved(now), start);
@@ -435,4 +450,104 @@ test("a revoked invitation and another Group's offer are refused before anything
   } finally {
     await app.close();
   }
+});
+
+/** The ceremony alone over a memory store and a session whose phase the test sets. */
+async function alone() {
+  const key = poolIdentity(0).pubkey;
+  const group: SavedGroup = {
+    localRealm: "j-00",
+    space: env.group.space.replica,
+    routes: env.routes.map(({ replica, url, expectedPeerRealm, expectedPeerPubkey, product }) => ({ replica, url, expectedPeerRealm, expectedPeerPubkey, product })),
+  };
+  const threads = [{ replica: env.group.thread.replica, archived: false }];
+  const routes = group.routes.map(({ product: _product, ...r }) => ({ ...r, url: r.url.replace("127.0.0.1", "localhost") }));
+  const offer = encodeTreehouseOffer({ space: group.space, invitationId: env.group.space.frames[0]!.id, threads, routes, localRealm: "j-00" } as Parameters<typeof encodeTreehouseOffer>[0]);
+  const local = await openMemoryLocalStore();
+  await local.saveGroup(group);
+  let phase = "removed";
+  let told = () => undefined as void;
+  let sign: () => Promise<{ ok: true; value: string }> = async () => ({ ok: true, value: "acceptance" });
+  let dialed: SavedGroup = group;
+  const session = {
+    read: () => ({ status: { phase }, group: null, linkStatus: { syncEnabled: true }, link: { configured: true, routes: [] } }),
+    subscribe: (_select: unknown, listener: () => void) => ((told = listener), () => undefined),
+    syncNow: async () => ({ ok: true, value: null }),
+    reviewInvitation: async () => ({ ok: true, value: {} }),
+    signAcceptance: () => sign(),
+  } as unknown as TreehouseSession;
+  const rejoin = createRejoin({ local, publicKey: () => key, groupSession: () => session, dialed: () => dialed });
+  rejoin.refresh();
+  return {
+    local,
+    group,
+    offer,
+    rejoin,
+    dial: () => void (dialed = rejoinGroup(local, key)!),
+    set: (next: string) => ((phase = next), told()),
+    signs: (next: typeof sign) => void (sign = next),
+  };
+}
+
+test("closing waits for a write under way, so the next connect reads what it left", async () => {
+  const t = await alone();
+  done(await t.rejoin.reviewOffer(t.offer));
+  const save = t.local.saveCeremony;
+  let land!: () => void;
+  const landing = new Promise<void>((resolve) => (land = resolve));
+  let started = false;
+  t.local.saveCeremony = async (id, record) => {
+    started = true;
+    await landing;
+    return save(id, record);
+  };
+  const confirming = t.rejoin.confirmOffer();
+  await until("the write starts", () => started);
+  let closed = false;
+  const closing = t.rejoin.close().then(() => (closed = true));
+  await pause(20);
+  assert.equal(closed, false);
+  land();
+  await closing;
+  assert.equal(t.local.ceremony(REJOIN_CEREMONY_ID)?.step, "routes_saved");
+  await confirming;
+});
+
+test("admitted while the acceptance is signed: not by this offer, so its routes are not taken over", async () => {
+  const t = await alone();
+  done(await t.rejoin.reviewOffer(t.offer));
+  done(await t.rejoin.confirmOffer());
+  t.dial();
+  t.signs(async () => (t.set("member"), { ok: true, value: "acceptance" }));
+  done(await t.rejoin.check());
+  await until("cleared", () => t.local.ceremony(REJOIN_CEREMONY_ID) === null);
+  assert.deepEqual(t.local.group(), t.group);
+  assert.equal(t.rejoin.state().redial, true);
+});
+
+test("removed again before a queued clean-up runs: the confirmed offer stands", async () => {
+  const t = await alone();
+  done(await t.rejoin.reviewOffer(t.offer));
+  done(await t.rejoin.confirmOffer());
+  t.dial();
+  t.signs(async () => {
+    // Admitted and removed again while the check runs: the clean-up it queued finds no member.
+    t.set("member");
+    t.set("removed");
+    return { ok: true, value: "acceptance" };
+  });
+  done(await t.rejoin.check());
+  await pause(20);
+  assert.equal(t.local.ceremony(REJOIN_CEREMONY_ID)?.step, "acceptance_shown");
+  assert.deepEqual(t.local.group(), t.group);
+});
+
+test("a saved offer this build cannot read is not a step, and a new Confirm replaces it", async () => {
+  const t = await alone();
+  await t.local.saveCeremony(REJOIN_CEREMONY_ID, { side: "joiner", rejoin: true, step: "routes_saved", recipient: poolIdentity(0).pubkey, space: t.group.space, offer: "a newer format", invitationId: "i", threads: [] });
+  t.rejoin.refresh();
+  assert.deepEqual([t.rejoin.state().offered, t.rejoin.state().step], [true, "request"]);
+  done(await t.rejoin.reviewOffer(t.offer));
+  done(await t.rejoin.confirmOffer());
+  assert.equal(t.local.ceremony(REJOIN_CEREMONY_ID)?.offer, t.offer);
 });

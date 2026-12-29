@@ -62,23 +62,24 @@ export interface RejoinCeremony {
 
 const same = (a: SavedGroup | null, b: SavedGroup | null) => JSON.stringify(a) === JSON.stringify(b);
 
-/** This key's confirmed offer for the saved Group, or null; a step this build does not know is not read. */
+/** This key's confirmed offer for the saved Group, or null; a step or an offer this build does not know is not read. */
 function savedRejoin(local: LocalStore, publicKey: string | null): CeremonyRecord | null {
   const saved = local.ceremony(REJOIN_CEREMONY_ID);
   if (!saved?.offer || !saved.invitationId || publicKey === null || saved.recipient !== publicKey) return null;
   if (saved.step !== "routes_saved" && saved.step !== "acceptance_shown") return null;
-  return saved.space !== undefined && saved.space === local.group()?.space ? saved : null;
+  if (saved.space === undefined || saved.space !== local.group()?.space) return null;
+  try {
+    readOffer(saved.offer);
+    return saved;
+  } catch {
+    return null;
+  }
 }
 
 /** The Group a confirmed offer names, or null when there is none to dial. */
 export function rejoinGroup(local: LocalStore, publicKey: string | null): SavedGroup | null {
   const saved = savedRejoin(local, publicKey);
-  if (!saved) return null;
-  try {
-    return readOffer(saved.offer!).group;
-  } catch {
-    return null;
-  }
+  return saved ? readOffer(saved.offer!).group : null;
 }
 
 /** Opens the Group under a confirmed offer's routes, or under the saved ones when there is none or it cannot open. */
@@ -112,6 +113,8 @@ export function createRejoin(ports: RejoinPorts): RejoinCeremony {
     return session ? session.read().status.phase : null;
   };
   const isMember = () => phase() === "member";
+  /** The session does not dial the confirmed offer's routes. */
+  const fellBack = () => !same(ports.dialed(), rejoinGroup(local, ports.publicKey()));
   const groupEnded = () => ports.groupSession()?.read().group?.ended === true;
 
   /** Only over a finished join, or a Group saved without one (a demo start): an unfinished one has its own screen. */
@@ -168,11 +171,15 @@ export function createRejoin(ports: RejoinPorts): RejoinCeremony {
     return result;
   }
 
-  /** Runs one durable write; a closed ceremony writes nothing (the next one reads what is saved). */
+  /** The write under way: close() waits for it, so the next connect reads what it left. */
+  let writing: Promise<unknown> = Promise.resolve();
+  /** Runs one durable write; a closed ceremony starts none. */
   async function write(run: () => Promise<void>): Promise<CeremonyRefusal | null> {
     if (closed) return "not_open";
     try {
-      await run();
+      const saving = run();
+      writing = saving.catch(() => undefined);
+      await saving;
       return null;
     } catch {
       return "storage_failed";
@@ -185,6 +192,8 @@ export function createRejoin(ports: RejoinPorts): RejoinCeremony {
    * launch restores the Group from it. Each write is safe to repeat.
    */
   async function settle(): Promise<Outcome<boolean, CeremonyRefusal>> {
+    // Queued behind another step: removed again meanwhile, the record still stands.
+    if (!isMember()) return ok(false);
     pending = null;
     const saved = record();
     if (!saved) return ok(true);
@@ -226,6 +235,8 @@ export function createRejoin(ports: RejoinPorts): RejoinCeremony {
     const session = ports.groupSession();
     if (isMember()) return settle();
     if (!saved || !session) return refuse("not_open");
+    // The offer's routes did not open and the saved ones stand in: nothing found over those vouches for the offer's.
+    if (fellBack()) return refuse("invalid_route");
     let reviewed: Awaited<ReturnType<TreehouseSession["reviewInvitation"]>> | null = null;
     // The first pull may still be on its way: try twice, as the first join does.
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -240,6 +251,8 @@ export function createRejoin(ports: RejoinPorts): RejoinCeremony {
     if (!reviewed!.ok) return refuse(reviewed!.reason);
     if (saved.step === "acceptance_shown") return ok(false);
     const signed = await session.signAcceptance(saved.invitationId!, saved.threads ?? []);
+    // Admitted while custody signed, so not by this invitation.
+    if (isMember()) return settle();
     if (!signed.ok) return signed;
     const failed = await write(() => local.saveCeremony(REJOIN_CEREMONY_ID, { ...saved, step: "acceptance_shown", acceptance: signed.value }));
     return failed ? refuse(failed) : ok(false);
@@ -298,12 +311,20 @@ export function createRejoin(ports: RejoinPorts): RejoinCeremony {
         );
         if (failed) return refuse(failed);
         pending = null;
-        redial = !same(ports.dialed(), rejoinGroup(local, ports.publicKey()));
+        redial = fellBack();
         if (redial) return ok(null);
         const checked = await advance();
         return checked.ok ? ok(null) : checked;
       }),
-    check: () => step(advance),
+    check: () =>
+      step(async () => {
+        // Asked for by the person, or by the screen while no refusal stands: connect again to try the offer's routes.
+        if (record() && !isMember() && fellBack()) {
+          redial = true;
+          return ok(false);
+        }
+        return advance();
+      }),
     cancel: () =>
       step(async () => {
         if (pending) {
@@ -324,6 +345,7 @@ export function createRejoin(ports: RejoinPorts): RejoinCeremony {
       unwatch?.();
       unwatch = null;
       watched = null;
+      await writing;
     },
   };
 }
