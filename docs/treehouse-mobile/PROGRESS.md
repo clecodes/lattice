@@ -216,7 +216,7 @@ Newest first.
   under way; membership is asked again when the clean-up runs and after signing; an unreadable offer is no step.
 - Review round 2: the acceptance is signed only while the offer's Space route answers; a record that does not match its
   offer is no step; a phone that has not pulled the Space cannot paste; Stop follows the finished join's routes.
-- Review round 3: a failed Space sync does not count as an answer; the saved acceptance must be this offer's; the
+- Review round 3: only a completed Space sync counts as an answer; the saved acceptance must be this offer's; the
   finished join and the Group take the routes each on its own. These three fixes had no further review.
 - Tests: `rejoin.test.mts` (the app's session owner and `openSavedGroup` over a local relay: post counted after the
   rejoin, a crash at each write, other routes, routes that cannot open, a Group without a join record),

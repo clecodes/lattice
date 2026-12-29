@@ -265,9 +265,9 @@ export function createRejoin(ports: RejoinPorts): RejoinCeremony {
     }
     if (!reviewed!.ok) return refuse(reviewed!.reason);
     if (saved.step === "acceptance_shown") return ok(false);
-    // Held history alone can answer the review. Only a Space route that synced lets the offer's routes be taken over.
+    // Held history alone can answer the review. Only a sync the Space route completed lets the offer's routes be taken over.
     const { link } = session.read();
-    if (relayAccess(link, saved.space!) !== "admitted" || link.routes.find((r) => r.replica === saved.space)?.syncFailed) return refuse("relay_refused");
+    if (relayAccess(link, saved.space!) !== "admitted" || !link.routes.find((r) => r.replica === saved.space)?.comparison) return refuse("relay_refused");
     const signed = await session.signAcceptance(saved.invitationId!, saved.threads ?? []);
     // Admitted while custody signed, so not by this invitation.
     if (isMember()) return settle();

@@ -472,9 +472,9 @@ async function alone() {
   let sign: () => Promise<{ ok: true; value: string }> = async () => ({ ok: true, value: acceptance });
   let dialed: SavedGroup = group;
   let connection = "live";
-  let syncFailed = false;
+  let comparison: { seq: number; heldFrames: number } | null | undefined = { seq: 1, heldFrames: 1 };
   const session = {
-    read: () => ({ status: { phase }, group: null, linkStatus: { syncEnabled: true }, link: { configured: true, routes: [{ replica: group.space, connection, syncFailed }] } }),
+    read: () => ({ status: { phase }, group: null, linkStatus: { syncEnabled: true }, link: { configured: true, routes: [{ replica: group.space, connection, comparison }] } }),
     subscribe: (_select: unknown, listener: () => void) => ((told = listener), () => undefined),
     syncNow: async () => ({ ok: true, value: null }),
     reviewInvitation: async () => ({ ok: true, value: {} }),
@@ -488,7 +488,8 @@ async function alone() {
     offer,
     rejoin,
     dial: () => void (dialed = rejoinGroup(local, key)!),
-    connection: (next: string, failed = false) => void ((connection = next), (syncFailed = failed)),
+    connection: (next: string, compared: typeof comparison = { seq: 1, heldFrames: 1 }) => void ((connection = next), (comparison = compared)),
+    compared: (next: typeof comparison) => void (comparison = next),
     acceptance,
     acceptanceOf,
     set: (next: string) => ((phase = next), told()),
@@ -564,8 +565,10 @@ test("an invitation held already is not signed for while the offer's own Space r
   done(await t.rejoin.reviewOffer(t.offer));
   done(await t.rejoin.confirmOffer());
   t.dial();
-  for (const connection of ["reconnecting", "connecting", "idle", "live"]) {
-    t.connection(connection, connection === "live");
+  // Live with a failed sync (null), and live with none finished yet (absent), are no answer either.
+  for (const [connection, compared] of [["reconnecting"], ["connecting"], ["idle"], ["live", null], ["live", "absent"]] as const) {
+    t.connection(connection);
+    if (compared !== undefined) t.compared(compared === "absent" ? undefined : compared);
     assert.deepEqual(await t.rejoin.check(), { ok: false, reason: "relay_refused" }, connection);
     assert.equal(t.rejoin.state().step, "routes_saved");
   }
