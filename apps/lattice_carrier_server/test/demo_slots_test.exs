@@ -1163,6 +1163,23 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       await(fn -> stored_claims(slots_dir) == [] end)
     end
 
+    test "the lease runs on the clock read at boot, not on later steps of the system clock",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      boot!(manifest, admission_config(), slots_config(slots_dir))
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+
+      # An offset that differs from the VM's is what a step after boot leaves.
+      behind = System.convert_time_unit(1_000_000, :second, :native)
+      :sys.replace_state(DemoSlots.Owner, &%{&1 | clock_offset: &1.clock_offset - behind})
+      assert {200, reply, _} = post_claim(space_genesis(a).genesis)
+      expected = System.system_time(:second) - 1_000_000 + 604_800
+      assert_in_delta reply["ends_at"], expected, 60
+      send(DemoSlots.Owner, :end_slots)
+      assert DemoSlots.status() == {1, 16}
+      assert {200, %{"state" => "open"}, _} = get_lease(1, reply["peer_pubkey"])
+    end
+
     test "an ended slot goes to the next claimant with an empty log and a new transport key",
          %{manifest: manifest, slots_dir: slots_dir} do
       boot!(
@@ -1311,6 +1328,31 @@ defmodule LatticeCarrierServer.DemoSlotsTest do
       new = space_genesis(c)
       assert {200, %{"slot" => 1}, _} = post_claim(new.genesis)
       assert File.read!(path) == Log.dump_bytes(Log.new(new.replica))
+    end
+
+    test "a boot does not start an ended slot whose files it could not clear",
+         %{manifest: manifest, slots_dir: slots_dir} do
+      config = slots_config(slots_dir)
+      boot!(manifest, admission_config(), config)
+      a = disposable()
+      assert {200, _, _} = post_admit(a.pub)
+      assert {200, first, _} = post_claim(space_genesis(a).genesis)
+      path = slot_log(1)
+      :ok = safe_stop()
+      edit_claim!(slots_dir, 1, &Map.update!(&1, "claimed_at", fn at -> at - 604_800 end))
+      # A read-only slot directory makes the deletion fail with the files intact.
+      File.chmod!(Path.dirname(path), 0o500)
+      on_exit(fn -> File.chmod(Path.dirname(path), 0o700) end)
+      boot!(manifest, admission_config(), config)
+      assert DemoSlots.status() == {1, 16}
+      assert File.exists?(path)
+      assert GenServer.whereis(Holder.via({:demo_slot, 1})) == nil
+      assert {200, %{"state" => "ended"}, _} = get_lease(1, first["peer_pubkey"])
+
+      File.chmod!(Path.dirname(path), 0o700)
+      :sys.replace_state(DemoSlots.Owner, &%{&1 | retry_at: %{}})
+      assert DemoSlots.status() == {0, 16}
+      refute File.exists?(path)
     end
 
     test "an end whose directory sync fails fences new claims until the next boot",

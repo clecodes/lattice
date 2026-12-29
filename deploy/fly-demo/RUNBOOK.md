@@ -635,7 +635,8 @@ is `{scaffolding: "demo", slot, product, replica, url, peer_realm, peer_pubkey, 
 `GET /demo/slots/lease?slot=N&peer=<key>` tells a phone whether the slot it knows is still open.
 `<key>` is the `peer_pubkey` it dials, in URL-safe base64. The reply is `{scaffolding: "demo",
 slot, state: "open", ends_at}` or `{scaffolding: "demo", slot, state: "ended"}`; 400 for a
-malformed query, 503 `unavailable` for a claimed slot that is down, 404 with slots off. `ended`
+malformed query, 503 `unavailable` for a claimed slot that did not start (whichever key asks) or a relay too busy to
+answer, 404 with slots off. A slot that crashed after it started still answers `open`. `ended`
 means the slot is free, due, or running under another key, so it is also the answer after a
 slot-only reset. No mobile client asks yet.
 
@@ -654,7 +655,8 @@ slot-only reset. No mobile client asks yet.
   that ran out while the relay was off ends at boot. An entry with no claim time (written by an
   older image) or a future one gets a full 7 days from that boot. If the files cannot be deleted
   (`demo slot NN not cleared`), the slot stays claimed and down, and the relay tries again after
-  a minute. An older image rolled back onto the volume does not end slots.
+  a minute. The relay trusts the machine clock at boot: a clock far ahead then ends every slot, and
+  the logs cannot be recovered. A clock change while it runs has no effect. An older image rolled back onto the volume does not end slots.
 - One claim per key, recorded in `slots/claims.json`, so it survives restarts. A repeat claim
   of the same replica by the same key returns the same slot.
 - 6 new claims per hour, bucket starts full (held in memory, so a restart refills it), and per

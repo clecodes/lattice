@@ -44,7 +44,8 @@ defmodule LatticeCarrierServer.DemoSlots do
       deletes the slot directory under the log target lock, then commits
       `claims.json` without the entry, so a slot is free only once its files are
       gone. A failed step leaves the slot claimed and down, and it is tried
-      again. The next claim of that slot gets a new transport identity.
+      again; only a failed directory sync after the rename of `claims.json`
+      frees the slot and fences fresh claims until the next boot. The next claim of that slot gets a new transport identity.
     * One claim per key, persisted in `claims.json`, so it survives restarts.
     * 6 new claims per hour; the bucket starts full. An idempotent re-claim
       of the same replica by the same key is free.
@@ -505,6 +506,7 @@ defmodule LatticeCarrierServer.DemoSlots do
             # slot => its running instance supervisor
             pids: %{},
             timer: nil,
+            clock_offset: System.time_offset(),
             # slot => when a failed end may be tried again (monotonic ms)
             retry_at: %{},
             tokens: parsed.limits.claims_per_hour * 1.0,
@@ -515,8 +517,10 @@ defmodule LatticeCarrierServer.DemoSlots do
             durability: durability
           })
 
-        state = state |> stamp_claims(unix_now()) |> end_slots()
-        {:ok, state.claims |> Enum.sort() |> Enum.reduce(state, &restore_slot/2) |> arm()}
+        state = state |> stamp_claims(unix_now(state)) |> end_slots()
+        # An ended slot whose files could not be cleared is not started again.
+        live = for {_n, c} = entry <- state.claims, ends_at(c, state) > unix_now(state), do: entry
+        {:ok, live |> Enum.sort() |> Enum.reduce(state, &restore_slot/2) |> arm()}
       else
         {:error, reason} -> {:stop, {:demo_slots_refused, reason}}
       end
@@ -767,7 +771,12 @@ defmodule LatticeCarrierServer.DemoSlots do
     defp decode_claimed_at({:ok, at}) when is_integer(at) and at >= 0, do: {:ok, at}
     defp decode_claimed_at({:ok, _other}), do: :error
 
-    defp unix_now, do: System.system_time(:second)
+    # Unix seconds from the OS clock as the owner read it at start, counted on
+    # with the monotonic clock: the VM follows OS clock steps (multi_time_warp),
+    # and a step must not end, or prolong, a slot of a running relay. A boot
+    # trusts the OS clock: one that is far ahead ends every slot.
+    defp unix_now(%{clock_offset: offset}),
+      do: System.convert_time_unit(System.monotonic_time() + offset, :native, :second)
 
     # A claim without a time, or dated in the future by a clock that was wrong,
     # starts its lease at this boot. A failed write is only logged: the time is
@@ -811,7 +820,7 @@ defmodule LatticeCarrierServer.DemoSlots do
     # and is left alone for a minute so requests cannot make the owner wait on it
     # again and again.
     defp end_slots(state) do
-      now = unix_now()
+      now = unix_now(state)
 
       case for {n, claim} <- state.claims, ends_at(claim, state) <= now, retry?(n, state), do: n do
         [] ->
@@ -888,8 +897,8 @@ defmodule LatticeCarrierServer.DemoSlots do
       end
     end
 
-    # One timer for the next end. Wall-clock time can be stepped, so it is read
-    # again at least every hour; an end that failed is tried again in a minute.
+    # One timer for the next end, re-armed at least every hour; an end that
+    # failed is tried again in a minute.
     defp arm(state) do
       if state.timer, do: Process.cancel_timer(state.timer)
 
@@ -907,7 +916,7 @@ defmodule LatticeCarrierServer.DemoSlots do
     defp wait_ms({n, claim}, state) do
       now = DemoAdmission.now()
       retry = Map.get(state.retry_at, n, now) - now
-      Enum.max([(ends_at(claim, state) - unix_now()) * 1_000, retry, 0])
+      Enum.max([(ends_at(claim, state) - unix_now(state)) * 1_000, retry, 0])
     end
 
     # An owner restart under the slots supervisor finds the previous owner's
@@ -1093,7 +1102,7 @@ defmodule LatticeCarrierServer.DemoSlots do
       claim = Map.get(state.claims, n)
 
       cond do
-        claim == nil or ends_at(claim, state) <= unix_now() -> :ended
+        claim == nil or ends_at(claim, state) <= unix_now(state) -> :ended
         not is_map_key(state.pubs, n) -> :unavailable
         state.pubs[n] == peer -> {:open, ends_at(claim, state)}
         true -> :ended
@@ -1124,7 +1133,7 @@ defmodule LatticeCarrierServer.DemoSlots do
 
         true ->
           claim = %{replica: replica, root: root, product: product, source: source}
-          fresh(Map.put(claim, :claimed_at, unix_now()), state)
+          fresh(Map.put(claim, :claimed_at, unix_now(state)), state)
       end
     end
 
