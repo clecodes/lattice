@@ -196,6 +196,8 @@ defmodule LatticeCarrierServer.Holder do
          # The one write whose outcome is unknown, and the delay before the next proof.
          unresolved: nil,
          recovery_delay_ms: nil,
+         # The file as it was when it last compared equal to the served log.
+         disk_stamp: nil,
          relay_blocked: stored_op_report(log, relay_realms, Keyword.get(opts, :release_route)),
          # Page orderings of one log value, built by the first paged read of it.
          snapshot: nil,
@@ -835,7 +837,14 @@ defmodule LatticeCarrierServer.Holder do
     subscribers = notify_subscribers(state.subscribers, availability(log))
     wire_bytes = RelayBounds.wire_bytes_after(state.log, log, state.wire_bytes)
     # Dropping the snapshot releases the replaced log before the next read.
-    %{state | log: log, wire_bytes: wire_bytes, subscribers: subscribers, snapshot: nil}
+    %{
+      state
+      | log: log,
+        wire_bytes: wire_bytes,
+        subscribers: subscribers,
+        snapshot: nil,
+        disk_stamp: nil
+    }
   end
 
   defp build_read_page(log, snapshot, kind, have_ids, cursor) do
@@ -1029,6 +1038,24 @@ defmodule LatticeCarrierServer.Holder do
     end
   end
 
+  # Nothing to write, but the answer still says the served log is durable. One
+  # full comparison after a write settles that; later answers only check that the
+  # file is the one compared, so repeated duplicates stay cheap. The stamp is read
+  # before the comparison, so a change after it is seen by the next answer. It
+  # cannot see an edit in place that keeps the size within one second.
+  defp persist_relay(log, report, %{log: log, source: {:path, path}} = state) do
+    stamp = disk_stamp(path)
+
+    if stamp != nil and stamp == state.disk_stamp do
+      {:reply, {:ok, report}, state}
+    else
+      case bounded_persistence(fn -> disk_matches(path, log) end, path, write_context(state)) do
+        :ok -> {:reply, {:ok, report}, %{state | disk_stamp: stamp}}
+        {:error, reason, disposition} -> persistence_refusal(reason, disposition, log, state)
+      end
+    end
+  end
+
   defp persist_relay(log, report, %{log: log} = state) do
     {:reply, {:ok, report}, state}
   end
@@ -1083,6 +1110,17 @@ defmodule LatticeCarrierServer.Holder do
       path,
       write_context(state)
     )
+  end
+
+  defp disk_stamp(path) do
+    case :file.read_file_info(path, [:raw, time: :posix]) do
+      {:ok, info} ->
+        stat = File.Stat.from_record(info)
+        {stat.type, stat.major_device, stat.inode, stat.size, stat.mtime, stat.ctime}
+
+      {:error, _reason} ->
+        nil
+    end
   end
 
   # Compare exact deterministic dump bytes before replacement. This is linear

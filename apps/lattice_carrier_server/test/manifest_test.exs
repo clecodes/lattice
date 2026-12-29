@@ -535,6 +535,28 @@ defmodule LatticeCarrierServer.ManifestTest do
              Manifest.load(path)
   end
 
+  # On a case-insensitive volume the configured spelling can differ from the
+  # name on disk, and startup cleanup of the first log would remove the second.
+  @tag :tmp_dir
+  test "a log whose path differs only in case from another log's temporary files refuses", %{
+    tmp_dir: tmp_dir,
+    instance: instance
+  } do
+    base = Path.basename(instance["log_file"])
+    colliding_path = Path.join(tmp_dir, String.upcase(base <> ".tmp.1"))
+    File.cp!(instance["log_file"], colliding_path)
+
+    second =
+      instance
+      |> Map.put("name", "township-pilot-case-collision")
+      |> Map.put("log_file", colliding_path)
+
+    path = write_manifest(tmp_dir, %{"version" => 1, "instances" => [instance, second]})
+
+    assert {:error, {:invalid_manifest, :log_temp_namespace_collision}} =
+             Manifest.load(path)
+  end
+
   @tag :tmp_dir
   test "the manifest itself cannot occupy a log temporary-file namespace", %{
     instance: instance
