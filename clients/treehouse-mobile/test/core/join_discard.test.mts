@@ -799,6 +799,7 @@ test("the join screen offers to leave only an unjoined invitation, and only the 
       },
     },
     retry: () => retries++,
+    left: () => false,
   };
   assert.equal(await runDiscardAction(JOIN_DISCARD_GROUP_ACTION, ports), false);
   assert.deepEqual([calls, phase, retries], [0, "idle", 0]);

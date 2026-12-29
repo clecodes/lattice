@@ -376,6 +376,8 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
       setTimeout(() => {
         if (done || closed || session !== on) return;
         const now = ceremony.state();
+        // Confirm's own check, or a tapped one: it began with the Space live, so it stands for this one, also refused.
+        if (now.busy && now.step === "routes_saved") return;
         if (now.busy || now.step !== "routes_saved") {
           ran = false;
           return check();

@@ -66,6 +66,8 @@ export interface DiscardActionPorts {
   joiner: { discardUnrecognized(): Promise<{ ok: boolean }>; discardGroup(): Promise<{ ok: boolean }> } | null;
   /** The provider's retry(): clears its error and reconnects. */
   retry(): void;
+  /** The person chose a public demo role while the discard ran: that connect is not this discard's to restart. */
+  left(): boolean;
 }
 
 /**
@@ -90,8 +92,10 @@ export async function runDiscardAction(id: string, ports: DiscardActionPorts): P
   } catch {
     ok = false;
   }
-  ports.advance(ok ? "deleted" : "refused");
-  if (ok) ports.retry();
+  // Left: back to "idle", so the screen follows the new stage.
+  const reconnect = ok && !ports.left();
+  ports.advance(reconnect ? "deleted" : "refused");
+  if (reconnect) ports.retry();
   return true;
 }
 

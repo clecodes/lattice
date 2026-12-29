@@ -55,6 +55,8 @@ export default function Join(): React.JSX.Element {
   const discardedFrom = useRef<JoinerCeremony | null>(null);
   const joinerRef = useRef(joiner);
   joinerRef.current = joiner;
+  const stageRef = useRef(stage);
+  stageRef.current = stage;
   const advance = useCallback((event: DiscardEvent): DiscardPhase => {
     if (event === "press" && phaseRef.current === "idle") discardedFrom.current = joinerRef.current;
     const next = nextDiscardPhase(phaseRef.current, event);
@@ -110,7 +112,7 @@ export default function Join(): React.JSX.Element {
     async (id: string) => {
       // The discard of an unrecognised saved record, and the reconnect after a failed one (which runs with no joiner,
       // since a failed connect clears it), are handled before the joiner guard.
-      if (await runDiscardAction(id, { phase: () => phaseRef.current, advance, joiner, retry })) return;
+      if (await runDiscardAction(id, { phase: () => phaseRef.current, advance, joiner, retry, left: () => stageRef.current === "group" })) return;
       // Also with no joiner. retry keeps the applied relay address: this screen has no address field.
       if (id === JOIN_CONNECT_AGAIN_ACTION) return retry();
       if (!joiner) return;

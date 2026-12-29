@@ -217,7 +217,8 @@ Newest first.
 - A public demo role that cannot connect lands on the tabs, whose demo bar can correct the address.
 - Evidence tier: Core. Not run: a Simulator or a device. The provider's and the composition's own wiring has no test.
   Known, as before: the check waits for every route's sync, so a Thread that connects and stalls delays it; a wrong Thread
-  route saved with an invitation needs a new invitation to correct.
+  route saved with an invitation needs a new invitation to correct; stopping sync does not wait for a write under way.
+  A Thread that begins to refuse while its open subscription stays live is seen only once that subscription ends.
 
 ### 2026-12-28 · fix(deps): update node-forge to 1.5.0 in treehouse-mobile (GHSA-4f24-j528-49r3)
 

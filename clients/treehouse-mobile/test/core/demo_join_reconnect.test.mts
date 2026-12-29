@@ -421,6 +421,34 @@ for (const then of ["cancel", "confirm"] as const) test(`the check waits under a
   assert.equal(checks, 1);
 });
 
+test("a replacement's own check that is refused stands for the one waiting under its review", { timeout: 300_000 }, async () => {
+  const { app, ownKey } = await listedKeyBehindALateAnswer(async () => new Response("", { status: 404 }));
+  const listeners = new Set<() => void>();
+  let view = { busy: false, step: "offer_reviewed" };
+  const show = (next: typeof view) => {
+    view = next;
+    for (const listener of [...listeners]) listener();
+  };
+  let checks = 0;
+  const verify = async () => {
+    checks++;
+    show({ busy: true, step: "routes_saved" });
+    await pause();
+    show({ busy: false, step: "routes_saved" });
+    return { ok: false, reason: "revoked" };
+  };
+  ownKey.follow({ state: () => view, subscribe: (l: () => void) => (listeners.add(l), () => listeners.delete(l)), verify } as never);
+  await until(() => ownKey.dialedRealm() === "observer", "the redial");
+  await routesLive(app);
+  await pause();
+  assert.equal(checks, 0);
+  // Confirm, as the screen does it: the saved step shows, and its check starts in the same turn.
+  show({ busy: false, step: "routes_saved" });
+  await verify();
+  await pause();
+  assert.equal(checks, 1);
+});
+
 test("a check that finds the invitation revoked is not run again when the Space comes back", { timeout: 300_000 }, async () => {
   const { app, ownKey } = await listedKeyBehindALateAnswer(async () => new Response("", { status: 404 }));
   let checks = 0;
