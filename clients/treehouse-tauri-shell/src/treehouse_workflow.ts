@@ -17,6 +17,7 @@ import {
   encodeTreehouseOffer,
   liveTreehouseDelegations,
   memberCapability,
+  normalizeDeps,
   treehouseCapabilityLookup,
   observeTreehouse,
   prepareTreehouseBoundedSpaceCreation,
@@ -195,6 +196,11 @@ const frontier = (frames: CarrierOpFrame[]) => {
     .sort();
 };
 
+// A stored op may repeat a dependency; the judges and the Rust evaluator read the set (row 793).
+const dependsOnlyOn = (deps: readonly string[], id: string): boolean => {
+  const set = normalizeDeps(deps);
+  return set.length === 1 && set[0] === id;
+};
 export class TreehouseWorkflow {
   state = emptyState();
   views = new Map<string, Observation>();
@@ -351,8 +357,7 @@ export class TreehouseWorkflow {
         (op) =>
           op.kind === "command" &&
           op.command === creationCommand &&
-          op.deps.length === 1 &&
-          op.deps[0] === root.id &&
+          dependsOnlyOn(op.deps, root.id) &&
           !view.quarantineReasons.has(op.id),
       )
     )
