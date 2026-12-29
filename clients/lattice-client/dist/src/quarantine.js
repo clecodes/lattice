@@ -2,6 +2,7 @@ import { cmpHash } from "./op";
 import { ancestors } from "./dag";
 import { pastOf } from "./reach";
 import { fieldEffects, gatedBy } from "./schema";
+import { isHolder } from "./authority";
 import { capabilityQuarantine } from "./capability";
 import { consentQuarantine } from "./consent";
 import { commandOpStatus, hasApplicationPolicy } from "./policy";
@@ -57,11 +58,11 @@ export function isQuarantined(op, schema, byId, authority, ancCache = new Map(),
             const acquire = acquires[i];
             if (!visible(acquire.opId))
                 continue;
-            holderAtDeps = acquire.holder;
-            if (acquire.holder === op.author)
+            holderAtDeps = acquire;
+            if (isHolder(op, acquire))
                 lastOwnIndex = i;
         }
-        if (holderAtDeps !== op.author) {
+        if (!isHolder(op, holderAtDeps)) {
             return { quarantined: true, reason: "not_holder" };
         }
         const next = lastOwnIndex >= 0 ? acquires[lastOwnIndex + 1] : undefined;

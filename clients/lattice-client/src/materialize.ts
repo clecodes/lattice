@@ -1,6 +1,6 @@
 import { cmpHash, compareUtf8 } from "./op";
 import type { Op } from "./op";
-import { fieldEffects, isAuthorityField } from "./schema";
+import { authorityViews, declaresRole, fieldEffects, isAuthorityField } from "./schema";
 import type { ReplicaSchema } from "./schema";
 import { index, depth, ancestors, canonicalOrder } from "./dag";
 import { isQuarantined } from "./quarantine";
@@ -23,6 +23,7 @@ import { commandConflicts } from "./policy";
  */
 export class V01UnvalidatedAuthorityError extends Error {
   readonly role: string;
+  readonly writes: number;
   override readonly cause: unknown;
   constructor(role: string, writes: number, cause?: unknown) {
     super(
@@ -33,6 +34,7 @@ export class V01UnvalidatedAuthorityError extends Error {
     );
     this.name = "V01UnvalidatedAuthorityError";
     this.role = role;
+    this.writes = writes;
     this.cause = cause;
   }
 }
@@ -162,12 +164,11 @@ export function materialize(
       ancCache,
     );
   } catch (error) {
-    const role = authorityFailureRole(schema, ops, authorityIncluded);
-    throw new V01UnvalidatedAuthorityError(
-      role,
-      authorityWriteCount(schema, ops, authorityIncluded),
-      error,
-    );
+    const named = error as { role?: string; writes?: number };
+    const { role, writes } = named.role === undefined || named.writes === undefined
+      ? firstRoleWrite(schema, ops, authorityIncluded)
+      : { role: named.role, writes: named.writes };
+    throw new V01UnvalidatedAuthorityError(role, writes, error);
   }
 
   const quarantineReasons = new Map(authority.quarantineReasons);
@@ -312,28 +313,15 @@ function sameIds(left: readonly string[], right: readonly string[]): boolean {
   );
 }
 
-function authorityWriteCount(
+/** For a refusal that names no role: the first role an authority op writes, and its write count. */
+function firstRoleWrite(
   schema: ReplicaSchema,
   ops: Op[],
   included: ReadonlySet<string>,
-): number {
-  return ops.filter((op) => {
-    if (!included.has(op.id) || op.kind !== "authority") return false;
-    const spec = schema.fields[op.field];
-    return spec !== undefined && isAuthorityField(spec);
-  }).length;
-}
-
-function authorityFailureRole(
-  schema: ReplicaSchema,
-  ops: Op[],
-  included: ReadonlySet<string>,
-): string {
-  return (
-    ops.find((op) => {
-      if (!included.has(op.id) || op.kind !== "authority") return false;
-      const spec = schema.fields[op.field];
-      return spec !== undefined && isAuthorityField(spec);
-    })?.field ?? "unknown"
-  );
+): { role: string; writes: number } {
+  const writes = ops.filter((op) => included.has(op.id) && op.kind === "authority")
+    .flatMap((op) => authorityViews(schema, op))
+    .filter((view) => declaresRole(schema, view.field));
+  const role = writes[0]?.field;
+  return { role: role ?? "unknown", writes: writes.filter((view) => view.field === role).length };
 }

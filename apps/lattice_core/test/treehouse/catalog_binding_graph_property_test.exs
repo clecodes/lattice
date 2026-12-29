@@ -77,6 +77,10 @@ defmodule Treehouse.CatalogBindingGraphPropertyTest do
     {"S12s: successive replacements keep the intermediate route/one page", "R2", "K2"},
     {"S13: a missing watermark catalog is a derived block that does not freeze", nil, nil},
     {"S14: a catalog accepted before the closing resolution freezes", nil, nil},
+    {"S14l: a lost watermark catalog that a resolution closed out freezes", nil, nil},
+    {"S14l: a lost watermark catalog that one of two resolutions cites does not freeze", nil,
+     nil},
+    {"S14l: a lost watermark catalog cited through a closed rotation does not freeze", nil, nil},
     {"S15: a resolution carrying the watermark's entries without seeing it freezes", "R2", "K2"},
     {"C13: concurrent revoke after accepting R1, then a fresh resolution clears", "R2", "K2"},
     {"C13: a revoke-first client holds R1 as a refused node", "R2", "K2"},
@@ -390,12 +394,50 @@ defmodule Treehouse.CatalogBindingGraphPropertyTest do
       ]
   end
 
-  # C6: a refused or closed-out binding is a change even when its catalog is not held.
-  defp changed?(nil, _g), do: false
+  # C6: a refused or closed-out binding is a change even when its catalog is not held, and so is
+  # a catalog that every citation of its closed binding leaves out.
+  defp changed?(nil, _g, _facts), do: false
 
-  defp changed?(a, g) do
+  defp changed?(a, g, facts) do
     match?(%{refused?: true}, g.nodes[a.binding]) or Map.has_key?(g.closed_out, a.binding) or
-      (held?(a, g) and g.catalog_status[a.catalog] in [:refused, :closed_out, :uncovered])
+      (held?(a, g) and g.catalog_status[a.catalog] in [:refused, :closed_out, :uncovered]) or
+      (not held?(a, g) and left_out?(a, g, facts))
+  end
+
+  # Read from the whole pool's artifact bytes, undelivered ones included, so a freeze over a
+  # citation that does reach the watermark catalog fails here. A delivered replacement that is
+  # still pending counts too, with every rotation it would close; the complete part has no trace
+  # of it, so its ids come with the facts (`waiting/2`).
+  defp left_out?(a, g, facts) do
+    cited =
+      for {id, _} <- g.nodes,
+          %{kind: kind, prior: prior} <- [facts.bindings[id]],
+          kind == :replacement or (kind == :rotation and id in g.closed),
+          %{binding: b, catalog: c} <- prior,
+          b == a.binding,
+          do: c
+
+    waiting =
+      for id <- Map.get(facts, :waiting, []),
+          %{kind: :replacement, prior: prior} = b <- [facts.bindings[id]],
+          cites <- [
+            prior | Enum.map(rotations_above(facts, b.parents), &facts.bindings[&1].prior)
+          ],
+          %{binding: binding, catalog: c} <- cites,
+          binding == a.binding,
+          do: c
+
+    a.binding in g.closed and cited != [] and
+      not Enum.any?(cited ++ waiting, &(&1 != nil and chain?(a.catalog, &1, facts.previous)))
+  end
+
+  defp waiting(facts, {:error, :trust_pending, %{ids: ids}}), do: Map.put(facts, :waiting, ids)
+
+  defp rotations_above(facts, ids) do
+    for id <- ids,
+        %{kind: :rotation, parents: up} <- [facts.bindings[id]],
+        found <- [id | rotations_above(facts, up)],
+        do: found
   end
 
   # An honored replacement in H's lineage that the watermark binding did not descend from.
@@ -455,10 +497,11 @@ defmodule Treehouse.CatalogBindingGraphPropertyTest do
 
   # Serving without promotion: the watermark catalog while it is held, unchanged, its binding
   # open and eligible, nothing forks and its routes agree with every route served.
-  defp keep_serving(nil, _g), do: nil
+  defp keep_serving(nil, _g, _facts), do: nil
 
-  defp keep_serving(a, g) do
-    if held?(a, g) and not changed?(a, g) and g.forks == [] and Map.has_key?(g.nodes, a.binding) and
+  defp keep_serving(a, g, facts) do
+    if held?(a, g) and not changed?(a, g, facts) and g.forks == [] and
+         Map.has_key?(g.nodes, a.binding) and
          a.binding not in g.closed and
          route_compat?(a.routes, g.catalogs[a.catalog].entries),
        do: a.catalog
@@ -547,29 +590,35 @@ defmodule Treehouse.CatalogBindingGraphPropertyTest do
 
         %{accepted: accepted, frozen: false, serving: d.catalog}
 
-      not d.accepted and changed?(a, g) ->
+      not d.accepted and changed?(a, g, facts) ->
         %{accepted: a, frozen: true, serving: nil}
 
       state.frozen ->
         %{accepted: a, frozen: true, serving: nil}
 
       true ->
-        %{accepted: a, frozen: false, serving: keep_serving(a, g)}
+        %{accepted: a, frozen: false, serving: keep_serving(a, g, facts)}
     end
   end
 
   # Row 386, repair (a): the freeze bit and serving of the complete part (the graph of the union
   # without the pending ids, which must itself resolve), ORed into the sticky `frozen`.
   defp model(state, {:error, :trust_pending, _} = result, facts) do
+    facts = waiting(facts, result)
+
     case complete_part(result) do
       {:ok, g} ->
         a = state.accepted
-        freeze = not g.decision.accepted and changed?(a, g)
+        freeze = not g.decision.accepted and changed?(a, g, facts)
         frozen = state.frozen or freeze
-        %{accepted: a, frozen: frozen, serving: if(frozen, do: nil, else: keep_serving(a, g))}
+
+        %{
+          accepted: a,
+          frozen: frozen,
+          serving: if(frozen, do: nil, else: keep_serving(a, g, facts))
+        }
 
       _ ->
-        _ = facts
         %{accepted: state.accepted, frozen: state.frozen, serving: nil}
     end
   end
@@ -610,24 +659,27 @@ defmodule Treehouse.CatalogBindingGraphPropertyTest do
       if match?({:error, _, _}, result) and state.frozen,
         do: assert(next.frozen, "(h2) #{tag}: an error lifted the freeze")
 
-      pending!(state, result, tag)
+      pending!(state, result, pool.facts, tag)
     end
   end
 
   # (h1) the trust_pending detail is the complete part's: its freeze bit is a non-accepting
   # change of the watermark, and its serving is the watermark's own, never served under a
   # changed or closed binding.
-  defp pending!(state, {:error, :trust_pending, %{complete_part: {:ok, g}} = d}, tag) do
+  defp pending!(state, {:error, :trust_pending, d} = result, facts, tag)
+       when is_tuple(d.complete_part) and elem(d.complete_part, 0) == :ok do
+    {:ok, g} = d.complete_part
+    facts = waiting(facts, result)
     a = state.accepted
-    freeze = not g.decision.accepted and changed?(a, g)
+    freeze = not g.decision.accepted and changed?(a, g, facts)
     assert d.freeze == freeze, "(h1) #{tag}: freeze #{d.freeze}, the complete part's #{freeze}"
-    assert d.serving == keep_serving(a, g), "(h1) #{tag}: serving #{inspect(d.serving)}"
+    assert d.serving == keep_serving(a, g, facts), "(h1) #{tag}: serving #{inspect(d.serving)}"
 
-    if a && (changed?(a, g) or a.binding in g.closed),
+    if a && (changed?(a, g, facts) or a.binding in g.closed),
       do: assert(d.serving == nil, "(h3) #{tag}: served under a changed or closed watermark")
   end
 
-  defp pending!(_state, _result, _tag), do: :ok
+  defp pending!(_state, _result, _facts, _tag), do: :ok
 
   defp covers!(steps, pool, tag) do
     for %{state: %{accepted: a}, result: {:ok, %{decision: %{accepted: true} = d} = g}} <- steps do

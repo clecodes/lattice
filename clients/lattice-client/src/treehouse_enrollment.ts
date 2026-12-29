@@ -1,3 +1,4 @@
+import { sha256 } from "@noble/hashes/sha2.js";
 import {verifyEd25519} from "./signature";
 import type { CarrierOpSigner } from "./codec";
 import { canonicalBase64Bytes } from "./codec";
@@ -314,7 +315,11 @@ function honoredDelegations(
 // ---- Review ----------------------------------------------------------------------------------------------
 
 export type TreehouseInvitationReview =
-  | { ok: true; invitationId: string; recipient: string; threads: string[]; admitted: boolean }
+  | { ok: true; invitationId: string; recipient: string; threads: string[]; admitted: boolean;
+      /** Set only for a readmission (see `readmission`): only a Thread grant with this `expires_epoch` belongs to it. */
+      readmissionEpoch?: number;
+      /** Admitted, but it has not seen every removal of the recipient: it may no longer author. */
+      removalUnseen?: true }
   | { ok: false; reason: string };
 
 /**
@@ -342,7 +347,11 @@ export function reviewTreehouseInvitation(input: {
   // Admission is read from current membership: a later honored removal is not undone by replaying this
   // invitation. Re-enrolling a removed member needs a fresh invitation.
   if (admitted && !treehouseMembers(ops).has(recipient)) return refuse("member_removed");
-  return { ok: true, invitationId: invitation.id, recipient, threads: [...signed], admitted };
+  // Nor by an unused one that has not seen it, whatever grants the recipient still holds: only one issued after
+  // every removal admits them again.
+  const standing = readmission(ops, honored, invitation, recipient);
+  if (!admitted && standing.removalUnseen) return refuse("member_removed");
+  return { ok: true, invitationId: invitation.id, recipient, threads: [...signed], admitted, ...standing };
 }
 
 /** Joiner side: review, then sign the recipient-bound acceptance. Nothing is persisted or sent. */
@@ -410,6 +419,43 @@ async function authorScopedInvitation(input: {
   return { frame, threads };
 }
 
+/**
+ * How `invitation` stands to the removals of `recipient`. A removal counts only when it had an admission to remove
+ * (one in its causal past). An invitation that saw one is a readmission, whatever arrives later.
+ */
+function readmission(ops: Op[], honored: Op[], invitation: Op, recipient: string): { readmissionEpoch?: number; removalUnseen?: true } {
+  const byId = new Map(ops.map((op) => [op.id, op]));
+  const pastOf = (op: Op) => {
+    const past = new Set<string>(), pending = [...op.deps];
+    while (pending.length > 0) {
+      const id = pending.pop()!;
+      if (past.has(id)) continue;
+      past.add(id);
+      pending.push(...(byId.get(id)?.deps ?? []));
+    }
+    return past;
+  };
+  const naming = (command: string, at: number) =>
+    honored.filter((op) => op.kind === "command" && op.command === command && op.commandArgs?.[at] === recipient);
+  const admits = naming("admit_member", 1);
+  const removals = naming("remove_member", 0).filter((removal) => {
+    const past = pastOf(removal);
+    return admits.some((admit) => past.has(admit.id));
+  });
+  const past = pastOf(invitation);
+  const seen = removals.filter((removal) => past.has(removal.id)).length;
+  return { ...(seen > 0 ? { readmissionEpoch: readmissionEpoch(invitation.id) } : {}),
+    ...(seen < removals.length ? { removalUnseen: true as const } : {}) };
+}
+
+/**
+ * The `expires_epoch` of every grant of a readmission: far past any beacon a product authors, and derived from the
+ * invitation id, so the grant's id differs from the revoked one while a retry, here or on another admin's phone,
+ * reproduces it and a later revoke of it holds against replaying the invitation.
+ */
+const readmissionEpoch = (invitationId: string): number =>
+  Number.MAX_SAFE_INTEGER - sha256(new TextEncoder().encode(invitationId)).subarray(0, 6).reduce((n, byte) => n * 256 + byte, 0);
+
 export interface TreehouseThreadGrant { replica: string; frame: CarrierOpFrame; delegation: CarrierDelegation }
 
 /**
@@ -417,6 +463,7 @@ export interface TreehouseThreadGrant { replica: string; frame: CarrierOpFrame; 
  * each parented on the founder's own Thread delegation. Everything is authored or nothing is: all reviews and
  * lookups run before the first signature. Parts already present in the frames are skipped, so a retry after a
  * partial landing authors only what is missing (`admit` is null when the admission is already honored).
+ * A readmission (the review carries `readmissionEpoch`) counts only a member grant with that epoch; older ones are ignored.
  * A Thread `isEnded` names gets no grant and needs none; it is asked again just before each grant is signed.
  */
 export async function authorTreehouseAdmitAndGrant(input: {
@@ -437,20 +484,29 @@ export async function authorTreehouseAdmitAndGrant(input: {
   let signed = false;
   try { signed = signature !== null && key !== null && verifyEd25519(signature, treehouseInvitationAcceptanceBytes(input.replica, invitation), key); } catch { signed = false; }
   if (!signed) throw new Error("invalid_acceptance");
+  // Granting now would undo a removal the invitation never saw.
+  if (review.removalUnseen) throw new Error("grant_revoked");
 
+  const epoch = review.readmissionEpoch;
   const plans = review.threads.map((replica) => {
     if (input.isEnded?.(replica) === true) return null;
     const frames = requireFrames(input.threadFrames[replica], replica);
     const delegations = honoredDelegations("Treehouse.Thread", frames, replica);
     const full = (delegation: CarrierDelegation) => MEMBER_OPS.every((name) => delegation.ops.includes(name));
-    const member = delegations.filter(({ delegation }) => delegation.audience === acceptance.recipient && full(delegation));
-    if (member.some(({ refusal }) => refusal === null)) return null;
+    const member = delegations.filter(({ delegation }) => delegation.audience === acceptance.recipient && full(delegation) &&
+      (epoch === undefined || delegation.expires_epoch === epoch));
+    const usable = member.some(({ refusal }) => refusal === null);
     // Re-authoring the same grant yields the same delegation id, which the revoke or lapsed lease still
     // applies to, so an unusable member grant is refused rather than replaced by one dead on arrival.
-    if (member.some(({ refusal }) => refusal === "revoked_capability")) throw new Error("grant_revoked");
+    // Two parents can give one readmission two grants; a revoke of either refuses it.
+    if ((!usable || epoch !== undefined) && member.some(({ refusal }) => refusal === "revoked_capability")) throw new Error("grant_revoked");
+    if (usable) return null;
     if (member.length > 0) throw new Error("grant_expired");
+    // A beacon already above the readmission epoch would lapse the new grant at once.
+    if (epoch !== undefined && authoritySecurity(treehouseThreadSchema, opsOf("Treehouse.Thread", frames), replica).validBeacons
+      .some((beacon) => BigInt(beacon.epoch) > BigInt(epoch))) throw new Error("grant_expired");
     const signer = input.threadSigners?.[replica] ?? input.signer;
-    // The member grant below has no lease, so the judge would refuse it under a leased parent.
+    // The judge refuses the member grant under a leased parent: it has no lease, or one past any lease a parent holds.
     const parent = delegations.find(({ delegation, refusal }) => refusal === null && delegation.expires_epoch === undefined &&
       delegation.audience === pubkeyBase64(signer.publicKey) && full(delegation))?.delegation;
     if (parent === undefined) throw new Error("no_capability");
@@ -469,7 +525,8 @@ export async function authorTreehouseAdmitAndGrant(input: {
   for (const plan of plans) {
     if (plan === null || input.isEnded?.(plan.replica) === true) continue;
     const frame = await authorTownshipDelegation({ replica: plan.replica, deps: frontier(opsOf("Treehouse.Thread", plan.frames)),
-      audiencePubkey: acceptance.recipient, parentId: plan.parent.id, ops: [...MEMBER_OPS], roles: [], live: false, signer: plan.signer });
+      audiencePubkey: acceptance.recipient, parentId: plan.parent.id, ops: [...MEMBER_OPS], roles: [], live: false, signer: plan.signer,
+      ...(epoch === undefined ? {} : { expiresEpoch: epoch }) });
     assertHonored("Treehouse.Thread", plan.frames, frame);
     grants.push({ replica: plan.replica, frame, delegation: carrierDelegationsFromFrames([frame])[0]! });
   }

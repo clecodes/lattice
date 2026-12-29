@@ -369,6 +369,19 @@ await assert.rejects(
   "a retained genesis alone cannot be presented as a named group",
 );
 
+// Row 793: a stored creation op may repeat its one dependency. The id and the signature cover the set.
+const repeatedNative = new MemoryNative();
+repeatedNative.seed = native.seed;
+const repeated = parseState(native.record!);
+for (const profile of repeated.profiles) {
+  const creation = profile.frames[1]!;
+  assert.deepEqual(creation.deps, [profile.frames[0]!.id]);
+  creation.deps = [...creation.deps, ...creation.deps];
+}
+repeatedNative.record = JSON.stringify(repeated);
+await new TreehouseWorkflow(repeatedNative).open();
+console.log("PASS a creation op that repeats its dependency still initializes its profile");
+
 // ---- Plan 181 slice 2b: enrollment workflow --------------------------------------------------------------
 const SERVER_KEY = Buffer.alloc(32, 7).toString("base64");
 const UNKNOWN_REPLICA = `replica:treehouse:thread:${"A".repeat(43)}#root:${"B".repeat(43)}`;

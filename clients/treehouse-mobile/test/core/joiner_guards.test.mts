@@ -13,7 +13,7 @@ import { identityFromSeed } from "../support/group_fixture";
 
 const seed = () => new Uint8Array(randomBytes(32));
 /** No guard here leaves a Group. */
-const noDiscard = { freshStoreEpoch: async () => assert.fail("no discard"), unsentCount: () => 0, heldPhase: () => null };
+const noDiscard = { groupSession: () => null, closeGroup: async () => assert.fail("no discard"), freshStoreEpoch: async () => assert.fail("no discard"), unsentCount: () => 0, heldPhase: () => null };
 const SPACE = "replica:treehouse:space:AAAAAAAAAAAAAAAA";
 
 /** Disks holding another key's ceremony at acceptance_shown and the Group it saved. */
@@ -192,7 +192,7 @@ test("a ceremony closed while Confirm waits on its save opens no session (#267 r
   assert.equal(ceremony.session(), null);
 });
 
-test("two joiner steps in flight open one session, and closing the saga closes it", async () => {
+test("two joiner steps in flight open one session, the ceremony follows a re-synced one, and closing it closes neither", async () => {
   const { createJoinerCeremony } = await import("../../src/session/ceremony/joiner_saga");
   const { openMemoryLocalStore } = await import("../../src/local/local_store");
   const { keychainCustody } = await import("../../src/native/keychain_custody");
@@ -218,11 +218,14 @@ test("two joiner steps in flight open one session, and closing the saga closes i
   const gate = new Promise<void>((resolve) => (release = resolve));
   let opens = 0;
   let closes = 0;
-  const fakeSession = {
+  const used: string[] = [];
+  const fakeSession = (name: string) => ({
+    subscribe: () => () => undefined,
     read: () => ({ linkStatus: { syncEnabled: true } }),
-    syncNow: async () => ({ ok: false, reason: "link_failed" }),
+    syncNow: async () => (used.push(name), { ok: false, reason: "link_failed" }),
     close: async () => void closes++,
-  } as unknown as import("../../src/session/session").TreehouseSession;
+  }) as unknown as import("../../src/session/session").TreehouseSession;
+  let current: ReturnType<typeof fakeSession> | null = null;
   const ceremony = createJoinerCeremony({ ...noDiscard,
     custody,
     local,
@@ -230,8 +233,9 @@ test("two joiner steps in flight open one session, and closing the saga closes i
     openGroup: async () => {
       opens++;
       await gate;
-      return fakeSession;
+      return (current = fakeSession("first"));
     },
+    groupSession: () => current,
   });
   const resuming = ceremony.resume();
   while (opens === 0) await new Promise((r) => setTimeout(r, 1));
@@ -243,8 +247,17 @@ test("two joiner steps in flight open one session, and closing the saga closes i
   await Promise.all([resuming, verifying]);
   assert.equal(opens, 1, "one session was opened");
   assert.equal(ceremony.state().busy, false);
+
+  // A re-sync put a fresh session in its place: the next step uses that one and opens nothing.
+  used.length = 0;
+  current = fakeSession("re-synced");
+  assert.equal(ceremony.session(), current);
+  await ceremony.verify();
+  assert.deepEqual([used, opens], [["re-synced"], 1]);
+
   await ceremony.close();
-  assert.equal(closes, 1, "closing the saga closed that one session");
+  assert.equal(ceremony.session(), null);
+  assert.equal(closes, 0, "the session is its owner's to close");
 });
 
 /** A fresh ceremony at request_shown over memory disks, and a valid offer for it (no relay is dialled). */

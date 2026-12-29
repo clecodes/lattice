@@ -204,6 +204,7 @@ defmodule Treehouse.CatalogBindingGraphScenarios do
       &s12s_successive_replacements/1,
       &s13_missing_watermark/1,
       &s14_same_page_trade/1,
+      &s14_lost_watermark/1,
       &s15_seen_only/1,
       &s16_pending_freeze/1,
       &s16b_withheld_prior/1,
@@ -2261,7 +2262,8 @@ defmodule Treehouse.CatalogBindingGraphScenarios do
     ])
   end
 
-  # Accepted (B, C0), but the caller omits C0: the resolver fails closed instead of promoting.
+  # Accepted (B, C0), then R closes B with a nil citation, which closes out every catalog under B.
+  # The client freezes whether the caller supplies C0 or omits it.
   defp missing_accepted(base) do
     c0 = F.c0(base)
     r = F.replacement(base, base.log, "r")
@@ -2279,16 +2281,20 @@ defmodule Treehouse.CatalogBindingGraphScenarios do
       frozen: false
     }
 
-    one("an accepted catalog absent from the input fails closed", labels, [
-      step(
-        ev(add(base.log, [r]), catalogs: [kr]),
-        ok(["R"],
-          closed: ["B"],
-          decision: [head: "R", reason: "authority_changed", block: "authority_changed"]
-        ),
-        state
-      )
-    ])
+    lr = add(base.log, [r])
+
+    [
+      one("an accepted catalog absent from the input fails closed", labels, [
+        step(ev(lr, catalogs: [kr]), frozen_at("R", closed: ["B"]), state)
+      ]),
+      one("an accepted catalog closed out by a nil citation fails closed", labels, [
+        step(
+          ev(lr, catalogs: [c0, kr]),
+          frozen_at("R", closed: ["B"], closed_out: ["C0"]),
+          state
+        )
+      ])
+    ]
   end
 
   # Review round 3, finding 1 (D-275 non-stall): accepted R1/K1 closes B. An old-key rotation T
@@ -3607,6 +3613,129 @@ defmodule Treehouse.CatalogBindingGraphScenarios do
     ]
   end
 
+  # S14l: the S14 client that accepted C1, with C1's bytes lost before R {B, C0} arrives. C0's
+  # held chain proves C1 was closed out, so the loss does not hide the freeze, on a pending
+  # union either. When S cites C1 itself, its loss leaves S pending: nothing is proven, so
+  # nothing freezes, and the complete page promotes S. With R beside S, R closes B and leaves C1
+  # out, but S still vouches for it: the pair is a fork and never a freeze.
+  defp s14_lost_watermark(base) do
+    [space] = F.base_entries(base)
+    c0 = F.c0(base)
+    entries = [space, thread_of(base, space, "s14l")]
+    c1 = F.catalog(base, base.boot.id, 1, F.cid(c0), base.catalog, entries)
+    r = cite_c0(base, c0, "s14l-r")
+    kr = F.first(base, r)
+    lr = add(base.log, [r])
+
+    s =
+      carrying(base, base.log, "s14l-s", entries,
+        prior_catalogs: [%{binding: base.boot.id, catalog: F.cid(c1)}]
+      )
+
+    ks = F.first(base, s)
+    ls = add(base.log, [s])
+    lrs = add(base.log, [r, s])
+    o = orphan(base, "s14l")
+
+    # T rotates B on C1, and S2 closes T: C1 is cited through a rotation that is pending too.
+    t = rotation(base, node(base.boot.id, 0), c1, base.catalog, "s14l-t")
+    ct = F.catalog(base, t.id, 0, nil, F.identity("rot-s14l-t"), entries)
+
+    s2 =
+      carrying(base, base.log, "s14l-s2", entries,
+        parents: [t.id],
+        prior_catalogs: [%{binding: t.id, catalog: F.cid(ct)}],
+        generation: 2
+      )
+
+    ks2 = F.first(base, s2)
+    lrs2 = add(base.log, [r, s2])
+
+    labels =
+      Map.merge(base_labels(base, c0), %{
+        "C1" => F.cid(c1),
+        "R" => r.id,
+        "KR" => F.cid(kr),
+        "S" => s.id,
+        "KS" => F.cid(ks),
+        "T" => t.id,
+        "CT" => F.cid(ct),
+        "S2" => s2.id,
+        "KS2" => F.cid(ks2)
+      })
+
+    accepted = [
+      step(ev(base.log, catalogs: [c0]), ok(["B"], decision: accept("B", "C0"))),
+      step(ev(base.log, catalogs: [c0, c1]), ok(["B"], decision: accept("B", "C1")))
+    ]
+
+    closed_out = step(ev(lr, catalogs: [c0, kr]), frozen_at("R", closed: ["B"]))
+
+    [
+      one(
+        "S14l: a lost watermark catalog that a resolution closed out freezes",
+        labels,
+        accepted ++ [closed_out]
+      ),
+      one(
+        "S14l: a lost watermark catalog that a resolution closed out freezes on a pending union",
+        labels,
+        accepted ++
+          [
+            step(ev(loose(lr, [o]), catalogs: [c0, kr]), err("trust_pending", freeze: true)),
+            closed_out
+          ]
+      ),
+      one(
+        "S14l: a lost watermark catalog that a resolution cites does not freeze",
+        labels,
+        accepted ++
+          [
+            step(ev(ls, catalogs: [c0, ks]), err("trust_pending")),
+            step(
+              ev(ls, catalogs: [c0, c1, ks]),
+              ok(["S"], closed: ["B"], decision: accept("S", "KS", clears: true))
+            )
+          ]
+      ),
+      one(
+        "S14l: a lost watermark catalog that one of two resolutions cites does not freeze",
+        labels,
+        accepted ++
+          [
+            step(ev(lrs, catalogs: [c0, kr, ks]), err("trust_pending")),
+            step(
+              ev(lrs, catalogs: [c0, c1, kr, ks]),
+              ok(["R", "S"],
+                closed: ["B"],
+                forks: ["heads"],
+                decision: [reason: "catalog_fork", block: "catalog_fork"]
+              )
+            )
+          ]
+      ),
+      one(
+        "S14l: a lost watermark catalog cited through a closed rotation does not freeze",
+        labels,
+        accepted ++
+          [
+            step(
+              ev(lrs2, rotations: [t], catalogs: [c0, kr, ct, ks2]),
+              err("trust_pending")
+            ),
+            step(
+              ev(lrs2, rotations: [t], catalogs: [c0, c1, kr, ct, ks2]),
+              ok(["R", "S2"],
+                closed: ["B", "T"],
+                forks: ["heads"],
+                decision: [reason: "catalog_fork", block: "catalog_fork"]
+              )
+            )
+          ]
+      )
+    ]
+  end
+
   # S15 (PR #221 round 5, finding 8): Seen alone. A = B/C1. R cites {B, C0} and its KR carries
   # C1's entries, so Carry and RouteCompat hold, but R has not seen C1 (it closes it out), so
   # the client freezes. R2 citing {R, KR} strictly descends from that closer and clears.
@@ -3643,19 +3772,44 @@ defmodule Treehouse.CatalogBindingGraphScenarios do
         "K2" => F.cid(k2)
       })
 
-    one("S15: a resolution carrying the watermark's entries without seeing it freezes", labels, [
-      step(ev(base.log, catalogs: [c0]), ok(["B"], decision: accept("B", "C0"))),
-      step(ev(base.log, catalogs: [c0, c1]), ok(["B"], decision: accept("B", "C1"))),
-      step(ev(lr, catalogs: [c0, c1, kr]), frozen_at("R", closed: ["B"], closed_out: ["C1"])),
-      step(
-        ev(l2, catalogs: [c0, c1, kr, k2]),
-        ok(["R2"],
-          closed: ["B", "R"],
-          closed_out: ["C1"],
-          decision: accept("R2", "K2", clears: true)
-        )
+    # C1 lost while R2 arrives: Carry cannot be judged without its bytes, so the client freezes
+    # where a holder of C1 accepts R2. Its bytes lift that: R2 clears.
+    [
+      one(
+        "S15: a watermark catalog lost beside a clearing resolution thaws when it is back",
+        labels,
+        [
+          step(ev(base.log, catalogs: [c0]), ok(["B"], decision: accept("B", "C0"))),
+          step(ev(base.log, catalogs: [c0, c1]), ok(["B"], decision: accept("B", "C1"))),
+          step(ev(l2, catalogs: [c0, kr, k2]), frozen_at("R2", closed: ["B", "R"])),
+          step(
+            ev(l2, catalogs: [c0, c1, kr, k2]),
+            ok(["R2"],
+              closed: ["B", "R"],
+              closed_out: ["C1"],
+              decision: accept("R2", "K2", clears: true)
+            )
+          )
+        ]
+      ),
+      one(
+        "S15: a resolution carrying the watermark's entries without seeing it freezes",
+        labels,
+        [
+          step(ev(base.log, catalogs: [c0]), ok(["B"], decision: accept("B", "C0"))),
+          step(ev(base.log, catalogs: [c0, c1]), ok(["B"], decision: accept("B", "C1"))),
+          step(ev(lr, catalogs: [c0, c1, kr]), frozen_at("R", closed: ["B"], closed_out: ["C1"])),
+          step(
+            ev(l2, catalogs: [c0, c1, kr, k2]),
+            ok(["R2"],
+              closed: ["B", "R"],
+              closed_out: ["C1"],
+              decision: accept("R2", "K2", clears: true)
+            )
+          )
+        ]
       )
-    ])
+    ]
   end
 
   # --- row 386: a trust_pending step carries the complete part's freeze bit ---------------

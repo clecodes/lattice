@@ -28,8 +28,15 @@ import type { CeremonyRefusal, JoinerStep } from "./types";
 export interface JoinerPorts {
   custody: KeyCustody;
   local: LocalStore;
-  /** Opens the one session for the saved Group (the app's app session; a memory session in tests). */
+  /**
+   * Opens the one session for the saved Group (the app's app session; a memory session in tests), closing the one it
+   * replaces first. The ceremony only borrows it: whoever provides the port owns it and closes it.
+   */
   openGroup(group: SavedGroup): Promise<TreehouseSession>;
+  /** The session open now, asked at every use: a re-sync puts a fresh one in place of the one openGroup returned. */
+  groupSession(): TreehouseSession | null;
+  /** Closes that session: the Group was left. */
+  closeGroup(): Promise<void>;
   now(): number;
   /** A replica store epoch above this key's current one whose store holds no replica. */
   freshStoreEpoch(publicKey: string): Promise<number>;
@@ -99,7 +106,7 @@ export interface JoinerCeremony {
   discardGroup(): Promise<Outcome<null, CeremonyRefusal>>;
   /** The session opened for the saved Group, once one is open. */
   session(): TreehouseSession | null;
-  /** Close the opened session, for good: a closed ceremony opens no session again (a relaunch makes a new one). */
+  /** Drops the ceremony for good: it opens no session again (a relaunch makes a new one). Its session is not its to close. */
   close(): Promise<void>;
 }
 
@@ -144,8 +151,9 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   let refusal: CeremonyRefusal | null = null;
   let busy = false;
   let discardBlocked = false;
-  let session: TreehouseSession | null = null;
+  /** The saved Group this ceremony had a session opened for; the session itself is asked for at each use. */
   let openedFor: string | null = null;
+  let watched: TreehouseSession | null = null;
   let unwatch: (() => void) | null = null;
   /** Set by close(), for good: the provider drops a closed ceremony and connects a new one. */
   let closed = false;
@@ -155,9 +163,22 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
    * a new record). The provider reconnects and the next ceremony starts from what the store holds.
    */
   let discarded = false;
-  /** The openGroup in flight (settled, never rejected). */
-  let opening: Promise<void> | null = null;
   let view: JoinerView = { step: "no_key", publicKey: null, review: null, acceptance: null, refusal: null, busy: false, canDiscard: false, discardBlocked: false };
+
+  const borrowed = (): TreehouseSession | null => (closed || openedFor === null ? null : ports.groupSession());
+  /** Frames that arrive between steps may show this key admitted: the leave button goes away then too. */
+  const watch = (session: TreehouseSession | null): void => {
+    if (session === watched) return;
+    unwatch?.();
+    watched = session;
+    unwatch =
+      session?.subscribe(
+        (models) => models,
+        () => {
+          if (!closed && (discarding() || discardable()) !== view.canDiscard) publish();
+        },
+      ) ?? null;
+  };
 
   const record = (): CeremonyRecord | null => {
     const saved = local.ceremony(JOINER_CEREMONY_ID);
@@ -169,7 +190,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   const discardable = (): boolean => {
     const saved = record();
     if (saved === null || !DISCARDABLE.has(saved.step) || saved.wasMember || refusal === "identity_mismatch") return false;
-    const phase = session ? ports.heldPhase() : null;
+    const phase = borrowed() ? ports.heldPhase() : null;
     return phase !== "member" && phase !== "removed" && phase !== "identity_mismatch";
   };
   /** A joiner record for another key (or for a key this phone no longer holds) that already saved a Group. */
@@ -234,7 +255,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   /** Saves the joiner record at `next` (with `extra`), durable before the caller returns anything. */
   async function save(next: JoinerStep, extra: Partial<CeremonyRecord> = {}): Promise<CeremonyRefusal | null> {
     if (publicKey === null) return "identity_unavailable";
-    if (discarded) return "not_open";
+    if (closed || discarded) return "not_open";
     if (otherKeyBound()) return "identity_mismatch";
     // A Group saved here with no joiner record (a finished demo start, row 641 review round 4) is never demoted to an
     // unfinished ceremony: the record would send the next launch to onboarding over it, or replace it.
@@ -258,7 +279,8 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   async function openSaved(): Promise<Outcome<TreehouseSession, CeremonyRefusal>> {
     const saved = record();
     // While a discard is unfinished nothing opens: the Group write below would bring the left Group back.
-    if (!saved?.offer || discarding()) return refuse("not_open");
+    // A closed ceremony writes and opens nothing: the connect that replaced it has its own.
+    if (closed || !saved?.offer || discarding()) return refuse("not_open");
     const { group } = readOffer(saved.offer);
     if (JSON.stringify(local.group()) !== JSON.stringify(group)) {
       try {
@@ -269,28 +291,20 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     }
     const key = JSON.stringify(group);
     // A closed ceremony opens nothing: a step still running when it was dropped (Confirm waiting on its save,
-    // or the verify after it) must not leave a session, and its replica handle, that nobody closes.
+    // or the verify after it) must not ask for a session.
     if (closed) return refuse("not_open");
-    if (session && openedFor === key) return ok(session);
-    unwatch?.();
-    unwatch = null;
-    if (session) await session.close();
-    session = null;
-    // close() waits for this, so a session that opens while the ceremony is being dropped is still closed.
-    const open = ports.openGroup(group);
-    opening = open.then(
-      () => undefined,
-      () => undefined,
-    );
-    session = await open;
+    const held = openedFor === key ? borrowed() : null;
+    if (held) {
+      watch(held);
+      return ok(held);
+    }
+    watch(null);
+    openedFor = null;
+    const session = await ports.openGroup(group);
+    // Dropped while it opened: the session is its owner's to close.
+    if (closed) return refuse("not_open");
     openedFor = key;
-    // Frames that arrive between steps may show this key admitted: the leave button goes away then too.
-    unwatch = session.subscribe(
-      (models) => models,
-      () => {
-        if (!closed && (discarding() || discardable()) !== view.canDiscard) publish();
-      },
-    );
+    watch(session);
     return ok(session);
   }
 
@@ -334,27 +348,34 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
   }
 
   /**
-   * The writes after a discard's first (the record naming the new epoch): the store pointer, the saved Group, then
+   * What follows a discard's first write (the record naming the new epoch): the close, the store pointer, the saved Group, then
    * the record, which is never deleted (a Group with no record launches as a finished Group). Each is safe to
    * repeat, so a relaunch or a second press finishes what a crash or a failed write left.
    */
   async function finishDiscard(): Promise<Outcome<null, CeremonyRefusal>> {
     const saved = record();
     if (publicKey === null || saved?.discardTo === undefined) return refuse("not_open");
+    watch(null);
+    openedFor = null;
+    const epochs = local.setting("replicaStoreEpochs");
+    const recipient = publicKey;
+    const discardTo = saved.discardTo;
+    // The session first: one that cannot close leaves the discard unfinished, so the next press tries it again.
+    const writes = [
+      () => ports.closeGroup(),
+      () => local.setSetting("replicaStoreEpochs", { ...epochs, [recipient]: discardTo }),
+      () => local.saveGroup(null),
+      () => local.saveCeremony(JOINER_CEREMONY_ID, { side: "joiner", step: "request_shown", recipient }),
+    ];
     try {
-      const epochs = local.setting("replicaStoreEpochs");
-      await local.setSetting("replicaStoreEpochs", { ...epochs, [publicKey]: saved.discardTo });
-      await local.saveGroup(null);
-      await local.saveCeremony(JOINER_CEREMONY_ID, { side: "joiner", step: "request_shown", recipient: publicKey });
+      for (const write of writes) {
+        // A closed ceremony leaves the rest to the one that replaced it, which finishes an unfinished discard.
+        if (closed) return refuse("not_open");
+        await write();
+      }
     } catch {
       return refuse("storage_failed");
     }
-    unwatch?.();
-    unwatch = null;
-    const open = session;
-    session = null;
-    openedFor = null;
-    await open?.close().catch(() => undefined);
     return ok(null);
   }
 
@@ -364,16 +385,11 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    session: () => session,
+    session: borrowed,
     async close() {
       closed = true;
-      await opening;
-      unwatch?.();
-      unwatch = null;
-      const open = session;
-      session = null;
+      watch(null);
       openedFor = null;
-      if (open) await open.close();
     },
     async resume() {
       pending = null;
@@ -552,7 +568,7 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
     discardUnrecognized: () =>
       step(async () => {
         const saved = record();
-        if (!saved || JOINER_STEPS.includes(saved.step as JoinerStep)) return refuse("not_open");
+        if (closed || !saved || JOINER_STEPS.includes(saved.step as JoinerStep)) return refuse("not_open");
         try {
           await local.saveCeremony(JOINER_CEREMONY_ID, null);
         } catch {
@@ -569,17 +585,19 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
           if (!discardable()) return refuse("not_open");
           // An open that throws has read nothing, so nothing is judged and the discard waits for the next press. A
           // store that cannot open is not this case: its session opens with history_invalid and holds nothing.
-          let opened: Outcome<TreehouseSession, CeremonyRefusal>;
+          let saved: Outcome<TreehouseSession, CeremonyRefusal>;
           try {
-            opened = await openSaved();
+            saved = await openSaved();
           } catch {
             return refuse("storage_failed");
           }
-          if (!opened.ok) return opened;
+          if (!saved.ok) return saved;
+          const opened = saved;
           // Refused on what is held already, before anything dials or changes; asked again after the pull, and
           // once more next to the write, since the feed may deliver an admission while the fresh store is opened.
           const stopped = (): Outcome<null, CeremonyRefusal> | null => {
-            if (!discardable()) return refuse("not_open");
+            // Judged on the session it was asked over: one that is gone says nothing about what it held.
+            if (borrowed() !== opened.value || !discardable()) return refuse("not_open");
             discardBlocked = ports.unsentCount() > 0;
             return discardBlocked ? refuse("not_open") : null;
           };

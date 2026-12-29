@@ -12,6 +12,7 @@ import type { AuthoritySecurityProjection } from "./authority";
  */
 export declare class V01UnvalidatedAuthorityError extends Error {
     readonly role: string;
+    readonly writes: number;
     readonly cause: unknown;
     constructor(role: string, writes: number, cause?: unknown);
 }

@@ -15,7 +15,8 @@ import { JOINER_CEREMONY_ID } from "./session/ceremony/types";
 import { systemClock } from "./session/memory/clock";
 import { launchStage, problemLine } from "./ui/onboarding_view";
 import { identityMismatchCopy } from "./ui/strings";
-import type { Bootstrap, Connected, DemoBarSlotProps } from "./ui/SessionProvider";
+import type { Connected, Lease } from "./native/session_owner";
+import type { Bootstrap, DemoBarSlotProps } from "./ui/SessionProvider";
 
 // The composition root (M1a.7, was src/App.tsx): the real adapters, and the demo behind its fence. Only this
 // file reaches src/demo. Demo code (public demo identities, the demo relay manifest, the demo bar) is
@@ -50,21 +51,27 @@ const demo: DemoModules | null = DEMO_ENABLED
 type DemoManifest = import("./demo/manifest").DemoEndpointsManifest;
 type DemoOwnKey = import("./demo/own_key").DemoOwnKey;
 
-// Row 632 (demo only): the one current "this phone's key" demo choice, closed on every connect, and the demo
+// Row 632 (demo only): the one current "this phone's key" demo choice, closed with its lease, and the demo
 // bar's subscription to its status line.
 let currentOwnKey: DemoOwnKey | null = null;
-let offOwnKey: (() => void) | null = null;
 const ownKeyListeners = new Set<() => void>();
 const notifyOwnKey = () => {
   for (const listener of [...ownKeyListeners]) listener();
 };
 
-function setOwnKey(next: DemoOwnKey | null): void {
-  offOwnKey?.();
-  offOwnKey = null;
-  currentOwnKey?.close();
+/** Shows `next` in the demo bar until its lease ends. The lease closes only its own choice, never a newer one's. */
+function holdOwnKey(lease: Lease, next: DemoOwnKey): void {
+  const off = next.subscribe(notifyOwnKey);
+  lease.hold({
+    close() {
+      off();
+      next.close();
+      if (currentOwnKey !== next) return;
+      currentOwnKey = null;
+      notifyOwnKey();
+    },
+  });
   currentOwnKey = next;
-  if (next) offOwnKey = next.subscribe(notifyOwnKey);
   notifyOwnKey();
 }
 
@@ -139,13 +146,13 @@ function demoBarSlot(modules: DemoModules): React.ComponentType<DemoBarSlotProps
  * line and the problem card with Retry, never a new key (07 STOP 5). The join ceremony opens the one app session
  * for the saved Group; the provider installs that same session once the joiner is in.
  */
-async function connectOwn(): Promise<Connected> {
+async function connectOwn(lease: Lease): Promise<Connected> {
   // A failed open is not kept, so Retry opens the file again (as the demo connect does).
   local ??= forgetOnReject(openExpoLocalStore(), (failed) => {
     if (local === failed) local = null;
   });
   const store = await local;
-  return connectJoiner(store, keychainCustody(keyStore), (identity, group) => openSavedGroup(appDeps(store), identity, group));
+  return connectJoiner(lease, store, keychainCustody(keyStore), (identity, group) => openSavedGroup(appDeps(store), identity, group));
 }
 
 /** Row 641 (demo only): the start record's launch facts, computed by the demo; never set in release. */
@@ -159,6 +166,7 @@ interface StartFacts {
  * (openSavedGroup), or the demo's "this phone's key" choice, which first asks the demo relay to let the key in.
  */
 async function connectJoiner(
+  lease: Lease,
   store: LocalStore,
   custody: ReturnType<typeof keychainCustody>,
   openGroup: (identity: MobileIdentity, group: SavedGroup) => Promise<AppSession>,
@@ -167,22 +175,22 @@ async function connectJoiner(
   const status = await custody.status();
   if (status === "unavailable")
     return { identity: null, app: null, detail: identityMismatchCopy.key_unavailable, stage: "key_unavailable", joiner: null, openAdmin: null };
-  let opened: AppSession | null = null;
-  const ceremony = createJoinerCeremony({
+  // Registered before resume, which may open the saved Group's session.
+  const ceremony = lease.hold(createJoinerCeremony({
     custody,
     local: store,
     now: () => Date.now(),
     async openGroup(group) {
       const identity = custody.identity(group.localRealm);
       if (!identity) throw new Error("identity_unavailable");
-      if (opened) await opened.close();
-      opened = await openGroup(identity, group);
-      return opened.session;
+      return (await lease.replace(() => openGroup(identity, group))).session;
     },
+    groupSession: () => lease.session?.session ?? null,
+    closeGroup: () => lease.closeSession(),
     freshStoreEpoch: (publicKey) => freshStoreEpoch(appDeps(store), publicKey),
-    unsentCount: () => opened?.unsentCount() ?? 0,
-    heldPhase: () => opened?.heldPhase() ?? null,
-  });
+    unsentCount: () => lease.session?.unsentCount() ?? 0,
+    heldPhase: () => lease.session?.heldPhase() ?? null,
+  }));
   // Resume opens the saved Group's session when the ceremony is at routes_saved or later.
   await ceremony.resume();
   const custodyNow = (await custody.status()) === "available" ? "available" : status;
@@ -199,13 +207,13 @@ async function connectJoiner(
     return { identity: null, app: null, detail: problemLine(stage, custodyNow), stage, joiner: null, openAdmin: null };
   const group = store.group();
   const identity = custody.identity(group?.localRealm ?? "mobile-device");
-  if (stage === "group" && opened === null && group && identity) opened = await openGroup(identity, group);
+  if (stage === "group" && lease.session === null && group && identity) await lease.open(() => openGroup(identity, group));
   return {
     identity,
-    app: stage === "group" ? opened : null,
+    app: stage === "group" ? lease.session : null,
     detail: null,
     stage,
-    joiner: { ceremony, custody, app: () => opened },
+    joiner: { ceremony, custody, app: () => lease.session },
     openAdmin: adminOpener(store),
   };
 }
@@ -215,19 +223,17 @@ async function connectJoiner(
  * build; a created key asks the demo relay to let it connect, and the saved Group is opened under the realm the
  * relay derives from the key (src/demo/own_key.ts). The offer, the admin's saga and the saved Group are unchanged.
  */
-async function connectDemoOwnKey(modules: DemoModules, origin: string): Promise<Connected> {
-  const generation = connectGeneration;
+async function connectDemoOwnKey(lease: Lease, modules: DemoModules, origin: string): Promise<Connected> {
   local ??= forgetOnReject(openExpoLocalStore(), (failed) => {
     if (local === failed) local = null;
   });
   const store = await local;
-  // A later connect superseded this one while the store opened: it must not install a stale own-key choice.
-  if (generation !== connectGeneration) throw new Error("connect_superseded");
   const ownKey = modules.ownKey.createDemoOwnKey({ origin, deps: appDeps(store) });
-  setOwnKey(ownKey);
+  holdOwnKey(lease, ownKey);
   const custody = ownKey.custody(keychainCustody(keyStore));
   const record = store.provision();
   const connected = await connectJoiner(
+    lease,
     store,
     custody,
     (identity, group) => ownKey.openGroup(identity, group),
@@ -238,7 +244,7 @@ async function connectDemoOwnKey(modules: DemoModules, origin: string): Promise<
   const startGroup =
     connected.stage === "key_mismatch" || connected.stage === "key_unavailable" || connected.stage === "joining"
       ? null
-      : modules.startGroup.createDemoStartGroup({ origin, local: store, custody, ownKey, hold: modules.startGroup.holdInReplicaStore(appDeps(store)) });
+      : lease.hold(modules.startGroup.createDemoStartGroup({ origin, local: store, custody, ownKey, hold: modules.startGroup.holdInReplicaStore(appDeps(store)) }));
   // A Group saved by a start that crashed before its last save: resume writes that last step (a no-op otherwise).
   if (startGroup && connected.stage === "group") void startGroup.resume().catch(() => undefined);
   // A key that already exists asks the relay now (a new one asks on create); with no key yet this only records
@@ -248,14 +254,10 @@ async function connectDemoOwnKey(modules: DemoModules, origin: string): Promise<
   return { ...connected, startGroup };
 }
 
-let connectGeneration = 0;
-
-async function connect(origin: string, role: string): Promise<Connected> {
-  connectGeneration++;
-  setOwnKey(null);
-  if (!demo) return connectOwn();
+async function connect(lease: Lease, origin: string, role: string): Promise<Connected> {
+  if (!demo) return connectOwn(lease);
   const choice = demo.identities.demoChoice(role);
-  if (choice === demo.identities.DEMO_OWN_KEY) return connectDemoOwnKey(demo, origin);
+  if (choice === demo.identities.DEMO_OWN_KEY) return connectDemoOwnKey(lease, demo, origin);
   const demoRole = choice;
   const manifest = await demo.manifest.fetchDemoEndpoints(origin);
   const identity = await demo.identities.loadDemoIdentity(origin, demoRole);
@@ -264,7 +266,7 @@ async function connect(origin: string, role: string): Promise<Connected> {
     if (local === failed) local = null;
   });
   const store = await local;
-  const app = await openAppSession(appDeps(store), { identity, routes: routesOf(manifest, demo.manifest.isTreehouseRouteProduct) });
+  const app = await lease.open(() => openAppSession(appDeps(store), { identity, routes: routesOf(manifest, demo.manifest.isTreehouseRouteProduct) }));
   return {
     identity,
     app,

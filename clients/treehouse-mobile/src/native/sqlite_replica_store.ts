@@ -264,14 +264,14 @@ export class SqliteReplicaStore implements ReplicaStore {
 
   /**
    * Closes the database handle after every queued write has settled; later writes reject with store_not_open.
-   * Idempotent: a second close has nothing left to release.
+   * Idempotent: a second close has nothing left to release, unless the first failed: it tries that handle again.
    */
   close(): Promise<void> {
     const run = async () => {
       const handle = this.handle;
       this.db = null;
-      this.handle = null;
       await handle?.closeAsync?.();
+      if (this.handle === handle) this.handle = null;
     };
     const result = this.queue.then(run, run);
     this.queue = result.catch(() => undefined);
