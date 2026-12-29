@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use ed25519_dalek::{Signer as _, SigningKey};
-use rand_core::OsRng;
+use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};
 
 pub trait CarrierKeySeedStore: Send + Sync {
@@ -89,7 +89,11 @@ impl NativeCarrierSigner {
             return Ok(public_key);
         }
 
-        let signing_key = SigningKey::generate(&mut OsRng);
+        let mut seed = [0u8; 32];
+        OsRng
+            .try_fill_bytes(&mut seed)
+            .map_err(|error| format!("carrier key seed generation failed: {error}"))?;
+        let signing_key = SigningKey::from_bytes(&seed);
         let public_key = BASE64.encode(signing_key.verifying_key().as_bytes());
         self.key_store.save_seed(key_id, signing_key.to_bytes())?;
 
