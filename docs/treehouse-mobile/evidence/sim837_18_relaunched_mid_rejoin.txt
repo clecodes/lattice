@@ -1,0 +1,20 @@
+# Treehouse 837 7BEFD680 iOS 26.5 2026-12-29T21:34:24Z
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 15 visible nodes
+@e1 [application] "Treehouse"
+  @e2 [text] "Canopy"
+    @e3 [text] "Canopy"
+  @e4 [button] "Connection: Live"
+  @e5 [button] "Continue joining again"
+  @e6 [other] "thread-list" [scrollable]
+    @e7 [scroll-area] [scrollable]
+      @e8 [button] "General. You: sim837 first post"
+      @e9 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e10 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      @e11 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e12 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      [content below scroll-area hidden]
+  @e13 [button] "Threads, tab, 1 of 3" [selected]
+  @e14 [button] "People, tab, 2 of 3"
+  @e15 [button] "Group, tab, 3 of 3"

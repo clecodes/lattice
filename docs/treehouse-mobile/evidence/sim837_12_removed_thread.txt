@@ -1,0 +1,34 @@
+# Treehouse 837 7BEFD680 iOS 26.5 2026-12-29T21:33:25Z
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 28 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [navigation-bar] "# General"
+    @e3 [button] "Threads"
+    @e4 [text] "# General"
+    @e5 [button] "Thread info"
+  @e6 [text] "Live"
+    @e7 [text] "Live"
+  @e8 [text] "Key check nzkqfjx4wc"
+    @e9 [text] "Key check nzkqfjx4wc"
+  @e10 [button] "Join again"
+  @e11 [other] "problem"
+  @e12 [text] "You've been removed from this group. What's on this phone stays readable."
+    @e13 [text] [same label as parent]
+  @e14 [button] "Save group data to a file"
+  @e15 [other] "Messages in General" [scrollable]
+    @e16 [scroll-area] [scrollable]
+      @e17 [text] "Today"
+        @e18 [text] "Today"
+      @e19 [other] "You. sim837 first post. On relay"
+        @e20 [text] "You"
+          @e21 [text] "You"
+        @e22 [text] "✓ On relay"
+          @e23 [text] "✓ On relay"
+      @e24 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      @e25 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e26 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e27 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      [content below scroll-area hidden]
+  @e28 [text] "You've been removed from this group. What's on this phone stays readable."

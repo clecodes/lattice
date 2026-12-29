@@ -1,0 +1,21 @@
+# Treehouse 837 7BEFD680 iOS 26.5 2026-12-29T21:32:48Z
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 16 visible nodes
+@e1 [application] "Treehouse"
+  @e2 [navigation-bar] "Join a group"
+    @e3 [text] "Join a group"
+  @e4 [other] "join-ready" [scrollable]
+    @e5 [scroll-area] [scrollable]
+      @e6 [text] "You're in"
+        @e7 [text] "You're in"
+      @e8 [text] "This phone is now a member of the group."
+        @e9 [text] [same label as parent]
+      @e10 [text] "Copied"
+        @e11 [text] "Copied"
+      @e12 [button] "Open"
+      @e13 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e14 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      @e15 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e16 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      [content below scroll-area hidden]

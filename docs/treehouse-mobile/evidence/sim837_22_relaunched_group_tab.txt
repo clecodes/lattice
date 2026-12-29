@@ -1,0 +1,52 @@
+# Treehouse 837 7BEFD680 iOS 26.5 2026-12-29T21:35:23Z
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 45 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [text] "Group"
+    @e3 [text] "Group"
+  @e4 [text] "Live"
+    @e5 [text] "Live"
+  @e6 [text] "Key check nzkqfjx4wc"
+    @e7 [text] "Key check nzkqfjx4wc"
+  @e8 [scroll-area] [scrollable]
+    @e9 [text] "Canopy"
+      @e10 [text] "Canopy"
+    @e11 [text] "2 members · 1 of 12 threads · You are a member"
+      @e12 [text] [same label as parent]
+    @e13 [other] "relay-card"
+    @e14 [text] "Relay"
+      @e15 [text] "Relay"
+    @e16 [text] "The relay keeps a readable copy of this group. Its operator can read it and can take the relay offline. The relay cannot write messages in your name or change who is a member, and it cannot erase what is already on your phone."
+      @e17 [text] [same label as parent]
+    @e18 [other] "Relay address: ws://localhost:51529, ws://localhost:51530"
+      @e19 [text] "ws://localhost:51529
+ws://localhost:51530"
+        @e20 [text] [same label as parent]
+    @e21 [text] "Live"
+      @e22 [text] "Live"
+    @e23 [text] "Group: Connected"
+      @e24 [text] "Group: Connected"
+    @e25 [other] "relay-routes"
+    @e26 [text] "General: Connected"
+      @e27 [text] "General: Connected"
+    @e28 [text] "Nothing waiting to send"
+      @e29 [text] "Nothing waiting to send"
+    @e30 [text] "Pause sync"
+      @e31 [text] "Pause sync"
+    @e32 [switch] "Pause sync" [unchecked]
+    @e33 [button] "Sync now"
+    @e34 [button] "Verify & audit"
+    @e35 [other] "safety-card"
+    @e36 [text] "Safety"
+      @e37 [text] "Safety"
+    @e38 [other] "Everything in this group is readable by the relay operator, who can also take the relay offline."
+    @e39 [other] "Vertical scroll bar, 3 pages" [value:"0%"]
+    @e40 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+    @e41 [other] "Vertical scroll bar, 3 pages" [value:"0%"]
+    @e42 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+    [content below scroll-area hidden]
+  @e43 [button] "Threads, tab, 1 of 3"
+  @e44 [button] "People, tab, 2 of 3"
+  @e45 [button] "Group, tab, 3 of 3" [selected]

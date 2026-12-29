@@ -1,0 +1,23 @@
+2026-12-29T21:17:56.309Z [admin] ready
+2026-12-29T21:31:13.653Z [admin] route space  ws://127.0.0.1:51529/carrier
+2026-12-29T21:31:13.653Z [admin] route thread ws://127.0.0.1:51530/carrier
+2026-12-29T21:31:13.654Z [admin] request read; joiner realm m-8ddaf01f2def
+2026-12-29T21:31:13.662Z [relay] invitations 0, revokes 0, admits 0, grants 0, posts []
+2026-12-29T21:31:17.002Z [admin] offer refused:
+treehouse-offer:v1:eyJpbnZpdGF0...(cut)
+2026-12-29T21:31:17.768Z [relay] invitations 1, revokes 0, admits 0, grants 0, posts []
+2026-12-29T21:32:23.990Z [admin] invitation revoked
+2026-12-29T21:32:24.841Z [relay] invitations 1, revokes 1, admits 0, grants 0, posts []
+2026-12-29T21:32:25.999Z [admin] offer as saved:
+treehouse-offer:v1:eyJpbnZpdGF0...(cut)
+2026-12-29T21:32:26.873Z [relay] invitations 2, revokes 1, admits 0, grants 0, posts []
+2026-12-29T21:32:46.155Z [relay] invitations 2, revokes 1, admits 1, grants 1, posts []
+2026-12-29T21:32:46.177Z [admin] admission on relay
+2026-12-29T21:33:09.471Z [relay] invitations 2, revokes 1, admits 1, grants 1, posts ["sim837 first post"]
+2026-12-29T21:33:19.512Z [admin] member removed
+2026-12-29T21:33:48.979Z [admin] offer localhost:
+treehouse-offer:v1:eyJpbnZpdGF0...(cut)
+2026-12-29T21:33:49.002Z [relay] invitations 3, revokes 1, admits 1, grants 1, posts ["sim837 first post"]
+2026-12-29T21:34:39.096Z [admin] admission on relay
+2026-12-29T21:34:39.722Z [relay] invitations 3, revokes 1, admits 2, grants 2, posts ["sim837 first post"]
+2026-12-29T21:35:02.091Z [relay] invitations 3, revokes 1, admits 2, grants 2, posts ["sim837 first post","sim837 back again"]

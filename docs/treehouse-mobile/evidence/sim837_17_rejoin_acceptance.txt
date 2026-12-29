@@ -1,0 +1,34 @@
+# Treehouse 837 7BEFD680 iOS 26.5 2026-12-29T21:34:09Z
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 26 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [navigation-bar] "Join again"
+    @e3 [button] "Group"
+    @e4 [text] "Join again"
+  @e5 [other] "rejoin-acceptance" [scrollable]
+    @e6 [scroll-area] [scrollable]
+      @e7 [text] "Show your acceptance"
+        @e8 [text] "Show your acceptance"
+      @e9 [text] "Send this to the admin. It is signed by this phone's key and names only this invitation.
+
+Waiting to be admitted. The admin admits this phone next. Nothing more is needed here until then."
+        @e10 [text] [same label as parent]
+      @e11 [other] "rejoin-artifact"
+      @e12 [text] "treehouse-acceptance:v1:eyJhY2NlcHRh...(cut)"
+        @e13 [text] [same label as parent]
+      @e14 [button] "Share"
+      @e15 [button] "Copy"
+        @e16 [text] "Copy"
+          @e17 [text] "Copy"
+      @e18 [button] "Sync now"
+        @e19 [text] "Sync now"
+          @e20 [text] "Sync now"
+      @e21 [button] "Stop joining again"
+      @e22 [button] "Back to the group"
+      @e23 [other] "Vertical scroll bar, 2 pages" [value:"0%"]
+      @e24 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      @e25 [other] "Vertical scroll bar, 2 pages" [value:"0%"]
+      @e26 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      [content below scroll-area hidden]

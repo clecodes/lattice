@@ -1,0 +1,30 @@
+# Treehouse 837 7BEFD680 iOS 26.5 2026-12-29T21:33:55Z
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 20 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [navigation-bar] "Join again"
+    @e3 [button] "Group"
+    @e4 [text] "Join again"
+  @e5 [other] "rejoin-review" [scrollable]
+    @e6 [scroll-area] [scrollable]
+      @e7 [text] "Review"
+        @e8 [text] "Review"
+      @e9 [text] "Group check RJ5ePBP7QX
+Relay ws://localhost:51529
+Relay ws://localhost:51530
+1 thread
+Thread check ULNduVof1H"
+        @e10 [text] [same label as parent]
+      @e11 [text] "The relay keeps a readable copy of this group. Its operator can read it and can take the relay offline. The relay cannot write messages in your name or change who is a member, and it cannot erase what is already on your phone."
+        @e12 [text] [same label as parent]
+      @e13 [button] "Confirm"
+      @e14 [button] "Cancel"
+        @e15 [text] "Cancel"
+          @e16 [text] "Cancel"
+      @e17 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e18 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      @e19 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e20 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      [content below scroll-area hidden]
