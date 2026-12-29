@@ -260,6 +260,7 @@ test("another key's record at an unknown step over a saved Group: update the app
   const group = { localRealm: "j-00", space: "replica:treehouse:space:AAAAAAAAAAAAAAAA", routes: [] };
   await first.local.saveCeremony(JOINER_CEREMONY_ID, other);
   await first.local.saveGroup(group);
+  const epochs = first.local.setting("replicaStoreEpochs");
   await first.close();
   const phone = await launchJoiner(disks, s);
   try {
@@ -275,6 +276,7 @@ test("another key's record at an unknown step over a saved Group: update the app
     assert.deepEqual(joinScreen(phone.ceremony.state()).actions, [], "a refused step adds no way out");
     assert.deepEqual(phone.local.ceremony(JOINER_CEREMONY_ID), other);
     assert.deepEqual(phone.local.group(), group);
+    assert.deepEqual(phone.local.setting("replicaStoreEpochs"), epochs);
   } finally {
     await phone.close();
   }
@@ -290,6 +292,11 @@ test("another key's unknown record without a saved Group leaves joining as it wa
   const phone = await launchJoiner(disks, s);
   try {
     assert.equal(phone.ceremony.state().step, "key_ready");
+    assert.ok((await phone.ceremony.joinRequest()).ok);
+    assert.equal(phone.ceremony.state().step, "request_shown");
+    // An offer is read, not refused as it is over a saved Group.
+    const read = await phone.ceremony.reviewOffer("x");
+    assert.ok(!read.ok && read.reason !== "not_open", "the paste reaches the offer reader");
   } finally {
     await phone.close();
   }

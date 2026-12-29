@@ -210,6 +210,8 @@ Newest first.
 - With a Group saved and the join record another key's, at a step this version does not know, the join screen says to
   update the app and offers nothing else. Before, it showed this phone's join request, which could not be used.
   Nothing is deleted. Without a saved Group, joining works as before and replaces that record.
+- Demo builds only: the demo bar stays on this screen, and a leftover demo start for the other key shows the key problem
+  card instead.
 - Tests: two in `join_unknown_step.test.mts`.
 - Evidence tier: Core. Not run: a Simulator or a device. The screen itself is not rendered in a test.
 
