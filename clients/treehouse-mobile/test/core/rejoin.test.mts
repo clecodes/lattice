@@ -320,8 +320,7 @@ test("a crash at each write of a rejoin is picked up by the next launch", { time
       // The writes that end it: the finished join and the Group take the routes first, then the delete.
       for (const tag of ["ready", "group", "deleted"]) {
         now = await launch(phone, new FaultPlan({ tag, mode }));
-        // Once a write has landed the next launch has nothing left to write under that tag, or restores it itself.
-        await until(`crash ${mode} ${tag}`, async () => (await now.rejoin?.check(), now.fault.tripped || saved(now).rejoin === null));
+        await until(`crash ${mode} ${tag}`, async () => (await now.rejoin?.check(), now.fault.tripped));
         await now.close();
       }
       now = await launch(phone);
@@ -469,8 +468,9 @@ async function alone() {
   let told = () => undefined as void;
   let sign: () => Promise<{ ok: true; value: string }> = async () => ({ ok: true, value: "acceptance" });
   let dialed: SavedGroup = group;
+  let connection = "live";
   const session = {
-    read: () => ({ status: { phase }, group: null, linkStatus: { syncEnabled: true }, link: { configured: true, routes: [] } }),
+    read: () => ({ status: { phase }, group: null, linkStatus: { syncEnabled: true }, link: { configured: true, routes: [{ replica: group.space, connection }] } }),
     subscribe: (_select: unknown, listener: () => void) => ((told = listener), () => undefined),
     syncNow: async () => ({ ok: true, value: null }),
     reviewInvitation: async () => ({ ok: true, value: {} }),
@@ -484,6 +484,7 @@ async function alone() {
     offer,
     rejoin,
     dial: () => void (dialed = rejoinGroup(local, key)!),
+    connection: (next: string) => void (connection = next),
     set: (next: string) => ((phase = next), told()),
     signs: (next: typeof sign) => void (sign = next),
   };
@@ -550,4 +551,60 @@ test("a saved offer this build cannot read is not a step, and a new Confirm repl
   done(await t.rejoin.reviewOffer(t.offer));
   done(await t.rejoin.confirmOffer());
   assert.equal(t.local.ceremony(REJOIN_CEREMONY_ID)?.offer, t.offer);
+});
+
+test("an invitation held already is not signed for while the offer's own Space route does not answer", async () => {
+  const t = await alone();
+  done(await t.rejoin.reviewOffer(t.offer));
+  done(await t.rejoin.confirmOffer());
+  t.dial();
+  for (const connection of ["reconnecting", "connecting", "idle"]) {
+    t.connection(connection);
+    assert.deepEqual(await t.rejoin.check(), { ok: false, reason: "relay_refused" }, connection);
+    assert.equal(t.rejoin.state().step, "routes_saved");
+  }
+  t.connection("live");
+  done(await t.rejoin.check());
+  assert.equal(t.rejoin.state().step, "acceptance_shown");
+});
+
+test("a record that does not match its own offer, or has no acceptance, is not a step", async () => {
+  const t = await alone();
+  done(await t.rejoin.reviewOffer(t.offer));
+  done(await t.rejoin.confirmOffer());
+  const whole = t.local.ceremony(REJOIN_CEREMONY_ID)!;
+  const { threads: _threads, ...noThreads } = whole;
+  for (const broken of [{ ...whole, invitationId: "another" }, { ...whole, threads: [] }, noThreads, { ...whole, step: "acceptance_shown" }]) {
+    await t.local.saveCeremony(REJOIN_CEREMONY_ID, broken);
+    assert.equal(rejoinGroup(t.local, whole.recipient), null);
+  }
+  await t.local.saveCeremony(REJOIN_CEREMONY_ID, whole);
+  assert.ok(rejoinGroup(t.local, whole.recipient));
+});
+
+test("a phone that has not pulled the Space yet can stop a saved rejoin, and not start another", async () => {
+  const t = await alone();
+  t.set("key_only");
+  assert.equal(t.rejoin.state().offered, false);
+  assert.deepEqual(await t.rejoin.reviewOffer(t.offer), { ok: false, reason: "not_open" });
+  t.set("removed");
+  done(await t.rejoin.reviewOffer(t.offer));
+  done(await t.rejoin.confirmOffer());
+  t.set("key_only");
+  assert.equal(t.rejoin.state().offered, true);
+  assert.deepEqual(await t.rejoin.reviewOffer(t.offer), { ok: false, reason: "not_open" });
+  done(await t.rejoin.cancel());
+  assert.equal(t.local.ceremony(REJOIN_CEREMONY_ID), null);
+});
+
+test("Stop after a take-over that stopped halfway asks for the Group the next launch opens", async () => {
+  const t = await alone();
+  await t.local.saveCeremony(JOINER_CEREMONY_ID, { side: "joiner", step: "ready", recipient: poolIdentity(0).pubkey, offer: t.offer, invitationId: "i", threads: [] });
+  done(await t.rejoin.reviewOffer(t.offer));
+  done(await t.rejoin.confirmOffer());
+  t.dial();
+  // The finished join already names the offer's routes; the Group write had failed.
+  assert.notDeepEqual(t.local.group(), rejoinGroup(t.local, poolIdentity(0).pubkey));
+  done(await t.rejoin.cancel());
+  assert.equal(t.rejoin.state().redial, false, "a launch restores the Group from the finished join");
 });

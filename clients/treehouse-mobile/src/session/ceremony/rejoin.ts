@@ -2,6 +2,7 @@ import { encodeTreehouseJoinRequest } from "@treetopdevs/lattice-client";
 import type { CeremonyRecord, LocalStore, SavedGroup } from "../../local/local_store";
 import { ceremonyRefusal, ok, refuse } from "../outcomes";
 import type { Outcome } from "../outcomes";
+import { relayAccess } from "../projections/link_status";
 import type { TreehouseSession } from "../session";
 import { readOffer, syncToJoin } from "./joiner_saga";
 import type { OfferReview } from "./joiner_saga";
@@ -69,8 +70,13 @@ function savedRejoin(local: LocalStore, publicKey: string | null): CeremonyRecor
   if (saved.step !== "routes_saved" && saved.step !== "acceptance_shown") return null;
   if (saved.space === undefined || saved.space !== local.group()?.space) return null;
   try {
-    readOffer(saved.offer);
-    return saved;
+    const { review } = readOffer(saved.offer);
+    const whole =
+      review.space === saved.space &&
+      review.invitationId === saved.invitationId &&
+      JSON.stringify(review.threads.map((t) => t.replica)) === JSON.stringify(saved.threads) &&
+      (saved.step === "routes_saved" || !!saved.acceptance);
+    return whole ? saved : null;
   } catch {
     return null;
   }
@@ -226,6 +232,8 @@ export function createRejoin(ports: RejoinPorts): RejoinCeremony {
     if (!session || !offered()) return "not_open";
     if (groupEnded()) return "group ended";
     if (review.space !== local.group()!.space) return "wrong_replica";
+    // A re-synced phone that has not pulled the Space cannot say it was removed: it may only go on or stop.
+    if (phase() === "key_only") return "not_open";
     const held = await session.reviewInvitation(review.invitationId, review.threads.map((t) => t.replica));
     return held.ok || held.reason === "invitation_not_found" ? null : held.reason;
   }
@@ -250,6 +258,8 @@ export function createRejoin(ports: RejoinPorts): RejoinCeremony {
     }
     if (!reviewed!.ok) return refuse(reviewed!.reason);
     if (saved.step === "acceptance_shown") return ok(false);
+    // Held history alone can answer the review. Only a Space route that works lets the offer's routes be taken over.
+    if (relayAccess(session.read().link, saved.space!) !== "admitted") return refuse("relay_refused");
     const signed = await session.signAcceptance(saved.invitationId!, saved.threads ?? []);
     // Admitted while custody signed, so not by this invitation.
     if (isMember()) return settle();
@@ -337,7 +347,9 @@ export function createRejoin(ports: RejoinPorts): RejoinCeremony {
         }
         const failed = await write(() => local.saveCeremony(REJOIN_CEREMONY_ID, null));
         if (failed) return refuse(failed);
-        redial = !same(ports.dialed(), local.group());
+        // What the next connect opens: the finished join's own Group, should its last take-over have stopped halfway.
+        const first = local.ceremony(JOINER_CEREMONY_ID);
+        redial = !same(ports.dialed(), first?.offer ? readOffer(first.offer).group : local.group());
         return ok(null);
       }),
     async close() {
