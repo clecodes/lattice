@@ -5318,6 +5318,14 @@ redundant-late-beacon case (PR 4b, row 380), nor the row 389 convergence evidenc
 <dt>Left open</dt><dd>Not built. Slots stay off until rows 819 and 703 are done.</dd>
 <dt>Status</dt><dd>Decided by the operator (2026-12-28).</dd>
 </dl></section>
+<section id="d1044"><h2><span>D-1044</span> A phone asks the relay whether its demo has ended</h2><dl>
+<dt>When</dt><dd>2026-12-28, row 819</dd>
+<dt>Decision</dt><dd>The relay answers <code>GET /demo/slots/lease</code> for a slot number and the transport key the phone dials: open with its end time, or ended. It compares the key with the slot as it is now and keeps no record of ended slots. The files are deleted before the claim is dropped, so a slot is free only once its old log is gone. A claim with no time, or a future one, gets a full 7 days from the next boot.</dd>
+<dt>Why</dt><dd>Each claim makes a new transport key, so an old phone cannot connect to the next group, but on its own that looks like a network fault. A joiner never sees the claim reply, so the end time there is not enough.</dd>
+<dt>Cost</dt><dd>The answer is unsigned: the relay operator could say a live slot has ended. The phone must keep its local copy whatever the answer, and read anything but the documented JSON as unknown, because an older image answers this path with the web app. The route has no rate limit.</dd>
+<dt>Left open</dt><dd>The phone side is not built. The same person may claim again as soon as their slot ends.</dd>
+<dt>Status</dt><dd>Follows D-1043; not reviewed by the operator.</dd>
+</dl></section>
 </main>
 </body>
 </html>
