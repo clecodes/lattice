@@ -16,27 +16,29 @@ async function html(element: (React: typeof import("react")) => unknown): Promis
   return renderToStaticMarkup(element(React) as never);
 }
 
-test("a notice shows at the step it was set for, and not at the next one", async () => {
+test("a notice shows at the step it was set for, not at the next one nor on coming back", async () => {
   const React = await import("react");
   const { useNotice } = await import("../../src/ui/useNotice");
+  const places = ["offer", "offer", "ready", "offer", "paste", "paste", "paste"];
   const seen: [string, string | null][] = [];
   const Screen = () => {
     const [turn, setTurn] = React.useState(0);
     const [late, setLate] = React.useState<((text: string) => void) | null>(null);
-    const place = turn < 2 ? "acceptance" : "ready";
-    const [notice, setNotice] = useNotice(place);
-    seen.push([place, notice]);
+    const [notice, setNotice] = useNotice(places[turn]!);
+    // React renders again after a dropped notice: only what a turn ends with is seen.
+    seen[turn] = [places[turn]!, notice];
     if (turn === 0) {
       setNotice("Copied");
       setLate(() => setNotice);
     }
-    // A copy that finishes only after the admission arrived.
-    if (turn === 2) late!("Copied");
-    if (turn < 4) setTurn(turn + 1);
+    if (turn === 4) setNotice("Nothing to paste");
+    // The offer step's slow copy finishes while the paste step shows its own notice.
+    if (turn === 5) late!("Copied");
+    if (turn < places.length - 1) setTurn(turn + 1);
     return null;
   };
   await html(() => React.createElement(Screen));
-  assert.deepEqual(seen, [["acceptance", null], ["acceptance", "Copied"], ["ready", null], ["ready", null], ["ready", null]]);
+  assert.deepEqual(seen, [["offer", null], ["offer", "Copied"], ["ready", null], ["offer", null], ["paste", null], ["paste", "Nothing to paste"], ["paste", "Nothing to paste"]]);
 });
 
 test("every ceremony screen with a notice takes it from useNotice", () => {

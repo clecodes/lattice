@@ -213,8 +213,10 @@ Newest first.
 - Every text field has an accessible label. The group name was reported; the demo relay address, the name given on
   Invite and the name on a person's screen had the same fault.
 - The chosen demo identity is marked as selected for a screen reader, not by colour only.
-- `test/core/screen_details.test.mts` covers these, and fails without the banner, identity and label fixes. The full
-  Core suite and `npm run typecheck` pass.
+- `test/core/screen_details.test.mts` covers these, and fails without each fix; the wiring of the three
+  screens to `useNotice` is checked by text only. The full Core suite and `npm run typecheck` pass.
+- One review round: a slow copy can no longer replace a newer step's notice (changed after the Simulator check). Known, as
+  before: the clipboard helper announces "Copied" by itself, so a slow copy is still heard after the step has moved on.
 - Evidence tier: Simulator (iPhone 17, iOS 26.5, local relay, scripted admin) for "Copied" on the join screen and for
   the banner; Core for the rest. Not run: VoiceOver, a physical phone.
 
