@@ -1,0 +1,40 @@
+# Treehouse 837 7BEFD680 iOS 26.5 2026-12-29T21:32:10Z
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 31 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [navigation-bar] "Join a group"
+    @e3 [text] "Join a group"
+  @e4 [other] "join-acceptance" [scrollable]
+    @e5 [scroll-area] [scrollable]
+      [content above scroll-area hidden]
+      @e6 [text] "Send this to the admin. It is signed by this phone's key and names only this invitation.
+
+Waiting to be admitted. The admin admits this phone next. Nothing more is needed here until then."
+        @e7 [text] [same label as parent]
+      @e8 [other] "join-artifact"
+      @e9 [text] "treehouse-acceptance:v1:eyJhY2NlcHRh...(cut)"
+        @e10 [text] [same label as parent]
+      @e11 [text] "The relay does not let this phone into thread check ULNduVof1H, so joining cannot finish. Tell the admin, then reconnect."
+        @e12 [text] [same label as parent]
+      @e13 [button] "Share"
+      @e14 [button] "Copy"
+      @e15 [button] "Sync now"
+      @e16 [button] "Reconnect"
+      @e17 [button] "Leave this invitation"
+      @e18 [other] "Vertical scroll bar, 2 pages" [value:"100%"]
+      @e19 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      @e20 [other] "Vertical scroll bar, 2 pages" [value:"100%"]
+      @e21 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+  @e22 [other] "confirm-dialog"
+  @e23 [scroll-area] [scrollable]
+    @e24 [text] "Leave this invitation? This phone stops showing this group and you can join another. Your key stays on this phone and nothing is erased."
+      @e25 [text] [same label as parent]
+    @e26 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+    @e27 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+    @e28 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+    @e29 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+    [content below scroll-area hidden]
+  @e30 [button] "Cancel"
+  @e31 [button] "Leave"

@@ -1,0 +1,44 @@
+# Treehouse 837 7BEFD680 iOS 26.5 2026-12-29T21:38:02Z
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 38 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [text] "Group"
+    @e3 [text] "Group"
+  @e4 [text] "Live"
+    @e5 [text] "Live"
+  @e6 [text] "Key check xvmSLEg1KP"
+    @e7 [text] "Key check xvmSLEg1KP"
+  @e8 [scroll-area] [scrollable]
+    [content above scroll-area hidden]
+    @e9 [button] "Save group data to a file"
+    @e10 [other] "demo-bar"
+    @e11 [text] "Demo"
+      @e12 [text] "Demo"
+    @e13 [text] "Demo identities. Their keys are public, so anyone can post as these identities. Do not use them for anything real."
+      @e14 [text] [same label as parent]
+    @e15 [text] "Demo relay: anyone can join this demo relay with any key and get a copy of this demo group. Its operator can read everything on it and can withhold or drop any of it. Getting onto the relay is not getting into a group: only messages from the group's members are counted. Do not use it for anything real."
+      @e16 [text] [same label as parent]
+    @e17 [button] "Demo admin"
+    @e18 [button] "Neighbor"
+    @e19 [button] "This phone's key"
+    @e20 [text] "Demo relay address"
+      @e21 [text] "Demo relay address"
+    @e22 [text-field] "http://127.0.0.1:4137" [editable]
+    @e23 [button] "Reconnect"
+    @e24 [text] "Mode: loopback · Routes: 2 · store 0"
+      @e25 [text] [same label as parent]
+    @e26 [text] "Self-check"
+      @e27 [text] "Self-check"
+    @e28 [button] "Run Self-check"
+    @e29 [text] "Replica store check"
+      @e30 [text] "Replica store check"
+    @e31 [button] "Run replica store check"
+    @e32 [other] "Vertical scroll bar, 4 pages" [value:"100%"]
+    @e33 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+    @e34 [other] "Vertical scroll bar, 4 pages" [value:"100%"]
+    @e35 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+  @e36 [button] "Threads, tab, 1 of 3"
+  @e37 [button] "People, tab, 2 of 3"
+  @e38 [button] "Group, tab, 3 of 3" [selected]

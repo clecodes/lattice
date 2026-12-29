@@ -1,0 +1,25 @@
+# Treehouse 837 7BEFD680 iOS 26.5 2026-12-29T21:38:47Z
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 20 visible nodes
+@e1 [application] "Treehouse"
+  @e2 [navigation-bar] "Join a group"
+    @e3 [text] "Join a group"
+  @e4 [other] "join-request" [scrollable]
+    @e5 [scroll-area] [scrollable]
+      @e6 [text] "Show your join request"
+        @e7 [text] "Show your join request"
+      @e8 [text] "Send this to the group's admin. It holds only this phone's public key. The admin sends an offer back. Copy it, then paste it here."
+        @e9 [text] [same label as parent]
+      @e10 [other] "join-artifact"
+      @e11 [text] "treehouse-join-request:v1:eyJraW5kIjoi...(cut)"
+        @e12 [text] [same label as parent]
+      @e13 [button] "Use a public demo identity"
+      @e14 [button] "Share"
+      @e15 [button] "Copy"
+      @e16 [button] "Paste"
+      @e17 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e18 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      @e19 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e20 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      [content below scroll-area hidden]

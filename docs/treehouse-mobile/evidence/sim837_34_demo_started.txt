@@ -1,0 +1,28 @@
+# Treehouse 837 7BEFD680 iOS 26.5 2026-12-29T21:41:05Z
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 22 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [other] "onboarding-start" [scrollable]
+    @e3 [scroll-area] [scrollable]
+      @e4 [text] "Start a group"
+        @e5 [text] "Start a group"
+      @e6 [text] "This group lives on a public demo relay. Anyone can read it by letting a key onto the relay, and the relay's operator can read everything and can hold messages back. Demo slots are never given back: this group keeps two of the relay's few slots. It has one thread."
+        @e7 [text] [same label as parent]
+      @e8 [text] "sim837 demo"
+        @e9 [text] "sim837 demo"
+      @e10 [text] "Signed on this phone. Reserving a place on the demo relay."
+        @e11 [text] [same label as parent]
+      @e12 [text] "This relay does not offer new groups."
+        @e13 [text] [same label as parent]
+      @e14 [button] "Continue"
+        @e15 [text] "Continue"
+          @e16 [text] "Continue"
+      @e17 [button] "Cancel"
+      @e18 [button] "Back"
+      @e19 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e20 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      @e21 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e22 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      [content below scroll-area hidden]

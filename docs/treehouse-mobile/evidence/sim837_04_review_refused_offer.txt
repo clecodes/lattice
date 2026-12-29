@@ -1,0 +1,27 @@
+# Treehouse 837 7BEFD680 iOS 26.5 2026-12-29T21:31:36Z
+Warning: ios snapshots are slow in this run: p95 1856ms over 38 captures. Possible causes: device load, app or dev server stuck, helper fallback, or stale daemon.
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 17 visible nodes
+@e1 [application] "Treehouse"
+  @e2 [navigation-bar] "Join a group"
+    @e3 [text] "Join a group"
+  @e4 [other] "join-review" [scrollable]
+    @e5 [scroll-area] [scrollable]
+      @e6 [text] "Review"
+        @e7 [text] "Review"
+      @e8 [text] "Group check RJ5ePBP7QX
+Relay ws://127.0.0.1:51529
+Relay ws://127.0.0.1:51530
+1 thread
+Thread check ULNduVof1H"
+        @e9 [text] [same label as parent]
+      @e10 [text] "The relay keeps a readable copy of this group. Its operator can read it and can take the relay offline. The relay cannot write messages in your name or change who is a member, and it cannot erase what is already on your phone."
+        @e11 [text] [same label as parent]
+      @e12 [button] "Confirm"
+      @e13 [button] "Cancel"
+      @e14 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e15 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      @e16 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e17 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      [content below scroll-area hidden]

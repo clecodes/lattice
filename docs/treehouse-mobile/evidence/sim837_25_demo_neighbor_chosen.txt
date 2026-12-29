@@ -1,0 +1,46 @@
+# Treehouse 837 7BEFD680 iOS 26.5 2026-12-29T21:37:39Z
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 39 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [text] "Group"
+    @e3 [text] "Group"
+  @e4 [text] "Live"
+    @e5 [text] "Live"
+  @e6 [text] "Key check xvmSLEg1KP"
+    @e7 [text] "Key check xvmSLEg1KP"
+  @e8 [scroll-area] [scrollable]
+    [content above scroll-area hidden]
+    @e9 [other] "safety-card"
+    @e10 [other] "Demo identities. Their keys are public, so anyone can post as these identities. Do not use them for anything real. Demo relay: anyone can join this demo relay with any key and get a copy of this demo group. Its operator can read everything on it and can withhold or drop any of it. Getting onto the relay is not getting into a group: only messages from the group's members are counted. Do not use it for anything real."
+    @e11 [other] "key-card"
+    @e12 [text] "My key"
+      @e13 [text] "My key"
+    @e14 [other] "Key check xvmSLEg1KP"
+    @e15 [other] "A test key this build loaded. It is not kept in the Keychain."
+    @e16 [other] "It can't be moved to another phone."
+    @e17 [text] "Export"
+      @e18 [text] "Export"
+    @e19 [button] "Save group data to a file"
+    @e20 [other] "demo-bar"
+    @e21 [text] "Demo"
+      @e22 [text] "Demo"
+    @e23 [text] "Demo identities. Their keys are public, so anyone can post as these identities. Do not use them for anything real."
+      @e24 [text] [same label as parent]
+    @e25 [text] "Demo relay: anyone can join this demo relay with any key and get a copy of this demo group. Its operator can read everything on it and can withhold or drop any of it. Getting onto the relay is not getting into a group: only messages from the group's members are counted. Do not use it for anything real."
+      @e26 [text] [same label as parent]
+    @e27 [button] "Demo admin"
+    @e28 [button] "Neighbor"
+    @e29 [button] "This phone's key"
+    @e30 [text] "Demo relay address"
+      @e31 [text] "Demo relay address"
+    @e32 [text-field] "http://127.0.0.1:4137" [editable]
+    @e33 [other] "Vertical scroll bar, 4 pages" [value:"80%"]
+    @e34 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+    @e35 [other] "Vertical scroll bar, 4 pages" [value:"80%"]
+    @e36 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+    [content below scroll-area hidden]
+  @e37 [button] "Threads, tab, 1 of 3"
+  @e38 [button] "People, tab, 2 of 3"
+  @e39 [button] "Group, tab, 3 of 3" [selected]

@@ -1,0 +1,17 @@
+# Treehouse 837 7BEFD680 iOS 26.5 2026-12-29T21:30:47Z
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 12 visible nodes
+@e1 [application] "Treehouse"
+  @e2 [other] "onboarding-welcome" [scrollable]
+    @e3 [scroll-area] [scrollable]
+      @e4 [text] "Treehouse"
+        @e5 [text] "Treehouse"
+      @e6 [text] "A group is a few people who talk in shared threads, kept in step through one relay."
+        @e7 [text] [same label as parent]
+      @e8 [button] "Continue"
+      @e9 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e10 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      @e11 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e12 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      [content below scroll-area hidden]

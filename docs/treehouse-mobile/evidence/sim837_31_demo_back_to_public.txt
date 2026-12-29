@@ -1,0 +1,19 @@
+# Treehouse 837 7BEFD680 iOS 26.5 2026-12-29T21:39:01Z
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 14 visible nodes
+@e1 [application] "Treehouse"
+  @e2 [text] "Canopy"
+    @e3 [text] "Canopy"
+  @e4 [button] "Connection: Live"
+  @e5 [other] "thread-list" [scrollable]
+    @e6 [scroll-area] [scrollable]
+      @e7 [button] "General. No messages yet."
+      @e8 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e9 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      @e10 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e11 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      [content below scroll-area hidden]
+  @e12 [button] "Threads, tab, 1 of 3" [selected]
+  @e13 [button] "People, tab, 2 of 3"
+  @e14 [button] "Group, tab, 3 of 3"

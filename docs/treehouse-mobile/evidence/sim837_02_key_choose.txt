@@ -1,0 +1,21 @@
+# Treehouse 837 7BEFD680 iOS 26.5 2026-12-29T21:30:56Z
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 16 visible nodes
+@e1 [application] "Treehouse"
+  @e2 [other] "onboarding-choose" [scrollable]
+    @e3 [scroll-area] [scrollable]
+      @e4 [text] "Join or start"
+        @e5 [text] "Join or start"
+      @e6 [text] "This phone's key is ready. Key check nzkqfjx4wc."
+        @e7 [text] [same label as parent]
+      @e8 [button] "Join a group"
+      @e9 [text] "Start a group"
+        @e10 [text] "Start a group"
+      @e11 [text] "A relay operator sets up new groups for now. Ask the person who runs your relay, then join it here."
+        @e12 [text] [same label as parent]
+      @e13 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e14 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      @e15 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e16 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      [content below scroll-area hidden]

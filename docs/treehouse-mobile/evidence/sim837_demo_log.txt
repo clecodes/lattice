@@ -1,0 +1,7 @@
+demo admission on: anyone on this machine can admit a key to this relay
+LOOPBACK_DEMO_ORIGIN=http://127.0.0.1:4137
+relay ids: http://127.0.0.1:4137/relay-ids/space http://127.0.0.1:4137/relay-ids/thread
+2026-12-29T21:38:07.806Z ADMIT_FORWARDED status 200
+2026-12-29T21:38:36.096Z ADMIT_FORWARDED status 200
+2026-12-29T21:39:10.375Z ADMIT_FORWARDED status 200
+2026-12-29T21:40:22.808Z ADMIT_FORWARDED status 200
