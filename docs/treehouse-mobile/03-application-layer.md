@@ -431,13 +431,17 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   `revokeOffered` when a usable invitation is still held for the recipient, which People then lists under
   invitations not yet used with Revoke and its confirmation. `name()` saves
   the petname before the record, and both `name()` and `scanRequest` normalize it as the LocalStore does
-  (trimmed, at most 40 code points). The Admit panel offers Paste after a refusal, so a damaged acceptance can
-  be replaced. Keys travel in routes as base64url (`src/ui/route_param.ts`), since a standard base64 key's `+`,
+  (trimmed, at most 40 code points). The Admit panel offers Paste and Cancel from the saved step (row 669),
+  with Revoke while the invitation is unspent, so a damaged acceptance can be replaced also after a relaunch.
+  `cancel()` refuses `admission_incomplete` while the admit is held without every open Thread grant, unless this key may no
+  longer admit or a repeated Admit refused without adding a grant. Keys travel in routes as base64url (`src/ui/route_param.ts`), since a standard base64 key's `+`,
   `/` and `=` are not safe in a path segment or query.
 - **Composition.** `AppSession.routeConfig` is the realm and routes passed to `RelayLink.configure`; the offer's
   routes are taken from it. `Connected.openAdmin(app)` builds the saga over the app session's LocalStore and
   `routeConfig`, and the provider rebuilds `admin` (context) whenever the app session changes. The demo roles
-  share one LocalStore: the People tab lists admin ceremonies only to a key that can issue an invitation.
+  share one LocalStore, and the saga lists only this Space's records for this key. The People tab lists them to a
+  key that can issue an invitation or admit, and a ceremony at `acceptance_scanned` to any key (rows 668, 669);
+  Invite shows only to a key that can issue.
 - **Ceremony scope (row 624 PR review round 1).** An admin ceremony belongs to the Space and the admin key that
   started it: its record id is `admin:<space>:<admin key>:<recipient>` and the record saves `space` and `admin`.
   The saga reads the scope from the session (the held Space and this key in its roster), lists and acts on only
@@ -450,9 +454,14 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   know. `AdminCeremonyView.recipientRemoved` (past the admit, not in the roster) replaces Done's "can finish
   joining" with a line saying they cannot. `scanAcceptance(text, expected)` refuses `invalid_acceptance` for
   another person's acceptance without touching their ceremony. `scanRequest` refuses `no_capability` to a key
-  without `issue_invitation` in the held Space, so it saves nothing; the Invite screen is shown only to such a key
-  and resets its offer when the saga changes. `inviteScreen(...).poll` names what the screen polls (the invitation,
-  the offer or the admission on the relay), null once revoked, spent elsewhere or the recipient was removed.
+  without `issue_invitation` in the held Space, so it saves nothing. Each Invite action follows its own ability
+  (row 668): Paste join request and Create need `issue_invitation`, Admit `admit_member`, Revoke
+  `revoke_invitation` (Cancel without it), and Sync, Share, Copy, Next and Paste acceptance before the Admit step
+  need issue or admit, as does the offer text itself. Only the start (no listed ceremony) is replaced by the
+  capability line (`inviteCapability`); a ceremony the saga lists for this Space and key in its roster always
+  shows, and the screen resets its offer when the saga changes.
+  `inviteScreen(...).poll` names what the screen polls (the invitation, the offer or the admission on the relay),
+  null once revoked, spent elsewhere, the recipient was removed or this key can neither issue nor admit.
 
 ### As built at row 625 (relay loss, demo; Core tier)
 

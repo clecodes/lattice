@@ -106,7 +106,8 @@ export interface AdminCeremony {
   waitAdmissionOnRelay(recipient: string): Promise<Outcome<boolean, CeremonyRefusal>>;
   /**
    * Ends the ceremony on this phone and signs nothing. A signed invitation stays; `revokeOffered` says one is still
-   * usable, so Revoke (with its confirmation) should be offered.
+   * usable, so Revoke (with its confirmation) should be offered. Refused `admission_incomplete` while the admit is
+   * held without every Thread grant and Admit can still finish it (row 669).
    */
   cancel(recipient: string): Promise<Outcome<{ revokeOffered: boolean }, CeremonyRefusal>>;
   /**
@@ -125,6 +126,8 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
   const { session, local } = ports;
   const listeners = new Set<(views: AdminCeremonyView[]) => void>();
   const refusals = new Map<string, CeremonyRefusal>();
+  /** Partly saved admissions a repeated Admit refused without adding a grant: Cancel is let through (row 669). */
+  const admitStuck = new Set<string>();
   let running = 0;
   // Queued behind the previous saga's drain, so its last write lands before this saga's first read.
   let chain: Promise<unknown> = ports.after ?? Promise.resolve();
@@ -177,6 +180,25 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
     return null;
   };
 
+  /**
+   * The admit is held, a scoped Thread's grant is not, and Admit can still finish it (row 669). Cancelling now
+   * would delete the acceptance Admit needs and leave a member who cannot post everywhere. A key that may no
+   * longer admit is never held here, nor is one whose repeated Admit got no further (`admitStuck`): whatever the
+   * reason, Cancel is then the only way out.
+   */
+  const partlyAdmitted = (sc: AdminScope, rec: CeremonyRecord): boolean => {
+    if (rec.step !== "acceptance_scanned" || !admittedHere(rec.invitationId) || blocked(rec) !== null) return false;
+    if (session.read().abilities.replicas[sc.space]?.admit_member?.allowed !== true) return false;
+    const facts = session.admissionFacts(rec.recipient, rec.invitationId);
+    return facts !== null && facts.grantIds.length < facts.threads.length;
+  };
+
+  /** The last refusal kept for a record; the partly saved line goes once it no longer holds (Admit may be gone). */
+  const refusalOf = (sc: AdminScope, c: CeremonyRecord): CeremonyRefusal | null => {
+    const last = refusals.get(`${scopeKey(sc)}|${c.recipient}`) ?? null;
+    return last === "admission_incomplete" && !partlyAdmitted(sc, c) ? null : last;
+  };
+
   const compute = (): AdminCeremonyView[] => {
     const sc = scope();
     if (!sc) return [];
@@ -190,7 +212,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         petname: c.petname ?? null,
         joinerRealm: c.joinerRealm ?? defaultJoinerRealm(c.recipient),
         invitationId: c.invitationId ?? null,
-        refusal: refusals.get(`${scopeKey(sc)}|${c.recipient}`) ?? null,
+        refusal: refusalOf(sc, c),
         busy: running > 0,
         invitationRevoked: revokedHere(c.invitationId),
         invitationAdmitted: admittedHere(c.invitationId),
@@ -223,6 +245,12 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         .filter((r) => r.product === "Treehouse.Thread")
         .map((r) => `${r.replica}:${r.grants.map((g) => `${g.id}=${g.state}`).join(",")}`)
         .join("|"),
+    () => publish(),
+  );
+  // Losing or gaining admit_member (a handover, an ended Group) changes whether a partly saved admission is
+  // still finishable here, so its line goes with the Admit button (row 669).
+  const unsubscribeAdmit = session.subscribe(
+    (m) => (m.group ? m.abilities.replicas[m.group.replica]?.admit_member?.allowed === true : false),
     () => publish(),
   );
   const unsubscribeScope = session.subscribe(
@@ -361,6 +389,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         unsubscribeThreads();
         unsubscribeGrants();
         unsubscribeScope();
+        unsubscribeAdmit();
         listeners.clear();
       }
       // Every queued step after the running one refuses at once, so this settles when that one finishes.
@@ -527,6 +556,8 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         // Saved before admit signs anything; a later scan of a corrected acceptance replaces it.
         const failed = await save(sc, acceptance.recipient, "acceptance_scanned", { acceptance: text.trim() });
         if (failed) return refuse(failed);
+        // Another acceptance: Admit has not been tried with it yet.
+        admitStuck.delete(`${scopeKey(sc)}|${acceptance.recipient}`);
         return ok({ recipient: acceptance.recipient });
       }),
     admit: (recipient) =>
@@ -535,7 +566,15 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
         if (!rec || !atOrAfter(ADMIN_STEPS, rec.step as AdminStep, "acceptance_scanned") || !rec.acceptance) return refuse("not_open");
         if (rec.step === "acceptance_scanned") {
           // Retry-safe: parts already held are skipped, so a resumed admit authors only what is missing.
+          const key = `${scopeKey(sc)}|${recipient}`;
+          // The Admit that first saved a part never unlocks Cancel; only a later one that adds nothing does, also
+          // when it throws or answers ok.
+          const before = partlyAdmitted(sc, rec) ? new Set(session.admissionFacts(recipient, rec.invitationId)!.grantIds) : null;
+          if (before === null) admitStuck.delete(key);
+          else admitStuck.add(key);
           const authored = await session.admitAndGrant(rec.acceptance);
+          // By id, not by count: a Thread that ended meanwhile takes its grant out of the facts.
+          if (before !== null && session.admissionFacts(recipient, rec.invitationId)?.grantIds.some((id) => !before.has(id))) admitStuck.delete(key);
           if (!authored.ok) {
             // Stale or revoked since the offer went out: nothing was signed, and the ceremony is freed.
             if (DEAD_INVITATION.has(authored.reason)) {
@@ -569,6 +608,7 @@ export function createAdminCeremony(ports: AdminPorts): AdminCeremony {
       run(recipient, async (sc) => {
         const rec = record(sc, recipient);
         if (!rec) return ok({ revokeOffered: false });
+        if (partlyAdmitted(sc, rec) && !admitStuck.has(`${scopeKey(sc)}|${recipient}`)) return refuse("admission_incomplete");
         // Cancel never signs (row 624 review): at request_scanned an invitation may already be held for this
         // person (a crash after it was appended, or one issued on another admin phone, whose offer may be live).
         // It is left outstanding; People lists it with Revoke, which asks first.

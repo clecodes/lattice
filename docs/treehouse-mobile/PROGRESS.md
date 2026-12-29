@@ -277,6 +277,67 @@ Newest first.
   follows a started close.
 - Tier: Core (Node). Simulator and device not run.
 
+### 2026-12-28 · fix(mobile): row 669 judge a repeated Admit by the grants it added
+
+- Whether a repeated Admit got further is judged by grant ids, not their number, and the line naming Admit goes when
+  this key loses `admit_member`. It can stay after the last thread still missing a grant ends, until the next change.
+- Two cases added to `admin_scope.test.mts`, both failing before the fix. The core suite result is in the pull request. Not run: a
+  Simulator or a device. Evidence tier: Core.
+
+### 2026-12-28 · fix(mobile): row 669 keep a partly saved admission until Admit finishes it
+
+- Cancel at the saved Admit step now refuses `admission_incomplete` while the admit is held and a thread grant is
+  missing: it would have deleted the acceptance Admit needs. The line says to tap Admit again. Cancel still works when
+  this key may no longer admit, when a repeated Admit refused without adding a grant (for any reason, so nobody is
+  left with neither button working), and when every grant is held. That is kept in memory, so after a relaunch
+  Admit has to be tried once more first.
+- Ran: `admin_scope.test.mts` 23 of 23 (the new test failed before the fix), `npm run typecheck` clean. The core
+  suite result is in the pull request. Not run: a Simulator or a device. Evidence tier: Core.
+
+### 2026-12-27 · test(mobile): row 668 check the invite route under every ability combination
+
+- The route test now renders the start, the name step, the offer and the saved admit step under all eight
+  combinations of the three abilities and compares the ids with `inviteScreen` for the same abilities.
+- The test loads its stubs with `module.register`, so the file no longer needs `registerHooks` (Node 22.15).
+- Failing first: with each of the three ability reads in `invite.tsx` broken in turn, the route test fails. The
+  file failed to load on Node 22.12.0 before; it passes 14 of 14 on 22.12.0, 22.15.1 and 22.23.1.
+- No production change. Not run: any Simulator or device run. Tier: Core.
+
+### 2026-12-26 · fix(mobile): row 668 take the offer text away with its actions
+
+- The offer text already on screen now goes when the key can neither issue nor admit (`inviteScreen(...).artifact`).
+  `InviteContext` requires all three abilities, so a caller cannot leave one out and be treated as allowed.
+- A new test loads `invite.tsx` over stubs for React and the native modules and reads the element tree, so the
+  route cannot go back to replacing a saved ceremony with the capability page unnoticed. This replaces the
+  "typecheck only" note below for that route; `people.tsx` still has no render test.
+- A saved ceremony here means one the saga lists: this Space, and this key while it is in the roster.
+- Failing first: two view tests. The route test fails with the earlier `issue_invitation` guard, or the earlier
+  offer-text condition, put back.
+- After the change: the whole Core suite passes 711 of 711, the typecheck is clean and the export fence is ok. Not
+  run: any Simulator or device run, or CI on its Node version. Tier: Core.
+
+### 2026-12-26 · fix(mobile): row 668 gate invite actions on their own abilities
+
+- Each Invite action now follows the ability it signs with: Paste join request and Create need
+  `issue_invitation`, Admit `admit_member`, Revoke `revoke_invitation` (Cancel without it). A saved ceremony is
+  never replaced by the capability line, and the saved admit step keeps Paste and Cancel on any key, also in
+  People. No saga, session or stored format changed.
+- Failing first: four tests (the poll test over the saga, the per-ability action table, `inviteCapability` and the
+  People listing). After the change the five files (invite screen, People tab, admin scope, ended log, ceremony
+  refusals) pass, 69 of 69, the typecheck is clean, the whole Core suite passes 708 of 708 and the export fence
+  is ok.
+- Not run: any Simulator or device run. The wiring in `invite.tsx` has no render harness (typecheck only). Tier: Core.
+
+### 2026-12-26 · fix(mobile): row 669 keep the saved admit step's actions without a refusal
+
+- The Admit panel now takes its actions from the saved step: Admit, Paste acceptance, Revoke while the invitation
+  is unspent, and Cancel. Before, Paste and Revoke or Cancel showed only while a refusal was in memory, so a
+  relaunch left Admit alone. No saga, session or stored format changed.
+- Failing first: six tests (the step map, the paste refusals, two new view tests, the Cancel test over the saga and
+  the relaunch test over the local BEAM relay). After the change the five files run (invite screen, People tab,
+  admin scope, ended log, ceremony refusals) pass, 66 of 66, and the typecheck is clean.
+- Not run for this commit: the whole Core suite, the export fence, any Simulator or device run. Tier: Core.
+
 ### 2026-12-25 · perf(shell-kit): an idle route sync reads the relay id list once
 
 - `syncRoute` read the relay's whole id list three times and pulled once even with nothing new. It now reuses the
