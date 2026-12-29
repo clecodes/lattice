@@ -205,6 +205,19 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-29 · fix(mobile): four small screen faults from the Simulator run (row 838)
+
+- A ceremony notice such as "Copied" shows only at the step it was set for, on the join, rejoin and invite screens
+  (`src/ui/useNotice.ts`), so it is gone from "You're in".
+- "Join again" comes after the card that says the phone was removed.
+- Every text field has an accessible label. The group name was reported; the demo relay address, the name given on
+  Invite and the name on a person's screen had the same fault.
+- The chosen demo identity is marked as selected for a screen reader, not by colour only.
+- `test/core/screen_details.test.mts` covers these, and fails without the banner, identity and label fixes. The full
+  Core suite and `npm run typecheck` pass.
+- Evidence tier: Simulator (iPhone 17, iOS 26.5, local relay, scripted admin) for "Copied" on the join screen and for
+  the banner; Core for the rest. Not run: VoiceOver, a physical phone.
+
 ### 2026-12-29 · docs(mobile): record the session work on a Simulator (row 837)
 
 - Seen on an iPhone 17 Simulator (iOS 26.5) at `fd702ce9`, local servers only: joining, an offer with a refused Thread,

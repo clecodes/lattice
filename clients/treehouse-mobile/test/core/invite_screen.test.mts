@@ -188,6 +188,7 @@ const ROUTE_STUBS: Record<string, string> = {
   react: `export default {}; export const useState = (v) => [v === null ? (globalThis.inviteRoute.seed?.shift() ?? null) : typeof v === "function" ? v() : v, () => {}];
     export const useEffect = () => {}; export const useCallback = (f) => f; export const useSyncExternalStore = (_s, get) => get();`,
   "react/jsx-runtime": `export const Fragment = "Fragment"; export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx;`,
+  "../ui/useNotice": "export const useNotice = () => [null, () => {}];",
   "react-native": `export const Text = "Text", TextInput = "TextInput", Alert = {}, AppState = {}, AccessibilityInfo = {};
     export const StyleSheet = { create: (s) => s };`,
   "expo-router": `export const router = {}; export const useLocalSearchParams = () => globalThis.inviteRoute.params;`,

@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, AppState } from "react-native";
+import { AppState } from "react-native";
 import { Redirect, router } from "expo-router";
 import { copyText, pasteText, shareText } from "../ui/handoff";
 import { connectFailedScreen, discardingScreen, JOIN_BACK_ACTION, JOIN_CONNECT_AGAIN_ACTION, rejoinChecks, rejoinScreen } from "../ui/join_view";
 import { ArtifactBox, Body, Button, ErrorLine, Page } from "../ui/OnboardingParts";
 import { useSession } from "../ui/SessionProvider";
 import { joinFlow } from "../ui/strings";
+import { useNotice } from "../ui/useNotice";
 
 // Joining the saved Group again after a removal (row 636), pushed from the tabs' banner. The Group stays installed
 // and readable behind it. The ceremony (rejoin.ts) saves each step; once this phone is a member nothing is offered
@@ -14,12 +15,11 @@ import { joinFlow } from "../ui/strings";
 const WAIT_MS = 5_000;
 
 export default function Rejoin(): React.JSX.Element {
-  const { rejoin, session, stage, loading, error, retry } = useSession();
+  const { lease, rejoin, session, stage, loading, error, retry } = useSession();
   const view = useSyncExternalStore(
     (cb) => rejoin?.subscribe(() => cb()) ?? (() => undefined),
     () => rejoin?.state() ?? null,
   );
-  const [notice, setNotice] = useState<string | null>(null);
 
   // Checks every few seconds while shown, only with the app in front.
   const step = view?.step;
@@ -31,13 +31,11 @@ export default function Rejoin(): React.JSX.Element {
     return () => clearInterval(timer);
   }, [rejoin, session, step]);
 
-  useEffect(() => {
-    if (notice) AccessibilityInfo.announceForAccessibility(notice);
-  }, [notice]);
-
   const connecting = loading || view?.redial === true;
   const failed = !connecting && view === null && error !== null;
   const artifact = connecting || !view ? null : view.step === "request" ? view.request : view.step === "acceptance_shown" ? view.acceptance : null;
+
+  const [notice, setNotice] = useNotice(`${lease}:${connecting ? "connecting" : (step ?? "none")}`);
 
   const act = useCallback(
     async (id: string) => {
@@ -57,7 +55,7 @@ export default function Rejoin(): React.JSX.Element {
       else if (id === "cancel") await rejoin.cancel();
       else if (id === "retry" || id === "sync") await rejoin.check();
     },
-    [rejoin, retry, artifact],
+    [rejoin, retry, artifact, setNotice],
   );
 
   if (!connecting && stage !== "group") return <Redirect href="/" />;

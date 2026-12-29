@@ -88,6 +88,7 @@ export default function Start(): React.JSX.Element {
           <Text style={[styles.label, { color: c.muted }]}>{screen.nameLabel}</Text>
           <TextInput
             testID="start-name"
+            accessibilityLabel={screen.nameLabel}
             value={name}
             onChangeText={setName}
             autoCorrect={false}

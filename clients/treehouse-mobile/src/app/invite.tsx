@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, Alert, AppState, StyleSheet, Text, TextInput } from "react-native";
+import { Alert, AppState, StyleSheet, Text, TextInput } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import type { AdminCeremonyView } from "../session/ceremony/admin_saga";
 import type { CeremonyRefusal } from "../session/outcomes";
@@ -12,6 +12,7 @@ import { ArtifactBox, Body, Button, ErrorLine, Page } from "../ui/OnboardingPart
 import { useSession } from "../ui/SessionProvider";
 import { inviteFlow, NO_GROUP_YET } from "../ui/strings";
 import { usePalette } from "../ui/theme";
+import { useNotice } from "../ui/useNotice";
 import { useReadModel } from "../ui/useReadModel";
 
 // The admin's Invite ceremony (04 Invite ceremony, M2.4), one screen that renders the saved step: Paste their join
@@ -43,7 +44,6 @@ export default function Invite(): React.JSX.Element {
   const [held, setHeld] = useState<{ admin: unknown; invitationId: string | null; text: string } | null>(null);
   const [next, setNext] = useState(false);
   const [pasteRefusal, setPasteRefusal] = useState<CeremonyRefusal | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState("");
   const keyCheck = recipient ? pubkeyFingerprint(recipient) : null;
   const invitationId = view?.invitationId ?? null;
@@ -51,6 +51,7 @@ export default function Invite(): React.JSX.Element {
   const setOffer = (text: string | null) => setHeld(text === null ? null : { admin, invitationId, text });
   const abilities = { canInvite: canInvite === true, canAdmit: canAdmit === true, canRevoke: canRevoke === true };
   const screen = inviteScreen(view, { keyCheck, online: pill === "live", offer, next, pasteRefusal, ...abilities });
+  const [notice, setNotice] = useNotice(screen.panel);
   const capability = inviteCapability(view, abilities, groupEnded === true);
   // What to ask the saga for while this panel shows (inviteScreen decides: nothing once revoked, spent elsewhere,
   // the recipient was removed, the invitation went stale, or this key can no longer invite or admit).
@@ -114,10 +115,6 @@ export default function Invite(): React.JSX.Element {
     };
   }, [admin, recipient, poll, invitationId]);
 
-  useEffect(() => {
-    if (notice) AccessibilityInfo.announceForAccessibility(notice);
-  }, [notice]);
-
   const confirmRevoke = useCallback(() => {
     if (!admin || !recipient) return;
     const name = view?.petname || displayName(recipient, null);
@@ -174,7 +171,7 @@ export default function Invite(): React.JSX.Element {
       } else if (id === "admit" && recipient) await admin.admit(recipient);
       else if (id === "close") router.back();
     },
-    [admin, session, recipient, view, nameDraft, offer, confirmRevoke, displayName],
+    [admin, session, recipient, view, nameDraft, offer, confirmRevoke, displayName, setNotice],
   );
 
   if (!admin) return <Page title={inviteFlow.screenTitle}>{<Body>{NO_GROUP_YET}</Body>}</Page>;
@@ -187,6 +184,7 @@ export default function Invite(): React.JSX.Element {
           <Text style={[styles.label, { color: c.muted }]}>{inviteFlow.nameLabel}</Text>
           <TextInput
             testID="invite-name"
+            accessibilityLabel={inviteFlow.nameLabel}
             value={nameDraft}
             onChangeText={setNameDraft}
             placeholder={inviteFlow.namePlaceholder}

@@ -55,11 +55,6 @@ export function SessionBanner({ compact = false }: { compact?: boolean }): React
       {error ? <Text style={[styles.banner, { backgroundColor: c.error }]}>{error}</Text> : null}
       {notice ? <Text style={[styles.banner, { backgroundColor: c.warn }]}>{notice}</Text> : null}
       {group?.ended ? <Text testID="group-ended" style={[styles.banner, { backgroundColor: c.warn }]}>{GROUP_ENDED}</Text> : null}
-      {rejoining ? (
-        <Pressable testID="rejoin" accessibilityRole="button" onPress={() => router.push("/rejoin")} style={[styles.button, styles.rejoin, { borderColor: c.border }]}>
-          <Text style={{ color: c.text }}>{rejoining === "request" ? joinFlow.rejoinAction : joinFlow.rejoinContinue}</Text>
-        </Pressable>
-      ) : null}
       {problem && status ? (
         <View testID="problem" style={[styles.card, { backgroundColor: c.surface, borderColor: c.error }]}>
           <Text style={[styles.title, { color: c.text }]}>{problemTitle(status)}</Text>
@@ -80,6 +75,12 @@ export function SessionBanner({ compact = false }: { compact?: boolean }): React
           ) : null}
         </View>
       ) : null}
+      {/* After the card: it says why this is offered (row 838). */}
+      {rejoining ? (
+        <Pressable testID="rejoin" accessibilityRole="button" onPress={() => router.push("/rejoin")} style={[styles.button, styles.rejoin, { borderColor: c.border, marginTop: problem ? 0 : 12 }]}>
+          <Text style={{ color: c.text }}>{rejoining === "request" ? joinFlow.rejoinAction : joinFlow.rejoinContinue}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -92,5 +93,5 @@ const styles = StyleSheet.create({
   card: { margin: 12, padding: 12, borderRadius: 10, borderWidth: 1, gap: 8 },
   title: { fontSize: 15, fontWeight: "700" },
   button: { borderWidth: 1, borderRadius: 8, paddingVertical: 8, alignItems: "center" },
-  rejoin: { marginHorizontal: 12, marginTop: 12 },
+  rejoin: { marginHorizontal: 12, marginBottom: 12 },
 });
