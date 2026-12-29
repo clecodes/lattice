@@ -18,13 +18,13 @@ export interface JoinStatusSource {
 
 /** The composition root's join slot: the screen's own props, plus the status and line that follow the own key. */
 export function joinStatusSlot(source: JoinStatusSource): React.ComponentType<JoinStatusSlotProps> {
-  return function JoinStatusSlot({ failed, hasReconnect, onReconnect, onRole }) {
+  return function JoinStatusSlot({ hasReconnect, onReconnect, onRole }) {
     const status = useSyncExternalStore(source.subscribe, source.status);
     const line = useSyncExternalStore(source.subscribe, source.line);
     const stopped = status !== null && ownKeyStopped(status);
     return (
       <>
-        {(stopped || failed) && line ? <Body muted>{line}</Body> : null}
+        {stopped && line ? <Body muted>{line}</Body> : null}
         {stopped && !hasReconnect ? <Button testID="join-demo-reconnect" label={JOIN_STATUS_COPY.reconnect} onPress={onReconnect} /> : null}
         <Button testID="join-demo-identity" label={JOIN_STATUS_COPY.publicIdentity} onPress={() => onRole(DEMO_ROLES[0])} />
       </>

@@ -47,8 +47,6 @@ export interface RelayCopySlotProps {
 
 /** Row 675: the join screen's demo slot, structurally (src/demo/JoinStatus.tsx). */
 export interface JoinStatusSlotProps {
-  /** The connect failed and left no ceremony. */
-  failed: boolean;
   /** The screen already offers a way to connect again. */
   hasReconnect: boolean;
   onReconnect(): void;
@@ -62,6 +60,8 @@ export interface Bootstrap {
     /** Why the dev pointer was refused (never replaced by the public relay), or null. */
     initialError: string | null;
     defaultRole: string;
+    /** The stage `role` is shown at while it connects, also when that fails; null keeps the one before. */
+    stageOf(role: string): LaunchStage | null;
     Bar: ComponentType<DemoBarSlotProps>;
     /** The Safety card's demo line (04: the demo keys are public), from the demo fence. */
     safetyNote: string;
@@ -157,7 +157,7 @@ export function SessionProvider({ boot, children }: { boot: Bootstrap; children:
   const [originDraft, setOriginDraft] = useState(boot.demo?.initialOrigin ?? "");
   const [role, setRole] = useState(boot.demo?.defaultRole ?? "");
   useEffect(() => {
-    if (initialError === null) void owner.connect((held) => boot.connect(held, origin, role));
+    if (initialError === null) void owner.connect((held) => boot.connect(held, origin, role), boot.demo?.stageOf(role) ?? null);
   }, [owner, boot, initialError, origin, role, attempt]);
 
   useEffect(() => () => void owner.end().catch(() => undefined), [owner]);

@@ -161,7 +161,6 @@ export default function Join(): React.JSX.Element {
       <ErrorLine text={screen.refusedThreads ?? null} />
       {demo?.JoinStatus ? (
         <demo.JoinStatus
-          failed={connectFailed}
           hasReconnect={connectFailed || outcome === "failed" || screen.actions.some((a) => a.id === JOIN_CONNECT_AGAIN_ACTION)}
           onReconnect={retry}
           onRole={demo.setRole}

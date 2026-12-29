@@ -378,9 +378,9 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
 
 - **The Space route decides joining.** The invitation check, the acceptance and "am I a member" need the Space only, and
   an automatic check waits for that route alone. "Admitted" still needs a post grant in every offered Thread that has
-  not ended, so a phone is not let in while the relay refuses one: the waiting screen names it, with Reconnect.
-- **Redial.** `AppSession.redial` dials the same session's routes under another realm. The link takes reconfigures one at
-  a time, and a stop waits for them and starts nothing after it.
+  not ended, and a phone is not let in while the relay refuses one, whatever it holds: the waiting screen names it, with
+  Reconnect.
+- **Redial.** `AppSession.redial` dials the same session's routes under another realm.
 
 ### As built at M2.1 and M2.2 (row 624)
 

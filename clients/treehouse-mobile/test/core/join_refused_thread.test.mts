@@ -49,6 +49,16 @@ test("a refused Thread does not hold back the invitation check, keeps the phone 
     assert.equal(c.state().step, "acceptance_shown");
     assert.ok(seen.length > 0 && seen.every((named) => named.join() === threads.join()));
 
+    // A grant this phone already holds does not let it in while the relay refuses its Thread.
+    const review = c.session()!.reviewInvitation;
+    c.session()!.reviewInvitation = async (...args) => {
+      const r = await review(...args);
+      return r.ok ? { ok: true, value: { ...r.value, canPostEverywhere: true } } : r;
+    };
+    assert.deepEqual(await c.checkAdmitted(), { ok: true, value: false });
+    assert.equal(c.state().step, "acceptance_shown");
+    c.session()!.reviewInvitation = review;
+
     // An ended Thread is not waited for, so it is not named; one that comes live is not refused any more.
     const session = c.session()!;
     const read = session.read;

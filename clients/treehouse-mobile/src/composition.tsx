@@ -296,6 +296,8 @@ export const bootstrap: Bootstrap = {
           initialOrigin: start.origin,
           initialError: start.error,
           defaultRole: demo.identities.DEMO_ROLES[0],
+          // The tabs hold the demo bar, whose address field corrects a public role that cannot connect.
+          stageOf: (role) => (demo.identities.demoChoice(role) === demo.identities.DEMO_OWN_KEY ? null : "group"),
           Bar: demoBarSlot(demo),
           // The demo relay is open in every demo choice, so the Safety card says so too.
           safetyNote: `${demo.identities.DEMO_KEYS_PUBLIC} ${demo.copy.DEMO_RELAY_OPEN}`,

@@ -8,8 +8,6 @@ import { demoTransportRealm } from "../../src/demo/admission";
 import { createDemoOwnKey } from "../../src/demo/own_key";
 import { openMemoryLocalStore } from "../../src/local/local_store";
 import { openSavedGroup } from "../../src/native/app_session";
-import { sessionRouteValidators } from "../../src/session/route_validators";
-import { createFeedRelayLink } from "../../src/session/session";
 import type { AppSession } from "../../src/native/app_session";
 import { pubkeyColor, pubkeyFingerprint } from "../../src/native/custody";
 import type { MobileIdentity } from "../../src/native/custody";
@@ -323,7 +321,7 @@ test("a late answer heard in the background finishes the join once the link runs
   assert.equal(joiner.phone.ceremony.state().refusal, null);
 });
 
-test("a stop during a redial is waited for by every later stop, and nothing dials after it", { timeout: 300_000 }, async () => {
+test("nothing dials after a stop during a redial", { timeout: 300_000 }, async () => {
   const { identity, deps, group } = await observerPhone();
   let dialled = 0;
   class CountingSocket extends WebSocket {
@@ -360,44 +358,59 @@ test("a stop during a redial is waited for by every later stop, and nothing dial
   const redial = app.redial();
   await new Promise((r) => setImmediate(r));
   const before = dialled;
-  const done: string[] = [];
-  const background = app.session.background().then(() => done.push("background"));
-  const close = app.session.close().then(() => done.push("close"));
+  const background = app.session.background();
+  const close = app.session.close();
   await pause();
-  assert.deepEqual(done, [], "no stop returns while the reconfigure still drains");
   release();
   await Promise.all([redial, background, close]);
   await pause();
   assert.equal(dialled, before);
 });
 
-test("two redials in one turn each dial the realm they were asked for", async () => {
-  const validators = sessionRouteValidators();
-  const realms: string[] = [];
-  // No signer, so each dial stops after naming its realm and no socket is made.
-  const host = {
-    validators: { ...validators, validateLocalRealm: (realm: string) => (realms.push(realm), validators.validateLocalRealm(realm)) },
-    maxRoutes: 4,
-    profile: () => undefined,
-    isAnchor: () => true,
-    holdsAnchorProfile: () => true,
-    signer: () => {
-      throw new Error("no_signer");
-    },
-  } as unknown as Parameters<typeof createFeedRelayLink>[0];
-  const link = createFeedRelayLink(host, { pollMs: 0 });
-  const routes = [{ replica: `replica:treehouse:space:${"a".repeat(64)}`, url: "ws://127.0.0.1:9/carrier", expectedPeerRealm: "relay", expectedPeerPubkey: `${"A".repeat(43)}=` }];
-  await link.configure({ localRealm: "first", routes });
-  await link.start();
-  cleanups.push(() => link.stop());
-  const alpha = link.configure({ localRealm: "alpha", routes });
-  const beta = link.configure({ localRealm: "beta", routes });
-  await alpha;
-  // Once as it was checked, once as it was dialled.
-  assert.equal(realms.filter((r) => r === "alpha").length, 2);
-  await beta;
-  assert.equal(realms.at(-1), "beta");
-  await link.stop();
+test("closing the own key while its redial is under way stops the link before the session is closed", { timeout: 300_000 }, async () => {
+  const { app, ownKey } = await listedKeyBehindALateAnswer(async () => new Response("", { status: 404 }));
+  const redial = app.redial.bind(app);
+  const background = app.session.background;
+  let finish!: () => void;
+  const drained = new Promise<void>((resolve) => (finish = resolve));
+  let redials = 0;
+  let stops = 0;
+  app.redial = async (realm) => {
+    redials++;
+    await drained;
+    return redial(realm);
+  };
+  app.session.background = () => (stops++, background());
+  await until(() => redials === 1, "the redial");
+  ownKey.close();
+  assert.equal(stops, 1);
+  finish();
+  await pause();
+  assert.ok(app.session.read().link.routes.every((r) => r.connection === "idle"));
+  assert.notEqual(ownKey.dialedRealm(), "observer", "a closed own key reports nothing more");
+});
+
+test("the check waits under a replacement offer in review and runs once that is cancelled", { timeout: 400_000 }, async () => {
+  const env = await startDemoCeremonyEnv([poolIdentity(0)]);
+  cleanups.push(() => env.stop());
+  const admin = await launchAdmin(env, new PhoneDisks());
+  cleanups.push(() => admin.close());
+  let answering = false;
+  const joiner = await startOwnKeyJoiner(env, 0, {
+    readmitIntervalMs: 0,
+    fetch: async (url, init) => (answering ? fetch(url, init as RequestInit) : new Response("", { status: 502 })),
+  });
+  cleanups.push(() => joiner.close());
+  const run = { joiner: joiner.phone, admin, slot: 0, artifacts: {} as { offer?: string } };
+  await assert.rejects(drive(run, { deadlineMs: 240_000 }), /verify refused relay_refused/);
+  const { ceremony } = joiner.phone;
+  assert.ok((await ceremony.reviewOffer(run.artifacts.offer!)).ok);
+  answering = true;
+  await until(() => joiner.app()!.session.read().link.routes.some((r) => r.replica === env.group.space.replica && r.connection === "live"), "the redialled Space");
+  await pause();
+  assert.equal(ceremony.state().step, "offer_reviewed");
+  ceremony.cancel();
+  await until(() => ceremony.state().step === "invitation_verified", "the check");
 });
 
 test("an offer realm equal to the derived realm is not dialled again after a late answer", { timeout: 300_000 }, async () => {

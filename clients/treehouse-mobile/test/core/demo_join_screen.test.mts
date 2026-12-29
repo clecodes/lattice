@@ -56,10 +56,9 @@ test("a running own join offers no Reconnect, only the way back", async () => {
 
 test("a reconnect that failed says why and offers one way to connect again, with and without the demo", async () => {
   for (const release of [false, true]) {
-    // Stopped too: still one button that reconnects.
-    const failed = await render({ joiner: null, status: "refused", line: "refused line", error: "manifest_unreachable", release });
+    // The failed connect's own key is closed with its lease, so there is no status to show.
+    const failed = await render({ joiner: null, error: "manifest_unreachable", release });
     assert.match(failed.html, /manifest_unreachable/);
-    assert.equal(/refused line/.test(failed.html), !release);
     assert.deepEqual(failed.ids, release ? ["join-connect_again"] : ["join-demo-identity", "join-connect_again"]);
     failed.press("join-connect_again");
     // The press is handled a few microtasks later.
@@ -100,7 +99,7 @@ test("the session provider hands the composition root's join slot to the screens
   let seen: ReturnType<typeof useSession> | null = null;
   const Probe = () => ((seen = useSession()), null);
   const boot = {
-    demo: { initialOrigin: "http://127.0.0.1", initialError: null, defaultRole: "", Bar: () => null, safetyNote: "", JoinStatus },
+    demo: { initialOrigin: "http://127.0.0.1", initialError: null, defaultRole: "", stageOf: () => null, Bar: () => null, safetyNote: "", JoinStatus },
     connect: () => new Promise<never>(() => undefined),
   };
   renderToStaticMarkup(React.createElement(SessionProvider, { boot, children: React.createElement(Probe) }));

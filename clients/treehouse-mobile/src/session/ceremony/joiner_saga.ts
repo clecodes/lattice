@@ -79,7 +79,8 @@ export interface JoinerView {
   discardBlocked: boolean;
   /**
    * The offered Threads whose route the relay refused, while this key waits to be admitted. Joining needs a post grant
-   * in each Thread that has not ended, and a grant behind a refused route never arrives, so the wait would not end.
+   * in each Thread that has not ended, and a grant behind a refused route never arrives, so the wait would not end. The
+   * phone is not let in while one is named, also when it holds that Thread's grant already.
    */
   refusedThreads: readonly string[];
 }
@@ -568,6 +569,8 @@ export function createJoinerCeremony(ports: JoinerPorts): JoinerCeremony {
         if (!reviewed.ok) return reviewed;
         // Admitted in the Space and holding an honored post grant in every scoped Thread.
         if (!reviewed.value.admitted || !reviewed.value.canPostEverywhere) return ok(false);
+        // A grant held from before the relay refused its Thread does not let the phone in either.
+        if (refusedNow().length > 0) return ok(false);
         const saveFailed = await save("admitted");
         if (saveFailed) return refuse(saveFailed);
         return ok(true);

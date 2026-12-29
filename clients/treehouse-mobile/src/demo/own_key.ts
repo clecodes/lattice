@@ -256,6 +256,8 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
   let detach: (() => void) | null = null;
   let dialed: string | null = null;
   let dialedDerived = false;
+  /** The app session a redial is under way on. */
+  let redialing: AppSession | null = null;
   // The realm the saved Group names: a link already dialing it needs no redial.
   let offerRealm: string | null = null;
   /** The saved Group's Space, whose route decides joining. */
@@ -304,16 +306,22 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
     dialedDerived = false;
     detach?.();
     detach = null;
+    redialing = app;
+    const over = () => {
+      if (redialing === app) redialing = null;
+      // Its lease ended, or another app session replaced this one.
+      return closed || tracked !== app;
+    };
     void app.redial().then(
       () => {
-        if (tracked !== app) return;
+        if (over()) return;
         dialed = app.routeConfig.localRealm;
         notify();
         checkDue = true;
         watchCheck();
       },
       () => {
-        if (tracked !== app) return;
+        if (over()) return;
         dialedDerived = true;
         notify();
       },
@@ -342,6 +350,8 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
       }
       const view = ceremony.state();
       if (view.busy) return;
+      // A replacement offer under review covers the step: Cancel brings routes_saved back.
+      if (view.step === "offer_reviewed") return;
       if (view.step !== "routes_saved") {
         checkDue = false;
         off();
@@ -439,6 +449,8 @@ export function createDemoOwnKey(opts: CreateDemoOwnKeyOptions): DemoOwnKey {
     close() {
       closed = true;
       stop();
+      // The lease closes the session only after its parts: until then a redial still draining would dial again.
+      void redialing?.session.background().catch(() => undefined);
       detach?.();
       detach = null;
       offCheck?.();
