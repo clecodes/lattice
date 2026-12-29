@@ -1041,8 +1041,7 @@ defmodule LatticeCarrierServer.Holder do
   # Nothing to write, but the answer still says the served log is durable. One
   # full comparison after a write settles that; later answers only check that the
   # file is the one compared, so repeated duplicates stay cheap. The stamp is read
-  # before the comparison, so a change after it is seen by the next answer. It
-  # cannot see an edit in place that keeps the size within one second.
+  # before the comparison, so a change after it is seen by the next answer.
   defp persist_relay(log, report, %{log: log, source: {:path, path}} = state) do
     stamp = disk_stamp(path)
 
@@ -1112,14 +1111,18 @@ defmodule LatticeCarrierServer.Holder do
     )
   end
 
+  # File times have one-second resolution, so an edit in place soon after the last
+  # change can leave them equal. A file changed that recently has no stamp and is
+  # compared in full; once it is older, any later change moves its change time.
   defp disk_stamp(path) do
-    case :file.read_file_info(path, [:raw, time: :posix]) do
-      {:ok, info} ->
-        stat = File.Stat.from_record(info)
-        {stat.type, stat.major_device, stat.inode, stat.size, stat.mtime, stat.ctime}
+    now = System.os_time(:second)
 
-      {:error, _reason} ->
-        nil
+    with {:ok, info} <- :file.read_file_info(path, [:raw, time: :posix]),
+         stat = File.Stat.from_record(info),
+         true <- max(stat.mtime, stat.ctime) < now - 1 do
+      {stat.type, stat.major_device, stat.inode, stat.size, stat.mtime, stat.ctime}
+    else
+      _missing_or_recent -> nil
     end
   end
 

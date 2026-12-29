@@ -560,7 +560,16 @@ defmodule LatticeCarrierServer.Manifest do
     end)
   end
 
-  defp fold_path(path), do: path |> String.normalize(:nfd) |> String.downcase()
+  # Upcasing between the two downcases also folds letters such as U+017F and U+00DF
+  # that a case-insensitive volume matches. Folding too much only refuses more.
+  defp fold_path(path) do
+    path
+    |> String.normalize(:nfd)
+    |> String.downcase()
+    |> String.upcase()
+    |> String.downcase()
+    |> String.normalize(:nfd)
+  end
 
   defp canonicalize_paths(paths) do
     Enum.reduce_while(paths, {:ok, []}, fn path, {:ok, acc} ->
