@@ -25293,6 +25293,387 @@
       }
     },
     {
+      "scenario": "S15: a watermark catalog lost beside a clearing resolution thaws when it is back",
+      "step": 1,
+      "label": {
+        "heads": [
+          "B"
+        ],
+        "closed": [],
+        "closed_out": [],
+        "nodes": [
+          "B"
+        ],
+        "refused": [],
+        "raw": {},
+        "refusals": {},
+        "pending": [],
+        "forks": [],
+        "decision": {
+          "accepted": true,
+          "reason": null,
+          "block": null,
+          "freeze": false,
+          "head": "B",
+          "catalog": "C0",
+          "clears": false,
+          "serving": "C0"
+        },
+        "after": {
+          "frozen": false,
+          "serving": "C0"
+        }
+      },
+      "ts": {
+        "heads": [
+          "7hIunnEDG6ZhjxKADltH7Ht88ITP19v0qobjWJ_dHek"
+        ],
+        "closed": [],
+        "closed_out": {},
+        "nodes": {
+          "7hIunnEDG6ZhjxKADltH7Ht88ITP19v0qobjWJ_dHek": {
+            "kind": "bootstrap",
+            "generation": 0,
+            "refused": false,
+            "core_reason": null,
+            "pending": 0
+          }
+        },
+        "raw_evidence": {},
+        "refusals": {},
+        "catalog_heads": {
+          "7hIunnEDG6ZhjxKADltH7Ht88ITP19v0qobjWJ_dHek": [
+            "AiyT-u3yXUXzMr4yIH1Opc5_QgaQt0KE8QEYHx6yJuc"
+          ]
+        },
+        "forks": [],
+        "decision": {
+          "accepted": true,
+          "reason": null,
+          "block": null,
+          "head": "7hIunnEDG6ZhjxKADltH7Ht88ITP19v0qobjWJ_dHek",
+          "catalog": "AiyT-u3yXUXzMr4yIH1Opc5_QgaQt0KE8QEYHx6yJuc",
+          "clears": false,
+          "serving": "AiyT-u3yXUXzMr4yIH1Opc5_QgaQt0KE8QEYHx6yJuc",
+          "binding_status": "missing",
+          "catalog_status": "missing"
+        },
+        "after": {
+          "accepted": {
+            "binding": "7hIunnEDG6ZhjxKADltH7Ht88ITP19v0qobjWJ_dHek",
+            "generation": 0,
+            "catalog": "AiyT-u3yXUXzMr4yIH1Opc5_QgaQt0KE8QEYHx6yJuc",
+            "revision": 0,
+            "routes": {
+              "/r/8Zp4rGj0T-ZjUGk-yNBSoN4Ldiq9HVX3KlmfA3riQIw": "replica:treehouse:space:5lPMd3rVxw5w0UOujIQLsJyMWokvTxN1Gxpr0kkiog4#authority:bounded-continuation-v1#root:r3IaFKL45qBIks7q6lJganxhjVBz98jdUr0tI_SL1uc"
+            }
+          },
+          "frozen": false,
+          "serving": "AiyT-u3yXUXzMr4yIH1Opc5_QgaQt0KE8QEYHx6yJuc"
+        }
+      }
+    },
+    {
+      "scenario": "S15: a watermark catalog lost beside a clearing resolution thaws when it is back",
+      "step": 2,
+      "label": {
+        "heads": [
+          "B"
+        ],
+        "closed": [],
+        "closed_out": [],
+        "nodes": [
+          "B"
+        ],
+        "refused": [],
+        "raw": {},
+        "refusals": {},
+        "pending": [],
+        "forks": [],
+        "decision": {
+          "accepted": true,
+          "reason": null,
+          "block": null,
+          "freeze": false,
+          "head": "B",
+          "catalog": "C1",
+          "clears": false,
+          "serving": "C1"
+        },
+        "after": {
+          "frozen": false,
+          "serving": "C1"
+        }
+      },
+      "ts": {
+        "heads": [
+          "7hIunnEDG6ZhjxKADltH7Ht88ITP19v0qobjWJ_dHek"
+        ],
+        "closed": [],
+        "closed_out": {},
+        "nodes": {
+          "7hIunnEDG6ZhjxKADltH7Ht88ITP19v0qobjWJ_dHek": {
+            "kind": "bootstrap",
+            "generation": 0,
+            "refused": false,
+            "core_reason": null,
+            "pending": 0
+          }
+        },
+        "raw_evidence": {},
+        "refusals": {},
+        "catalog_heads": {
+          "7hIunnEDG6ZhjxKADltH7Ht88ITP19v0qobjWJ_dHek": [
+            "MwI0u_z1gVZn5vNMPoYblK-Dn1v_rMJTMe_XWH2rxb4"
+          ]
+        },
+        "forks": [],
+        "decision": {
+          "accepted": true,
+          "reason": null,
+          "block": null,
+          "head": "7hIunnEDG6ZhjxKADltH7Ht88ITP19v0qobjWJ_dHek",
+          "catalog": "MwI0u_z1gVZn5vNMPoYblK-Dn1v_rMJTMe_XWH2rxb4",
+          "clears": false,
+          "serving": "MwI0u_z1gVZn5vNMPoYblK-Dn1v_rMJTMe_XWH2rxb4",
+          "binding_status": "current",
+          "catalog_status": "current"
+        },
+        "after": {
+          "accepted": {
+            "binding": "7hIunnEDG6ZhjxKADltH7Ht88ITP19v0qobjWJ_dHek",
+            "generation": 0,
+            "catalog": "MwI0u_z1gVZn5vNMPoYblK-Dn1v_rMJTMe_XWH2rxb4",
+            "revision": 1,
+            "routes": {
+              "/r/8Zp4rGj0T-ZjUGk-yNBSoN4Ldiq9HVX3KlmfA3riQIw": "replica:treehouse:space:5lPMd3rVxw5w0UOujIQLsJyMWokvTxN1Gxpr0kkiog4#authority:bounded-continuation-v1#root:r3IaFKL45qBIks7q6lJganxhjVBz98jdUr0tI_SL1uc",
+              "/r/x1y0GT6vW3laU1C7exheOukWvjl_pBo_aTPwh3NQK-0": "replica:treehouse:thread:kF5In_9wCVii_j97WfyjXkmQdkgdn5RO2ZgMu0Gn3uY#authority:bounded-continuation-v1#root:-MpTJ8f2wMXJSC4VVZCYMx-TVGuOf5YZrjDDPMEjulU"
+            }
+          },
+          "frozen": false,
+          "serving": "MwI0u_z1gVZn5vNMPoYblK-Dn1v_rMJTMe_XWH2rxb4"
+        }
+      }
+    },
+    {
+      "scenario": "S15: a watermark catalog lost beside a clearing resolution thaws when it is back",
+      "step": 3,
+      "label": {
+        "heads": [
+          "R2"
+        ],
+        "closed": [
+          "B",
+          "R"
+        ],
+        "closed_out": [],
+        "nodes": [
+          "B",
+          "R",
+          "R2"
+        ],
+        "refused": [],
+        "raw": {},
+        "refusals": {},
+        "pending": [],
+        "forks": [],
+        "decision": {
+          "accepted": false,
+          "reason": "authority_changed",
+          "block": "authority_changed",
+          "freeze": true,
+          "head": "R2",
+          "catalog": null,
+          "clears": false,
+          "serving": null
+        },
+        "after": {
+          "frozen": true,
+          "serving": null
+        }
+      },
+      "ts": {
+        "heads": [
+          "WlvZVoupMfP_HWxmXJCZNA47b2L81WWerEgk8w1mcvc"
+        ],
+        "closed": [
+          "7hIunnEDG6ZhjxKADltH7Ht88ITP19v0qobjWJ_dHek",
+          "wDpJULDQhXwJoak8gbwZfGjxhh7WIxKJf2KCggNHfws"
+        ],
+        "closed_out": {},
+        "nodes": {
+          "7hIunnEDG6ZhjxKADltH7Ht88ITP19v0qobjWJ_dHek": {
+            "kind": "bootstrap",
+            "generation": 0,
+            "refused": false,
+            "core_reason": null,
+            "pending": 0
+          },
+          "WlvZVoupMfP_HWxmXJCZNA47b2L81WWerEgk8w1mcvc": {
+            "kind": "replacement",
+            "generation": 2,
+            "refused": false,
+            "core_reason": null,
+            "pending": 0
+          },
+          "wDpJULDQhXwJoak8gbwZfGjxhh7WIxKJf2KCggNHfws": {
+            "kind": "replacement",
+            "generation": 1,
+            "refused": false,
+            "core_reason": null,
+            "pending": 0
+          }
+        },
+        "raw_evidence": {},
+        "refusals": {},
+        "catalog_heads": {
+          "WlvZVoupMfP_HWxmXJCZNA47b2L81WWerEgk8w1mcvc": [
+            "RodOFJvuVSqbg08DsxI5vysfPu5iqG1oCiT6V5Wnj5Y"
+          ]
+        },
+        "forks": [],
+        "decision": {
+          "accepted": false,
+          "reason": "authority_changed",
+          "block": {
+            "reason": "authority_changed",
+            "ids": [
+              "WlvZVoupMfP_HWxmXJCZNA47b2L81WWerEgk8w1mcvc"
+            ],
+            "freeze": true
+          },
+          "head": "WlvZVoupMfP_HWxmXJCZNA47b2L81WWerEgk8w1mcvc",
+          "catalog": null,
+          "clears": false,
+          "serving": null,
+          "binding_status": "closed",
+          "catalog_status": "missing"
+        },
+        "after": {
+          "accepted": {
+            "binding": "7hIunnEDG6ZhjxKADltH7Ht88ITP19v0qobjWJ_dHek",
+            "generation": 0,
+            "catalog": "MwI0u_z1gVZn5vNMPoYblK-Dn1v_rMJTMe_XWH2rxb4",
+            "revision": 1,
+            "routes": {
+              "/r/8Zp4rGj0T-ZjUGk-yNBSoN4Ldiq9HVX3KlmfA3riQIw": "replica:treehouse:space:5lPMd3rVxw5w0UOujIQLsJyMWokvTxN1Gxpr0kkiog4#authority:bounded-continuation-v1#root:r3IaFKL45qBIks7q6lJganxhjVBz98jdUr0tI_SL1uc",
+              "/r/x1y0GT6vW3laU1C7exheOukWvjl_pBo_aTPwh3NQK-0": "replica:treehouse:thread:kF5In_9wCVii_j97WfyjXkmQdkgdn5RO2ZgMu0Gn3uY#authority:bounded-continuation-v1#root:-MpTJ8f2wMXJSC4VVZCYMx-TVGuOf5YZrjDDPMEjulU"
+            }
+          },
+          "frozen": true,
+          "serving": null
+        }
+      }
+    },
+    {
+      "scenario": "S15: a watermark catalog lost beside a clearing resolution thaws when it is back",
+      "step": 4,
+      "label": {
+        "heads": [
+          "R2"
+        ],
+        "closed": [
+          "B",
+          "R"
+        ],
+        "closed_out": [
+          "C1"
+        ],
+        "nodes": [
+          "B",
+          "R",
+          "R2"
+        ],
+        "refused": [],
+        "raw": {},
+        "refusals": {},
+        "pending": [],
+        "forks": [],
+        "decision": {
+          "accepted": true,
+          "reason": null,
+          "block": null,
+          "freeze": false,
+          "head": "R2",
+          "catalog": "K2",
+          "clears": true,
+          "serving": "K2"
+        },
+        "after": {
+          "frozen": false,
+          "serving": "K2"
+        }
+      },
+      "ts": {
+        "heads": [
+          "WlvZVoupMfP_HWxmXJCZNA47b2L81WWerEgk8w1mcvc"
+        ],
+        "closed": [
+          "7hIunnEDG6ZhjxKADltH7Ht88ITP19v0qobjWJ_dHek",
+          "wDpJULDQhXwJoak8gbwZfGjxhh7WIxKJf2KCggNHfws"
+        ],
+        "closed_out": {
+          "MwI0u_z1gVZn5vNMPoYblK-Dn1v_rMJTMe_XWH2rxb4": "catalog_rollback"
+        },
+        "nodes": {
+          "7hIunnEDG6ZhjxKADltH7Ht88ITP19v0qobjWJ_dHek": {
+            "kind": "bootstrap",
+            "generation": 0,
+            "refused": false,
+            "core_reason": null,
+            "pending": 0
+          },
+          "WlvZVoupMfP_HWxmXJCZNA47b2L81WWerEgk8w1mcvc": {
+            "kind": "replacement",
+            "generation": 2,
+            "refused": false,
+            "core_reason": null,
+            "pending": 0
+          },
+          "wDpJULDQhXwJoak8gbwZfGjxhh7WIxKJf2KCggNHfws": {
+            "kind": "replacement",
+            "generation": 1,
+            "refused": false,
+            "core_reason": null,
+            "pending": 0
+          }
+        },
+        "raw_evidence": {},
+        "refusals": {},
+        "catalog_heads": {
+          "WlvZVoupMfP_HWxmXJCZNA47b2L81WWerEgk8w1mcvc": [
+            "RodOFJvuVSqbg08DsxI5vysfPu5iqG1oCiT6V5Wnj5Y"
+          ]
+        },
+        "forks": [],
+        "decision": {
+          "accepted": true,
+          "reason": null,
+          "block": null,
+          "head": "WlvZVoupMfP_HWxmXJCZNA47b2L81WWerEgk8w1mcvc",
+          "catalog": "RodOFJvuVSqbg08DsxI5vysfPu5iqG1oCiT6V5Wnj5Y",
+          "clears": true,
+          "serving": "RodOFJvuVSqbg08DsxI5vysfPu5iqG1oCiT6V5Wnj5Y",
+          "binding_status": "closed",
+          "catalog_status": "closed_out"
+        },
+        "after": {
+          "accepted": {
+            "binding": "WlvZVoupMfP_HWxmXJCZNA47b2L81WWerEgk8w1mcvc",
+            "generation": 2,
+            "catalog": "RodOFJvuVSqbg08DsxI5vysfPu5iqG1oCiT6V5Wnj5Y",
+            "revision": 0,
+            "routes": {
+              "/r/8Zp4rGj0T-ZjUGk-yNBSoN4Ldiq9HVX3KlmfA3riQIw": "replica:treehouse:space:5lPMd3rVxw5w0UOujIQLsJyMWokvTxN1Gxpr0kkiog4#authority:bounded-continuation-v1#root:r3IaFKL45qBIks7q6lJganxhjVBz98jdUr0tI_SL1uc",
+              "/r/x1y0GT6vW3laU1C7exheOukWvjl_pBo_aTPwh3NQK-0": "replica:treehouse:thread:kF5In_9wCVii_j97WfyjXkmQdkgdn5RO2ZgMu0Gn3uY#authority:bounded-continuation-v1#root:-MpTJ8f2wMXJSC4VVZCYMx-TVGuOf5YZrjDDPMEjulU"
+            }
+          },
+          "frozen": false,
+          "serving": "RodOFJvuVSqbg08DsxI5vysfPu5iqG1oCiT6V5Wnj5Y"
+        }
+      }
+    },
+    {
       "scenario": "S15: a resolution carrying the watermark's entries without seeing it freezes",
       "step": 1,
       "label": {

@@ -3772,19 +3772,44 @@ defmodule Treehouse.CatalogBindingGraphScenarios do
         "K2" => F.cid(k2)
       })
 
-    one("S15: a resolution carrying the watermark's entries without seeing it freezes", labels, [
-      step(ev(base.log, catalogs: [c0]), ok(["B"], decision: accept("B", "C0"))),
-      step(ev(base.log, catalogs: [c0, c1]), ok(["B"], decision: accept("B", "C1"))),
-      step(ev(lr, catalogs: [c0, c1, kr]), frozen_at("R", closed: ["B"], closed_out: ["C1"])),
-      step(
-        ev(l2, catalogs: [c0, c1, kr, k2]),
-        ok(["R2"],
-          closed: ["B", "R"],
-          closed_out: ["C1"],
-          decision: accept("R2", "K2", clears: true)
-        )
+    # C1 lost while R2 arrives: Carry cannot be judged without its bytes, so the client freezes
+    # where a holder of C1 accepts R2. Its bytes lift that: R2 clears.
+    [
+      one(
+        "S15: a watermark catalog lost beside a clearing resolution thaws when it is back",
+        labels,
+        [
+          step(ev(base.log, catalogs: [c0]), ok(["B"], decision: accept("B", "C0"))),
+          step(ev(base.log, catalogs: [c0, c1]), ok(["B"], decision: accept("B", "C1"))),
+          step(ev(l2, catalogs: [c0, kr, k2]), frozen_at("R2", closed: ["B", "R"])),
+          step(
+            ev(l2, catalogs: [c0, c1, kr, k2]),
+            ok(["R2"],
+              closed: ["B", "R"],
+              closed_out: ["C1"],
+              decision: accept("R2", "K2", clears: true)
+            )
+          )
+        ]
+      ),
+      one(
+        "S15: a resolution carrying the watermark's entries without seeing it freezes",
+        labels,
+        [
+          step(ev(base.log, catalogs: [c0]), ok(["B"], decision: accept("B", "C0"))),
+          step(ev(base.log, catalogs: [c0, c1]), ok(["B"], decision: accept("B", "C1"))),
+          step(ev(lr, catalogs: [c0, c1, kr]), frozen_at("R", closed: ["B"], closed_out: ["C1"])),
+          step(
+            ev(l2, catalogs: [c0, c1, kr, k2]),
+            ok(["R2"],
+              closed: ["B", "R"],
+              closed_out: ["C1"],
+              decision: accept("R2", "K2", clears: true)
+            )
+          )
+        ]
       )
-    ])
+    ]
   end
 
   # --- row 386: a trust_pending step carries the complete part's freeze bit ---------------

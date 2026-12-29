@@ -77,6 +77,10 @@ defmodule Treehouse.CatalogBindingGraphPropertyTest do
     {"S12s: successive replacements keep the intermediate route/one page", "R2", "K2"},
     {"S13: a missing watermark catalog is a derived block that does not freeze", nil, nil},
     {"S14: a catalog accepted before the closing resolution freezes", nil, nil},
+    {"S14l: a lost watermark catalog that a resolution closed out freezes", nil, nil},
+    {"S14l: a lost watermark catalog that one of two resolutions cites does not freeze", nil,
+     nil},
+    {"S14l: a lost watermark catalog cited through a closed rotation does not freeze", nil, nil},
     {"S15: a resolution carrying the watermark's entries without seeing it freezes", "R2", "K2"},
     {"C13: concurrent revoke after accepting R1, then a fresh resolution clears", "R2", "K2"},
     {"C13: a revoke-first client holds R1 as a refused node", "R2", "K2"},
@@ -402,7 +406,8 @@ defmodule Treehouse.CatalogBindingGraphPropertyTest do
 
   # Read from the whole pool's artifact bytes, undelivered ones included, so a freeze over a
   # citation that does reach the watermark catalog fails here. A delivered replacement that is
-  # still pending counts too, with every rotation it would close.
+  # still pending counts too, with every rotation it would close; the complete part has no trace
+  # of it, so its ids come with the facts (`waiting/2`).
   defp left_out?(a, g, facts) do
     cited =
       for {id, _} <- g.nodes,
@@ -413,7 +418,7 @@ defmodule Treehouse.CatalogBindingGraphPropertyTest do
           do: c
 
     waiting =
-      for {id, :pending} <- g.verdicts,
+      for id <- Map.get(facts, :waiting, []),
           %{kind: :replacement, prior: prior} = b <- [facts.bindings[id]],
           cites <- [
             prior | Enum.map(rotations_above(facts, b.parents), &facts.bindings[&1].prior)
@@ -425,6 +430,8 @@ defmodule Treehouse.CatalogBindingGraphPropertyTest do
     a.binding in g.closed and cited != [] and
       not Enum.any?(cited ++ waiting, &(&1 != nil and chain?(a.catalog, &1, facts.previous)))
   end
+
+  defp waiting(facts, {:error, :trust_pending, %{ids: ids}}), do: Map.put(facts, :waiting, ids)
 
   defp rotations_above(facts, ids) do
     for id <- ids,
@@ -597,6 +604,8 @@ defmodule Treehouse.CatalogBindingGraphPropertyTest do
   # Row 386, repair (a): the freeze bit and serving of the complete part (the graph of the union
   # without the pending ids, which must itself resolve), ORed into the sticky `frozen`.
   defp model(state, {:error, :trust_pending, _} = result, facts) do
+    facts = waiting(facts, result)
+
     case complete_part(result) do
       {:ok, g} ->
         a = state.accepted
@@ -657,7 +666,10 @@ defmodule Treehouse.CatalogBindingGraphPropertyTest do
   # (h1) the trust_pending detail is the complete part's: its freeze bit is a non-accepting
   # change of the watermark, and its serving is the watermark's own, never served under a
   # changed or closed binding.
-  defp pending!(state, {:error, :trust_pending, %{complete_part: {:ok, g}} = d}, facts, tag) do
+  defp pending!(state, {:error, :trust_pending, d} = result, facts, tag)
+       when is_tuple(d.complete_part) and elem(d.complete_part, 0) == :ok do
+    {:ok, g} = d.complete_part
+    facts = waiting(facts, result)
     a = state.accepted
     freeze = not g.decision.accepted and changed?(a, g, facts)
     assert d.freeze == freeze, "(h1) #{tag}: freeze #{d.freeze}, the complete part's #{freeze}"
