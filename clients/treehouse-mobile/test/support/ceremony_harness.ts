@@ -181,20 +181,43 @@ export async function launchJoiner(disks: PhoneDisks, seed: Uint8Array, fault = 
   const custody = keychainCustody(keys, { random: () => Uint8Array.from(seed) });
   const local = faultyLocal(disks.local, fault);
   const replicas = faultyReplicas(disks.replicas, fault);
+  // The phone owns the session, as the session owner's lease does in the app.
+  let held: TreehouseSession | null = null;
+  let opening: Promise<unknown> = Promise.resolve();
+  const closeGroup = async () => {
+    await held?.close();
+    held = null;
+  };
   const ceremony = createJoinerCeremony({
     custody,
     local,
     now: () => Date.now(),
-    async openGroup(group: SavedGroup) {
-      return (await openSession({ custody, local, replicas, localRealm: group.localRealm, routes: group.routes })).session;
+    openGroup(group: SavedGroup) {
+      const open = (async () => {
+        await closeGroup();
+        return (held = (await openSession({ custody, local, replicas, localRealm: group.localRealm, routes: group.routes })).session);
+      })();
+      opening = open.catch(() => undefined);
+      return open;
     },
+    groupSession: () => held,
+    closeGroup,
     // Memory disks have no store epochs: a discard is tested over real files (join_discard.test.mts).
     freshStoreEpoch: async () => assert.fail("this harness cannot discard a Group"),
     unsentCount: () => 0,
     heldPhase: () => null,
   });
   await ceremony.resume();
-  return { ceremony, local, fault, close: () => ceremony.close() };
+  return {
+    ceremony,
+    local,
+    fault,
+    async close() {
+      await ceremony.close();
+      await opening;
+      await closeGroup();
+    },
+  };
 }
 
 export interface AdminPhone extends Opened {
@@ -235,6 +258,16 @@ export async function launchAdmin(env: CeremonyEnv, disks: PhoneDisks, fault = n
   await opened.session.syncNow();
   await ceremony.resume();
   return { ...opened, ceremony, local, fault, signs, routes: env.relay.routes, close: () => opened.session.close() };
+}
+
+/**
+ * The same environment, whose offers name another relay key for every Thread route: a phone that joins with one
+ * reaches the Space and is refused at each Thread. The admin's own routes are unchanged.
+ */
+export function withThreadsRefused<E extends CeremonyEnv>(env: E): E {
+  const wrong = testIdentity("another-relay").pubkey;
+  const routes = env.relay.routes.map((r) => (r.replica === env.group.space.replica ? r : { ...r, expectedPeerPubkey: wrong }));
+  return { ...env, relay: { ...env.relay, routes } };
 }
 
 // ---- Environment: one relay per test file ------------------------------------------------------------------

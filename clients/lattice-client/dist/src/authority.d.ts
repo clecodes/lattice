@@ -139,6 +139,13 @@ type ContinuationClaimResult = {
 export declare function deriveContinuationReview(schema: ReplicaSchema, ops: Op[], replica: string, role: string, authorPubkey: string, deps: string[], delegation: AuthorityDelegationEvidence): ContinuationClaimResult;
 /** Derive a witnessed-succession review solely from a verified local operation set. */
 export declare function deriveWitnessedSuccessionReview(schema: ReplicaSchema, ops: Op[], selector: WitnessedSuccessionReviewSelector, priorReview: WitnessedSuccessionReview | null): WitnessedSuccessionReviewResult;
+/**
+ * Whether a key is the one that signed `op`. Two keys may carry one realm name, so names are
+ * compared only where an op or the evidence holds no key. Evidence whose bytes are no key is nobody's.
+ */
+export declare function isAuthor(op: Op, pubkey: string | undefined, realm: string): boolean;
+/** Whether `op`'s author is the holder an acquire seated. */
+export declare function isHolder(op: Op, acquire: HonoredAcquire | undefined): boolean;
 export type WitnessedSuccessionVerificationReason = "invalid_recovery_policy" | "malformed_recovery_certificate" | "unsupported_recovery_version" | "recovery_claim_mismatch" | "recovery_policy_mismatch" | "unknown_recovery_witness" | "duplicate_recovery_witness" | "noncanonical_recovery_signatures" | "invalid_recovery_signature" | "insufficient_recovery_witnesses";
 export type WitnessedSuccessionVerification = {
     valid: true;

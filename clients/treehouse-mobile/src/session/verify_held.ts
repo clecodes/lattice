@@ -1,6 +1,7 @@
 import {
   base64ToBytes,
   carrierOpsToSemanticOps,
+  normalizeDeps,
   observeTreehouse,
   townshipReplicaCommitment,
   townshipReplicaRootTag,
@@ -97,6 +98,12 @@ export async function committedRootAuthor(replica: string, frames: readonly Carr
 }
 
 /** One replica's checks. Returns the observation, whose Space state lists the referenced Threads. */
+// A stored op may repeat a dependency; the judges and the desktop evaluator read the set (row 793).
+function dependsOnlyOn(deps: readonly string[], id: string): boolean {
+  const set = normalizeDeps(deps);
+  return set.length === 1 && set[0] === id;
+}
+
 async function verifyOne(entry: HeldEntry, verifier: Verifier, pace: () => Promise<void>) {
   const { replica, product } = entry;
   const profile = entry.profile!;
@@ -150,8 +157,7 @@ async function verifyOne(entry: HeldEntry, verifier: Verifier, pace: () => Promi
       (op) =>
         op.kind === "command" &&
         op.command === creation &&
-        op.deps.length === 1 &&
-        op.deps[0] === rootId &&
+        dependsOnlyOn(op.deps, rootId) &&
         !view.quarantineReasons.has(op.id),
     )
   )

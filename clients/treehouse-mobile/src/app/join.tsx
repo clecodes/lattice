@@ -6,7 +6,9 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { copyText, pasteText, shareText } from "../ui/handoff";
 import {
   afterDiscard,
+  connectFailedScreen,
   discardingScreen,
+  JOIN_CONNECT_AGAIN_ACTION,
   JOIN_CONFIRM_DISCARD_GROUP_ACTION,
   JOIN_DISCARD_GROUP_ACTION,
   joinScreen,
@@ -26,19 +28,23 @@ import { usePalette } from "../ui/theme";
 // Copy) and Waiting (Sync now), then You're in (Open). Text hand-offs only; QR is M2.3. Closing the app at any
 // step resumes there; Review holds the offer in memory only.
 
-const IDLE: JoinerView = { step: "no_key", publicKey: null, review: null, acceptance: null, refusal: null, busy: false, canDiscard: false, discardBlocked: false };
+const IDLE: JoinerView = { step: "no_key", publicKey: null, review: null, acceptance: null, refusal: null, busy: false, canDiscard: false, discardBlocked: false, refusedThreads: [] };
 const WAIT_MS = 5_000;
 
 export default function Join(): React.JSX.Element {
-  const { joiner, finishJoin, stage, retry, error, loading } = useSession();
+  const { lease, joiner, finishJoin, stage, identity, retry, error, loading, demo } = useSession();
   const view = useSyncExternalStore(
     (cb) => joiner?.subscribe(() => cb()) ?? (() => undefined),
     () => joiner?.state() ?? IDLE,
   );
-  const [request, setRequest] = useState<string | null>(null);
+  // Kept with the lease it was made for, so a reconnect under another key never shows the previous key's request.
+  const [made, setMade] = useState<{ lease: number; text: string } | null>(null);
+  const request = made?.lease === lease ? made.text : null;
   const [notice, setNotice] = useState<string | null>(null);
   // The confirmation before leaving an unjoined invitation (rows 666, 635).
-  const [leaving, setLeaving] = useState(false);
+  const [leavingLease, setLeavingLease] = useState<number | null>(null);
+  const leaving = leavingLease === lease;
+  const setLeaving = useCallback((open: boolean) => setLeavingLease(open ? lease : null), [lease]);
   const colors = usePalette();
   const bottom = useSafeAreaInsets().bottom;
   // The discard of a saved record this build does not know (join_view's DiscardPhase). The ref is read and written
@@ -49,6 +55,8 @@ export default function Join(): React.JSX.Element {
   const discardedFrom = useRef<JoinerCeremony | null>(null);
   const joinerRef = useRef(joiner);
   joinerRef.current = joiner;
+  const stageRef = useRef(stage);
+  stageRef.current = stage;
   const advance = useCallback((event: DiscardEvent): DiscardPhase => {
     if (event === "press" && phaseRef.current === "idle") discardedFrom.current = joinerRef.current;
     const next = nextDiscardPhase(phaseRef.current, event);
@@ -58,7 +66,15 @@ export default function Join(): React.JSX.Element {
   }, []);
   const discarded = phase !== "idle";
   const outcome = phase === "reconnecting" ? afterDiscard({ loading, stage, error, freshJoiner: joiner !== null && joiner !== discardedFrom.current }) : null;
-  const screen = outcome === "failed" ? reconnectFailedScreen(error ?? "") : discarded && outcome !== "resume" ? discardingScreen() : joinScreen(view);
+  const connectFailed = joiner === null && !loading && !discarded && error !== null;
+  const screen =
+    outcome === "failed"
+      ? reconnectFailedScreen(error ?? "")
+      : discarded && outcome !== "resume"
+        ? discardingScreen()
+        : connectFailed
+          ? connectFailedScreen(error)
+          : joinScreen(view);
 
   // After a discard, leave /join once the reconnect has finished with a stage other than "joining" (the entry route
   // then picks onboarding, the problem card or the tabs, which show any error). A failed reconnect stays here; one
@@ -71,8 +87,8 @@ export default function Join(): React.JSX.Element {
   // Show your join request: its text is the public key; asking for it saves request_shown.
   useEffect(() => {
     if (!joiner || discarded || (view.step !== "key_ready" && view.step !== "request_shown") || request || view.refusal === "identity_mismatch") return;
-    void joiner.joinRequest().then((r) => r.ok && setRequest(r.value));
-  }, [joiner, discarded, view.step, view.refusal, request]);
+    void joiner.joinRequest().then((r) => r.ok && setMade({ lease, text: r.value }));
+  }, [joiner, lease, discarded, view.step, view.refusal, request]);
 
   // Checking: verify on entering the step (resume runs it too); after a verified invitation, sign the acceptance.
   useEffect(() => {
@@ -96,7 +112,9 @@ export default function Join(): React.JSX.Element {
     async (id: string) => {
       // The discard of an unrecognised saved record, and the reconnect after a failed one (which runs with no joiner,
       // since a failed connect clears it), are handled before the joiner guard.
-      if (await runDiscardAction(id, { phase: () => phaseRef.current, advance, joiner, retry })) return;
+      if (await runDiscardAction(id, { phase: () => phaseRef.current, advance, joiner, retry, left: () => stageRef.current === "group" })) return;
+      // Also with no joiner. retry keeps the applied relay address: this screen has no address field.
+      if (id === JOIN_CONNECT_AGAIN_ACTION) return retry();
       if (!joiner) return;
       setNotice(null);
       if (id === JOIN_DISCARD_GROUP_ACTION) setLeaving(true);
@@ -118,13 +136,13 @@ export default function Join(): React.JSX.Element {
         if (await finishJoin()) router.replace("/threads");
       }
     },
-    [joiner, artifact, finishJoin, retry, advance],
+    [joiner, artifact, finishJoin, retry, advance, setLeaving],
   );
 
   // An admission that arrives while the confirmation is open closes it, and it does not come back by itself.
   useEffect(() => {
     if (!view.canDiscard) setLeaving(false);
-  }, [view.canDiscard]);
+  }, [view.canDiscard, setLeaving]);
 
   useEffect(() => {
     if (notice) AccessibilityInfo.announceForAccessibility(notice);
@@ -132,12 +150,24 @@ export default function Join(): React.JSX.Element {
 
   // Not after a discard: the reconnect sets the stage before it finishes, and the effect above leaves through `/`.
   if (stage === "group" && !discarded) return <Redirect href="/threads" />;
+  // A reconnect from this screen may end where only another screen helps: a key the store does not read or that no
+  // longer matches, or none at all (Choose also enters here at the onboarding stage, with a key).
+  const elsewhere = stage === "key_unavailable" || stage === "key_mismatch" || (stage === "onboarding" && joiner !== null && identity === null && view.step === "no_key");
+  if (elsewhere && !loading && !discarded) return <Redirect href="/" />;
   return (
     <Page title={screen.title} testID={`join-${screen.panel}`}>
       <Body>{screen.body}</Body>
       {artifact ? <ArtifactBox testID="join-artifact" text={artifact} /> : null}
       {screen.hosting ? <Body muted>{screen.hosting}</Body> : null}
       <ErrorLine text={screen.refusal} />
+      <ErrorLine text={screen.refusedThreads ?? null} />
+      {demo?.JoinStatus ? (
+        <demo.JoinStatus
+          hasReconnect={connectFailed || outcome === "failed" || screen.actions.some((a) => a.id === JOIN_CONNECT_AGAIN_ACTION)}
+          onReconnect={retry}
+          onRole={demo.setRole}
+        />
+      ) : null}
       {notice ? <Body muted>{notice}</Body> : null}
       {screen.actions.map((a, i) => (
         <Button key={a.id} testID={`join-${a.id}`} primary={i === 0} label={a.label} disabled={a.disabled} onPress={() => void act(a.id)} />

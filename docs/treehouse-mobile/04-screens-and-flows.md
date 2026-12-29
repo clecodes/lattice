@@ -89,7 +89,7 @@ otherwise the page shows the error with Retry. New thread is not offered anywher
 | 3 | **Review** | Group id check, relay address and reader sentence, thread list | Confirm, Cancel |
 | 4 | **Checking** | link state while the Space is pulled and the invitation verified | Retry |
 | 5 | **Show your acceptance** | QR | Share as text instead |
-| 6 | **Waiting to be admitted** | link state | Sync now |
+| 6 | **Waiting to be admitted** | link state; a Thread the relay refuses, by its check | Sync now; Reconnect while a Thread is refused |
 | 7 | **You're in** | Group name | Open |
 
 - Closing the app at any step resumes at that step. Step 3 holds the offer in memory only, so
@@ -104,7 +104,8 @@ otherwise the page shows the error with Retry. New thread is not offered anywher
 
 ## Invite ceremony (admin)
 
-Entry: People → Invite. Hidden unless `abilities.replicas[<Space replica>].issue_invitation.allowed`.
+Entry: People → Invite. Hidden unless `abilities.replicas[<Space replica>].issue_invitation.allowed`. A saved
+ceremony of this Space and key (still in the roster) resumes with each action on its own ability (`issue_invitation`, `admit_member`, `revoke_invitation`).
 
 | Step | Screen | Actions |
 |---|---|---|
@@ -115,8 +116,11 @@ Entry: People → Invite. Hidden unless `abilities.replicas[<Space replica>].iss
 | 5 | **Admit** summary: name, level (member) | Admit |
 | 6 | **Done** with the admission's delivery state | Close |
 
-- After step 2 the invitation is a signed op. Cancelling later offers "Revoke invitation".
-- People shows **Invitations in progress** with each ceremony's step and Resume or Revoke.
+- After step 2 the invitation is a signed op. Cancelling later offers "Revoke invitation", or Cancel to a key that
+  cannot revoke. Step 5 always offers Cancel (it signs nothing), beside Paste and Revoke. While the admission is
+  only partly saved (a thread grant is missing) and Admit can still finish it, Cancel says to tap Admit again.
+- People shows **Invitations in progress** with each ceremony's step and Resume or Revoke, to a key that can issue
+  or admit, and a ceremony at step 5 to any key.
 - If the Group has more than 3 threads, step 2 is refused with the reason (invitation scope
   limit) rather than failing at signing.
 - The admin needs the relay between steps 2 and 3: the joiner can only verify an invitation
@@ -289,7 +293,7 @@ ops, 8 MiB), Archive (moderator), Continue in a new thread (moderator and admin 
 
 | Action | Confirmation copy |
 |---|---|
-| Remove from group | "Remove {name} from the group? Their posts already on this phone keep counting. Any this phone has not received yet, and any they make later, stop counting for everyone. This can't be undone in this app: it can't admit their key again. They keep everything already on their phone, and the relay may still let their key connect." |
+| Remove from group | "Remove {name} from the group? Their posts already on this phone keep counting. Any this phone has not received yet, and any they make later, stop counting for everyone. This can't be undone: what stops counting stays uncounted. To let them back in, an admin has to send them a new invitation. They keep everything already on their phone, and the relay may still let their key connect." |
 | Make moderator | "Make {name} the moderator of the group and of every thread on this phone? You stop being moderator. This can't be undone by you: only {name} can hand it back." |
 | Transfer admin | "Make {name} the admin? You stop being admin and can no longer invite or remove people. This can't be undone by you: only {name} can hand it back." |
 
@@ -326,8 +330,9 @@ says the person stops receiving messages.
   this phone), the key's time on the relay is up, no demo access on this relay (the key connects
   only if the operator listed it), the relay already lists this key, the relay turned the key away
   (nothing more is sent until Reconnect), full, too many phones connecting, could not reach the
-  relay, or a later answer means the key must connect another way (reading and sending stop until
-  Reconnect). An admitted key is never called joined, invited or a member. Leaving this choice from
+  relay, or a later answer means the key must connect another way (the app redials by itself; reading and
+  sending stop until Reconnect only if that redial fails). The join screen shows the line and Reconnect when the
+  join is stopped, and always "Use a public demo identity" (row 675). An admitted key is never called joined, invited or a member. Leaving this choice from
   onboarding needs a relaunch, since onboarding has no demo bar.
 - **Relay, "Demo: the relay lost its copy" (row 625, demo builds only; Core tier, never seen on a simulator).**
   A demo-labelled section inside the Relay card, below Sync now. Its component and every word of it live in

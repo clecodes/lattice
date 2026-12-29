@@ -345,13 +345,13 @@ test("in the removed phase every signed command refuses removed and every Abilit
   }
 });
 
-test("a removed key re-invited and admitted is refused grant_revoked", async () => {
-  // Row 636's limit, pinned: an honest removal revokes the key's grant, and lattice-client re-authors the same grant
-  // (the same delegation id) on admission, so this app can't admit the same key again. (A grant with different
-  // bounds, signed outside this app, would have a new id and count: this is the app's limit, not a key ban.)
+test("a removed key re-invited and admitted posts again, and can be removed again", async () => {
+  // Row 636: an honest removal revokes the key's grant for good. The fresh invitation is issued after the removal, so
+  // lattice-client authors a grant with a new id for it.
   const group = await buildGroup({ members: 1 });
   const [alice] = group.members as [TestIdentity];
   const phone = await openPhone({ group });
+  const alicePhone = await openPhone({ group, as: () => alice });
   try {
     assert.ok((await phone.session.removeMember(alice.pubkey)).ok);
     const issued = await phone.session.issueInvitation(alice.pubkey, [group.space.replica, group.thread.replica]);
@@ -359,10 +359,26 @@ test("a removed key re-invited and admitted is refused grant_revoked", async () 
     const text = encodeTreehouseAcceptance(
       await signTreehouseAcceptance({ replica: group.space.replica, frames: spaceOf(phone), invitationId: issued.value.invitationId, signer: alice.signer }),
     );
-    const signs = phone.signs.count;
-    assert.deepEqual(await phone.session.admitAndGrant(text), { ok: false, reason: "grant_revoked" });
-    assert.equal(phone.signs.count, signs, "nothing signed");
+    const admitted = await phone.session.admitAndGrant(text);
+    assert.ok(admitted.ok, JSON.stringify(admitted));
+    const facts = phone.session.admissionFacts(alice.pubkey, issued.value.invitationId)!;
+    assert.equal(facts.threads.length, 1);
+    assert.equal(facts.grantIds.length, facts.threads.length, "a live grant in every thread");
+
+    await syncPhones(phone, alicePhone);
+    assert.equal(alicePhone.session.read().status.phase, "member");
+    const posted = await alicePhone.session.postMessage(group.thread.replica, "back again");
+    assert.ok(posted.ok, JSON.stringify(posted));
+    const thread = judge("Treehouse.Thread", threadOf(alicePhone));
+    assert.equal(thread.quarantineReasons.get(posted.value.id), undefined, "the judge counts the post");
+
+    await syncPhones(alicePhone, phone);
+    const again = await phone.session.removeMember(alice.pubkey);
+    assert.ok(again.ok, JSON.stringify(again));
+    const states = treehouseDelegationStates("Treehouse.Thread", threadOf(phone), group.thread.replica);
+    assert.deepEqual(states.filter((s) => s.refusal === null && s.delegation.audience === alice.pubkey), [], "no live grant of hers");
   } finally {
+    await alicePhone.close();
     await phone.close();
   }
 });

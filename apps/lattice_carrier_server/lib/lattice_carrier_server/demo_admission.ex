@@ -761,7 +761,12 @@ defmodule LatticeCarrierServer.DemoAdmission do
 
       routes =
         [{"/demo/admit", __MODULE__, :admit}] ++
-          if slots?, do: [{"/demo/slots/claim", DemoSlots.Http, :claim}], else: []
+          if slots?,
+            do: [
+              {"/demo/slots/claim", DemoSlots.Http, :claim},
+              {"/demo/slots/lease", DemoSlots.Http, :lease}
+            ],
+            else: []
 
       dispatch = :cowboy_router.compile([{:_, routes}])
 

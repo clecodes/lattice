@@ -27,7 +27,15 @@ export type DemoOwnKeyStatus =
   | "failed"
   | "no_key";
 
-/** One line for the demo bar. */
+/** Row 675: the statuses under which the own join does not move by itself, so the join screen offers Reconnect. */
+export function ownKeyStopped(status: DemoOwnKeyStatus): boolean {
+  return status === "reconnect_needed" || status === "refused" || status === "failed" || status === "no_demo_access" || status === "key_in_use";
+}
+
+/** Row 675: the join screen's demo actions. */
+export const JOIN_STATUS_COPY = { reconnect: "Reconnect", publicIdentity: "Use a public demo identity" } as const;
+
+/** One line for the demo bar and the join screen. */
 export function ownKeyStatusLine(status: DemoOwnKeyStatus, state: Pick<DemoAdmissionState, "expiresAtMs">, now: number = Date.now()): string {
   switch (status) {
     case "not_asked":

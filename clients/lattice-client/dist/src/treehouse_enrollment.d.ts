@@ -68,6 +68,10 @@ export type TreehouseInvitationReview = {
     recipient: string;
     threads: string[];
     admitted: boolean;
+    /** Set only for a readmission (see `readmission`): only a Thread grant with this `expires_epoch` belongs to it. */
+    readmissionEpoch?: number;
+    /** Admitted, but it has not seen every removal of the recipient: it may no longer author. */
+    removalUnseen?: true;
 } | {
     ok: false;
     reason: string;
@@ -129,6 +133,7 @@ export interface TreehouseThreadGrant {
  * each parented on the founder's own Thread delegation. Everything is authored or nothing is: all reviews and
  * lookups run before the first signature. Parts already present in the frames are skipped, so a retry after a
  * partial landing authors only what is missing (`admit` is null when the admission is already honored).
+ * A readmission (the review carries `readmissionEpoch`) counts only a member grant with that epoch; older ones are ignored.
  * A Thread `isEnded` names gets no grant and needs none; it is asked again just before each grant is signed.
  */
 export declare function authorTreehouseAdmitAndGrant(input: {

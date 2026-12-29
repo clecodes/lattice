@@ -568,24 +568,93 @@ function workflow() {
   return JSON.parse(run.stdout);
 }
 
-test("the workflow has no filter that could skip a lockfile change, and runs on a weekly timer", () => {
+test("the workflow audits main on every push and daily, and has no path filter", () => {
   // Ruby reads the YAML 1.1 key `on` as a boolean.
   const doc = workflow();
   const on = doc.on ?? doc.true;
   // A path filter reads only the first 300 changed files.
   assert.equal(on.pull_request, null);
-  // Every branch, with a pull request or without one.
-  assert.deepEqual(on.push, { branches: ["**"] });
+  assert.deepEqual(on.push, { branches: ["main"] });
   assert.equal(on.schedule.length, 1);
-  assert.match(on.schedule[0].cron, /^\d+ \d+ \* \* [0-6]$/);
+  assert.match(on.schedule[0].cron, /^\d+ \d+ \* \* \*$/);
   assert.ok(Object.hasOwn(on, "workflow_dispatch"));
   const jobs = Object.values(doc.jobs);
   // A concurrency group lets a later run cancel an earlier one, which may be the only audit of its commit.
   assert.equal(doc.concurrency, undefined);
   assert.ok(jobs.every((job) => job.concurrency === undefined));
-  assert.ok(
-    jobs.some(
-      (job) => job.if === undefined && job.steps.some((step) => step.run?.trim() === "node scripts/dependency_audit.mjs" && step.if === undefined),
-    ),
-  );
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].if, undefined);
+  // Only the scope step decides whether the audit runs, and nothing skips the scope step.
+  const scope = jobs[0].steps.findIndex((step) => step.id === "scope");
+  const audit = jobs[0].steps.findIndex((step) => step.run?.trim() === "node scripts/dependency_audit.mjs");
+  assert.ok(scope !== -1 && scope < audit);
+  assert.equal(jobs[0].steps[scope].if, undefined);
+  for (const step of jobs[0].steps.slice(scope + 1)) assert.equal(step.if, "steps.scope.outputs.audit == 'true'");
+});
+
+/** Runs the scope step in a repository whose head is a merge of a branch that changed `paths`. */
+function scope(t, event, paths, { merge = true } = {}) {
+  const repo = mkdtempSync(join(tmpdir(), "audit-scope-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const git = (...args) => {
+    const config = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"];
+    const run = spawnSync("git", [...config, ...args], { cwd: repo, encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+  };
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "base");
+  if (merge) {
+    git("checkout", "-q", "-b", "change");
+    for (const path of paths) {
+      mkdirSync(join(repo, dirname(path)), { recursive: true });
+      writeFileSync(join(repo, path), "x\n");
+    }
+    git("add", "-A");
+    git("commit", "-q", "-m", "change");
+    git("checkout", "-q", "main");
+    git("merge", "-q", "--no-ff", "-m", "merge", "change");
+  }
+  const output = join(repo, ".git/output");
+  writeFileSync(output, "");
+  const { run } = Object.values(workflow().jobs)[0].steps.find((step) => step.id === "scope");
+  const { status } = spawnSync("bash", ["-c", run], {
+    cwd: repo,
+    env: { ...process.env, EVENT: event, GITHUB_OUTPUT: output },
+    encoding: "utf8",
+  });
+  return { status, output: readFileSync(output, "utf8").trim() };
+}
+
+test("a pull request that changes no dependency file is not audited", (t) => {
+  const paths = ["notes/mix.lock.txt", "apps/lattice_core/lib/a.ex", ".github/workflows/flagship.yml"];
+  assert.deepEqual(scope(t, "pull_request", paths), { status: 0, output: "audit=false" });
+});
+
+for (const path of [
+  "mix.lock",
+  "apps/lattice_core/mix.exs",
+  "clients/lattice-client/package-lock.json",
+  "clients/lattice-client/package.json",
+  "clients/lattice-client/.npmrc",
+  "clients/treehouse-tauri-shell/src-tauri/Cargo.lock",
+  ".cargo/audit.toml",
+  ".github/dependency-audit-allowlist.json",
+  ".github/workflows/dependency-audit.yml",
+  "scripts/dependency_audit.mjs",
+]) {
+  test(`a pull request that changes ${path} is audited`, (t) => {
+    assert.deepEqual(scope(t, "pull_request", ["notes/a.txt", path]), { status: 0, output: "audit=true" });
+  });
+}
+
+test("a lockfile past the 300th changed file is still found", (t) => {
+  const paths = [...Array.from({ length: 320 }, (_, i) => `a/${i}.txt`), "z/mix.lock"];
+  assert.deepEqual(scope(t, "pull_request", paths), { status: 0, output: "audit=true" });
+});
+
+test("main is always audited, and a pull request that cannot be compared fails", (t) => {
+  for (const event of ["push", "schedule", "workflow_dispatch"]) {
+    assert.deepEqual(scope(t, event, ["notes/a.txt"]), { status: 0, output: "audit=true" });
+  }
+  assert.notEqual(scope(t, "pull_request", [], { merge: false }).status, 0);
 });

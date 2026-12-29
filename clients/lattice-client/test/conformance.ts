@@ -16,6 +16,7 @@ import { createPublicKey, verify as edVerify } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { runBoundedContinuationConformance } from "./bounded_continuation";
+import { consentQuarantine } from "../src/consent";
 import {
   analyzeAuthority,
   canonicalBytesForCarrierDelegation,
@@ -35,6 +36,7 @@ import {
   witnessedRecoveryPolicyId,
   witnessedBeaconHorizon,
   treehouseCommandDecoders,
+  V01UnvalidatedAuthorityError,
 } from "../src/index";
 import type { CarrierOpFrame, Op, ReplicaSchema } from "../src/index";
 
@@ -338,10 +340,13 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
       try { decoded = wireCase.frames.map(decodeCarrierOpFrame); } catch { decoded = undefined; }
       check(`${label}: strict decode`, decoded === undefined ? "malformed_op" : "admit", wireCase.decode);
       if (decoded !== undefined) check(`${label}: decoded frames equal input`, decoded, wireCase.frames);
+      // Row 213: direct ingest answers as the strict reader does, whether or not the case says so.
+      let count: number | undefined;
+      try { count = carrierOpsToSemanticOps(wireCase.frames, vec.realmByPubkey ?? {}).length; } catch { count = undefined; }
+      const admits = wireCase.decode === "admit";
+      check(`${label}: direct ingest`, count === undefined ? "refuse" : count, admits ? wireCase.frames.length : "refuse");
       if (wireCase.directIngest !== undefined) {
-        let count: number | undefined;
-        try { count = carrierOpsToSemanticOps(wireCase.frames, vec.realmByPubkey ?? {}).length; } catch { count = undefined; }
-        check(`${label}: direct ingest`, count === undefined ? "refuse" : count, wireCase.directIngest === "refuse" ? "refuse" : wireCase.frames.length);
+        check(`${label}: the two readers are pinned alike`, wireCase.directIngest, admits ? "admit" : "refuse");
       }
     }
   }
@@ -1048,6 +1053,250 @@ for (const file of readdirSync(vecDir).filter((f) => f.endsWith(".json"))) {
     );
     check("unproven-tick clerk state", full.state.clerk, "resident");
     check("unproven-tick clerk winner", full.winners.clerk, successionId);
+  }
+
+  // Row 800: a role gated on but tracked by no field is still a role, and no holder reaches a value field.
+  if (vec.scenario === "township_authority_holder_field_name") {
+    const { chair: _chair, ...fields } = vec.schema.fields;
+    const gatedOnly = materialize({ ...vec.schema, fields }, ops);
+    check("a gatedBy-only role honors its holder", sortedPairs([...gatedOnly.quarantineReasons]), []);
+    const { chair: _holder, ...values } = exp.state;
+    check("a gatedBy-only role adds no holder to the state", gatedOnly.state, values);
+    // A write the judge cannot prove refuses the log under the role it changes, field or not.
+    const unproven: Op = {
+      id: "unproven", hash: "unproven", deps: [ops[0]!.id], kind: "authority", author: "mallory",
+      field: "clerk", mutation: "write", value: "mallory", replica: ops[0]!.replica!,
+    };
+    let refusal: unknown = "";
+    try {
+      materialize({ ...vec.schema, fields }, [...ops, unproven]);
+    } catch (error) {
+      refusal = error instanceof V01UnvalidatedAuthorityError ? [error.role, error.writes] : String(error);
+    }
+    check("an unproven write refuses under its gatedBy-only role", refusal, ["clerk", 2]);
+
+    // A log saved by an earlier reader has no evidence on a write, and names the holder field.
+    const named: Op = { ...unproven, id: "named", hash: "named", deps: [], field: "chair" };
+    check("a single write naming the holder field restores it", materialize(vec.schema, [named]).state.chair, "mallory");
+    const shared = { ...vec.schema, fields: { ...vec.schema.fields, title: { merge: "lww" as const, gatedBy: "chair" } } };
+    check("a holder field whose name is also a role takes a saved write", materialize(shared, [named]).state.chair, "mallory");
+    // A saved write changes the holder field it names and no other, so sibling fields keep their own.
+    const two = { ...vec.schema, fields: { ...vec.schema.fields, deputy: { authority: "clerk" } } };
+    const holders = (...writes: string[]) => {
+      const { chair, deputy } = materialize(two, writes.map((field) =>
+        ({ ...named, id: field, hash: field, field, value: field }))).state;
+      return [chair, deputy];
+    };
+    check("a saved write to one holder field leaves the other", holders("chair"), ["chair", null]);
+    check("a saved write to the other holder field leaves the first", holders("deputy"), [null, "deputy"]);
+    check("saved writes to two holder fields of one role restore both", holders("chair", "deputy"),
+      ["chair", "deputy"]);
+    check("a saved write naming no holder field changes none", holders("clerk"), [null, null]);
+    // It seats a role holder only where the field it names is the role itself.
+    const seated = (schema: ReplicaSchema, write: Op) => {
+      const byId = index([write]);
+      return analyzeAuthority(schema, [write], new Set(byId.keys()), canonicalOrder([write], byId), byId)
+        .acquiresByRole.get("clerk")?.map((acquire) => acquire.holder) ?? [];
+    };
+    check("a saved write to a field of another name seats nobody", seated(vec.schema, named), []);
+    check("a saved write to the field named as the role seats its value",
+      seated({ ...vec.schema, fields: { clerk: { authority: "clerk" } } }, { ...named, field: "clerk" }),
+      ["mallory"]);
+    const refused = (schema: ReplicaSchema, writes: Op[]): unknown => {
+      try {
+        materialize(schema, writes);
+        return "admitted";
+      } catch (error) {
+        return error instanceof V01UnvalidatedAuthorityError ? [error.role, error.writes] : String(error);
+      }
+    };
+    // A field named as one role may track another: its saved write counts with the role it would seat.
+    const crossed = { ...vec.schema, fields: { ...fields, clerk: { authority: "deputy" } } };
+    check("a saved write cannot seat a role beside its proven writes",
+      refused(crossed, [...ops, { ...unproven, field: "clerk" }]), ["clerk", 2]);
+    // A write naming a role that is no holder field changes nothing, so saved ones refuse nothing.
+    const role = { ...named, id: "role", hash: "role", deps: ["named"], field: "clerk" };
+    check("saved writes naming the role refuse nothing", [refused(vec.schema, [named, role]),
+      refused(vec.schema, [{ ...role, deps: [] }, { ...role, id: "more", hash: "more", deps: ["role"] }])],
+      ["admitted", "admitted"]);
+    let twice: unknown = "";
+    try {
+      materialize(vec.schema, [named, { ...named, id: "again", hash: "again", deps: ["named"] }]);
+    } catch (error) {
+      twice = error instanceof V01UnvalidatedAuthorityError ? [error.role, error.writes] : String(error);
+    }
+    check("two unproven writes naming the holder field refuse", twice, ["clerk", 2]);
+    let beside: unknown = "admitted";
+    try {
+      materialize(vec.schema, [...ops, { ...unproven, field: "chair" }]);
+    } catch (error) {
+      beside = error instanceof V01UnvalidatedAuthorityError ? [error.role, error.writes] : String(error);
+    }
+    check("an unproven write naming the holder field counts with its role", beside, ["clerk", 2]);
+  }
+
+  // Row 213: the whole batch is read before a decoder of the caller runs, so it cannot mend a frame.
+  if (vec.scenario === "township_wire_malformed_term_refusal") {
+    const wireCase = vec.capabilityCase!.wireCases!.find((entry) => entry.name === "unknown tag after good op")!;
+    const frames = structuredClone(wireCase.frames) as CarrierOpFrame[];
+    let ran = false;
+    const decoders = new Map([["post", { arity: 1, decode: () => {
+      ran = true;
+      frames[1]!.cap = ["nil"];
+      return { field: "posts", mutation: "add" as const, value: "x", command: "post" };
+    } }]]);
+    let outcome = "admit";
+    try { carrierOpsToSemanticOps(frames, vec.realmByPubkey ?? {}, decoders); } catch { outcome = "refuse"; }
+    check("a decoder cannot mend a later frame", [outcome, ran], ["refuse", false]);
+  }
+
+  // A batch is judged as it was read: a decoder of the caller cannot alter the names of a later grant.
+  if (vec.scenario === "township_authority_delegation_width") {
+    // The command comes first here, so its decoder runs before any grant of the batch is built.
+    const frames = (structuredClone(vec.oracleCarrierOps!) as CarrierOpFrame[])
+      .sort((left, right) => Number(right.kind === "command") - Number(left.kind === "command"));
+    const names = () => frames.flatMap((frame) => frame.body[0] === "tuple"
+      ? frame.body[1].flatMap((term) => term[0] === "delegation" ? [term[1]] : []) : []);
+    const before = structuredClone(carrierOpsToSemanticOps(frames, vec.realmByPubkey!));
+    let ran = 0;
+    const decoders = new Map([["close_matter", { arity: 0, decode: () => {
+      ran++;
+      for (const delegation of names()) { delegation.ops.push("late"); delegation.roles.push("late"); }
+      return { field: "status", mutation: "write" as const, value: "closed", command: "close_matter" };
+    } }]]);
+    const decoded = carrierOpsToSemanticOps(frames, vec.realmByPubkey!, decoders);
+    const delegations = (ops: Op[]) => ops.flatMap((op) =>
+      op.authority !== undefined && "delegation" in op.authority
+        ? [[op.authority.delegation.ops, op.authority.delegation.roles]] : []);
+    check("a decoder cannot alter a later delegation", [ran > 0, delegations(decoded)], [true, delegations(before)]);
+  }
+
+  // The refusal names the role the judge refused, also when a genesis writes several.
+  if (vec.scenario === "township_authority_two_role_genesis") {
+    const decoded = carrierOpsToSemanticOps(vec.oracleCarrierOps!, vec.realmByPubkey ?? {});
+    const genesis = decoded.find((op) => op.authority?.type === "genesis")!;
+    const unproven: Op = {
+      id: "unproven", hash: "unproven", deps: [genesis.id], kind: "authority", author: "mallory",
+      field: "mayor", mutation: "write", value: "mallory", replica: genesis.replica!,
+    };
+    const refusal = (schema: ReplicaSchema): unknown => {
+      try {
+        materialize(schema, [genesis, unproven]);
+        return "admitted";
+      } catch (error) {
+        return error instanceof V01UnvalidatedAuthorityError ? [error.role, error.writes] : String(error);
+      }
+    };
+    check("an unproven write to the second role is reported under it", refusal(vec.schema), ["mayor", 2]);
+    const { clerk: _clerk, clerk_locked: _locked, ...fields } = vec.schema.fields;
+    check("a genesis write to an undeclared role counts for the others",
+      refusal({ ...vec.schema, fields }), ["mayor", 2]);
+  }
+
+  // Row 801: a realm name that a key bears never names a delegation audience that is no key.
+  if (vec.scenario === "township_authority_delegation_width") {
+    const short = Object.entries(vec.realmByPubkey!).find(([, realm]) => realm === "short")![0];
+    const aliased = carrierOpsToSemanticOps(vec.oracleCarrierOps!, { ...vec.realmByPubkey, [short]: "resident" });
+    check("a key's name gives it nothing a non-key audience holds",
+      sortedPairs([...materialize(vec.schema, aliased).quarantineReasons]), sortedPairs(exp.authorityQuarantine!));
+
+    // A resident whose name is the short audience bytes, then a saved log that named those bytes for one.
+    const { [short]: _short, ...others } = vec.realmByPubkey!;
+    const resident = Object.keys(others).find((key) => others[key] === "resident")!;
+    const borrowedName = carrierOpsToSemanticOps(vec.oracleCarrierOps!, { ...others, [resident]: short });
+    check("a key named as the audience bytes holds nothing of theirs",
+      sortedPairs([...materialize(vec.schema, borrowedName).quarantineReasons]), sortedPairs(exp.authorityQuarantine!));
+    const rename = (value: unknown): unknown => value === "short" ? "resident"
+      : Array.isArray(value) ? value.map(rename)
+      : value !== null && typeof value === "object"
+        ? Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, rename(entry)])) : value;
+    const saved = rename(carrierOpsToSemanticOps(vec.oracleCarrierOps!, vec.realmByPubkey!)) as Op[];
+    check("a saved alias for a non-key audience gives a key nothing",
+      sortedPairs([...materialize(vec.schema, saved).quarantineReasons]), sortedPairs(exp.authorityQuarantine!));
+    // The holder keeps the name it was read under in the acquisition and in the projected delegation.
+    const read = carrierOpsToSemanticOps(vec.oracleCarrierOps!, vec.realmByPubkey!);
+    const byId = index(read);
+    const authority = analyzeAuthority(vec.schema, read, new Set(byId.keys()), canonicalOrder(read, byId), byId);
+    const acquired = authority.acquiresByRole.get("clerk")!.at(-1)!;
+    check("a non-key holder is named as it was read", [acquired.holder,
+      [...authority.security.delegations.values()].find((record) =>
+        record.delegation?.audience === acquired.holderPubkey)?.delegation?.audienceRealm], ["short", "short"]);
+  }
+
+  // Row 800: an op that carries no key is matched by its realm name, here one name to a key.
+  if (vec.scenario === "township_authority_succession_shared_name") {
+    const keyless = carrierOpsToSemanticOps(vec.oracleCarrierOps!, {})
+      .map(({ authorPubkey: _key, ...op }) => op);
+    check("keyless ops are matched by name", sortedPairs([...materialize(vec.schema, keyless).quarantineReasons]),
+      sortedPairs(exp.authorityQuarantine!));
+  }
+
+  // Row 800: keys that share a realm name stay apart wherever an op and the evidence carry a key.
+  if (vec.scenario === "township_authority_shared_name_keys") {
+    const expected = vec.capabilityCase as unknown as {
+      holderPubkey: string; targets: { name: string; operationId: string; reason: string | null }[];
+    };
+    const decoded = carrierOpsToSemanticOps(vec.oracleCarrierOps!, vec.realmByPubkey!);
+    const judged = materialize(vec.schema, decoded);
+    for (const target of expected.targets)
+      check(target.name, judged.quarantineReasons.get(target.operationId) ?? null, target.reason);
+    const byId = index(decoded);
+    const authority = analyzeAuthority(vec.schema, decoded, new Set(byId.keys()), canonicalOrder(decoded, byId), byId);
+    check("the holder is core's key", authority.acquiresByRole.get("clerk")?.at(-1)?.holderPubkey,
+      expected.holderPubkey);
+    const keyless = carrierOpsToSemanticOps(vec.oracleCarrierOps!, {}).map(({ authorPubkey: _key, ...op }) => op);
+    // A log saved under one realm map may be read on under another: a delegation is its signed bytes.
+    const renamed = Object.fromEntries(Object.entries(vec.realmByPubkey!).map(([key, name]) => [key, `${name} again`]));
+    const granted = expected.targets.find((target) => target.name === "the new holder grants")!.operationId;
+    const later = carrierOpsToSemanticOps(vec.oracleCarrierOps!, renamed);
+    const reread = materialize(vec.schema, later.map((op) => op.id === granted ? byId.get(op.id)! : op));
+    check("a delegation saved under another realm name is the same delegation",
+      sortedPairs([...reread.quarantineReasons]), sortedPairs(exp.authorityQuarantine!));
+    check("keyless ops of distinct names are matched by name",
+      sortedPairs([...materialize(vec.schema, keyless).quarantineReasons]), sortedPairs(exp.authorityQuarantine!));
+  }
+
+  // A certificate and a consent are judged by the key that signed the op, not by the copy of it that
+  // saved evidence holds.
+  if (vec.scenario === "township_beacon_witnessed_advance" || vec.scenario === "toolshed_custody_consent") {
+    const decoded = carrierOpsToSemanticOps(carrierFrames!, vec.realmByPubkey ?? {});
+    const other = Buffer.alloc(32, 7).toString("base64");
+    let copies = 0;
+    const stale = decoded.map((op) => {
+      if (op.authority?.type === "beacon" && op.authority.certificate !== undefined) {
+        copies++;
+        return { ...op, authority: { ...op.authority, authorPubkey: other } };
+      }
+      if (op.consent === undefined) return op;
+      copies++;
+      return { ...op, consent: { ...op.consent, authorPub: other } };
+    });
+    check("the vector holds evidence with its own copy of the author key", copies > 0, true);
+    if (vec.scenario === "toolshed_custody_consent") {
+      // An author key that is no base64 refuses the consent and leaves the log readable.
+      const broken = decoded.map((op) => op.consent === undefined ? op : { ...op, authorPubkey: "%" });
+      let reasons: unknown;
+      try {
+        reasons = [...new Set(broken.filter((op) => op.consent !== undefined)
+          .map((op) => consentQuarantine(op, vec.schema, index(broken), new Map()))
+          .map((decision) => decision.quarantined ? decision.reason : null))];
+      } catch {
+        reasons = "threw";
+      }
+      // The consent that was never signed stays missing.
+      check("an unreadable author key refuses the consent", reasons, ["missing_consent", "invalid_consent"]);
+    }
+    check("evidence's copy of the author key does not change the verdicts",
+      sortedPairs([...materialize(vec.schema, stale).quarantineReasons]),
+      sortedPairs([...materialize(vec.schema, decoded).quarantineReasons]));
+    // Nor does evidence that keeps the signer's key admit a beacon signed by another one.
+    const beacon = decoded.find((op) => op.authority?.type === "beacon" && op.authority.certificate !== undefined &&
+      !materialize(vec.schema, decoded).quarantineReasons.has(op.id));
+    if (vec.scenario === "township_beacon_witnessed_advance") {
+      const rekeyed = decoded.map((op) => op === beacon ? { ...op, authorPubkey: other } : op);
+      check("a certificate names the key that signed the beacon",
+        materialize(vec.schema, rekeyed).quarantineReasons.get(beacon!.id), "unauthorized_beacon");
+    }
   }
 
   if (vec.scenario === "township_genesis_projection_parity") {

@@ -196,6 +196,8 @@ defmodule LatticeCarrierServer.Holder do
          # The one write whose outcome is unknown, and the delay before the next proof.
          unresolved: nil,
          recovery_delay_ms: nil,
+         # The file as it was when it last compared equal to the served log.
+         disk_stamp: nil,
          relay_blocked: stored_op_report(log, relay_realms, Keyword.get(opts, :release_route)),
          # Page orderings of one log value, built by the first paged read of it.
          snapshot: nil,
@@ -346,7 +348,7 @@ defmodule LatticeCarrierServer.Holder do
          {:ok, digest} <- courier_digest(candidate),
          true <- digest == token.candidate_digest,
          :ok <- courier_bounds(state, op, outcome, candidate) do
-      case persist_relay(candidate, report, state) do
+      case persist_courier(outcome, candidate, report, state) do
         {:reply, {:ok, _}, next} ->
           receipt = Map.merge(availability(candidate), %{reference_id: op.id, outcome: outcome})
           {:reply, {:ok, receipt}, next}
@@ -412,6 +414,13 @@ defmodule LatticeCarrierServer.Holder do
 
   defp relay_enabled?(state),
     do: MapSet.size(state.relay_realms) > 0 or DemoAdmission.scoped?(elem(state.release_key, 1))
+
+  # A present operation is answered from the served history. Nothing is written, so
+  # it neither compares the file nor fences; the operator reads the file itself.
+  defp persist_courier(:present, _candidate, report, state), do: {:reply, {:ok, report}, state}
+
+  defp persist_courier(:delivered, candidate, report, state),
+    do: persist_relay(candidate, report, state)
 
   defp courier_write_proven(_state, :present), do: :ok
   defp courier_write_proven(%{courier_durability_proven: true}, :delivered), do: :ok
@@ -835,7 +844,14 @@ defmodule LatticeCarrierServer.Holder do
     subscribers = notify_subscribers(state.subscribers, availability(log))
     wire_bytes = RelayBounds.wire_bytes_after(state.log, log, state.wire_bytes)
     # Dropping the snapshot releases the replaced log before the next read.
-    %{state | log: log, wire_bytes: wire_bytes, subscribers: subscribers, snapshot: nil}
+    %{
+      state
+      | log: log,
+        wire_bytes: wire_bytes,
+        subscribers: subscribers,
+        snapshot: nil,
+        disk_stamp: nil
+    }
   end
 
   defp build_read_page(log, snapshot, kind, have_ids, cursor) do
@@ -1029,6 +1045,10 @@ defmodule LatticeCarrierServer.Holder do
     end
   end
 
+  # Nothing to write, but the answer still says the served log is durable.
+  defp persist_relay(log, report, %{log: log, source: {:path, path}} = state),
+    do: acknowledge_present(path, report, state)
+
   defp persist_relay(log, report, %{log: log} = state) do
     {:reply, {:ok, report}, state}
   end
@@ -1043,6 +1063,39 @@ defmodule LatticeCarrierServer.Holder do
 
       {:error, reason} ->
         persistence_refusal(reason, :ambiguous, log, state)
+    end
+  end
+
+  # One full comparison after a write settles it; later answers only check that
+  # the file is the one compared, so repeated duplicates stay cheap. The stamp is
+  # read before the comparison, so a change after it is seen by the next answer.
+  # Both reads run in the bounded worker: a stalled volume cannot hold the holder.
+  defp acknowledge_present(path, report, %{log: log, disk_stamp: proven} = state) do
+    holder = self()
+    ref = make_ref()
+
+    check = fn ->
+      stamp = disk_stamp(path)
+
+      with :ok <- if(stamp != nil and stamp == proven, do: :ok, else: disk_matches(path, log)) do
+        send(holder, {ref, stamp})
+        :ok
+      end
+    end
+
+    # The worker sends the stamp before its result, so it is already here.
+    result = bounded_persistence(check, path, write_context(state))
+
+    stamp =
+      receive do
+        {^ref, stamp} -> stamp
+      after
+        0 -> nil
+      end
+
+    case result do
+      :ok -> {:reply, {:ok, report}, %{state | disk_stamp: stamp}}
+      {:error, reason, disposition} -> persistence_refusal(reason, disposition, log, state)
     end
   end
 
@@ -1083,6 +1136,21 @@ defmodule LatticeCarrierServer.Holder do
       path,
       write_context(state)
     )
+  end
+
+  # File times have one-second resolution, so an edit in place soon after the last
+  # change can leave them equal. A file changed that recently has no stamp and is
+  # compared in full; once it is older, any later change moves its change time.
+  defp disk_stamp(path) do
+    now = System.os_time(:second)
+
+    with {:ok, info} <- :file.read_file_info(path, [:raw, time: :posix]),
+         stat = File.Stat.from_record(info),
+         true <- max(stat.mtime, stat.ctime) < now - 1 do
+      {stat.type, stat.major_device, stat.inode, stat.size, stat.mtime, stat.ctime}
+    else
+      _missing_or_recent -> nil
+    end
   end
 
   # Compare exact deterministic dump bytes before replacement. This is linear
