@@ -434,3 +434,21 @@ test("a connect given a stage shows it at once and keeps it when it fails; one w
   await next;
   assert.deepEqual([t.owner.snapshot().stage, t.owner.snapshot().error], ["group", "offline"]);
 });
+
+test("a rejoin is told each time another session is installed, before the screens see that session", async () => {
+  const t = await setup();
+  const seen: (string | undefined)[] = [];
+  const fresh = t.fakeApp("fresh");
+  const from = t.fakeApp("from", { resync: async () => fresh });
+  await t.owner.connect(async (lease) => {
+    await lease.open(async () => from);
+    const rejoin = { refresh: () => void seen.push(lease.session?.storeName) } as unknown as NonNullable<Connected["rejoin"]>;
+    return t.connected({ app: from, rejoin });
+  });
+  assert.deepEqual(seen, ["from"]);
+  assert.ok(t.owner.snapshot().rejoin);
+  await t.owner.resync(from);
+  assert.deepEqual(seen, ["from", "fresh"], "the re-synced session, not the closed one");
+  await t.owner.end();
+  assert.equal(t.owner.snapshot().rejoin, null);
+});

@@ -424,6 +424,21 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
   (`member_removed`) lets the joiner paste a replacement offer for the same Group at `acceptance_shown` or
   `admitted` (not at `ready`, which launches into the Group).
 
+### As built: joining the saved Group again (row 636)
+
+`src/session/ceremony/rejoin.ts`, offered from the tabs' banner to a removed key whose first join is finished (or whose
+Group was saved without one).
+
+- **A second record.** A confirmed offer is saved as `joiner_rejoin` (`routes_saved`, then `acceptance_shown`), bound to
+  this key and the saved Space. The finished join stays `ready` and the Group stays readable. Stop deletes the record.
+- **Membership wins.** While the held history lists this key as a member the record means nothing, whichever invitation
+  admitted it; deleting it is cleanup. So no write here races an admission.
+- **Other routes.** `openForRejoin` opens the Group under the confirmed offer's routes, or the saved ones when those
+  cannot open. Confirm and Stop ask the provider to connect again when the session dials other routes. The offer's
+  routes become the saved Group's only at membership, and only if its invitation was checked over them.
+- **Refused at Paste or Confirm:** another Group's offer, an ended Group, and an invitation the held history says is
+  dead. One this phone has not heard about yet is refused by the check, and can be stopped or replaced.
+
 ### As built at M2.4 (row 624)
 
 - **Commands.** `beginInvitation(joinRequest)` above is built as `AdminCeremony.scanRequest` plus

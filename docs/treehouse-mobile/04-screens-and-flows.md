@@ -102,6 +102,10 @@ otherwise the page shows the error with Retry. New thread is not offered anywher
   ("This phone stops showing this group and you can join another. Your key stays on this phone and nothing is
   erased."), then returns to step 1 with the same key. With unsent posts it refuses and says so.
 
+**Joining again after a removal** (row 636). The tabs' banner offers "Join again" to a removed key (then "Continue
+joining again"). The screen shows this phone's join request with Paste, then steps 3 to 6 above, with "Stop joining
+again" and "Back to the group". The Group stays readable; once the phone is a member the screen returns to it.
+
 ## Invite ceremony (admin)
 
 Entry: People → Invite. Hidden unless `abilities.replicas[<Space replica>].issue_invitation.allowed`. A saved

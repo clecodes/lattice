@@ -151,7 +151,7 @@ Status values: `todo`, `doing`, `done`, `blocked (reason)`.
 | Ceremony crash file flakes under heavy load | at load averages of about 300 the full Core run timed out cases in `ceremony_crash.test.mts` (60 s drive deadline, 600 s parent) on the base and on this branch alike; run alone it passed 32/32 | M1a.8 |
 | Joining session lifecycle is Core only | closed in code in review rounds 1 and 2: background and foreground reach the ceremony's session before Open, and one opened while backgrounded (on Confirm, or by resume during connect) is stopped. The `SessionProvider` call site is typechecked only; the helpers are Core-tested; not seen on a device | M3 |
 | Admitted invitation gone stale needs re-enrollment proof | round 2 of the PR review made an admitted ceremony whose recipient was removed, or whose invitation no longer reviews (a thread added, a grant gone), stop polling, offer Cancel and restart on a fresh scan of their join request. For the removed case the re-enrollment path is Core-proven (`ceremony_refusals`); for a member whose invitation went stale, whether a second invitation and admit for a key already in `members` is honored end to end was not tested, so Done says only that their phone cannot finish with this invitation | row 624 PR review round 2, follow-up |
-| Removed after `ready` has no replacement path | a member removed after Open (saved step `ready`) launches into the Group with the removed phase; the replacement offer paste exists only on the join screen (`acceptance_shown`, `admitted`) | row 624 review round 2, follow-up |
+| Joining again (row 636) is Core only | the screen, the banner button and the provider's reconnect ran as rendered stand-ins or typed code; `composition.tsx`'s wiring is repeated in the test, not run. A removed phone whose re-synced store has not pulled the Space yet is offered nothing until it has. An offer whose Thread route the relay refuses still ends the rejoin once the Space lists the key; the Threads list then marks that Thread. A relay that refuses the offer's Space route keeps the session on it until Stop or a new offer. Checked routes are kept whichever invitation then admits the key. A session on a confirmed offer's routes sends what waits in the outbox there. A reconnect while a check turns sync on can leave sync shown on with no feed until the next foreground (the join screen too). An offer that is confirmed and never checked can leave an empty Thread row on this phone. A record whose shape a newer build changed stops the local store from opening, as any ceremony record does | row 636 |
 | A readmitted key holds a leased Thread grant | since readmit, an invitation issued after the removal admits the same key again (Core). The new grant carries a far-future `expires_epoch`, so it cannot parent an unleased member grant (a readmitted person who becomes admin needs another one to admit others), a beacon past that epoch lapses it. A readmission an older build finished on an older grant now waits: Remove again, then invite again. The removed phone's own screens are unchanged and no device, Simulator or live relay ran this. | row 636, readmit follow-ups |
 | Row 638: relay admission is unchanged by a removal | the relay still lets a removed key connect, pull and relay frames; the judge does not count them. The confirmation says the relay may still let their key connect | 05 G-1(c) |
 | Row 638: a removal uncounts posts not yet received | the revocation is retroactive: every post of the removed key that the admin's phone had not pulled, including ones already on the relay, stops counting for everyone, so other members can see counted messages turn Not counted; posts already on the admin's phone keep counting. The confirmation says both (review round 2); `people_two_phones.test.mts` pins the offline case | lattice-client |
@@ -204,6 +204,24 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 ## Log
 
 Newest first.
+
+### 2026-12-29 · feat(mobile): join the saved group again after a removal (session step 8, row 636)
+
+- A removed member whose join was finished gets "Join again" over the readable Group: send the join request, paste the
+  new offer, Confirm, send the acceptance, wait. The confirmed offer is its own saved record; the finished join is not
+  taken back, and membership in the held history ends the rejoin whichever invitation admitted the key.
+- An offer with other routes connects under them. They replace the saved ones only once the key is a member and the
+  invitation was checked over them; Stop goes back to the saved ones.
+- Review round 1: an offer whose routes did not open is not checked over the saved ones; closing waits for a write
+  under way; membership is asked again when the clean-up runs and after signing; an unreadable offer is no step.
+- Review round 2: the acceptance is signed only while the offer's Space route answers; a record that does not match its
+  offer is no step; a phone that has not pulled the Space cannot paste; Stop follows the finished join's routes.
+- Review round 3: only a completed Space sync counts as an answer; the saved acceptance must be this offer's; the
+  finished join and the Group take the routes each on its own. These three fixes had no further review.
+- Tests: `rejoin.test.mts` (the app's session owner and `openSavedGroup` over a local relay: post counted after the
+  rejoin, a crash at each write, other routes, routes that cannot open, a Group without a join record),
+  `rejoin_screen.test.mts`, `session_owner.test.mts`.
+- Evidence tier: Core. Not run: a Simulator or a device. `composition.tsx`'s wiring has no test.
 
 ### 2026-12-28 · feat(mobile): keep the demo choice across relaunches, and show the share left (session step 6, row 645)
 

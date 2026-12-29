@@ -11,6 +11,7 @@ import { openExpoLocalStore } from "./local/sqlite_local_store";
 import type { LocalStore, SavedGroup } from "./local/local_store";
 import { createAdminCeremony } from "./session/ceremony/admin_saga";
 import { createJoinerCeremony } from "./session/ceremony/joiner_saga";
+import { createRejoin, openForRejoin } from "./session/ceremony/rejoin";
 import { JOINER_CEREMONY_ID } from "./session/ceremony/types";
 import { systemClock } from "./session/memory/clock";
 import { launchStage, problemLine } from "./ui/onboarding_view";
@@ -194,6 +195,13 @@ async function connectJoiner(
   const status = await custody.status();
   if (status === "unavailable")
     return { identity: null, app: null, detail: identityMismatchCopy.key_unavailable, stage: "key_unavailable", joiner: null, openAdmin: null };
+  // The Group the lease's session dials: a confirmed rejoin's routes, or the saved ones (row 636).
+  let dialed: SavedGroup | null = null;
+  const openDialed = async (identity: MobileIdentity, group: SavedGroup): Promise<AppSession> => {
+    const opening = await openForRejoin(store, identity.publicKeyBase64, group, (wanted) => openGroup(identity, wanted));
+    dialed = opening.dialed;
+    return opening.opened;
+  };
   // Registered before resume, which may open the saved Group's session.
   const ceremony = lease.hold(createJoinerCeremony({
     custody,
@@ -202,7 +210,7 @@ async function connectJoiner(
     async openGroup(group) {
       const identity = custody.identity(group.localRealm);
       if (!identity) throw new Error("identity_unavailable");
-      return (await lease.replace(() => openGroup(identity, group))).session;
+      return (await lease.replace(() => openDialed(identity, group))).session;
     },
     groupSession: () => lease.session?.session ?? null,
     closeGroup: () => lease.closeSession(),
@@ -227,13 +235,20 @@ async function connectJoiner(
     return { identity: null, app: null, detail: problemLine(stage, custodyNow), stage, joiner: null, openAdmin: null };
   const group = store.group();
   const identity = custody.identity(group?.localRealm ?? "mobile-device");
-  if (stage === "group" && lease.session === null && group && identity) await lease.open(() => openGroup(identity, group));
+  if (stage === "group" && lease.session === null && group && identity) await lease.open(() => openDialed(identity, group));
+  const rejoin = lease.hold(createRejoin({
+    local: store,
+    publicKey: () => ceremony.state().publicKey,
+    groupSession: () => lease.session?.session ?? null,
+    dialed: () => dialed,
+  }));
   return {
     identity,
     app: stage === "group" ? lease.session : null,
     detail: null,
     stage,
     joiner: { ceremony, custody, app: () => lease.session },
+    rejoin,
     openAdmin: adminOpener(store),
   };
 }

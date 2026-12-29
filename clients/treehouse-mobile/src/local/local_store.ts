@@ -61,7 +61,7 @@ export interface CeremonyRecord {
   step: string;
   /** Joiner: this phone's key. Admin: the joiner's key (the ceremony id). */
   recipient: string;
-  /** Admin: the Space replica and the admin key that started the ceremony; a record lacking either is never read. */
+  /** Admin: the Space replica and the admin key that started the ceremony; a record lacking either is never read. Joiner: a rejoin's Space. */
   space?: string;
   admin?: string;
   petname?: string;
@@ -77,6 +77,8 @@ export interface CeremonyRecord {
   refusal?: string;
   /** Joiner: this key reached `admitted` once, so its Group is never discarded (rows 666, 635). */
   wasMember?: true;
+  /** Joiner: a second join of the saved Group (row 636); `space` names it. Never the finished join itself. */
+  rejoin?: true;
   /** Joiner: a discard is under way, to this replica store epoch; a relaunch finishes it. */
   discardTo?: number;
 }

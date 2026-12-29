@@ -1,6 +1,7 @@
 import { JOINER_STEPS } from "../session/ceremony/types";
 import { ADMISSION_LOST, REPLACEABLE_INVITATION, UNRECOGNIZED_STEP } from "../session/ceremony/joiner_saga";
 import type { JoinerView } from "../session/ceremony/joiner_saga";
+import type { RejoinView } from "../session/ceremony/rejoin";
 import { ceremonyRefusalCopy, HOSTING_SENTENCE, joinFlow } from "./strings";
 
 // The joiner's ceremony screen (04 Join ceremony), as a pure function of the saved step: which panel shows,
@@ -15,6 +16,9 @@ export const JOIN_CONNECT_AGAIN_ACTION = "connect_again" as const;
 export const JOIN_DISCARD_GROUP_ACTION = "discard_group" as const;
 export const JOIN_CONFIRM_DISCARD_GROUP_ACTION = "confirm_discard_group" as const;
 
+/** Leaves the rejoin screen; a saved step goes on. */
+export const JOIN_BACK_ACTION = "back_to_group" as const;
+
 export type JoinPanel = "request" | "review" | "checking" | "acceptance" | "waiting" | "ready" | "none";
 
 export interface JoinScreen {
@@ -28,7 +32,7 @@ export interface JoinScreen {
   /** The hosting sentence, shown with the offer review (who can read and who can withhold). */
   hosting: string | null;
   actions: {
-    id: "share" | "copy" | "paste" | "confirm" | "cancel" | "retry" | "sync" | "open" | typeof JOIN_DISCARD_ACTION | typeof JOIN_RECONNECT_ACTION | typeof JOIN_CONNECT_AGAIN_ACTION | typeof JOIN_DISCARD_GROUP_ACTION;
+    id: "share" | "copy" | "paste" | "confirm" | "cancel" | "retry" | "sync" | "open" | typeof JOIN_DISCARD_ACTION | typeof JOIN_RECONNECT_ACTION | typeof JOIN_CONNECT_AGAIN_ACTION | typeof JOIN_DISCARD_GROUP_ACTION | typeof JOIN_BACK_ACTION;
     label: string;
     disabled: boolean;
   }[];
@@ -252,6 +256,49 @@ export function joinScreen(view: JoinerView): JoinScreen {
         };
       return { ...base, panel: "none", title: joinFlow.screenTitle, body: "", actions: [] };
   }
+}
+
+/** Refusals of a rejoin that asking again may cure, so the screen checks by itself. */
+const PASSING: ReadonlySet<string> = new Set(["relay_refused", "invitation_not_found", "thread_not_available"]);
+
+/** Whether the rejoin screen's timer runs a check now. Never while sync is paused: a check would turn it on. */
+export function rejoinChecks(view: RejoinView, syncEnabled: boolean): boolean {
+  return syncEnabled && !view.busy && (view.step === "routes_saved" || view.step === "acceptance_shown") && (view.refusal === null || PASSING.has(view.refusal));
+}
+
+/**
+ * Joining the saved Group again (row 636): the join ceremony's own panels over the rejoin's steps. A saved step can
+ * always be stopped, and a new offer pasted once the saved one is refused.
+ */
+export function rejoinScreen(view: RejoinView): JoinScreen {
+  const back = { id: JOIN_BACK_ACTION, label: joinFlow.backToGroup, disabled: false };
+  if (view.step === "request")
+    return {
+      panel: "request",
+      title: joinFlow.rejoinTitle,
+      body: joinFlow.rejoinBody,
+      refusal: view.refusal ? ceremonyRefusalCopy[view.refusal] : null,
+      hosting: null,
+      actions: [
+        { id: "share", label: joinFlow.share, disabled: view.busy },
+        { id: "copy", label: joinFlow.copy, disabled: view.busy },
+        { id: "paste", label: joinFlow.paste, disabled: view.busy },
+        back,
+      ],
+    };
+  const shown = joinScreen({
+    step: view.step,
+    publicKey: null,
+    review: view.review,
+    acceptance: view.acceptance,
+    refusal: view.refusal,
+    busy: view.busy,
+    canDiscard: false,
+    discardBlocked: false,
+    refusedThreads: [],
+  });
+  if (view.step === "offer_reviewed") return shown;
+  return { ...shown, actions: [...shown.actions, { id: "cancel", label: joinFlow.rejoinCancel, disabled: view.busy }, back] };
 }
 
 /** A short check of the Group's replica name to compare aloud: its nonce's first 10 characters. */

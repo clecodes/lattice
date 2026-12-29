@@ -542,6 +542,14 @@ export const joinFlow = {
     "Leave this invitation? This phone stops showing this group and you can join another. Your key stays on this phone and nothing is erased.",
   discardGroupAction: "Leave",
   discardBlocked: "This phone has posts that were not sent, so it cannot leave this group yet.",
+  rejoinAction: "Join again",
+  rejoinContinue: "Continue joining again",
+  rejoinTitle: "Join again",
+  rejoinBody:
+    "This phone is no longer a member of its group. Send this join request to the admin. When a new offer comes back, copy it, then paste it here. What is on this phone stays.",
+  rejoinCancel: "Stop joining again",
+  backToGroup: "Back to the group",
+  reconnecting: "Connecting to the relay.",
 } as const;
 
 /** The admin's Invite ceremony (04 Invite ceremony, M2.4), text hand-offs (Paste, Share, Copy). */

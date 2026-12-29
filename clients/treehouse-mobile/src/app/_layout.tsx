@@ -35,6 +35,8 @@ export default function RootLayout(): React.JSX.Element {
           {/* Row 641: Start a group, reached only with the demo's start port. */}
           <Stack.Screen name="onboarding/start" options={{ headerShown: false, gestureEnabled: false }} />
           <Stack.Screen name="join" options={{ title: joinFlow.screenTitle, headerBackVisible: false, gestureEnabled: false }} />
+          {/* Row 636: a removed member joins the saved Group again, pushed from the banner. */}
+          <Stack.Screen name="rejoin" options={{ title: joinFlow.rejoinTitle, headerBackTitle: tabs.group }} />
           <Stack.Screen name="problem" options={{ headerShown: false, gestureEnabled: false }} />
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="thread/[replica]" options={{ title: threadCopy.screenTitle, headerBackTitle: tabs.threads }} />

@@ -47,6 +47,8 @@ export type { CeremonyRefusal };
 
 /** The joiner's own ceremony record id. One joiner ceremony per install (one Group, O-2). */
 export const JOINER_CEREMONY_ID = "joiner";
+/** A removed member's confirmed offer for the same Group (row 636), beside the finished join and never in its place. */
+export const REJOIN_CEREMONY_ID = "joiner_rejoin";
 /** The Space and the admin key an admin ceremony belongs to (row 624 review: never shared across either). */
 export interface AdminScope {
   space: string;

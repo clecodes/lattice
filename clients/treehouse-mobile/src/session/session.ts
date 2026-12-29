@@ -487,7 +487,7 @@ export function createTreehouseSession(ports: SessionPorts): TreehouseSession {
         // An admin ceremony shows only to the key and Space that started it (row 624 review).
         ceremonies: local
           .ceremonies()
-          .filter((c) => c.side === "joiner" || (space !== null && myKey !== null && c.space === space.replica && c.admin === myKey))
+          .filter((c) => (c.side === "joiner" && !c.rejoin) || (space !== null && myKey !== null && c.space === space.replica && c.admin === myKey))
           .map((c) => ({ id: c.side === "admin" ? adminCeremonyId({ space: c.space!, admin: c.admin! }, c.recipient) : "joiner", ...c })),
         space,
       }),

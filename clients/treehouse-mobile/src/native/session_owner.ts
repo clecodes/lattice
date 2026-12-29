@@ -1,5 +1,6 @@
 import type { AdminCeremony } from "../session/ceremony/admin_saga";
 import type { JoinerCeremony } from "../session/ceremony/joiner_saga";
+import type { RejoinCeremony } from "../session/ceremony/rejoin";
 import type { KeyCustody } from "../session/ports";
 import type { LaunchStage } from "../ui/onboarding_view";
 import type { StartGroupPort } from "../ui/start_group_view";
@@ -39,6 +40,8 @@ export interface Connected {
    * release build and in every other connect path.
    */
   startGroup?: StartGroupPort | null;
+  /** Joining the saved Group again after a removal (row 636), over the lease's session. Null where there is no join. */
+  rejoin?: RejoinCeremony | null;
   /** Called once this connect's result is what the screens show; never for one that failed or was superseded. Must not throw. */
   shown?(): void;
 }
@@ -83,6 +86,7 @@ export interface OwnerSnapshot {
   joiner: JoinerCeremony | null;
   admin: AdminCeremony | null;
   startGroup: StartGroupPort | null;
+  rejoin: RejoinCeremony | null;
   resyncing: boolean;
   error: string | null;
   notice: string | null;
@@ -280,6 +284,7 @@ export function createSessionOwner(opts: SessionOwnerOptions): SessionOwner {
     joiner: null,
     admin: null,
     startGroup: null,
+    rejoin: null,
     resyncing: false,
     error: opts.error,
     notice: null,
@@ -300,7 +305,7 @@ export function createSessionOwner(opts: SessionOwnerOptions): SessionOwner {
       // Reported by the connect that waits for it.
       drained.catch(() => undefined);
     }
-    publish({ app: null, joiner: null, admin: null, startGroup: null, identity: null, detail: null, notice: null, resyncing: false, failed: false, ...next });
+    publish({ app: null, joiner: null, admin: null, startGroup: null, rejoin: null, identity: null, detail: null, notice: null, resyncing: false, failed: false, ...next });
   };
 
   /** Installs `app` as the lease's app session, with the Invite ceremony rebuilt over it. Synchronous: one snapshot. */
@@ -312,6 +317,8 @@ export function createSessionOwner(opts: SessionOwnerOptions): SessionOwner {
     if (admin) void admin.resume();
     // The replaced session is not kept here either.
     if (lease.connected) lease.connected = { ...lease.connected, app };
+    // It borrows the lease's session, which is another one now.
+    lease.connected?.rejoin?.refresh();
     return { app, admin, ...opts.describe(app) };
   };
 
@@ -344,6 +351,7 @@ export function createSessionOwner(opts: SessionOwnerOptions): SessionOwner {
           stage: connected.stage,
           joiner: connected.joiner?.ceremony ?? null,
           startGroup: connected.startGroup ?? null,
+          rejoin: connected.rejoin ?? null,
           ...(connected.app ? installed(lease, connected.app) : {}),
           ...(connected.stage === "key_unavailable" && connected.detail ? { error: connected.detail } : {}),
           loading: false,

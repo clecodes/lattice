@@ -1,10 +1,11 @@
-import React from "react";
+import React, { useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { router } from "expo-router";
 import { useSession } from "./SessionProvider";
 import { usePalette } from "./theme";
 import { useReadModel } from "./useReadModel";
 import { problemTitle } from "./problem_copy";
-import { GROUP_ENDED, linkPillLabel, recovery, threadsTab, waitingSuffix } from "./strings";
+import { GROUP_ENDED, joinFlow, linkPillLabel, recovery, threadsTab, waitingSuffix } from "./strings";
 import { NO_GROUP_YET, NO_RELAY_ACCESS, relayAccess } from "./trust_card";
 
 // The banners every placeholder screen shows (M1a.7): the link pill, the connect error and notice, and the
@@ -13,7 +14,12 @@ import { NO_GROUP_YET, NO_RELAY_ACCESS, relayAccess } from "./trust_card";
 
 export function SessionBanner({ compact = false }: { compact?: boolean }): React.JSX.Element {
   const c = usePalette();
-  const { session, loading, error, notice, exportHeld, confirmResync, resyncing, identity } = useSession();
+  const { session, loading, error, notice, exportHeld, confirmResync, resyncing, identity, rejoin } = useSession();
+  // Row 636: a removed member (or one removed and invited again) joins again on /rejoin.
+  const rejoining = useSyncExternalStore(
+    (cb) => rejoin?.subscribe(() => cb()) ?? (() => undefined),
+    () => (rejoin?.state().offered ? rejoin.state().step : null),
+  );
   const status = useReadModel((m) => m.status);
   const linkStatus = useReadModel((m) => m.linkStatus);
   const feed = useReadModel((m) => m.link);
@@ -49,6 +55,11 @@ export function SessionBanner({ compact = false }: { compact?: boolean }): React
       {error ? <Text style={[styles.banner, { backgroundColor: c.error }]}>{error}</Text> : null}
       {notice ? <Text style={[styles.banner, { backgroundColor: c.warn }]}>{notice}</Text> : null}
       {group?.ended ? <Text testID="group-ended" style={[styles.banner, { backgroundColor: c.warn }]}>{GROUP_ENDED}</Text> : null}
+      {rejoining ? (
+        <Pressable testID="rejoin" accessibilityRole="button" onPress={() => router.push("/rejoin")} style={[styles.button, styles.rejoin, { borderColor: c.border }]}>
+          <Text style={{ color: c.text }}>{rejoining === "request" ? joinFlow.rejoinAction : joinFlow.rejoinContinue}</Text>
+        </Pressable>
+      ) : null}
       {problem && status ? (
         <View testID="problem" style={[styles.card, { backgroundColor: c.surface, borderColor: c.error }]}>
           <Text style={[styles.title, { color: c.text }]}>{problemTitle(status)}</Text>
@@ -81,4 +92,5 @@ const styles = StyleSheet.create({
   card: { margin: 12, padding: 12, borderRadius: 10, borderWidth: 1, gap: 8 },
   title: { fontSize: 15, fontWeight: "700" },
   button: { borderWidth: 1, borderRadius: 8, paddingVertical: 8, alignItems: "center" },
+  rejoin: { marginHorizontal: 12, marginTop: 12 },
 });
