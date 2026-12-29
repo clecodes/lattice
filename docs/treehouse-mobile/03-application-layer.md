@@ -371,6 +371,10 @@ Facts that constrain the UX (measured 2026-11-25 with the real encoders):
 - **Lifecycle** reaches the session the current lease opened last, before Open installs it too, but only once the connect
   has finished, and never behind a problem screen.
 - **One session at a time.** Opening another one in the same lease (a replacement offer, a re-sync) lets the last one go.
+- **The join ceremony borrows the session.** It asks its port for the lease's one session at each use
+  (`JoinerPorts.groupSession`), so after a re-sync it uses the fresh one, and it never closes one: a replacement offer goes
+  through `lease.replace`, which closes the old session before the next opens, and leaving a Group through
+  `lease.closeSession`. A session that cannot close keeps its place, and nothing opens beside it.
 
 ### As built at M2.1 and M2.2 (row 624)
 

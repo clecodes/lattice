@@ -214,6 +214,19 @@ Newest first.
 - Ran: `npm ci` (exit 0), `npm ls node-forge` (1.5.0 at both paths), `npm audit` (no `node-forge`; the three
   moderate `minimatch` findings remain, already accepted). Tier: Core (lockfile only); no simulator or device run.
 
+### 2026-12-28 · refactor(mobile): the join ceremony borrows the lease's session (session step 4)
+
+- The ceremony no longer keeps or closes a session. It asks for the lease's one session at each use, so a step after a re-sync
+  runs on the fresh session instead of the closed one. The lease gets `replace` (close, then open) and `closeSession` (a left
+  Group), and opens, replacements and closes in one lease take turns. Design: 03, One owner, one lease.
+- Review round 1: a ceremony whose lease ended writes nothing more, so leaving an unjoined Group cannot finish on a session
+  that is gone. A replica file whose close failed keeps its handle, so the next close tries it again instead of reporting
+  success. Round 2: leaving a Group closes its session first; one that cannot close leaves the discard to be pressed again. A
+  close or replacement still waiting its turn when its lease ends does nothing. Round 3 found only test gaps, now closed.
+- Tests: the lease closes before it opens, keeps a session that cannot close, and opens nothing when it ended meanwhile; the
+  ceremony follows a re-synced session and closes neither. The phone harnesses now own their sessions, as the app does.
+- Run: `npm run typecheck` clean; the Core suite, 721 of 721 passed. Not run: Simulator. Tier: Core.
+
 ### 2026-12-28 · fix(mobile): a replaced re-sync, a stalled key read and a background resume (session step 3 review)
 
 - A re-sync that finishes in the same turn as a reconnect installs nothing. Closing the demo's own key settles an open still
@@ -407,6 +420,15 @@ Newest first.
   `people_commands.test.mts` now readmits, posts and removes again; `admin_app_ceremony.test.mts` readmits over the
   loopback relay.
 - Not run: a device, a Simulator or the live relay. Tier: Core.
+
+### 2026-12-28 · fix(mobile): starting a demo group closes the replica file it wrote
+
+- `holdInReplicaStore` opened the founder's replica file to keep the started logs and never closed it, so the app opened the
+  same file a second time beside it. It now closes the file, also when the frames are refused. Demo builds only.
+- A replica file whose close failed keeps its handle, so the next close tries it again instead of reporting success; the start
+  tries twice and logs a close that still fails.
+- One test in `demo_start_group_unit.test.mts`, failing before the fix. The core suite result is in the pull request. Not run: a
+  Simulator or a device. Evidence tier: Core.
 
 ### 2026-12-25 · perf(shell-kit): an idle route sync reads the relay id list once
 

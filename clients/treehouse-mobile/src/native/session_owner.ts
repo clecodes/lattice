@@ -60,6 +60,12 @@ export interface Lease {
    * file. On an ended lease nothing is opened, and one that opens too late is closed; both throw.
    */
   open(run: () => Promise<AppSession>): Promise<AppSession>;
+  /** The lease's one session, a re-synced one included. What borrows it asks here at each use and never closes it. */
+  readonly session: AppSession | null;
+  /** Closes the lease's session, then opens another as `open` does. While the old one cannot close, nothing opens. */
+  replace(run: () => Promise<AppSession>): Promise<AppSession>;
+  /** Closes the lease's session with nothing in its place (a left Group). Rejects, and keeps it, when it cannot close. */
+  closeSession(): Promise<void>;
 }
 
 export interface OwnerSnapshot {
@@ -151,7 +157,23 @@ class OwnedLease implements Lease {
     return part;
   }
 
-  async open(run: () => Promise<AppSession>): Promise<AppSession> {
+  /** Opens, replacements and closes run one after another, so no two of them hold one replica file. */
+  private turn: Promise<unknown> = Promise.resolve();
+  private inTurn<T>(run: () => Promise<T>): Promise<T> {
+    const result = this.turn.then(() => {
+      // One still waiting when the lease ends does nothing: the drain closes what is open.
+      if (!this.live) throw new LeaseEnded();
+      return run();
+    });
+    this.turn = result.catch(() => undefined);
+    return result;
+  }
+
+  open(run: () => Promise<AppSession>): Promise<AppSession> {
+    return this.inTurn(() => this.opens(run));
+  }
+
+  private async opens(run: () => Promise<AppSession>): Promise<AppSession> {
     if (!this.live) throw new LeaseEnded();
     const opening = (async () => run())();
     this.sessions.add(opening);
@@ -176,14 +198,39 @@ class OwnedLease implements Lease {
     return app;
   }
 
+  get session(): AppSession | null {
+    return this.live ? this.newest : null;
+  }
+
+  replace(run: () => Promise<AppSession>): Promise<AppSession> {
+    return this.inTurn(async () => {
+      await this.closeNewest();
+      return this.opens(run);
+    });
+  }
+
+  closeSession(): Promise<void> {
+    return this.inTurn(() => this.closeNewest());
+  }
+
+  private async closeNewest(): Promise<void> {
+    const app = this.newest;
+    if (!app) return;
+    await app.close();
+    this.forget(app);
+    this.newest = null;
+  }
+
+  private forget(app: AppSession): void {
+    this.sessions.delete(this.kept.get(app)!);
+    this.kept.delete(app);
+  }
+
   /** Lets a replaced session go once it has closed. One that cannot close stays, for the drain to close and report. */
   release(app: AppSession | null): void {
     if (!app) return;
     app.close().then(
-      () => {
-        this.sessions.delete(this.kept.get(app)!);
-        this.kept.delete(app);
-      },
+      () => this.forget(app),
       () => undefined,
     );
   }
@@ -194,8 +241,7 @@ class OwnedLease implements Lease {
     const before = this.before;
     const own = (async () => {
       try {
-        // The ceremonies first: a join ceremony's close drains its Treehouse session, and only then may the app
-        // session release the replica file under it.
+        // The ceremonies first, so none of them starts a step on a session that is closing.
         await allClosed(this.parts.map(async (part) => part.close()));
       } finally {
         await allClosed(

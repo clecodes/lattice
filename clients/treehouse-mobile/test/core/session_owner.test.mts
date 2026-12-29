@@ -210,6 +210,7 @@ test("a re-sync installs the fresh session, and one that is superseded or stale 
   });
   await u.owner.connect(u.opens(b));
   const resync = u.owner.resync(b);
+  await settle();
   const next = u.owner.connect(async (lease) => {
     u.log.push("c:building");
     return u.opens(u.fakeApp("c"))(lease);
@@ -292,6 +293,72 @@ test("each installed session gets its own Invite ceremony, queued behind the las
   assert.equal(afters[0], undefined);
   assert.equal(afters[1], step.wait);
   step.open();
+});
+
+test("a lease closes its session before it opens another, and what borrows it sees the one open now", async () => {
+  const t = await setup();
+  let lease!: Lease;
+  const fresh = t.fakeApp("a.1");
+  const a = t.fakeApp("a", { resync: async () => (await a.close(), fresh) });
+  await t.owner.connect(async (held) => ((lease = held), t.opens(a)(held)));
+  assert.equal(lease.session, a);
+  await t.owner.resync(a);
+  assert.equal(lease.session, fresh, "a re-sync's fresh session");
+
+  t.log.length = 0;
+  const b = t.fakeApp("b");
+  await lease.replace(async () => (t.log.push("b:opening"), b));
+  assert.deepEqual(t.log, ["a.1:closing", "a.1:closed", "b:opening"], "never two on one replica file");
+  assert.equal(lease.session, b);
+  await lease.closeSession();
+  assert.equal(lease.session, null, "a left Group leaves none");
+  await lease.open(async () => t.fakeApp("c"));
+  await t.owner.end();
+  assert.equal(lease.session, null);
+  await assert.rejects(lease.replace(async () => assert.fail("opened on an ended lease")), t.LeaseEnded);
+
+  // Two at once take turns, and a close asked for meanwhile leaves nothing open.
+  const w = await setup();
+  const first = gate();
+  await w.owner.connect(async (held) => ((lease = held), w.opens(w.fakeApp("a"))(held)));
+  const one = lease.replace(async () => (w.log.push("b:opening"), await first.wait, w.fakeApp("b")));
+  const two = lease.replace(async () => (w.log.push("c:opening"), w.fakeApp("c")));
+  const left = lease.closeSession();
+  await settle();
+  first.open();
+  await Promise.all([one, two, left]);
+  assert.deepEqual(w.log, ["a:closing", "a:closed", "b:opening", "b:closing", "b:closed", "c:opening", "c:closing", "c:closed"]);
+  assert.equal(lease.session, null);
+
+  // One that cannot close may still hold its file: nothing opens beside it, and the end of the lease reports it.
+  const u = await setup();
+  await u.owner.connect(async (held) => ((lease = held), u.opens(u.fakeApp("stuck", { close: () => Promise.reject(new Error("close_failed")) }))(held)));
+  for (let i = 0; i < 2; i++) await assert.rejects(lease.replace(async () => assert.fail("opened beside it")), /close_failed/);
+  await assert.rejects(u.owner.end(), /close_failed/);
+
+  // Ended while the old one closes: nothing opens, and the next connect waits for that close.
+  const v = await setup();
+  const closing = gate();
+  await v.owner.connect(async (held) => ((lease = held), v.opens(v.fakeApp("d", { close: () => closing.wait }))(held)));
+  const replacing = lease.replace(async () => assert.fail("opened on an ended lease"));
+  const next = v.owner.connect(v.opens(v.fakeApp("e")));
+  closing.open();
+  await assert.rejects(replacing, v.LeaseEnded);
+  await next;
+  assert.equal(v.owner.snapshot().app?.storeName, "e");
+
+  // A close still waiting its turn when the lease ends starts nothing beside the drain.
+  const x = await setup();
+  const held1 = gate();
+  await x.owner.connect(async (held) => ((lease = held), x.opens(x.fakeApp("a", { close: async () => (await held1.wait, Promise.reject(new Error("close_failed"))) }))(held)));
+  const queued = [lease.replace(async () => assert.fail("opened on an ended lease")), lease.closeSession()];
+  await settle();
+  const ended = x.owner.end();
+  held1.open();
+  await assert.rejects(ended, /close_failed/);
+  await assert.rejects(queued[0]!, /close_failed/);
+  await assert.rejects(queued[1]!, x.LeaseEnded);
+  assert.deepEqual(x.log, ["a:closing"]);
 });
 
 test("the lifecycle reaches the session opened last, before Open installs it too, and stops one opened in the background", async () => {

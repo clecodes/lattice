@@ -66,23 +66,29 @@ export type HoldStarted = (key: string, logs: StartedLog[]) => Promise<void>;
  * The replica store `openAppSession` opens for this key (same file name and epoch), written the way a carry-over is:
  * the store's current history plus these frames is verified first and nothing is written if it fails, the Space
  * first, then every frame id must read back (review round 4: a Group saved with sync paused opened empty).
- * The frames land as a first pull would leave them: held, nothing in the outbox.
+ * The frames land as a first pull would leave them: held, nothing in the outbox. The file is closed again either way.
  */
 export function holdInReplicaStore(deps: Pick<AppSessionDeps, "local" | "clock" | "openReplicaDb">): HoldStarted {
   return async (key, logs) => {
     const name = replicaStoreName(key, epochFor(deps.local, key));
     let db: ReturnType<AppSessionDeps["openReplicaDb"]> | null = null;
     const store = new SqliteReplicaStore(() => (db ??= deps.openReplicaDb(name)), deps.clock);
-    await store.open();
-    const profiles = Object.fromEntries(logs.map((log) => [log.replica, { frames: causalOrder(log.frames), outbox: [], acked: [] }]));
-    const carried = await carryOverLegacyProfiles(store, profiles);
-    if (!carried.ok) throw new Error(`history_invalid: ${carried.reason}`);
-    if (carried.skipped.length > 0) throw new Error("not_treehouse_history");
-    for (const log of logs) {
-      const held = store.profile(log.replica);
-      if (store.replicas().find((r) => r.replica === log.replica)?.product !== log.product) throw new Error("wrong_product");
-      const ids = new Set(held?.frames.map((f) => f.id) ?? []);
-      if (log.frames.some((f) => !ids.has(f.id))) throw new Error("not_held");
+    try {
+      await store.open();
+      const profiles = Object.fromEntries(logs.map((log) => [log.replica, { frames: causalOrder(log.frames), outbox: [], acked: [] }]));
+      const carried = await carryOverLegacyProfiles(store, profiles);
+      if (!carried.ok) throw new Error(`history_invalid: ${carried.reason}`);
+      if (carried.skipped.length > 0) throw new Error("not_treehouse_history");
+      for (const log of logs) {
+        const held = store.profile(log.replica);
+        if (store.replicas().find((r) => r.replica === log.replica)?.product !== log.product) throw new Error("wrong_product");
+        const ids = new Set(held?.frames.map((f) => f.id) ?? []);
+        if (log.frames.some((f) => !ids.has(f.id))) throw new Error("not_held");
+      }
+    } finally {
+      // The Group opens this same file next. The frames are durable by now, so a close that fails changes no outcome;
+      // it is tried once more, since the file may only have been busy.
+      await store.close().catch(() => store.close()).catch((error: unknown) => console.error("closing the started group's store failed", error));
     }
   };
 }
