@@ -48,7 +48,7 @@
   },
   "devDependencies": {
     "tsx": "^4.23.16",
-    "typescript": "^5.9.3"
+    "typescript": "^7.1.2"
   },
   "comment:tier-b-deps": "The lattice-cbor-v1 carrier-frame codec is dependency-free; semantic authority reduction pins @noble/hashes and @noble/curves, while signer and key custody remain shell-owned.",
   "license": "Apache-2.0",
