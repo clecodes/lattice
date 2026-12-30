@@ -8,6 +8,7 @@ export interface ShownButton {
   testID: string;
   label: string;
   onPress(): void;
+  accessibilityState?: { selected?: boolean };
 }
 
 const g = globalThis as unknown as { __session: unknown; __buttons: ShownButton[]; __redirects: string[] };
@@ -15,12 +16,15 @@ g.__buttons = [];
 g.__redirects = [];
 
 const stubs: Record<string, string> = {
-  "react-native": "export const View = (p) => p.children ?? null; export const Modal = (p) => (p.visible ? p.children : null); export const StyleSheet = { create: (s) => s, absoluteFill: {} }; export const AccessibilityInfo = { announceForAccessibility() {} }; export const AppState = { currentState: \"active\" }; export const Alert = { alert() {} }; export const Platform = { OS: \"ios\" }; export const Share = {};",
+  "react-native": "export const View = (p) => p.children ?? null; export const Text = View; export const TextInput = () => null; export const Pressable = (p) => { globalThis.__buttons.push(p); return p.children; }; export const Modal = (p) => (p.visible ? p.children : null); export const StyleSheet = { create: (s) => s, absoluteFill: {} }; export const AccessibilityInfo = { announceForAccessibility() {} }; export const AppState = { currentState: \"active\" }; export const Alert = { alert() {} }; export const Platform = { OS: \"ios\" }; export const Share = {};",
   "expo-router": "export const Redirect = (p) => { globalThis.__redirects.push(p.href); return null; }; export const router = { replace() {} };",
   "react-native-safe-area-context": "export const useSafeAreaInsets = () => ({ top: 0, bottom: 0 });",
   "../native/export_file": "export const writeExportFile = async () => null;",
   "../ui/ConfirmDialog": "export const ConfirmDialog = () => null;",
   "../ui/handoff": "export const copyText = async () => {}; export const pasteText = async () => \"\"; export const shareText = async () => {};",
+  "./theme": "export const usePalette = () => ({});",
+  "./SessionProvider": "export const useSession = () => globalThis.__session;",
+  "./useReadModel": "export const useReadModel = (pick) => pick(globalThis.__session.model);",
   "../ui/theme": "export const usePalette = () => ({});",
   "../ui/SessionProvider": "export const useSession = () => globalThis.__session;",
   "../ui/OnboardingParts": "export const Page = (p) => p.children; export const Body = (p) => p.children ?? null; export const ArtifactBox = () => null; export const ErrorLine = (p) => p.text || null; export const Button = (p) => { globalThis.__buttons.push(p); return null; };",

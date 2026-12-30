@@ -42,6 +42,7 @@ export function DemoBar({ colors: c, role, onRole, originDraft, onOriginDraft, o
             <Pressable
               key={mode}
               accessibilityRole="button"
+              accessibilityState={{ selected: active }}
               onPress={() => onRole(mode)}
               style={[
                 styles.segmentBtn,
@@ -55,6 +56,7 @@ export function DemoBar({ colors: c, role, onRole, originDraft, onOriginDraft, o
       </View>
       <Text style={[styles.label, { color: c.muted }]}>Demo relay address</Text>
       <TextInput
+        accessibilityLabel="Demo relay address"
         value={originDraft}
         onChangeText={onOriginDraft}
         autoCapitalize="none"

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, AppState, Modal, StyleSheet, View } from "react-native";
+import { AppState, Modal, StyleSheet, View } from "react-native";
 import { Redirect, router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -22,6 +22,7 @@ import { useSession } from "../ui/SessionProvider";
 import type { JoinerCeremony, JoinerView } from "../session/ceremony/joiner_saga";
 import { joinFlow } from "../ui/strings";
 import { usePalette } from "../ui/theme";
+import { useNotice } from "../ui/useNotice";
 
 // The joiner's ceremony (04 Join ceremony, M2.1 and M2.2), one screen that renders the saved step: Show your
 // join request (Share, Copy), Paste the offer, Review (Confirm, Cancel), Checking, Show your acceptance (Share,
@@ -40,7 +41,6 @@ export default function Join(): React.JSX.Element {
   // Kept with the lease it was made for, so a reconnect under another key never shows the previous key's request.
   const [made, setMade] = useState<{ lease: number; text: string } | null>(null);
   const request = made?.lease === lease ? made.text : null;
-  const [notice, setNotice] = useState<string | null>(null);
   // The confirmation before leaving an unjoined invitation (rows 666, 635).
   const [leavingLease, setLeavingLease] = useState<number | null>(null);
   const leaving = leavingLease === lease;
@@ -75,6 +75,7 @@ export default function Join(): React.JSX.Element {
         : connectFailed
           ? connectFailedScreen(error)
           : joinScreen(view);
+  const [notice, setNotice] = useNotice(`${lease}:${screen.panel}`);
 
   // After a discard, leave /join once the reconnect has finished with a stage other than "joining" (the entry route
   // then picks onboarding, the problem card or the tabs, which show any error). A failed reconnect stays here; one
@@ -136,17 +137,13 @@ export default function Join(): React.JSX.Element {
         if (await finishJoin()) router.replace("/threads");
       }
     },
-    [joiner, artifact, finishJoin, retry, advance, setLeaving],
+    [joiner, artifact, finishJoin, retry, advance, setLeaving, setNotice],
   );
 
   // An admission that arrives while the confirmation is open closes it, and it does not come back by itself.
   useEffect(() => {
     if (!view.canDiscard) setLeaving(false);
   }, [view.canDiscard, setLeaving]);
-
-  useEffect(() => {
-    if (notice) AccessibilityInfo.announceForAccessibility(notice);
-  }, [notice]);
 
   // Not after a discard: the reconnect sets the stage before it finishes, and the effect above leaves through `/`.
   if (stage === "group" && !discarded) return <Redirect href="/threads" />;

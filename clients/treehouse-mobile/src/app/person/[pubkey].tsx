@@ -115,6 +115,7 @@ export default function Person(): React.JSX.Element {
           <Text style={[styles.label, { color: c.muted }]}>{peopleCopy.nameYouGave}</Text>
           <TextInput
             testID="person-name"
+            accessibilityLabel={peopleCopy.nameYouGave}
             value={field.draft}
             onChangeText={(text) => dispatch({ type: "type", text })}
             editable={!field.pending}
