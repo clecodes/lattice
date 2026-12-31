@@ -7,8 +7,8 @@ each finding was handled.
 
 ## Status
 
-DESIGN. Nothing is built. Slices 1 and 2 need no operator decision. Slice 2b waits for D-1049,
-slice 3 waits for D-1048 and D-1052, and slice 4 waits for D-1050.
+DESIGN. Nothing is built. The operator approved all five recommendations on 2026-12-31 (D-1048 to
+D-1052, below), so every slice may start. D-1051 is row 839; this design does not cover it.
 
 ## Terms
 
@@ -635,26 +635,28 @@ The slices are stacked: each starts from the one before it.
    Gate: mobile core, with a test where a grant with a different parent survives a removal and is
    revoked from People, and a test where a readmission's grant is not offered for revocation.
 
-## (f) Open questions for the operator
+## (f) Operator questions
 
-- **D-1048. Adopt "an effective removal beats an admission it did not see, unless the admission's
+All five were approved as recommended on 2026-12-31.
+
+- **D-1048 (approved 2026-12-31 as recommended). Adopt "an effective removal beats an admission it did not see, unless the admission's
   invitation saw the removal" as a judge rule?** It changes verdicts on existing logs that hold the
   pattern: the admission becomes quarantined, and the person shows as removed. It also settles that a
   removal is durable intent, bounded by "the key was a member in the removal's own view", including
   a removal whose only support is an admission that itself loses. The alternative is to keep the
   judge as it is and enforce D-1045 only at authoring time. That leaves the concurrent and stale
   cases open to any other client. *Recommended: adopt.*
-- **D-1049. What does an admin whose key leaves the roster see of their saved ceremonies (A3)?**
+- **D-1049 (approved 2026-12-31 as recommended). What does an admin whose key leaves the roster see of their saved ceremonies (A3)?**
   *Recommended:* records whose `admin` is this key and whose `space` is the held Space stay listed
   with Cancel only. Nothing is signed, and the other steps refuse `not_open`.
-- **D-1050. How is a Thread grant that outlived a removal handled (R5)?** *Recommended:* People shows
+- **D-1050 (approved 2026-12-31 as recommended). How is a Thread grant that outlived a removal handled (R5)?** *Recommended:* People shows
   "can still post in T" with a Revoke action that asks first, limited to grants this key may revoke
   that have no other user's delegation under them (slice 4). An automatic sweep is rejected: it
   could revoke a valid readmission's grants, and the app never signs without a tap.
-- **D-1051. A removal concurrent with a transfer of the admin role away is lost (`stale_holder`,
+- **D-1051 (approved 2026-12-31 as recommended). A removal concurrent with a transfer of the admin role away is lost (`stale_holder`,
   ADR 0003).** Should People offer to remove the person again when the held history shows a removal
   that is `stale_holder`? *Recommended: yes, as a later row. This design does not cover it.*
-- **D-1052. Slice 3's rollout window, and the order of 3 and 3b.** Until every reader updates, an
+- **D-1052 (approved 2026-12-31 as recommended). Slice 3's rollout window, and the order of 3 and 3b.** Until every reader updates, an
   older build shows a person as a member whom an upgraded one shows as removed. No Treehouse path
   hard-fails, because none passes a carrier authority report. May slice 3 land before 3b? Until 3b
   lands, an attestation resting on a losing admission could stay honored. *Recommended: yes to both.
