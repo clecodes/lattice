@@ -179,13 +179,17 @@ record.**
 - *Rule:* mechanism 2 closes the local window. The decision and the commit see the same frames.
   A real concurrent admit can still arrive *after* a release commits: the other device admitted
   from an older view, for example concurrently with the Thread add that made the invitation stale
-  here. So the release keeps the dropped id on the record (`released: string[]`, newest last), and
-  the record says which invitation owns its facts:
+  here. So the release keeps what it drops on the record (`released`: a list, newest last, of
+  `{ invitationId, acceptance? }`), and the record says which invitation owns its facts:
   - While no released id is spent, the record's current `invitationId` (if any) owns the step.
   - When `fate` finds a released id I1 spent, a reconcile step (run by the saga on Space change,
-    under mechanism 2) makes I1 the owner again. It sets `invitationId` to I1 and the step to
-    `admission_saved`, or to `admission_on_relay` once the facts are on the relay. Steps from
-    `admission_saved` on need no acceptance. A replacement I2 issued meanwhile is left outstanding.
+    under mechanism 2) makes I1 the owner again. It sets `invitationId` to I1. The step depends on what is held. If
+    the admit and a grant in every scoped Thread that has not ended are held, the step is
+    `admission_saved`, or `admission_on_relay` once they are on the relay. If the admit is held but a
+    grant is missing, the step is `acceptance_scanned` with the kept acceptance, so Admit can finish
+    it and row 669's Cancel protection applies. If no acceptance was kept (the other device pasted
+    it), the record goes to `admission_saved` with the facts held. `blocked` then shows
+    `grant_stale`, and People shows the missing grant (slice 4). A replacement I2 issued meanwhile is left outstanding.
     The view sets `revokeOffered`, so People offers Revoke with its confirmation (Cancel never signs).
   - `blocked` and `pastAdmit` (`admin_saga.ts:165-181`) read the owner's facts.
 
@@ -286,12 +290,13 @@ concurrent with it, and so are `stale_holder`. Concurrent honored admin ops ther
 admin signing key used from two places**: the "another admin phone" of the reviews, the phone and the
 desktop shell, or Sim tests that author twice from one state (as `invitation_test.exs:94` does).
 
-The claim does not hold for *legacy* Spaces (`Lattice.Authority.Continuation.family/1` returns
-`:legacy`, `core/lattice/authority/continuation.ex:15-27`). There, transfer validation can accept a
-transfer from an older acquisition when the causal and current holder are the same key
-(`core/lattice/authority.ex:1587`, `client/authority.ts:980`). So A removes X, then transfers to
-itself; a separate A→B transfer that saw neither is honored; and B admits X concurrently with the
-honored removal. **The rule below does not depend on who authored the ops**, so it covers that case
+The app creates bounded Spaces (`mobile/demo/start_group_frames.ts:26`). The second review says
+the claim does not hold for *legacy* Spaces (`Lattice.Authority.Continuation.family/1` returns
+`:legacy`, `core/lattice/authority/continuation.ex:15-27`). Its scenario: transfer validation checks
+the holder at the op's deps and the latest acquisition (`core/lattice/authority.ex:1587-1595`,
+`client/authority.ts:975-985`), so when both are the same key, a transfer from an older acquisition
+can pass. A removes X, then transfers to itself; a separate A→B transfer that saw neither is
+honored; and B admits X concurrently with the honored removal. This design has not reproduced it. **The rule below does not depend on who authored the ops**, so it covers that case
 too. Slice 3 adds a legacy test of it in both judges.
 
 A removal concurrent with a transfer of the admin role away from its author is already
@@ -402,7 +407,9 @@ So the composition is its own slice, 3b:
 3. The result is the union. Admit and attest are different op kinds, so no op gets two reasons.
 
 Until 3b lands, slice 3's rule could leave an attestation honored that rests on a losing admission.
-Member continuity has no product consumer on the phone today, and the demo does not author attests.
+Neither the phone nor the desktop shell authors attestations today. lattice-client has the
+authoring and judging code (`client/treehouse_member_continuity.ts`), but no app calls the
+authoring.
 D-1052 asks whether 3 may land before 3b.
 
 ### What each replica converges to
@@ -481,13 +488,14 @@ Slice 3 changes verdicts on signed history that already exists, wherever the pat
 changes no signed format.
 - **Readers that disagree.** Until every reader has the rule, an upgraded reader shows X as
   removed, while an older one shows X as a member. Older mobile and desktop builds keep their old
-  verdicts. `materialize` throws `CarrierAuthorityReportDivergenceError` when a BEAM carrier server's
-  authority report disagrees with the local judge (`client/materialize.ts:238-250`). In either
-  mismatch (new server with old client, or old server with new client), a log holding the pattern
-  then fails closed with that error.
-- **Order.** So BEAM (`lattice_core`, the carrier and relay apps) and the clients' tracked `dist`
-  ship in one PR. They are deployed together: the demo relay first, then the app builds. Logs
-  without the pattern are unaffected. D-1052 asks the operator to accept this window.
+  verdicts. The relay stores and forwards frames and judges nothing for the phone.
+- **No hard failure on Treehouse paths.** `materialize` throws `CarrierAuthorityReportDivergenceError`
+  only when its caller passes a carrier authority report (`client/materialize.ts:238-250`). No
+  Treehouse caller does: neither `clients/treehouse-mobile` nor `clients/treehouse-tauri-shell`
+  passes one. The only caller is the frozen Township shell (`clients/township-tauri-shell/src/township_sync.ts`).
+  A Treehouse product that adds such a report later must ship with the rule.
+- **Order.** BEAM and the clients' tracked `dist` ship in one PR, and the app builds follow. Logs
+  without the pattern are unaffected. D-1052 asks the operator to accept the display window.
 
 ### Limits (not changed here)
 
@@ -533,6 +541,20 @@ Extend existing files:
 - `admin_scope.test.mts`: "a pasted acceptance with a bad signature does not replace the saved one and keeps its retry state" (A4); for slice 2b, "a saved ceremony stays listed with Cancel only after its admin key leaves the roster" (A3)
 - `rejoin.test.mts`: "a rejoin that ended on a losing admission offers Join again once the removal arrives" (c, the D-1047 interplay)
 - A session-status test: "a key with an unused invitation that did not see a concurrent removal shows removed, not joining" (c)
+
+### Existing tests that slice 3 touches
+
+- `invitation_test.exs:74` ("… removal drops observed membership") removes after both admits are in
+  its past. That is an ordinary removal, so it stays green unchanged. So does row G3 of the threat
+  model, which quotes it.
+- `Treehouse.ReadmissionVectors` (`core-test/support/treehouse_readmission_vectors.ex`) readmits
+  through an invitation issued after the removal. Its outcome is unchanged. It is regenerated, and
+  the TypeScript side re-run.
+- `member_continuity_conflict_test.exs` builds vouchers with concurrent removals (lines 187, 244).
+  Its expectations stay the same under slice 3. Slice 3b re-checks them under the new composition.
+- Every other `remove_member` user in `core-test/` and `clients/*/test` is re-run; none
+  of them authors an admission concurrent with or after a removal it did not see. Slice 3 must
+  confirm this, and list in its PR any expectation that changes.
 
 ### lattice-client (`clients/lattice-client`: its test scripts and `npm run conformance`)
 
@@ -632,11 +654,11 @@ The slices are stacked: each starts from the one before it.
 - **D-1051. A removal concurrent with a transfer of the admin role away is lost (`stale_holder`,
   ADR 0003).** Should People offer to remove the person again when the held history shows a removal
   that is `stale_holder`? *Recommended: yes, as a later row. This design does not cover it.*
-- **D-1052. Slice 3's rollout window, and the order of 3 and 3b.** A log holding the pattern fails
-  closed with an authority-report divergence while the BEAM carrier and a client disagree. May slice
-  3 ship with the relay and the app builds updated together, and may it land before 3b? Until 3b
+- **D-1052. Slice 3's rollout window, and the order of 3 and 3b.** Until every reader updates, an
+  older build shows a person as a member whom an upgraded one shows as removed. No Treehouse path
+  hard-fails, because none passes a carrier authority report. May slice 3 land before 3b? Until 3b
   lands, an attestation resting on a losing admission could stay honored. *Recommended: yes to both.
-  No phone authors attestations today.*
+  Neither app authors attestations today.*
 
 ## Second review
 
@@ -661,5 +683,10 @@ and are addressed above. None was rejected.
 | 11 | P2 | Tests miss the real boundaries (batch-entry order, SQLite rollback, live route harness, bounded permutations, D-1045 over surviving tags) | Fixed in (d) |
 | 12 | P2 | Slice dependencies; A3 needs D-1049; rollout of changed verdicts and the authority-report divergence | Fixed: stacked slices, slice 2b, "Rollout of slice 3", D-1052 |
 | 13 | P3 | Citation and claim corrections (`waitOnRelay` path, `:252-255` is the admit ability, B4 revoked panel already hides Share, test path, `treehouse.ts:457`, descendants of a losing admit) | Fixed in (a), B4, (c) |
+
+After the review, three statements were checked against the code and corrected. No Treehouse caller
+passes a carrier authority report, so the rollout has no hard failure. Neither app authors
+attestations. The legacy-Space scenario is the review's, and is now credited to it. The B2
+reconcile also keeps the released acceptance, so a partial admit can be finished.
 
 These fixes were not reviewed again. Slice 3 gets its own second review, as the row requires.
