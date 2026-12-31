@@ -1,0 +1,54 @@
+16:52:24Z observer pre-pull (observer_before.txt)
+16:54:00Z both apps launched on Metro 8637
+16:56:47Z joiner still sim644r_a00_joiner_first_launch_demo_admin
+16:56:50Z joiner press "This phone's key" (exit 0)
+16:56:57Z joiner still sim644r_a01_joiner_welcome_own_key
+16:57:03Z joiner press "Continue" (exit 0)
+16:57:08Z joiner still sim644r_a02_joiner_trust_card
+16:57:18Z joiner press "Create this phone's key" (exit 0)
+16:57:22Z joiner still sim644r_a03_joiner_key_ready
+16:57:29Z joiner press "Join a group" (exit 0)
+16:57:34Z joiner still sim644r_a04_joiner_join_request
+16:57:38Z joiner copy 173 chars treehouse-join-request
+16:57:48Z admin press "People, tab, 2 of 3" (exit 0)
+16:57:50Z admin still sim644r_a05_admin_people_before
+16:57:57Z admin press "Invite" (exit 0)
+16:58:00Z admin still sim644r_a06_admin_invite_paste_request
+16:58:06Z admin paste 173 chars treehouse-join-request, Allow Paste yes
+16:58:09Z admin still sim644r_a07_admin_is_this_them
+16:58:18Z admin fill "Name you give them" = "Robin"
+16:58:19Z admin press "Create invitation" (exit 0)
+16:58:23Z admin still sim644r_a08_admin_show_offer
+16:58:26Z admin copy 1495 chars treehouse-offer
+16:58:31Z note: name fill was refused (AMBIGUOUS_MATCH), invitation created with no petname
+16:58:41Z joiner paste 1495 chars treehouse-offer, Allow Paste yes
+16:58:44Z joiner still sim644r_a09_joiner_review_offer
+16:58:50Z joiner press "Confirm" (exit 0)
+16:58:56Z joiner still sim644r_a10_joiner_show_acceptance
+16:58:58Z joiner copy 1495 chars treehouse-offer
+16:59:06Z joiner copy 606 chars treehouse-acceptance
+16:59:10Z admin press "Next" (exit 0)
+16:59:22Z admin paste 606 chars treehouse-acceptance, Allow Paste yes
+16:59:26Z admin still sim644r_a11_admin_admit_panel
+16:59:35Z admin press Admit button (@e8)
+16:59:40Z admin still sim644r_a12_admin_done
+16:59:52Z joiner still sim644r_a14_joiner_youre_in
+16:59:58Z joiner press "Open" (exit 0)
+17:00:05Z joiner press "Group, tab, 3 of 3" (exit 0)
+17:00:08Z joiner still sim644r_a15_joiner_group_tab_own_key
+17:00:21Z joiner still sim644r_a16_joiner_demo_bar_admission
+17:00:32Z joiner press "Threads, tab, 1 of 3" (exit 0)
+17:00:34Z joiner open General ()
+17:00:43Z joiner press General row
+17:00:57Z joiner fill message "row644 rerun: first post from this phone's own key on the public demo relay"
+17:00:59Z joiner press Post
+17:01:07Z joiner still sim644r_a17_joiner_posted
+17:01:17Z admin press "Close" (exit 0)
+17:01:19Z admin press "People, tab, 2 of 3" (exit 0)
+17:01:22Z admin still sim644r_a18_admin_people_roster
+17:01:22Z admin press "Threads, tab, 1 of 3" (exit 1)
+17:01:26Z admin still sim644r_a19_admin_threads_row
+17:01:32Z observer post-pull (observer_after.txt)
+17:01:47Z admin still sim644r_a19_admin_threads_row
+17:01:55Z admin press Threads tab (@e13)
+17:01:58Z admin still sim644r_a19_admin_threads_row

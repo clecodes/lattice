@@ -1,0 +1,21 @@
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 15 visible nodes
+@e1 [application] "Treehouse"
+  @e2 [other] "Threads, tab, 1 of 3"
+    @e3 [other] "Canopy Demo Space"
+      @e4 [text] "Canopy Demo Space"
+      @e5 [button] "Connection: Live"
+      @e6 [other] "General. Key check a3wYkwYDaB: row644 rerun: first post from this phone's own key on the public demo relay. 2 unread"
+        @e7 [scroll-area] [scrollable] [same label as parent]
+          @e8 [other] [same label as parent]
+            @e9 [button] "thread-row-replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:cW8lJbPbXoB7r1ayzcz0PZKhYOLZoMoR3rocqriSTmE"
+          @e10 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+          @e11 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+          [content below scroll-area hidden]
+    @e12 [other] "Threads, tab, 1 of 3"
+      @e13 [button] "Threads, tab, 1 of 3" [selected]
+      @e14 [button] "People, tab, 2 of 3"
+      @e15 [button] "Group, tab, 3 of 3"
+
+Warning: Simulator AX snapshot unavailable (circuit-disabled); used XCTest for this app generation.

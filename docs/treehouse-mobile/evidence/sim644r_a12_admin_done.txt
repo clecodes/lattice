@@ -1,0 +1,21 @@
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 15 visible nodes
+@e1 [application] "Treehouse"
+  @e2 [other] "People"
+    @e3 [navigation-bar] "People"
+      @e4 [button] "People"
+      @e5 [text] "Invite"
+    @e6 [other] "Vertical scroll bar, 1 page"
+      @e7 [other] [same label as parent]
+        @e8 [other] "Done"
+          @e9 [scroll-area] "Done" [scrollable]
+            @e10 [other] "Done"
+              @e11 [text] "Done"
+              @e12 [text] "On relay. Their phone can now finish joining."
+              @e13 [button] "Close"
+            @e14 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+            @e15 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+            [content below scroll-area hidden]
+
+Warning: Simulator AX snapshot unavailable (circuit-disabled); used XCTest for this app generation.

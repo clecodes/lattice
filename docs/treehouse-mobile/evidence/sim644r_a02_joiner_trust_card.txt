@@ -1,0 +1,27 @@
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 22 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [navigation-bar] "RNSScreen"
+    @e3 [button] "Treehouse"
+  @e4 [other] "onboarding-trust" [scrollable]
+    @e5 [scroll-area] [scrollable]
+      @e6 [text] "Before you start"
+        @e7 [text] "Before you start"
+      @e8 [text] "The relay keeps a readable copy of this group. Its operator can read it and can take the relay offline. The relay cannot write messages in your name or change who is a member, and it cannot erase what is already on your phone."
+        @e9 [text] [same label as parent]
+      @e10 [text] "Your key lives on this phone only. Nobody else holds it, not even the relay."
+        @e11 [text] [same label as parent]
+      @e12 [text] "There is no recovery if this phone is lost. Its key can't be brought back."
+        @e13 [text] [same label as parent]
+      @e14 [text] "Text only. No photos, files or voice."
+        @e15 [text] [same label as parent]
+      @e16 [button] "Create this phone's key"
+        @e17 [text] "Create this phone's key"
+          @e18 [text] "Create this phone's key"
+      @e19 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e20 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      @e21 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e22 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      [content below scroll-area hidden]

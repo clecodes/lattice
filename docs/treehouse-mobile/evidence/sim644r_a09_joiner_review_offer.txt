@@ -1,0 +1,28 @@
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 20 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [navigation-bar] "Join a group"
+    @e3 [text] "Join a group"
+  @e4 [other] "join-review" [scrollable]
+    @e5 [scroll-area] [scrollable]
+      @e6 [text] "Review"
+        @e7 [text] "Review"
+      @e8 [text] "Group check v39Q93kd3U
+Relay wss://lattice-demo-wss.fly.dev
+1 thread
+Thread check Vj1H1SNjWZ"
+        @e9 [text] [same label as parent]
+      @e10 [text] "The relay keeps a readable copy of this group. Its operator can read it and can take the relay offline. The relay cannot write messages in your name or change who is a member, and it cannot erase what is already on your phone."
+        @e11 [text] [same label as parent]
+      @e12 [button] "Use a public demo identity"
+      @e13 [button] "Confirm"
+      @e14 [button] "Cancel"
+        @e15 [text] "Cancel"
+          @e16 [text] "Cancel"
+      @e17 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e18 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      @e19 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e20 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      [content below scroll-area hidden]

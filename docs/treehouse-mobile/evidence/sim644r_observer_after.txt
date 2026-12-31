@@ -1,0 +1,33 @@
+M1 exit observer (lattice-client observeTreehouse; not the app's projection)
+origin: https://lattice-demo-wss.fly.dev
+at: 2026-12-31T17:01:27.158Z
+
+== treehouse_space (Treehouse.Space)
+replica: replica:treehouse:space:v39Q93kd3UnKksFsj8xo1YUaO4KOmvw0muRh4KXaiDA#authority:bounded-continuation-v1#root:cW8lJbPbXoB7r1ayzcz0PZKhYOLZoMoR3rocqriSTmE
+frames pulled: 11; judge operationCount: 11
+state: {"name":"Canopy Demo Space","members":["+B47XsjRPQu8J8o+vc63kxX1IANd3aEI1t9GRrLtEEc=","FiQeBFDOQdRHaBS6e60n4y6E14rOX0DS6J7U7DLwfpI=","a3wYkwYDaBFEbnRswlFgRnW94nBXNImdLqjg2t/Aal4="],"threads":[{"replica":"replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:cW8lJbPbXoB7r1ayzcz0PZKhYOLZoMoR3rocqriSTmE","title":"General"}],"invitations":[{"recipient":"+B47XsjRPQu8J8o+vc63kxX1IANd3aEI1t9GRrLtEEc=","threads":["replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:cW8lJbPbXoB7r1ayzcz0PZKhYOLZoMoR3rocqriSTmE"]},{"recipient":"FiQeBFDOQdRHaBS6e60n4y6E14rOX0DS6J7U7DLwfpI=","threads":["replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:cW8lJbPbXoB7r1ayzcz0PZKhYOLZoMoR3rocqriSTmE"]},{"recipient":"a3wYkwYDaBFEbnRswlFgRnW94nBXNImdLqjg2t/Aal4=","threads":["replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:cW8lJbPbXoB7r1ayzcz0PZKhYOLZoMoR3rocqriSTmE"]}],"revoked_invitations":[],"membership_events":[{"action":"admit","invitation":"fWi0qdd7J2KS8zdaSqnOTWO-PBjwCqwtZLixpg8LPSU","level":"member","recipient":"+B47XsjRPQu8J8o+vc63kxX1IANd3aEI1t9GRrLtEEc="},{"action":"admit","invitation":"PbJbI8Mrp8_CSGOFpcyfA6ZRlY4LZfPL68Bej0JjsiE","level":"member","recipient":"FiQeBFDOQdRHaBS6e60n4y6E14rOX0DS6J7U7DLwfpI="},{"action":"admit","invitation":"FP5AhrDnzJPlx-ncJT9Y6B5bQPHXjayjKdExy2Y_JXU","level":"member","recipient":"a3wYkwYDaBFEbnRswlFgRnW94nBXNImdLqjg2t/Aal4="}],"admin_actions":"admit_member","moderator_actions":null,"admin":"demo-steward","moderator":"demo-steward"}
+not counted (0):
+
+== treehouse_thread (Treehouse.Thread)
+replica: replica:treehouse:thread:Vj1_H1SNjWZK_BWxYKf4DI-sIt6KU0fKpm-eJ9PAzbk#root:cW8lJbPbXoB7r1ayzcz0PZKhYOLZoMoR3rocqriSTmE
+frames pulled: 7; judge operationCount: 7
+archived (judge): false
+live posts in order (2):
+   1. fqk5Y2aHO9sw58Vn demo-root: "Welcome to the unified Lattice demo relay!"
+   2. oHFin4t7oMeHbZTw key a3wYkwYD: "row644 rerun: first post from this phone's own key on the public demo relay"
+honored commands other than post:
+  j_pZYnPH6SOJL1DIBq-WB7j94mkm9AR60vP8IdCSh5k demo-root authority genesis moderator 
+  XaxsLFnWNd0cAss--1V576bkqFZzSs3jzmInqqRaTso demo-root command create_thread 
+  kCgnriqpEx8enFi4604gyh397JFHN2Ub-lvYDcj-Qoo demo-root authority grant demo-neighbor 
+  N-YRTTxAE1GkstYRTmAJ5osll0PjRdbSb3vGwCHHhqw demo-root authority transfer moderator 
+  lwEistNA4jaW9Yo2Xg2UNEhnlym8pvdpOVgKiY7ucuc demo-steward authority grant a3wYkwYDaBFEbnRswlFgRnW94nBXNImdLqjg2t/Aal4= 
+full post ids:
+  1. fqk5Y2aHO9sw58Vn2XcvSxk8_4m-SjYxDT6f2ONIL7o
+  2. oHFin4t7oMeHbZTwtRg63rlPL-qrx9IVwDxQELGiMVQ
+capability steward post: yes
+capability steward author_edit: yes
+capability steward author_tombstone: yes
+capability neighbor post: yes
+capability neighbor author_edit: yes
+capability neighbor author_tombstone: yes
+not counted (0):

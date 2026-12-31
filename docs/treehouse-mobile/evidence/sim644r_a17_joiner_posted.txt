@@ -1,0 +1,34 @@
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 29 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [navigation-bar] "# General"
+    @e3 [button] "Threads"
+    @e4 [text] "# General"
+    @e5 [button] "Thread info"
+  @e6 [text] "Live"
+    @e7 [text] "Live"
+  @e8 [text] "Key check a3wYkwYDaB"
+    @e9 [text] "Key check a3wYkwYDaB"
+  @e10 [other] "Messages in General" [scrollable]
+    @e11 [scroll-area] [scrollable]
+      @e12 [text] "Today"
+        @e13 [text] "Today"
+      @e14 [text] "1 unread from here"
+      @e15 [other] "Key check 4IaA1tveBK. Welcome to the unified Lattice demo relay!"
+      @e16 [other] "You. row644 rerun: first post from this phone's own key on the public demo relay. On relay"
+        @e17 [text] "✓ On relay"
+          @e18 [text] "✓ On relay"
+      @e19 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      @e20 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e21 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e22 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      [content below scroll-area hidden]
+  @e23 [text-view] "Message text Write a message" [editable]
+    @e24 [other] "_UITextSelectionRangeAdjustmentContainerView" [unmeasured]
+      @e25 [other] "com.apple.text.grabber.leading" [unmeasured]
+      @e26 [other] "com.apple.text.grabber.leading" [unmeasured]
+    @e27 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+    @e28 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+  @e29 [button] "Post" [disabled]
