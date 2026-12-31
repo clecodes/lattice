@@ -1,23 +1,5 @@
 [
   {
-    "tool": "npm",
-    "lockfile": "clients/treehouse-mobile/package-lock.json",
-    "id": "GHSA-g3hv-75wg-m249",
-    "package": "minimatch",
-    "added": "2026-12-24",
-    "review_by": "2027-03-24",
-    "reason": "no release compatible with the current requirement fixes it"
-  },
-  {
-    "tool": "npm",
-    "lockfile": "clients/treehouse-mobile/package-lock.json",
-    "id": "GHSA-c859-jr93-m5j4",
-    "package": "minimatch",
-    "added": "2026-12-24",
-    "review_by": "2027-03-24",
-    "reason": "no release compatible with the current requirement fixes it"
-  },
-  {
     "tool": "cargo",
     "lockfile": "apps/township_bench/native/townshipbench_groupops/Cargo.lock",
     "id": "RUSTSEC-2026-0620",
@@ -141,7 +123,25 @@
     "package": "zbus",
     "added": "2026-12-28",
     "review_by": "2027-03-28",
-    "reason": "Township is frozen (rule 10), so its lock takes no update; zbus 5.19.1 fixes it, and the Treehouse shell carries that version"
+    "reason": "Township is frozen (rule 10), so its lock takes no update; zbus 5.19.1 fixes it, and the Treehouse shell carries a fixed version"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/township-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2026-0740",
+    "package": "zbus",
+    "added": "2026-12-31",
+    "review_by": "2027-03-31",
+    "reason": "Township is frozen (rule 10), so its lock takes no update; zbus 5.19.2 fixes it, and the Treehouse shell carries that version"
+  },
+  {
+    "tool": "cargo",
+    "lockfile": "clients/township-tauri-shell/src-tauri/Cargo.lock",
+    "id": "RUSTSEC-2026-0741",
+    "package": "zvariant",
+    "added": "2026-12-31",
+    "review_by": "2027-03-31",
+    "reason": "Township is frozen (rule 10), so its lock takes no update; zvariant 5.15.2 fixes it, and the Treehouse shell carries that version"
   },
   {
     "tool": "cargo",
