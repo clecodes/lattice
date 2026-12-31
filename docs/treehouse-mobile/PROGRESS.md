@@ -205,6 +205,16 @@ Follow the build order in [07-implementation-plan.md](07-implementation-plan.md)
 
 Newest first.
 
+### 2026-12-31 · fix(deps): ws, js-yaml and minimatch advisories in the mobile lock
+
+- `ws` moves to 7.5.16 and 8.23.4, and `js-yaml` to 4.3.3, inside their current ranges (GHSA-rx28-c24h-x234,
+  GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525, GHSA-2xrw-5p2q-h55j).
+- `package.json` overrides `minimatch` to `^11.0.8` for `@expo/fingerprint` only, which fixes GHSA-g3hv-75wg-m249 and
+  GHSA-c859-jr93-m5j4 that no 10.x release fixes. The two accept entries are removed. The fingerprint package uses only
+  `new Minimatch()`, `match`, `negate` and `pattern`, all kept in 11, and the project's fingerprint hash is the same
+  under 10.2.6 and 11.0.31. The app sets no fingerprint `runtimeVersion`.
+- `npm audit --omit=dev` finds nothing; typecheck and `test:core` (806 tests) pass.
+
 ### 2026-12-29 · fix(mobile): four small screen faults from the Simulator run (row 838)
 
 - A ceremony notice such as "Copied" shows only at the step it was set for, on the join, rejoin and invite screens
