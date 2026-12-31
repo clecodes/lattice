@@ -1,0 +1,21 @@
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 17 visible nodes
+@e1 [application] "Treehouse"
+  @e2 [other] "onboarding-choose" [scrollable]
+    @e3 [scroll-area] [scrollable]
+      @e4 [text] "Join or start"
+        @e5 [text] "Join or start"
+      @e6 [text] "This phone's key is ready. Key check a3wYkwYDaB."
+        @e7 [text] [same label as parent]
+      @e8 [button] "Start a group"
+        @e9 [text] "Start a group"
+          @e10 [text] "Start a group"
+      @e11 [button] "Join a group"
+      @e12 [text] "This group lives on a public demo relay. Anyone can read it by letting a key onto the relay, and the relay's operator can read everything and can hold messages back. Demo slots are never given back: this group keeps two of the relay's few slots. It has one thread."
+        @e13 [text] [same label as parent]
+      @e14 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e15 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      @e16 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+      @e17 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      [content below scroll-area hidden]

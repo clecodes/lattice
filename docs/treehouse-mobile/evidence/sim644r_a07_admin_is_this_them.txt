@@ -1,0 +1,25 @@
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 19 visible nodes
+@e1 [application] "Treehouse"
+  @e2 [other] "People"
+    @e3 [navigation-bar] "People"
+      @e4 [button] "People"
+      @e5 [text] "Invite"
+    @e6 [other] "Vertical scroll bar, 1 page"
+      @e7 [other] [same label as parent]
+        @e8 [other] "Is this them?"
+          @e9 [scroll-area] "Is this them?" [scrollable]
+            @e10 [other] "Is this them?"
+              @e11 [text] "Is this them?"
+              @e12 [text] "Key check a3wYkwYDaB. Ask them to say the key check their phone shows, and compare the two aloud before you go on."
+              @e13 [text] "Name you give them"
+              @e14 [other] "Name you give them"
+                @e15 [text-field] "Name you give them" [editable]
+              @e16 [button] "Create invitation"
+              @e17 [button] "Cancel"
+            @e18 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+            @e19 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+            [content below scroll-area hidden]
+
+Warning: Simulator AX snapshot unavailable (circuit-disabled); used XCTest for this app generation.

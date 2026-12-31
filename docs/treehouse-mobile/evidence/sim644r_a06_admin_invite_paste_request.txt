@@ -1,0 +1,21 @@
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 15 visible nodes
+@e1 [application] "Treehouse"
+  @e2 [other] "People"
+    @e3 [navigation-bar] "People"
+      @e4 [button] "People"
+      @e5 [text] "Invite"
+    @e6 [other] "Vertical scroll bar, 1 page"
+      @e7 [other] [same label as parent]
+        @e8 [other] "Paste their join request"
+          @e9 [scroll-area] [scrollable] [same label as parent]
+            @e10 [other] [same label as parent]
+              @e11 [text] [same label as parent]
+              @e12 [text] "Ask the person joining to send you the join request their phone shows. Copy it, then paste it here."
+              @e13 [button] "Paste"
+            @e14 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+            @e15 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+            [content below scroll-area hidden]
+
+Warning: Simulator AX snapshot unavailable (circuit-disabled); used XCTest for this app generation.

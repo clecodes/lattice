@@ -1,0 +1,26 @@
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 20 visible nodes
+@e1 [application] "Treehouse"
+  @e2 [other] "People"
+    @e3 [navigation-bar] "People"
+      @e4 [button] "People"
+      @e5 [text] "Invite"
+    @e6 [other] "Vertical scroll bar, 1 page"
+      @e7 [other] [same label as parent]
+        @e8 [other] "Show the offer"
+          @e9 [scroll-area] "Show the offer" [scrollable]
+            @e10 [other] "Show the offer"
+              @e11 [text] "Show the offer"
+              @e12 [text] "Send this offer to them. It names this group's relay and their invitation, and holds no key."
+              @e13 [other] "invite-artifact"
+              @e14 [text] "treehouse-offer:v1:eyJpbnZpdGF0aW9uSWQiOiJGUDVBaHJEbnpKUGx4LW5jSlQ5WTZCNWJRUEhYamF5aktkRXh5MllfSlhVIiwia2luZCI6Im9mZmVyIiwibG9jYWxSZWFsbSI6Im0tMTczMzk0MTAyZjJmIiwicHJvZHVjdCI6InRyZWVob3VzZSIsInJvdXRlcyI6W3siZXhwZWN0ZWRQZWVyUHVia2V5IjoiZUx0Q25aREpEazhZYTd5L2RsSmpEZWVZcnE1SHBlT2RVNDdkQ01Ga2FPND0iLCJleHBlY3RlZFBlZXJSZWFsbSI6InJlbGF5LXRyZWVob3VzZS1zcGFjZSIsInJlcGxpY2EiOiJyZXBsaWNhOnRyZWVob3VzZTpzcGFjZTp2MzlROTNrZDNVbktrc0Zzajh4bzFZVWFPNEtPbXZ3MG11Umg0S1hhaURBI2F1dGhvcml0eTpib3VuZGVkLWNvbnRpbnVhdGlvbi12MSNyb290OmNXOGxKYlBiWG9CN3IxYXl6Y3owUFpLaFlPTFpvTW9SM3JvY3FyaVNUbUUiLCJ1cmwiOiJ3c3M6Ly9sYXR0aWNlLWRlbW8td3NzLmZseS5kZXYvd3MvdHJlZWhvdXNlX3NwYWNlIn0seyJleHBlY3RlZFBlZXJQdWJrZXkiOiJOcXhmY1dHYWRJaG1RaFlUaXp1RVBCRnJQLzhrS1c4WW8xQWY4RlNuUmNZPSIsImV4cGVjdGVkUGVlclJlYWxtIjoicmVsYXktdHJlZWhvdXNlLXRocmVhZCIsInJlcGxpY2EiOiJyZXBsaWNhOnRyZWVob3VzZTp0aHJlYWQ6VmoxX0gxU05qV1pLX0JXeFlLZjRESS1zSXQ2S1UwZktwbS1lSjlQQXpiayNyb290OmNXOGxKYlBiWG9CN3IxYXl6Y3owUFpLaFlPTFpvTW9SM3JvY3FyaVNUbUUiLCJ1cmwiOiJ3c3M6Ly9sYXR0aWNlLWRlbW8td3NzLmZseS5kZXYvd3MvdHJlZWhvdXNlX3RocmVhZCJ9XSwic3BhY2UiOiJyZXBsaWNhOnRyZWVob3VzZTpzcGFjZTp2MzlROTNrZDNVbktrc0Zzajh4bzFZVWFPNEtPbXZ3MG11Umg0S1hhaURBI2F1dGhvcml0eTpib3VuZGVkLWNvbnRpbnVhdGlvbi12MSNyb290OmNXOGxKYlBiWG9CN3IxYXl6Y3owUFpLaFlPTFpvTW9SM3JvY3FyaVNUbUUiLCJ0aHJlYWRzIjpbeyJhcmNoaXZlZCI6ZmFsc2UsInJlcGxpY2EiOiJyZXBsaWNhOnRyZWVob3VzZTp0aHJlYWQ6VmoxX0gxU05qV1pLX0JXeFlLZjRESS1zSXQ2S1UwZktwbS1lSjlQQXpiayNyb290OmNXOGxKYlBiWG9CN3IxYXl6Y3owUFpLaFlPTFpvTW9SM3JvY3FyaVNUbUUifV0sInYiOjF9"
+              @e15 [button] "Share"
+              @e16 [button] "Copy"
+              @e17 [button] "Next"
+              @e18 [button] "Revoke invitation"
+            @e19 [other] "Vertical scroll bar, 1 page" [value:"0%"]
+            @e20 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+            [content below scroll-area hidden]
+
+Warning: Simulator AX snapshot unavailable (circuit-disabled); used XCTest for this app generation.

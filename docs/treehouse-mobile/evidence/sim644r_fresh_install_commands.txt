@@ -1,0 +1,7 @@
+2026-12-31T16:45:37Z
+joiner 7BEFD680-2513-4217-B72A-B24C10ED2ED8 fresh install
+uninstall exit 0
+keychain reset exit 0
+install exit 0
+admin 0CD290A4-6FCB-4356-98F5-E6D82C16AAC6 install over (keeps data)
+admin install exit 0

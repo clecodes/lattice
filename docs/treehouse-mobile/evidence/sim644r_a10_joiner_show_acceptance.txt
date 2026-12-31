@@ -1,0 +1,32 @@
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 25 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [navigation-bar] "Join a group"
+    @e3 [text] "Join a group"
+  @e4 [other] "join-acceptance" [scrollable]
+    @e5 [scroll-area] [scrollable]
+      @e6 [text] "Show your acceptance"
+        @e7 [text] "Show your acceptance"
+      @e8 [text] "Send this to the admin. It is signed by this phone's key and names only this invitation.
+
+Waiting to be admitted. The admin admits this phone next. Nothing more is needed here until then."
+        @e9 [text] [same label as parent]
+      @e10 [other] "join-artifact"
+      @e11 [text] "treehouse-acceptance:v1:eyJhY2NlcHRhbmNlIjoib0phN2gzK1ZMQmQ5SEp0TWtwYWo2TWY2N3VaczNnSlNFTzZuT0pHNzNLTm93WVN2OHA5QUpsQk53b2RQeFJTU1crYTdLdDV2TFdCS2QvcWxvS0lzQ3c9PSIsImludml0YXRpb25JZCI6IkZQNUFockRuekpQbHgtbmNKVDlZNkI1YlFQSFhqYXlqS2RFeHkyWV9KWFUiLCJraW5kIjoiYWNjZXB0YW5jZSIsInByb2R1Y3QiOiJ0cmVlaG91c2UiLCJyZWNpcGllbnQiOiJhM3dZa3dZRGFCRkViblJzd2xGZ1JuVzk0bkJYTkltZExxamcydC9BYWw0PSIsInJlcGxpY2EiOiJyZXBsaWNhOnRyZWVob3VzZTpzcGFjZTp2MzlROTNrZDNVbktrc0Zzajh4bzFZVWFPNEtPbXZ3MG11Umg0S1hhaURBI2F1dGhvcml0eTpib3VuZGVkLWNvbnRpbnVhdGlvbi12MSNyb290OmNXOGxKYlBiWG9CN3IxYXl6Y3owUFpLaFlPTFpvTW9SM3JvY3FyaVNUbUUiLCJ2IjoxfQ"
+        @e12 [text] [same label as parent]
+      @e13 [button] "Use a public demo identity"
+      @e14 [button] "Share"
+        @e15 [text] "Share"
+          @e16 [text] "Share"
+      @e17 [button] "Copy"
+      @e18 [button] "Sync now"
+        @e19 [text] "Sync now"
+          @e20 [text] "Sync now"
+      @e21 [button] "Leave this invitation"
+      @e22 [other] "Vertical scroll bar, 2 pages" [value:"0%"]
+      @e23 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      @e24 [other] "Vertical scroll bar, 2 pages" [value:"0%"]
+      @e25 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+      [content below scroll-area hidden]

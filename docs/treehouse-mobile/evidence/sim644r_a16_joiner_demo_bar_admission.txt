@@ -1,0 +1,46 @@
+Page: net.treetopdevs.treehouse.mobile
+App: net.treetopdevs.treehouse.mobile
+Snapshot: 41 visible nodes
+Warning: possible repeated nav subtree detected.
+@e1 [application] "Treehouse"
+  @e2 [text] "Group"
+    @e3 [text] "Group"
+  @e4 [text] "Live"
+    @e5 [text] "Live"
+  @e6 [text] "Key check a3wYkwYDaB"
+    @e7 [text] "Key check a3wYkwYDaB"
+  @e8 [scroll-area] [scrollable]
+    [content above scroll-area hidden]
+    @e9 [other] "demo-bar"
+    @e10 [text] "Demo"
+      @e11 [text] "Demo"
+    @e12 [text] "Demo identities. Their keys are public, so anyone can post as these identities. Do not use them for anything real."
+      @e13 [text] [same label as parent]
+    @e14 [text] "Demo relay: anyone can join this demo relay with any key and get a copy of this demo group. Its operator can read everything on it and can withhold or drop any of it. Getting onto the relay is not getting into a group: only messages from the group's members are counted. Do not use it for anything real."
+      @e15 [text] [same label as parent]
+    @e16 [button] "Demo admin"
+    @e17 [button] "Neighbor"
+    @e18 [button] "This phone's key" [selected]
+    @e19 [text] "Demo relay address"
+      @e20 [text] "Demo relay address"
+    @e21 [text-field] "https://lattice-demo-wss.fly.dev" [editable]
+    @e22 [button] "Reconnect"
+    @e23 [text] "This phone's key can connect to the demo relay for about 24 more hours. That is not the same as being in a group: you still need an invitation to post. About 32 KiB of this key's share was left when this phone last asked; Reconnect asks again."
+      @e24 [text] [same label as parent]
+    @e25 [text] "Self-check"
+      @e26 [text] "Self-check"
+    @e27 [button] "Run Self-check"
+    @e28 [text] "Replica store check"
+      @e29 [text] "Replica store check"
+    @e30 [button] "Run replica store check"
+    @e31 [other] "Vertical scroll bar, 4 pages" [value:"100%"]
+    @e32 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+    @e33 [other] "Vertical scroll bar, 4 pages" [value:"100%"]
+    @e34 [other] "Horizontal scroll bar, 1 page" [value:"0%"]
+  @e35 [button] "Threads, tab, 1 of 3"
+  @e36 [button] "People, tab, 2 of 3"
+    @e37 [text] "People"
+      @e38 [text] "People"
+  @e39 [button] "Group, tab, 3 of 3" [selected]
+    @e40 [text] "Group"
+      @e41 [text] "Group"
