@@ -47,7 +47,7 @@
     "member:continuity": "tsx --test test/treehouse_member_continuity_policy.ts test/treehouse_member_continuity_semantic_reciprocal.ts test/treehouse_member_continuity_review_boundary.ts test/treehouse_member_continuity_claim_shape.ts test/treehouse_member_continuity_conflict_index.ts"
   },
   "devDependencies": {
-    "tsx": "^4.23.16",
+    "tsx": "^4.23.18",
     "typescript": "^7.1.2"
   },
   "comment:tier-b-deps": "The lattice-cbor-v1 carrier-frame codec is dependency-free; semantic authority reduction pins @noble/hashes and @noble/curves, while signer and key custody remain shell-owned.",
