@@ -9,7 +9,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [features]
 treehouse-dev-trace = []
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 ed25519-dalek = "3"
 fs2 = "0.4"
 keyring = "4"
